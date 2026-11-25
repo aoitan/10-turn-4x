@@ -68,14 +68,37 @@ module core_types {
     terrain: TileId -> Terrain,
   }
 
-  pure def isAdjacent(g: Graph, a: TileId, b: TileId): bool = false
+  pure def isAdjacent(g: Graph, a: TileId, b: TileId): bool =
+    g.edges.contains((a, b)) or g.edges.contains((b, a))
 
-  pure def neighbors(g: Graph, t: TileId): Set[TileId] = Set()
+  pure def neighbors(g: Graph, t: TileId): Set[TileId] =
+    g.tiles.filter(other => isAdjacent(g, t, other))
 
   // P0では海・山に進入できない（#12、P-10）。
-  pure def isPassable(g: Graph, t: TileId): bool = true
+  pure def isPassable(g: Graph, t: TileId): bool =
+    g.tiles.exists(tile => tile == t and g.terrain.get(tile) == Land)
 
-  pure def isValidPath(g: Graph, start: TileId, path: List[TileId]): bool = true
+  // 長さ1〜2の隣接列で、海・山を含まず、出発元へ戻らない（D-01、#6）。
+  // 部隊の位置は見ない（枠開始時の判定は collectSlotIntents）。
+  pure def isValidPath(g: Graph, start: TileId, path: List[TileId]): bool = or {
+    and {
+      path.length() == 1,
+      isAdjacent(g, start, path[0]),
+      isPassable(g, path[0]),
+    },
+    and {
+      path.length() == 2,
+      isAdjacent(g, start, path[0]),
+      isPassable(g, path[0]),
+      isAdjacent(g, path[0], path[1]),
+      isPassable(g, path[1]),
+      path[1] != start,
+    },
+  }
 
-  pure def validPaths(g: Graph, start: TileId): Set[List[TileId]] = Set()
+  pure def validPaths(g: Graph, start: TileId): Set[List[TileId]] = {
+    val one = g.tiles.map(a => [a])
+    val two = tuples(g.tiles, g.tiles).map(((a, b)) => [a, b])
+    one.union(two).filter(path => isValidPath(g, start, path))
+  }
 }
