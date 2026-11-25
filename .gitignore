@@ -1,0 +1,6 @@
+node_modules/
+.tools/
+.npm-cache/
+artifacts/
+_apalache-out/
+.vitest/

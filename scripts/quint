@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+java_home="$project_dir/.tools/java/Contents/Home"
+if [ ! -x "$java_home/bin/java" ]; then
+  echo "Java 21 is missing: see README.md for installation details." >&2
+  exit 1
+fi
+export JAVA_HOME="$java_home"
+export PATH="$JAVA_HOME/bin:$PATH"
+export QUINT_HOME="$project_dir/.tools/quint"
+exec "$project_dir/node_modules/.bin/quint" "$@"

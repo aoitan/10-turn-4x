@@ -1,0 +1,25 @@
+{
+  "name": "10-turn-4x",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "quint": "./scripts/quint",
+    "formal:typecheck": "npm run quint -- typecheck formal/toolchain-smoke.qnt",
+    "formal:test": "npm run quint -- test formal/toolchain-smoke.qnt --backend=typescript",
+    "formal:simulate": "mkdir -p artifacts && npm run quint -- run formal/toolchain-smoke.qnt --backend=typescript --invariant=bounded --seed=20261123 --max-samples=10 --max-steps=8 --out-itf=artifacts/toolchain-smoke.itf.json",
+    "formal:apalache": "npm run quint -- verify formal/toolchain-smoke.qnt --backend=apalache --invariant=bounded --max-steps=8",
+    "formal:tlc": "npm run quint -- verify formal/toolchain-smoke.qnt --backend=tlc --invariant=bounded --tlc-config=formal/tlc.json",
+    "pretest": "npm run formal:simulate",
+    "test": "vitest run",
+    "check:toolchain": "npm run formal:typecheck && npm run formal:test && npm run formal:apalache && npm run formal:tlc && npm test"
+  },
+  "devDependencies": {
+    "@informalsystems/quint": "0.34.0",
+    "fast-check": "4.11.0",
+    "vitest": "5.1.1"
+  }
+}
