@@ -98,3 +98,11 @@ export function parseFormalBoard(source: string, name: string): FormalBoard {
     mirror,
   }
 }
+
+/** f1_boards の盤面の経路表 routes を読む。 */
+export function parseFormalRoutes(source: string, name: string): { start: number; path: number[] }[] {
+  return [...boardBlock(source, name).matchAll(/\{ start: (\d+), path: \[([\d, ]*)\] \}/g)].map((m) => ({
+    start: Number(m[1]),
+    path: m[2].split(",").map(Number),
+  }))
+}
