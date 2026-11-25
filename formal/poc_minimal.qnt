@@ -105,6 +105,26 @@ module poc_minimal {
       implies units.get(a).pos != units.get(b).pos
   ))
 
+  // 時相性質: step の弱公平性を前提に、いつか必ず決着する。
+  temporal eventuallySettled =
+    step.weakFair((units, lastOutcome, conflictNodes)).implies(eventually(isSettled(units)))
+
+  // 比較用: 公平性を前提に置かないと、停留（stuttering）で違反になる。
+  temporal eventuallySettledWithoutFairness = eventually(isSettled(units))
+
+  // 比較用に壊した版。違いは同着のダメージを0にした1点だけ。
+  // 待機と押し戻しを交互に繰り返せるので、公平性を満たしたまま決着しない。
+  action resolveSlotBroken = {
+    nondet cmd1 = COMMANDS.oneOf()
+    nondet cmd2 = COMMANDS.oneOf()
+    resolveWith(cmd1, cmd2, 0)
+  }
+
+  action stepBroken = any { resolveSlotBroken, stayFinished }
+
+  temporal eventuallySettledBroken =
+    stepBroken.weakFair((units, lastOutcome, conflictNodes)).implies(eventually(isSettled(units)))
+
   // 到達可能性: 違反（=競合が起きるトレースの発見）が期待結果。
   val witnessNoConflictYet = conflictNodes == Set()
 
