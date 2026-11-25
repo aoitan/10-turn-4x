@@ -33,7 +33,9 @@
  * @property {ModelInfo[]} models
  * @property {CheckResult[]} results
  * @property {string[]} limits
+ * @property {StepRow[]} [steps]
  */
+/** @typedef {{ id: string, backend: string, turns: number, slots: number, maxSteps: number | undefined }} StepRow */
 
 /** @param {string} text */
 const toInt = (text) => Number.parseInt(text.replaceAll(",", ""), 10)
@@ -122,6 +124,31 @@ export function classifyResult(kind, exitCode, out) {
   return exitCode === 1 && evidence.violation.test(out) ? "violation" : "error"
 }
 
+/** 1ターン = PlotTurn + S回のResolveSlot + EndTurn。 @param {number} turns @param {number} slots */
+export const requiredSteps = (turns, slots) => turns * (slots + 2)
+
+/**
+ * 指定した --max-steps で完走できるターン数。指定なし（TLCの網羅検査）は設定のターン数とする。
+ * @param {{ turns: number, slots: number, maxSteps: number | undefined }} row
+ */
+export function stepCoverage({ turns, slots, maxSteps }) {
+  const required = requiredSteps(turns, slots)
+  if (maxSteps === undefined) return { required, fullTurns: turns, enough: true }
+  return { required, fullTurns: Math.min(turns, Math.floor(maxSteps / (slots + 2))), enough: maxSteps >= required }
+}
+
+/** モジュールが f1_machine に渡した定数を読む。 @param {string} source @param {string} module */
+export function parseInstance(source, module) {
+  const body = source.split(/^module /m).find((part) => part.startsWith(`${module} `))
+  const match = body?.match(/f1_machine\(BOARD = (\w+), MAX_TURNS = (\d+), PLOTTABLE = (\w+(?:\([^)]*\))?)\)/)
+  if (!match) return undefined
+  return {
+    board: /** @type {string} */ (match[1]),
+    maxTurns: toInt(/** @type {string} */ (match[2])),
+    plottable: /** @type {string} */ (match[3]),
+  }
+}
+
 /** @param {unknown} value */
 const cell = (value) => (value === undefined || value === null ? "—" : String(value).replaceAll("|", "\\|"))
 
@@ -131,8 +158,25 @@ const row = (cells) => `| ${cells.map(cell).join(" | ")} |`
 /** @type {Record<Outcome, string>} */
 const OUTCOME_LABEL = { pass: "成功", violation: "違反", error: "エラー" }
 
+/** @param {StepRow[]} steps */
+function renderSteps(steps) {
+  return [
+    "## ゲームターン数とQuintステップ数の対応",
+    "",
+    "必要ステップ数は T×(S+2)（初期状態を除く遷移数）。決着後の停止の確認には、さらに1ステップ要ります。「不足」の行は、設定のターン上限まで到達せず、完走できるターン数までしか調べていません。",
+    "",
+    "| ID | バックエンド | ゲームターン数 | 行動枠数(S) | 必要Quintステップ数 T×(S+2) | 指定--max-steps | 完走できるターン数 | 判定 |",
+    "|---|---|---|---|---|---|---|---|",
+    ...steps.map((step) => {
+      const { required, fullTurns, enough } = stepCoverage(step)
+      return row([step.id, step.backend, step.turns, step.slots, required, step.maxSteps ?? "指定なし（網羅）", fullTurns, enough ? "足りる" : "不足"])
+    }),
+    "",
+  ]
+}
+
 /** @param {Report} report */
-export function renderReport({ startedAt, versions, models, results, limits }) {
+export function renderReport({ startedAt, versions, models, results, limits, steps }) {
   const okCount = results.filter((result) => result.ok).length
   const verdict = results.length > 0 && okCount === results.length ? "PASS" : "FAIL"
   return [
@@ -171,6 +215,7 @@ export function renderReport({ startedAt, versions, models, results, limits }) {
       ]),
     ),
     "",
+    ...(steps ? renderSteps(steps) : []),
     "## 実行コマンド",
     "",
     ...results.map((result) => `- ${result.id}: \`${result.command}\``),
