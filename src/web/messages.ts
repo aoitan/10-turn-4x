@@ -341,3 +341,33 @@ export function formatGameStatusSummary(state: EngineState): string {
     `${decision} ｜ 領土数 A:${territory.A} B:${territory.B}`
   )
 }
+
+/** 作業後メモ（§3.3 完成条件5）。入力欄の内容。 */
+export interface WorkMemo {
+  /** 作ったもの。 */
+  readonly made: string
+  /** ペインと具体的な場面。 */
+  readonly pain: string
+  /** 試した改善。 */
+  readonly tried: string
+  /** 結果または次回確認すること。 */
+  readonly result: string
+}
+
+export const EMPTY_MEMO: WorkMemo = Object.freeze({ made: "", pain: "", tried: "", result: "" })
+
+export const MEMO_FIELDS: readonly { readonly key: keyof WorkMemo; readonly label: string }[] = [
+  { key: "made", label: "作ったもの" },
+  { key: "pain", label: "ペインと具体的な場面" },
+  { key: "tried", label: "試した改善" },
+  { key: "result", label: "結果または次回確認すること" },
+]
+
+/** 作業後メモを、コピーして貼れる Markdown にまとめる。未記入の欄は「（未記入）」。 */
+export function formatMemoMarkdown(memo: WorkMemo): string {
+  const sections = MEMO_FIELDS.map(({ key, label }) => {
+    const body = memo[key].trim()
+    return `### ${label}\n${body === "" ? "（未記入）" : body.replace(/[ \t]+$/gm, "")}\n`
+  })
+  return `## 作業後メモ\n\n${sections.join("\n")}`
+}
