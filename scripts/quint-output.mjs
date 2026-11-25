@@ -1,0 +1,183 @@
+// Quint・Apalache・TLC・Java の出力を読む純粋関数と、レポートの整形。
+// 値が出力になければ undefined を返し、既定値で補わない。
+
+/** @typedef {"typecheck" | "test" | "run" | "apalache" | "tlc"} CheckKind */
+/** @typedef {"pass" | "violation" | "error"} Outcome */
+/** @typedef {{ generated: number, distinct: number, queued: number, depth: number | undefined }} TlcStats */
+/** @typedef {{ passing: number, failed: number }} TestCounts */
+/**
+ * @typedef {object} CheckResult
+ * @property {string} id
+ * @property {string} model
+ * @property {string} command
+ * @property {string} property
+ * @property {CheckKind} kind
+ * @property {Outcome} expected
+ * @property {Outcome} actual
+ * @property {boolean} ok
+ * @property {number | null} exitCode
+ * @property {number} wallMs
+ * @property {number | undefined} toolMs
+ * @property {number | undefined} maxSteps 指定した --max-steps
+ * @property {number | undefined} reached 出力から読んだ、実際に検査した最大ステップ
+ * @property {TlcStats | undefined} tlc
+ * @property {TestCounts | undefined} tests
+ * @property {string[]} notes
+ */
+/** @typedef {{ name: string, value: string | undefined }} NamedValue */
+/** @typedef {{ path: string, sha256: string, params: NamedValue[] }} ModelInfo */
+/**
+ * @typedef {object} Report
+ * @property {string} startedAt
+ * @property {NamedValue[]} versions
+ * @property {ModelInfo[]} models
+ * @property {CheckResult[]} results
+ * @property {string[]} limits
+ */
+
+/** @param {string} text */
+const toInt = (text) => Number.parseInt(text.replaceAll(",", ""), 10)
+
+/** @param {string} out @param {RegExp} pattern */
+function firstInt(out, pattern) {
+  const match = out.match(pattern)
+  return match?.[1] === undefined ? undefined : toInt(match[1])
+}
+
+/** @param {string} out */
+export function parseApalacheVersion(out) {
+  const match = out.match(/APALACHE version: (\S+) \| build: (\S+)/)
+  return match ? `${match[1]} (build ${match[2]})` : undefined
+}
+
+/** @param {string} out */
+export function parseTlcVersion(out) {
+  return out.match(/^TLC2 Version (\S+)/m)?.[1]
+}
+
+/** @param {string} out */
+export function parseJavaVersion(out) {
+  return out.match(/version "([^"]+)"/)?.[1]
+}
+
+/** @param {string} out @returns {TlcStats | undefined} */
+export function parseTlcStats(out) {
+  // Progress行にも同じ文言があるため、最後に出た値を使う。
+  const match = [
+    ...out.matchAll(/([\d,]+) states generated, ([\d,]+) distinct states found, ([\d,]+) states left on queue/g),
+  ].at(-1)
+  if (!match) return undefined
+  return {
+    generated: toInt(/** @type {string} */ (match[1])),
+    distinct: toInt(/** @type {string} */ (match[2])),
+    queued: toInt(/** @type {string} */ (match[3])),
+    depth: firstInt(out, /depth of the complete state graph search is ([\d,]+)/),
+  }
+}
+
+/** @param {string} out */
+export function parseApalacheDepth(out) {
+  const steps = [...out.matchAll(/^State (\d+): Checking/gm)].map((match) => toInt(/** @type {string} */ (match[1])))
+  return steps.length === 0 ? undefined : Math.max(...steps)
+}
+
+/** @param {string} out */
+export const parseQuintMillis = (out) =>
+  firstInt(out, /\[(?:ok|violation)\] (?:No violation found|Found an issue) \((\d+)ms/)
+
+/** @param {string} out */
+export const parseTraceLength = (out) => firstInt(out, /Trace length statistics: max=(\d+)/)
+
+/** @param {string} out @returns {TestCounts | undefined} */
+export function parseTestCounts(out) {
+  const passing = firstInt(out, /^\s*(\d+) passing/m)
+  if (passing === undefined) return undefined
+  return { passing, failed: firstInt(out, /^\s*(\d+) failed/m) ?? 0 }
+}
+
+/**
+ * 終了コードと出力の両方がそろったときだけ成功・違反と判定する。
+ * 型エラーやTLCの異常終了も終了コード1になるため、終了コードだけでは違反と区別できない。
+ * @param {CheckKind} kind @param {number | null} exitCode @param {string} out
+ * @returns {Outcome}
+ */
+export function classifyResult(kind, exitCode, out) {
+  if (kind === "typecheck") return exitCode === 0 ? "pass" : "error"
+  if (kind === "test") {
+    const counts = parseTestCounts(out)
+    return exitCode === 0 && counts !== undefined && counts.passing > 0 && counts.failed === 0 ? "pass" : "error"
+  }
+  const reportedOk = /^\[ok\] No violation found/m.test(out)
+  const reportedViolation = /^\[violation\] Found an issue/m.test(out)
+  if (reportedOk === reportedViolation) return "error"
+  if (kind === "run") {
+    if (reportedOk) return exitCode === 0 ? "pass" : "error"
+    return exitCode === 1 ? "violation" : "error"
+  }
+  const evidence =
+    kind === "apalache"
+      ? { ok: /The outcome is: NoError/, violation: /The outcome is: Error/ }
+      : { ok: /Model checking completed\. No error has been found/, violation: /(?:Invariant|Temporal property) \S+ (?:is|was) violated/ }
+  if (reportedOk) return exitCode === 0 && evidence.ok.test(out) ? "pass" : "error"
+  return exitCode === 1 && evidence.violation.test(out) ? "violation" : "error"
+}
+
+/** @param {unknown} value */
+const cell = (value) => (value === undefined || value === null ? "—" : String(value).replaceAll("|", "\\|"))
+
+/** @param {unknown[]} cells */
+const row = (cells) => `| ${cells.map(cell).join(" | ")} |`
+
+/** @type {Record<Outcome, string>} */
+const OUTCOME_LABEL = { pass: "成功", violation: "違反", error: "エラー" }
+
+/** @param {Report} report */
+export function renderReport({ startedAt, versions, models, results, limits }) {
+  const okCount = results.filter((result) => result.ok).length
+  const verdict = results.length > 0 && okCount === results.length ? "PASS" : "FAIL"
+  return [
+    "# 形式検証レポート（自動生成）",
+    "",
+    "`node scripts/run-quint-suite.mjs` の出力です。手で編集しません。",
+    "",
+    `- 開始日時: ${startedAt}`,
+    `- 総合結果: **${verdict}**（${okCount}/${results.length}）`,
+    "",
+    "## バージョン",
+    "",
+    "| ツール | 値 |",
+    "|---|---|",
+    ...versions.map(({ name, value }) => row([name, value ?? "取得できず"])),
+    "",
+    "## モデルの設定",
+    "",
+    ...models.flatMap(({ path, sha256, params }) => [
+      `- ${path}（SHA-256: ${sha256}）`,
+      ...params.map(({ name, value }) => `  - ${name}: ${value ?? "取得できず"}`),
+    ]),
+    "",
+    "## 検査結果",
+    "",
+    "「違反」が期待の行は、反例が見つかることが正しい結果です。所要時間の全体はJVM起動などを含む実測、ツールはQuintの表示値です。",
+    "",
+    "| ID | モデル | 種類 | 対象 | 期待 | 結果 | 判定 | 終了コード | 全体(ms) | ツール(ms) | 指定max-steps | 検査した最大ステップ | TLC generated | TLC distinct | TLC深さ | TLC残り | テスト | 補足 |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ...results.map((r) =>
+      row([
+        r.id, r.model, r.kind, r.property, OUTCOME_LABEL[r.expected], OUTCOME_LABEL[r.actual], r.ok ? "OK" : "NG",
+        r.exitCode, r.wallMs, r.toolMs, r.maxSteps, r.reached, r.tlc?.generated, r.tlc?.distinct, r.tlc?.depth,
+        r.tlc?.queued, r.tests ? `${r.tests.passing}成功/${r.tests.failed}失敗` : undefined,
+        r.notes.length > 0 ? r.notes.join("、") : undefined,
+      ]),
+    ),
+    "",
+    "## 実行コマンド",
+    "",
+    ...results.map((result) => `- ${result.id}: \`${result.command}\``),
+    "",
+    "## 制約・未検証範囲",
+    "",
+    ...limits.map((limit) => `- ${limit}`),
+    "",
+  ].join("\n")
+}
