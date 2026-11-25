@@ -25,8 +25,13 @@ module f1_rules {
   // 消滅した部隊の位置。同じ盤面を1つの状態にそろえるために使う。
   pure val OFF_BOARD: TileId = -1
 
+  type Route = { start: TileId, path: List[TileId] }
+
   type BoardConfig = {
     graph: Graph,
+    // 有効な経路の一覧。validPaths と一致することは routesMatchValidPathsTest で確認する。
+    // 検査器が経路を毎回計算しないよう、値で持つ。
+    routes: Set[Route],
     capitals: PlayerId -> TileId,
     territory: TileId -> Owner,
     placement: UnitId -> TileId,
@@ -419,6 +424,7 @@ module f1_boards {
       edges: Set((0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6)),
       terrain: Map(0 -> Sea, 1 -> Land, 2 -> Land, 3 -> Land, 4 -> Land, 5 -> Land, 6 -> Sea),
     },
+    routes: Set(),
     capitals: Map("A" -> 1, "B" -> 5),
     territory: Map(
       0 -> None, 1 -> Some("A"), 2 -> Some("A"), 3 -> None, 4 -> Some("B"), 5 -> Some("B"), 6 -> None
@@ -438,6 +444,7 @@ module f1_boards {
         0 -> Sea, 1 -> Land, 2 -> Land, 3 -> Land, 4 -> Land, 5 -> Land, 6 -> Land, 7 -> Sea
       ),
     },
+    routes: Set(),
     capitals: Map("A" -> 3, "B" -> 4),
     territory: Map(
       0 -> None, 1 -> None, 2 -> Some("A"), 3 -> Some("A"),
@@ -455,6 +462,7 @@ module f1_boards {
       edges: Set((0, 1), (0, 2), (0, 3), (0, 4)),
       terrain: 0.to(4).mapBy(t => Land),
     },
+    routes: Set(),
     capitals: Map("A" -> 1, "B" -> 0),
     territory: Map(0 -> Some("B"), 1 -> Some("A"), 2 -> None, 3 -> None, 4 -> Some("B")),
     placement: Map("A0" -> 1, "A1" -> 2, "B0" -> 0, "B1" -> 4),
@@ -848,6 +856,11 @@ module f1_test_helpers {
   pure def solve(cfg: BoardConfig, us: UnitId -> Unit, a: SlotCommand, b: SlotCommand): SlotResult =
     resolveSlot(cfg, boardOf(cfg, us), 1, Map("A" -> a, "B" -> b))
 
+  // 進入できるマスから始まる有効な経路のすべて。
+  pure def derivedRoutes(cfg: BoardConfig): Set[Route] =
+    cfg.graph.tiles.filter(t => isPassable(cfg.graph, t))
+      .map(t => validPaths(cfg.graph, t).map(path => { start: t, path: path })).flatten()
+
   pure def totalTraffic(ts: TileId -> TileState): int =
     ts.keys().fold(0, (acc, t) => acc + ts.get(t).traffic)
 
@@ -976,6 +989,8 @@ module f1_board_2x4 {
     assert(isSymmetric(BOARD_2X4, placed((1, 4), (3, 2), (6, 2), (4, 4)), go("A0", [2, 6]), go("B0", [5, 1]))),
     assert(isSymmetric(BOARD_2X4, placed((3, 4), (2, 4), (4, 2), (5, 4)), go("A1", [6]), go("B1", [6]))),
   }
+
+  run routesMatchValidPathsTest = assert(BOARD.routes == derivedRoutes(BOARD))
 
   run initialPlacement2x4Test =
     init.expect(and {
@@ -1117,6 +1132,8 @@ module f1_slot_movement {
       commandOptions(BOARD, units, UNIT_IDS, "A").forall(c => isValidPlot(BOARD, units, "A", [c, NoCommand])),
       commandOptions(BOARD, units, Set("A0"), "A") == Set(NoCommand, go("A0", [2]), go("A0", [2, 3])),
     })
+
+  run routesMatchValidPathsTest = assert(BOARD.routes == derivedRoutes(BOARD))
 
   // ===== 移動・領有・通行回数 =====
 
