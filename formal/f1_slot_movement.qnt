@@ -113,53 +113,56 @@ module f1_rules {
 
   // 1枠に予約できるコマンドの候補。
   pure def commandOptions(cfg: BoardConfig, us: UnitId -> Unit, plottable: Set[UnitId], p: PlayerId): Set[SlotCommand] =
-    plottable
-      .filter(id => us.get(id).owner == p and us.get(id).isAlive())
-      .map(id => validPaths(cfg.graph, us.get(id).pos).map(path => Move({ unit: id, path: path })))
-      .flatten()
+    tuples(plottable, cfg.routes)
+      .filter(((id, r)) => and {
+        us.get(id).owner == p,
+        us.get(id).isAlive(),
+        us.get(id).pos == r.start,
+      })
+      .map(((id, r)) => Move({ unit: id, path: r.path }))
       .union(Set(NoCommand))
 
   // ---- Phase 1: 意図の収集（枠開始時の状態だけで判定する） ----
 
-  pure def occupants(us: UnitId -> Unit, t: TileId): Set[UnitId] =
-    us.keys().filter(id => us.get(id).isAlive() and us.get(id).pos == t)
+  pure def isAt(u: Unit, t: TileId): bool = u.isAlive() and u.pos == t
+
+  pure def isOccupied(us: UnitId -> Unit, t: TileId): bool = UNIT_IDS.exists(id => isAt(us.get(id), t))
 
   // 空集合なら有効。途中マスの敵（#4）はここで失効させ、競合分類に参加させない。
-  pure def skipReasons(
-    cfg: BoardConfig, st: BoardState, p: PlayerId, unit: UnitId, path: List[TileId]
-  ): Set[SkipReason] =
-    if (not(UNIT_IDS.exists(id => id == unit and st.units.get(id).owner == p))) Set(NotOwnUnit)
-    else if (not(st.units.get(unit).isAlive())) Set(UnitDead)
-    else if (st.acted.contains(unit)) Set(AlreadyActed)
-    else if (not(isValidPath(cfg.graph, st.units.get(unit).pos, path))) Set(InvalidPath)
-    else if (occupants(st.units, path[path.length() - 1]).exists(id => st.units.get(id).owner == p))
+  pure def skipReasons(cfg: BoardConfig, st: BoardState, p: PlayerId, order: Intent): Set[SkipReason] = {
+    val unit = st.units.get(order.unit)
+    if (unit.owner != p) Set(NotOwnUnit)
+    else if (not(unit.isAlive())) Set(UnitDead)
+    else if (st.acted.contains(order.unit)) Set(AlreadyActed)
+    else if (not(isValidPath(cfg.graph, order.start, order.path))) Set(InvalidPath)
+    else if (UNIT_IDS.exists(id => st.units.get(id).owner == p and isAt(st.units.get(id), order.dst)))
       Set(FriendAtDestination)
-    else if (path.length() == 2 and occupants(st.units, path[0]).exists(id => st.units.get(id).owner != p))
+    else if (order.path.length() == 2
+      and UNIT_IDS.exists(id => st.units.get(id).owner != p and isAt(st.units.get(id), order.path[0])))
       Set(EnemyOnWaypoint)
     else Set()
+  }
 
   pure def collectSlotIntents(
     cfg: BoardConfig, st: BoardState, cmds: PlayerId -> SlotCommand
   ): { intents: Set[Intent], skipped: Set[SkippedCommand], commanded: Set[UnitId] } = {
     val checked = PLAYERS.map(p => match cmds.get(p) {
       | NoCommand => Set()
-      | Move(m) => Set({
-        player: p,
-        unit: m.unit,
-        path: m.path,
-        reasons: skipReasons(cfg, st, p, m.unit, m.path),
-      })
+      | Move(m) => {
+        val order = {
+          unit: m.unit,
+          owner: p,
+          start: st.units.get(m.unit).pos,
+          path: m.path,
+          dst: if (m.path.length() == 2) m.path[1] else m.path[0],
+        }
+        Set({ order: order, reasons: skipReasons(cfg, st, p, order) })
+      }
     }).flatten()
     {
-      intents: checked.filter(c => c.reasons == Set()).map(c => {
-        unit: c.unit,
-        owner: c.player,
-        start: st.units.get(c.unit).pos,
-        path: c.path,
-        dst: c.path[c.path.length() - 1],
-      }),
-      skipped: checked.map(c => c.reasons.map(r => { unit: c.unit, reason: r })).flatten(),
-      commanded: checked.filter(c => not(c.reasons.contains(NotOwnUnit))).map(c => c.unit),
+      intents: checked.filter(c => c.reasons == Set()).map(c => c.order),
+      skipped: checked.map(c => c.reasons.map(r => { unit: c.order.unit, reason: r })).flatten(),
+      commanded: checked.filter(c => not(c.reasons.contains(NotOwnUnit))).map(c => c.order.unit),
     }
   }
 
@@ -197,41 +200,63 @@ module f1_rules {
         { intent: i, kind: HeadOnConflict, foes: headOn.map(j => j.unit) }
       else if (enemies.exists(j => j.start == i.dst))
         { intent: i, kind: DependentMove, foes: Set() }
-      else if (occupants(st.units, i.dst) != Set())
+      else if (isOccupied(st.units, i.dst))
         { intent: i, kind: MeleeAttack, foes: Set() }
       else
         { intent: i, kind: UncontestedMove, foes: Set() }
     })
 
   // ---- Phase 3: 移動と戦闘 ----
+  //
+  // 部隊ごとの写像は、名前つきの定義と明示的な Map で組み立てる。
+  // - mapBy だと、TLCが参照のたびに計算し直す。
+  // - ラムダを受け取る共通の演算子にまとめると、Quint 0.34.0 のシミュレータが誤る
+  //   （遅延評価の val を通じて同じ演算子を入れ子に呼ぶと、引数のラムダが上書きされる）。
 
   pure def damaged(u: Unit, amount: int): Unit =
     { ...u, hp: if (u.hp > amount) u.hp - amount else 0 }
 
-  pure def moveUnits(us: UnitId -> Unit, entered: Set[Intent]): UnitId -> Unit =
-    entered.fold(us, (acc, m) => acc.set(m.unit, { ...acc.get(m.unit), pos: m.dst }))
+  // entered に含まれる部隊だけを到着マスへ動かす。
+  pure def moveUnits(us: UnitId -> Unit, entered: Set[Intent]): UnitId -> Unit = {
+    pure def movedUnit(id: UnitId): Unit = {
+      ...us.get(id),
+      pos: entered.fold(us.get(id).pos, (acc, m) => if (m.unit == id) m.dst else acc),
+    }
+    Map("A0" -> movedUnit("A0"), "A1" -> movedUnit("A1"), "B0" -> movedUnit("B0"), "B1" -> movedUnit("B1"))
+  }
 
-  type Duel = { attacker: UnitId, defender: UnitId }
+  type SettleResult = {
+    units: UnitId -> Unit,
+    // 近接を仕掛けた部隊と、受けた部隊。
+    attackers: Set[UnitId],
+    defenders: Set[UnitId],
+  }
 
   // 行き先に敵が残っていれば近接（先制→生存時のみ反撃）、空いていれば進入する。
-  // 近接で撃破したときも進入する。dst の敵は渡された盤面 us の残HPで戦う（D-13）。
-  pure def settle(
-    us: UnitId -> Unit, movers: Set[Intent]
-  ): { units: UnitId -> Unit, entered: Set[Intent], duels: Set[Duel] } = {
-    val duels = movers.map(m =>
-      occupants(us, m.dst)
-        .filter(id => us.get(id).owner != m.owner)
-        .map(id => { attacker: m.unit, defender: id })
-    ).flatten()
-    val struck = us.keys().mapBy(id =>
-      damaged(us.get(id), ATK * duels.filter(d => d.defender == id).size())
-    )
-    val countered = us.keys().mapBy(id => damaged(
-      struck.get(id),
-      ATK * duels.filter(d => d.attacker == id and struck.get(d.defender).isAlive()).size()
-    ))
-    val entered = movers.filter(m => occupants(countered, m.dst) == Set())
-    { units: moveUnits(countered, entered), entered: entered, duels: duels }
+  // 近接で撃破したときも進入する。敵は渡された盤面 us の残HPで戦う（D-13）。
+  // 1マス1部隊（P-01）なので、1つの移動が戦う相手は高々1体。
+  pure def settle(us: UnitId -> Unit, movers: Set[Intent]): SettleResult = {
+    val targeted = UNIT_IDS.filter(id => movers.exists(m =>
+      m.owner != us.get(id).owner and isAt(us.get(id), m.dst)))
+    pure def struckUnit(id: UnitId): Unit = {
+      val hits = movers.filter(m => m.owner != us.get(id).owner and isAt(us.get(id), m.dst)).size()
+      damaged(us.get(id), ATK * hits)
+    }
+    val struck = Map("A0" -> struckUnit("A0"), "A1" -> struckUnit("A1"), "B0" -> struckUnit("B0"), "B1" -> struckUnit("B1"))
+    val attackers = movers.filter(m => targeted.exists(id =>
+      us.get(id).owner != m.owner and us.get(id).pos == m.dst))
+    pure def counteredUnit(id: UnitId): Unit = {
+      val isCountered = attackers.exists(m => m.unit == id and targeted.exists(d =>
+        us.get(d).owner != m.owner and isAt(struck.get(d), m.dst)))
+      damaged(struck.get(id), if (isCountered) ATK else 0)
+    }
+    val countered = Map("A0" -> counteredUnit("A0"), "A1" -> counteredUnit("A1"), "B0" -> counteredUnit("B0"), "B1" -> counteredUnit("B1"))
+    val entered = movers.filter(m => not(isOccupied(countered, m.dst)))
+    {
+      units: moveUnits(countered, entered),
+      attackers: attackers.map(m => m.unit),
+      defenders: targeted,
+    }
   }
 
   type CombatResult = {
@@ -245,45 +270,54 @@ module f1_rules {
     secondCombat: bool,
   }
 
-  pure def applyMovementAndCombat(st: BoardState, classified: Set[ClassifiedMove]): CombatResult = {
+  pure def applyMovementAndCombat(
+    st: BoardState, intents: Set[Intent], classified: Set[ClassifiedMove]
+  ): CombatResult = {
     // 同着・正面すれ違い: 事前HPから同時にダメージ（防御ボーナスなし）。
     val conflicts = classified.filter(c => c.foes != Set())
-    val clashed = st.units.keys().mapBy(id => damaged(
-      st.units.get(id),
-      ATK * conflicts.filter(c => c.intent.unit == id).map(c => c.foes).flatten().size()
-    ))
+    pure def clashedUnit(id: UnitId): Unit = {
+      val hits = conflicts.filter(c => c.foes.contains(id)).size()
+      damaged(st.units.get(id), ATK * hits)
+    }
+    val clashed = Map("A0" -> clashedUnit("A0"), "A1" -> clashedUnit("A1"), "B0" -> clashedUnit("B0"), "B1" -> clashedUnit("B1"))
     val winners = conflicts.filter(c => and {
       clashed.get(c.intent.unit).isAlive(),
       c.foes.forall(f => not(clashed.get(f).isAlive())),
     })
     // D-11: 行き先に第三の部隊が残っていれば、勝者は出発元に残る。
-    val blocked = winners.filter(c => occupants(clashed, c.intent.dst) != Set())
-    val conflictEntries = winners.exclude(blocked).map(c => c.intent)
+    val blocked = winners.filter(c => isOccupied(clashed, c.intent.dst))
+    val conflictEntries = winners.filter(c => not(isOccupied(clashed, c.intent.dst))).map(c => c.intent)
     val afterConflict = moveUnits(clashed, conflictEntries)
 
     // 近接と無競合の移動。
-    val direct = settle(afterConflict, classified
-      .filter(c => c.kind == MeleeAttack or c.kind == UncontestedMove).map(c => c.intent))
+    val directMoves = classified
+      .filter(c => c.kind == MeleeAttack or c.kind == UncontestedMove).map(c => c.intent)
+    val direct = settle(afterConflict, directMoves)
+
     // 空く予定のマスへの移動（#3）。相手の結果が出た盤面と残HPで解決する（D-13）。
     val dependents = classified.filter(c => c.kind == DependentMove).map(c => c.intent)
-    val follow = settle(direct.units, dependents)
-    val fellToMelee = follow.duels.map(d => d.attacker)
+    val afterDirect = direct.units
+    val follow = settle(afterDirect, dependents)
+    val followUnits = follow.units
+
+    pure def finalUnit(id: UnitId): Unit =
+      if (followUnits.get(id).isAlive()) followUnits.get(id)
+      else { ...followUnits.get(id), pos: OFF_BOARD }
+    val finalUnits = Map("A0" -> finalUnit("A0"), "A1" -> finalUnit("A1"), "B0" -> finalUnit("B0"), "B1" -> finalUnit("B1"))
     {
-      units: follow.units.keys().mapBy(id => {
-        val u = follow.units.get(id)
-        if (u.isAlive()) u else { ...u, pos: OFF_BOARD }
-      }),
-      entered: conflictEntries.union(direct.entered).union(follow.entered),
+      units: finalUnits,
+      // 到着マスは出発元と異なる（#6）ので、到着マスにいれば進入している。
+      entered: intents.filter(m => isAt(finalUnits.get(m.unit), m.dst)),
       mutualKills: conflicts.filter(c => and {
         not(clashed.get(c.intent.unit).isAlive()),
         c.foes.exists(f => not(clashed.get(f).isAlive())),
       }).map(c => c.intent.unit),
-      meleeCount: direct.duels.size() + follow.duels.size(),
-      dependentSucceeded: dependents.map(m => m.unit).exclude(fellToMelee),
-      dependentFailed: fellToMelee,
+      meleeCount: direct.attackers.size() + follow.attackers.size(),
+      dependentSucceeded: dependents.map(m => m.unit).filter(id => not(follow.attackers.contains(id))),
+      dependentFailed: follow.attackers,
       d11Blocked: blocked.map(c => c.intent.unit),
-      secondCombat: follow.duels.exists(d => direct.duels.exists(e =>
-        e.attacker == d.defender or e.defender == d.defender)),
+      secondCombat: follow.defenders.exists(id =>
+        direct.attackers.contains(id) or direct.defenders.contains(id)),
     }
   }
 
@@ -318,9 +352,11 @@ module f1_rules {
   // 1行動枠の同時解決。Phase 5（非移動）・6（補給）はP0のF1では何もしない。
   pure def resolveSlot(cfg: BoardConfig, st: BoardState, slot: int, cmds: PlayerId -> SlotCommand): SlotResult = {
     val collected = collectSlotIntents(cfg, st, cmds)
-    val classified = classifyMoveConflicts(st, collected.intents)
-    val combat = applyMovementAndCombat(st, classified)
-    val tilesAfter = applyInfrastructure(cfg, st.tiles, combat.entered)
+    val intents = collected.intents
+    val classified = classifyMoveConflicts(st, intents)
+    val combat = applyMovementAndCombat(st, intents, classified)
+    val entered = combat.entered
+    val tilesAfter = applyInfrastructure(cfg, st.tiles, entered)
     val winnerAfter = checkSlotVictory(cfg, tilesAfter)
     {
       units: combat.units,
@@ -342,7 +378,7 @@ module f1_rules {
         dependentMovesFailedToMelee: combat.dependentFailed,
         d11BlockedCount: combat.d11Blocked.size(),
         d13SecondCombatOccurred: combat.secondCombat,
-        settledMoves: combat.entered,
+        settledMoves: entered,
       },
     }
   }
@@ -424,7 +460,14 @@ module f1_boards {
       edges: Set((0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6)),
       terrain: Map(0 -> Sea, 1 -> Land, 2 -> Land, 3 -> Land, 4 -> Land, 5 -> Land, 6 -> Sea),
     },
-    routes: Set(),
+    routes: Set(
+      { start: 1, path: [2] }, { start: 1, path: [2, 3] },
+      { start: 2, path: [1] }, { start: 2, path: [3] }, { start: 2, path: [3, 4] },
+      { start: 3, path: [2] }, { start: 3, path: [2, 1] }, { start: 3, path: [4] },
+      { start: 3, path: [4, 5] },
+      { start: 4, path: [3] }, { start: 4, path: [3, 2] }, { start: 4, path: [5] },
+      { start: 5, path: [4] }, { start: 5, path: [4, 3] }
+    ),
     capitals: Map("A" -> 1, "B" -> 5),
     territory: Map(
       0 -> None, 1 -> Some("A"), 2 -> Some("A"), 3 -> None, 4 -> Some("B"), 5 -> Some("B"), 6 -> None
@@ -444,7 +487,18 @@ module f1_boards {
         0 -> Sea, 1 -> Land, 2 -> Land, 3 -> Land, 4 -> Land, 5 -> Land, 6 -> Land, 7 -> Sea
       ),
     },
-    routes: Set(),
+    routes: Set(
+      { start: 1, path: [2] }, { start: 1, path: [2, 3] }, { start: 1, path: [2, 6] },
+      { start: 1, path: [5] }, { start: 1, path: [5, 4] }, { start: 1, path: [5, 6] },
+      { start: 2, path: [1] }, { start: 2, path: [1, 5] }, { start: 2, path: [3] },
+      { start: 2, path: [6] }, { start: 2, path: [6, 5] },
+      { start: 3, path: [2] }, { start: 3, path: [2, 1] }, { start: 3, path: [2, 6] },
+      { start: 4, path: [5] }, { start: 4, path: [5, 1] }, { start: 4, path: [5, 6] },
+      { start: 5, path: [1] }, { start: 5, path: [1, 2] }, { start: 5, path: [4] },
+      { start: 5, path: [6] }, { start: 5, path: [6, 2] },
+      { start: 6, path: [2] }, { start: 6, path: [2, 1] }, { start: 6, path: [2, 3] },
+      { start: 6, path: [5] }, { start: 6, path: [5, 1] }, { start: 6, path: [5, 4] }
+    ),
     capitals: Map("A" -> 3, "B" -> 4),
     territory: Map(
       0 -> None, 1 -> None, 2 -> Some("A"), 3 -> Some("A"),
@@ -462,7 +516,18 @@ module f1_boards {
       edges: Set((0, 1), (0, 2), (0, 3), (0, 4)),
       terrain: 0.to(4).mapBy(t => Land),
     },
-    routes: Set(),
+    routes: Set(
+      { start: 0, path: [1] }, { start: 0, path: [2] }, { start: 0, path: [3] },
+      { start: 0, path: [4] },
+      { start: 1, path: [0] }, { start: 1, path: [0, 2] }, { start: 1, path: [0, 3] },
+      { start: 1, path: [0, 4] },
+      { start: 2, path: [0] }, { start: 2, path: [0, 1] }, { start: 2, path: [0, 3] },
+      { start: 2, path: [0, 4] },
+      { start: 3, path: [0] }, { start: 3, path: [0, 1] }, { start: 3, path: [0, 2] },
+      { start: 3, path: [0, 4] },
+      { start: 4, path: [0] }, { start: 4, path: [0, 1] }, { start: 4, path: [0, 2] },
+      { start: 4, path: [0, 3] }
+    ),
     capitals: Map("A" -> 1, "B" -> 0),
     territory: Map(0 -> Some("B"), 1 -> Some("A"), 2 -> None, 3 -> None, 4 -> Some("B")),
     placement: Map("A0" -> 1, "A1" -> 2, "B0" -> 0, "B1" -> 4),
@@ -576,8 +641,8 @@ module f1_machine {
     },
   }
 
-  // 解決結果を状態へ反映する。結果を引数で受けるのは、TLCが変数ごとに解決を
-  // 計算し直すのを避けるため（val で束ねた場合より約6倍速い）。
+  // 解決結果を状態へ反映する。結果を引数で受けるのは、TLCが変数ごとに解決を計算し直すのを
+  // 避けるため。呼び出し側で val に束ねるのは、Apalacheが引数を使用箇所へ展開するため。
   action applySlot(result: SlotResult): bool = {
     val isOver = result.status == Finished
     all {
@@ -606,7 +671,11 @@ module f1_machine {
   action ResolveSlot = all {
     status == Playing,
     phase == ResolvingSlot,
-    applySlot(resolveSlot(BOARD, board, slot, PLAYERS.mapBy(p => plots.get(p)[slot - 1]))),
+    {
+      val cmds = PLAYERS.mapBy(p => plots.get(p)[slot - 1])
+      val result = resolveSlot(BOARD, board, slot, cmds)
+      applySlot(result)
+    },
   }
 
   action EndTurn = {
