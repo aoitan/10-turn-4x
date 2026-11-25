@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest"
+import {
+  classifyResult,
+  parseApalacheDepth,
+  parseApalacheVersion,
+  parseJavaVersion,
+  parseQuintMillis,
+  parseTestCounts,
+  parseTlcStats,
+  parseTlcVersion,
+  parseTraceLength,
+  renderReport,
+} from "../../scripts/quint-output.mjs"
+
+const APALACHE_OK = `# APALACHE version: 0.62.4 | build: 7954daf                       I@12:54:30.310
+State 4: Checking 1 state invariants                              I@12:54:33.900
+State 4: state invariant 0 holds.                                 I@12:54:33.901
+Step 4: picking a transition out of 2 transition(s)               I@12:54:33.902
+State 5: Checking 1 state invariants                              I@12:54:33.912
+State 5: state invariant 0 holds.                                 I@12:54:33.914
+The outcome is: NoError                                           I@12:54:33.921
+[ok] No violation found (3993ms).`
+
+const APALACHE_VIOLATION = `State 1: state invariant 0 violated.                              I@12:54:41.1
+The outcome is: Error                                             I@12:54:41.2
+[violation] Found an issue (3583ms).
+  ❌ witnessNoConflictYet
+error: found a counterexample`
+
+const TLC_OK = `TLC2 Version 2026.11.25.035436
+Progress(3) at 2026-11-25 12:55:04: 1,057 states generated, 23 distinct states found, 4 states left on queue.
+Model checking completed. No error has been found.
+57 states generated, 23 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+[ok] No violation found (283ms).`
+
+const TLC_VIOLATION = `Error: Invariant q_inv is violated.
+8 states generated, 8 distinct states found, 6 states left on queue.
+The depth of the complete state graph search is 2.
+[violation] Found an issue (266ms).
+error: found a counterexample`
+
+const TLC_TEMPORAL = `Error: Temporal property q_temporalProps was violated.
+84 states generated, 32 distinct states found, 0 states left on queue.
+[violation] Found an issue (294ms).`
+
+describe("バージョンの抽出", () => {
+  it("各ツールの出力から読む", () => {
+    expect(parseApalacheVersion(APALACHE_OK)).toBe("0.62.4 (build 7954daf)")
+    expect(parseTlcVersion(TLC_OK)).toBe("2026.11.25.035436")
+    expect(parseJavaVersion('openjdk version "21.0.13.1" 2026-11-17 LTS\n')).toBe("21.0.13.1")
+  })
+
+  it("見つからなければ undefined を返し、値を補わない", () => {
+    expect(parseApalacheVersion("")).toBeUndefined()
+    expect(parseTlcVersion("")).toBeUndefined()
+    expect(parseJavaVersion("java: command not found")).toBeUndefined()
+  })
+})
+
+describe("計測値の抽出", () => {
+  it("TLCは途中経過ではなく最後の状態数を読む", () => {
+    expect(parseTlcStats(TLC_OK)).toEqual({ generated: 57, distinct: 23, queued: 0, depth: 3 })
+  })
+
+  it("桁区切りのある状態数と、深さのない出力を読む", () => {
+    const out = "1,057 states generated, 1,023 distinct states found, 0 states left on queue."
+    expect(parseTlcStats(out)).toEqual({ generated: 1057, distinct: 1023, queued: 0, depth: undefined })
+  })
+
+  it("状態数がなければ undefined を返す", () => {
+    expect(parseTlcStats("TLC error")).toBeUndefined()
+  })
+
+  it("Apalacheが実際に検査した最大ステップを読む", () => {
+    expect(parseApalacheDepth(APALACHE_OK)).toBe(5)
+    expect(parseApalacheDepth("no states")).toBeUndefined()
+  })
+
+  it("所要時間・テスト件数・トレース長を読む", () => {
+    expect(parseQuintMillis(APALACHE_OK)).toBe(3993)
+    expect(parseTestCounts("  8 passing (61ms)\n")).toEqual({ passing: 8, failed: 0 })
+    expect(parseTestCounts("  1 passing (65ms)\n  7 failed\n")).toEqual({ passing: 1, failed: 7 })
+    expect(parseTestCounts("")).toBeUndefined()
+    expect(parseTraceLength("Trace length statistics: max=6, min=6, average=6.00")).toBe(6)
+  })
+})
+
+describe("classifyResult", () => {
+  it("成功を判定する", () => {
+    expect(classifyResult("apalache", 0, APALACHE_OK)).toBe("pass")
+    expect(classifyResult("tlc", 0, TLC_OK)).toBe("pass")
+    expect(classifyResult("typecheck", 0, "")).toBe("pass")
+    expect(classifyResult("test", 0, "  8 passing (61ms)")).toBe("pass")
+    expect(classifyResult("run", 0, "[ok] No violation found (13ms at 769 traces/second).")).toBe("pass")
+  })
+
+  it("反例が示された違反を判定する", () => {
+    expect(classifyResult("apalache", 1, APALACHE_VIOLATION)).toBe("violation")
+    expect(classifyResult("tlc", 1, TLC_VIOLATION)).toBe("violation")
+    expect(classifyResult("tlc", 1, TLC_TEMPORAL)).toBe("violation")
+  })
+
+  it("終了コード1でも、反例がないツールエラーは違反と数えない", () => {
+    expect(classifyResult("tlc", 1, "error: TLC error (see output above)")).toBe("error")
+    expect(classifyResult("apalache", 1, "error: typechecking failed")).toBe("error")
+    expect(classifyResult("apalache", 1, "[violation] Found an issue (1ms).")).toBe("error")
+  })
+
+  it("終了コード0でも、成功の証拠がなければ成功と数えない", () => {
+    expect(classifyResult("apalache", 0, "")).toBe("error")
+    expect(classifyResult("tlc", 0, "[ok] No violation found (1ms).")).toBe("error")
+    expect(classifyResult("test", 0, "  0 passing (1ms)")).toBe("error")
+    expect(classifyResult("run", 0, "")).toBe("error")
+  })
+
+  it("終了コードと出力が食い違えばエラーにする", () => {
+    expect(classifyResult("apalache", 1, APALACHE_OK)).toBe("error")
+    expect(classifyResult("tlc", 0, TLC_VIOLATION)).toBe("error")
+    expect(classifyResult("test", 1, "  8 passing (61ms)\n  1 failed")).toBe("error")
+  })
+})
+
+describe("renderReport", () => {
+  const base = {
+    startedAt: "2026-11-25T00:00:00.000Z",
+    versions: [{ name: "Node.js", value: "v24.19.0" }, { name: "Apalache", value: undefined }],
+    models: [{ path: "formal/poc_minimal.qnt", sha256: "abc", params: [{ name: "ノード数", value: "3" }] }],
+    results: [
+      {
+        id: "poc-tlc", model: "formal/poc_minimal.qnt", command: "quint verify x", property: "invNoStacking",
+        kind: "tlc" as const, expected: "pass" as const, actual: "pass" as const, ok: true,
+        exitCode: 0, wallMs: 3000, toolMs: 283, maxSteps: undefined, reached: undefined,
+        tlc: { generated: 57, distinct: 23, queued: 0, depth: 3 }, tests: undefined, notes: ["a|b"],
+      },
+    ],
+    limits: ["未検証の範囲"],
+  }
+
+  it("成否・所要時間・状態数・制約を出力する", () => {
+    const report = renderReport(base)
+    expect(report).toContain("総合結果: **PASS**（1/1）")
+    expect(report).toContain("| 57 | 23 |")
+    expect(report).toContain("3000")
+    expect(report).toContain("- 未検証の範囲")
+  })
+
+  it("取得できなかったバージョンを隠さない", () => {
+    expect(renderReport(base)).toContain("| Apalache | 取得できず |")
+  })
+
+  it("1件でも期待と違えばFAILにする", () => {
+    const results = [{ ...base.results[0]!, actual: "error" as const, ok: false }]
+    expect(renderReport({ ...base, results })).toContain("総合結果: **FAIL**（0/1）")
+  })
+
+  it("表を壊す縦棒をエスケープする", () => {
+    expect(renderReport(base)).toContain("a\\|b")
+  })
+})
