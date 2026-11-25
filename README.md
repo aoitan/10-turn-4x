@@ -39,8 +39,10 @@ npm run check:toolchain
 | `npm run formal:tlc` | 4つの到達可能状態を網羅検査 |
 | `npm test` | ITF再生成後、Vitestとfast-checkを実行 |
 | `npm run typecheck` | TypeScriptの型検査 |
-| `npm run quint:check` | 両モデルの型検査・runテスト・シミュレーション（高速） |
-| `node scripts/run-quint-suite.mjs` | 形式検証を直列に実行し `docs/handoffs/reports/latest-verification.md` に集計 |
+| `npm run formal:typecheck:f1` | F1（移動・同着）とWitnessの型検査 |
+| `npm run formal:test:f1` | F1のrunテスト（7マスの一列、2×4、10ターン時間切れ） |
+| `npm run quint:check` | 全モデルの型検査・runテスト・シミュレーション（高速） |
+| `npm run quint:verify:all` | 形式検証を直列に実行し `docs/handoffs/reports/latest-verification.md` に集計（`node scripts/run-quint-suite.mjs` と同じ。時間がかかる） |
 
 任意のモデルも同じ入口で操作できます。
 

@@ -11,16 +11,20 @@
     "typecheck": "tsc --noEmit",
     "formal:typecheck": "npm run quint -- typecheck formal/toolchain-smoke.qnt",
     "formal:typecheck:poc": "npm run quint -- typecheck formal/poc_minimal.qnt",
+    "formal:typecheck:f1": "npm run quint -- typecheck formal/core_types.qnt && npm run quint -- typecheck formal/f1_slot_movement.qnt && npm run quint -- typecheck formal/witnesses/f1_witnesses.qnt",
     "formal:test": "npm run quint -- test formal/toolchain-smoke.qnt --backend=typescript",
     "formal:test:poc": "npm run quint -- test formal/poc_minimal.qnt",
+    "formal:test:f1": "npm run quint -- test formal/core_types_tests.qnt && npm run quint -- test formal/f1_slot_movement.qnt && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_board_2x4 && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_ten_turns",
     "formal:simulate": "mkdir -p artifacts && npm run quint -- run formal/toolchain-smoke.qnt --backend=typescript --invariant=bounded --seed=20261123 --max-samples=10 --max-steps=8 --out-itf=artifacts/toolchain-smoke.itf.json",
     "formal:simulate:poc": "mkdir -p artifacts && npm run quint -- run formal/poc_minimal.qnt --mbt --seed=1 --max-samples=10 --max-steps=5 --out-itf=artifacts/poc.itf.json",
+    "formal:simulate:f1": "mkdir -p artifacts && npm run quint -- run formal/f1_slot_movement.qnt --mbt --seed=1 --max-samples=20 --max-steps=12 --n-traces=3 --out-itf=artifacts/f1-smoke_{seq}.itf.json --verbosity=1",
     "formal:apalache": "npm run quint -- verify formal/toolchain-smoke.qnt --backend=apalache --invariant=bounded --max-steps=8",
     "formal:tlc": "npm run quint -- verify formal/toolchain-smoke.qnt --backend=tlc --invariant=bounded --tlc-config=formal/tlc.json",
     "pretest": "npm run formal:simulate && npm run formal:simulate:poc",
     "test": "vitest run",
     "check:toolchain": "npm run formal:typecheck && npm run formal:test && npm run formal:apalache && npm run formal:tlc && npm test",
-    "quint:check": "npm run formal:typecheck && npm run formal:typecheck:poc && npm run formal:test && npm run formal:test:poc && npm run formal:simulate && npm run formal:simulate:poc"
+    "quint:check": "npm run formal:typecheck && npm run formal:typecheck:poc && npm run formal:typecheck:f1 && npm run formal:test && npm run formal:test:poc && npm run formal:test:f1 && npm run formal:simulate && npm run formal:simulate:poc && npm run formal:simulate:f1",
+    "quint:verify:all": "node scripts/run-quint-suite.mjs"
   },
   "devDependencies": {
     "@informalsystems/quint": "0.34.0",

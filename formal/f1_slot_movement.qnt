@@ -389,17 +389,20 @@ module f1_rules {
   pure def swapPlayer(p: PlayerId): PlayerId = if (p == "A") "B" else "A"
 
   pure def swapUnitId(id: UnitId): UnitId =
-    Map("A0" -> "B0", "A1" -> "B1", "B0" -> "A0", "B1" -> "A1").get(id)
+    if (id == "A0") "B0" else if (id == "A1") "B1" else if (id == "B0") "A0" else "A1"
 
   pure def swapOwner(o: Owner): Owner = match o {
     | None => None
     | Some(p) => Some(swapPlayer(p))
   }
 
-  pure def swapUnits(us: UnitId -> Unit): UnitId -> Unit = UNIT_IDS.mapBy(id => {
-    val u = us.get(swapUnitId(id))
-    { ...u, owner: swapPlayer(u.owner) }
-  })
+  pure def swapUnits(us: UnitId -> Unit): UnitId -> Unit = {
+    pure def relabeled(u: Unit): Unit = { ...u, owner: swapPlayer(u.owner) }
+    Map(
+      "A0" -> relabeled(us.get("B0")), "A1" -> relabeled(us.get("B1")),
+      "B0" -> relabeled(us.get("A0")), "B1" -> relabeled(us.get("A1"))
+    )
+  }
 
   pure def swapTiles(ts: TileId -> TileState): TileId -> TileState =
     ts.keys().mapBy(t => { ...ts.get(t), owner: swapOwner(ts.get(t).owner) })
@@ -410,7 +413,7 @@ module f1_rules {
   }
 
   pure def swapCommands(cmds: PlayerId -> SlotCommand): PlayerId -> SlotCommand =
-    PLAYERS.mapBy(p => swapCommand(cmds.get(swapPlayer(p))))
+    Map("A" -> swapCommand(cmds.get("B")), "B" -> swapCommand(cmds.get("A")))
 
   pure def swapWinner(w: Winner): Winner =
     if (w == WinnerA) WinnerB else if (w == WinnerB) WinnerA else w
@@ -418,7 +421,7 @@ module f1_rules {
   pure def swapUnitIds(ids: Set[UnitId]): Set[UnitId] = ids.map(id => swapUnitId(id))
 
   pure def swapConfig(cfg: BoardConfig): BoardConfig =
-    { ...cfg, capitals: PLAYERS.mapBy(p => cfg.capitals.get(swapPlayer(p))) }
+    { ...cfg, capitals: Map("A" -> cfg.capitals.get("B"), "B" -> cfg.capitals.get("A")) }
 
   pure def swapState(st: BoardState): BoardState =
     { units: swapUnits(st.units), tiles: swapTiles(st.tiles), acted: swapUnitIds(st.acted) }
@@ -816,9 +819,11 @@ module f1_machine {
       r.acted == actedThisTurn,
       r.status == status,
       r.winner == winner,
-      r.events == ev,
     }
   }
+
+  // P-08 のうち、イベント要約も対称になること（Apalacheには重いので別に分ける）。
+  val invP08_EventSymmetry = afterSlot implies swappedOutcome.events == ev
 
   // 両勢力の動かした部隊がともに消滅した枠では、領有も通行回数も変わらない。
   val invP09_MutualKillNoOwnerOrTrafficChange = and {

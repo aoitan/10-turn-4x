@@ -8,10 +8,12 @@ import { connect } from "node:net"
 import { dirname, join } from "node:path"
 import { performance } from "node:perf_hooks"
 import { fileURLToPath } from "node:url"
+import { checkWitness as checkF1Witness, describeScene } from "./f1-witness.mjs"
 import {
   classifyResult,
   parseApalacheDepth,
   parseApalacheVersion,
+  parseInstance,
   parseJavaVersion,
   parseQuintMillis,
   parseTestCounts,
@@ -23,16 +25,28 @@ import {
 
 /** @typedef {import("./quint-output.mjs").CheckKind} CheckKind */
 /** @typedef {import("./quint-output.mjs").CheckResult} CheckResult */
-/** @typedef {{ id: string, model: string, kind: CheckKind, property: string, expected: "pass" | "violation", args: string[], itf?: { path: string, check: (states: Record<string, any>[]) => string } }} Check */
+/** @typedef {import("./quint-output.mjs").StepRow} StepRow */
+/**
+ * turns はモデルの設定のターン数（ステップ換算表に載せる検査だけ）。
+ * @typedef {{ id: string, model: string, kind: CheckKind, property: string, expected: "pass" | "violation", args: string[], turns?: number, timeoutMs?: number, itf?: { paths: string[], check: (states: Record<string, any>[]) => string } }} Check
+ */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 const REPORT = join(ROOT, "docs/handoffs/reports/latest-verification.md")
 const LOG_DIR = join(ROOT, "artifacts/suite")
 const SERVER_PORT = 8822
 const TIMEOUT_MS = 600_000
+const LONG_TIMEOUT_MS = 2 * 3_600_000
 const SMOKE = "formal/toolchain-smoke.qnt"
 const POC = "formal/poc_minimal.qnt"
+const CORE_TYPES = "formal/core_types.qnt"
+const CORE_TESTS = "formal/core_types_tests.qnt"
+const F1 = "formal/f1_slot_movement.qnt"
+const F1_WITNESS = "formal/witnesses/f1_witnesses.qnt"
+const F1_TLC_CONFIG = "formal/tlc-f1.json"
 const TLC = ["--backend=tlc", "--tlc-config=formal/tlc.json"]
+const F1_APALACHE = ["--backend=apalache", "--apalache-config=formal/apalache-f1.json"]
+const F1_TLC = ["--backend=tlc", `--tlc-config=${F1_TLC_CONFIG}`]
 
 /** @param {Record<string, any>[]} states */
 function checkMbt(states) {
@@ -49,6 +63,62 @@ function checkWitness(states) {
   return `反例ITF ${states.length}状態、最終状態で競合あり`
 }
 
+/** @param {string} path */
+const read = (path) => readFileSync(join(ROOT, path), "utf8")
+
+/** @param {string} source @param {string} name */
+const pureVal = (source, name) => source.match(new RegExp(`^\\s*pure val ${name}(?:: [^=]+)? = (.+)$`, "m"))?.[1]
+
+const f1Source = read(F1)
+const f1Slots = Number(pureVal(f1Source, "SLOTS_PER_TURN"))
+
+/** F1の設定をソースから読む。読めなければ検査を始めない。 @param {string} path @param {string} module */
+function f1Instance(path, module) {
+  const instance = parseInstance(read(path), module)
+  if (!instance || !Number.isInteger(f1Slots)) throw new Error(`${path} の ${module} から設定を読めません`)
+  return instance
+}
+
+const LINE7 = f1Instance(F1, "f1_slot_movement")
+const BOARD_2X4 = f1Instance(F1, "f1_board_2x4")
+const TEN_TURNS = f1Instance(F1, "f1_ten_turns")
+const WITNESS_LINE7 = f1Instance(F1_WITNESS, "f1_witnesses")
+const WITNESS_2X4 = f1Instance(F1_WITNESS, "f1_witnesses_2x4")
+
+const F1_REQUIRED = [
+  "invP01_NoStacking", "invP02_OneCommandPerUnitPerTurn", "invP03_PassThroughDoesNotCapture", "invP08_PlayerSymmetry",
+  "invP09_MutualKillNoOwnerOrTrafficChange", "invP10_SeaImpassableAndUnowned", "invP11_FinishedIsFrozen",
+]
+const F1_EXTRA = [
+  "invTrafficOnlyFromEntry", "invFailedMoveReturnsToStart", "invUnitStandsOnOwnLand", "invWinnerMatchesCapitals",
+  "invHpRange", "obsFollowerAlwaysKills",
+]
+
+/** @param {string} id @param {string} main @param {number} turns @param {string[]} invariants @returns {Check} */
+const f1Tlc = (id, main, turns, invariants) => ({
+  id, model: `${F1}（${main}）`, kind: "tlc", property: invariants.join("、"), expected: "pass", turns, timeoutMs: LONG_TIMEOUT_MS,
+  args: ["verify", F1, `--main=${main}`, ...F1_TLC, "--invariants", ...invariants],
+})
+
+/** @param {string} id @param {string} main @param {number} turns @param {number} maxSteps @param {string[]} invariants @returns {Check} */
+const f1Apalache = (id, main, turns, maxSteps, invariants) => ({
+  id, model: `${F1}（${main}）`, kind: "apalache", property: invariants.join("、"), expected: "pass", turns, timeoutMs: LONG_TIMEOUT_MS,
+  args: ["verify", F1, `--main=${main}`, ...F1_APALACHE, `--max-steps=${maxSteps}`, "--invariants", ...invariants],
+})
+
+/** @param {string} name @param {string} invariant @param {string} main @param {number} turns @param {number} maxSteps @returns {Check} */
+const f1Witness = (name, invariant, main, turns, maxSteps) => {
+  const path = `artifacts/witnesses/${name}.itf.json`
+  return {
+    id: `f1-witness-${name}`, model: `${F1_WITNESS}（${main}）`, kind: "apalache", property: invariant, expected: "violation",
+    turns, timeoutMs: LONG_TIMEOUT_MS,
+    args: [
+      "verify", F1_WITNESS, `--main=${main}`, ...F1_APALACHE, `--max-steps=${maxSteps}`, `--invariant=${invariant}`, `--out-itf=${path}`,
+    ],
+    itf: { paths: [path], check: (states) => { checkF1Witness(name, states); return describeScene(states) } },
+  }
+}
+
 /** @type {Check[]} */
 const CHECKS = [
   { id: "smoke-typecheck", model: SMOKE, kind: "typecheck", property: "型・effect", expected: "pass", args: ["typecheck", SMOKE] },
@@ -59,25 +129,56 @@ const CHECKS = [
   {
     id: "poc-run-mbt", model: POC, kind: "run", property: "ITF生成（--mbt）", expected: "pass",
     args: ["run", POC, "--mbt", "--seed=1", "--max-samples=10", "--max-steps=5", "--out-itf=artifacts/poc.itf.json"],
-    itf: { path: "artifacts/poc.itf.json", check: checkMbt },
+    itf: { paths: ["artifacts/poc.itf.json"], check: checkMbt },
   },
   { id: "poc-apalache-stacking", model: POC, kind: "apalache", property: "invNoStacking", expected: "pass", args: ["verify", POC, "--backend=apalache", "--max-steps=5", "--invariant=invNoStacking"] },
   { id: "poc-tlc-stacking", model: POC, kind: "tlc", property: "invNoStacking", expected: "pass", args: ["verify", POC, ...TLC, "--invariant=invNoStacking"] },
   {
     id: "poc-apalache-witness", model: POC, kind: "apalache", property: "witnessNoConflictYet", expected: "violation",
     args: ["verify", POC, "--backend=apalache", "--max-steps=5", "--invariant=witnessNoConflictYet", "--out-itf=artifacts/poc-witness.itf.json"],
-    itf: { path: "artifacts/poc-witness.itf.json", check: checkWitness },
+    itf: { paths: ["artifacts/poc-witness.itf.json"], check: checkWitness },
   },
   { id: "poc-tlc-witness", model: POC, kind: "tlc", property: "witnessNoConflictYet", expected: "violation", args: ["verify", POC, ...TLC, "--invariant=witnessNoConflictYet"] },
   { id: "poc-tlc-settled", model: POC, kind: "tlc", property: "eventuallySettled", expected: "pass", args: ["verify", POC, ...TLC, "--no-invariant", "--temporal=eventuallySettled"] },
   { id: "poc-tlc-settled-broken", model: POC, kind: "tlc", property: "eventuallySettledBroken（stepBroken）", expected: "violation", args: ["verify", POC, ...TLC, "--no-invariant", "--step=stepBroken", "--temporal=eventuallySettledBroken"] },
   { id: "poc-tlc-settled-unfair", model: POC, kind: "tlc", property: "eventuallySettledWithoutFairness", expected: "violation", args: ["verify", POC, ...TLC, "--no-invariant", "--temporal=eventuallySettledWithoutFairness"] },
+  { id: "core-typecheck", model: CORE_TYPES, kind: "typecheck", property: "型・effect", expected: "pass", args: ["typecheck", CORE_TYPES] },
+  { id: "core-test", model: CORE_TESTS, kind: "test", property: "runテスト", expected: "pass", args: ["test", CORE_TESTS] },
+  { id: "f1-typecheck", model: F1, kind: "typecheck", property: "型・effect", expected: "pass", args: ["typecheck", F1] },
+  { id: "f1-witness-typecheck", model: F1_WITNESS, kind: "typecheck", property: "型・effect", expected: "pass", args: ["typecheck", F1_WITNESS] },
+  { id: "f1-test-line7", model: `${F1}（f1_slot_movement）`, kind: "test", property: "runテスト", expected: "pass", args: ["test", F1] },
+  { id: "f1-test-2x4", model: `${F1}（f1_board_2x4）`, kind: "test", property: "runテスト", expected: "pass", args: ["test", F1, "--main=f1_board_2x4"] },
+  { id: "f1-test-ten-turns", model: `${F1}（f1_ten_turns）`, kind: "test", property: "runテスト（D-12）", expected: "pass", args: ["test", F1, "--main=f1_ten_turns"] },
+  {
+    id: "f1-run-mbt", model: `${F1}（f1_slot_movement）`, kind: "run", property: "ITF生成（--mbt）", expected: "pass", turns: LINE7.maxTurns,
+    args: ["run", F1, "--mbt", "--seed=1", "--max-samples=20", "--max-steps=12", "--n-traces=3", "--out-itf=artifacts/f1-smoke_{seq}.itf.json"],
+    itf: { paths: [0, 1, 2].map((seq) => `artifacts/f1-smoke_${seq}.itf.json`), check: checkMbt },
+  },
+  f1Apalache("f1-apalache-line7", "f1_slot_movement", LINE7.maxTurns, 8, F1_REQUIRED),
+  f1Apalache("f1-apalache-2x4", "f1_board_2x4", BOARD_2X4.maxTurns, 8, F1_REQUIRED),
+  f1Tlc("f1-tlc-line7", "f1_slot_movement", LINE7.maxTurns, [...F1_REQUIRED, ...F1_EXTRA, "obsLineNeverFailsDependent"]),
+  f1Tlc("f1-tlc-2x4", "f1_board_2x4", BOARD_2X4.maxTurns, [...F1_REQUIRED, ...F1_EXTRA]),
+  f1Tlc("f1-tlc-ten-turns", "f1_ten_turns", TEN_TURNS.maxTurns, [...F1_REQUIRED, ...F1_EXTRA]),
+  f1Witness("W-01a", "not_W01_sameDestEntry", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-01b", "not_W01_pushback", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-01c", "not_W01_dependentFailed", "f1_witnesses_2x4", WITNESS_2X4.maxTurns, 8),
+  f1Witness("W-02", "not_W02_twoUnitsInTurn", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-03", "not_W03_passThroughNonCapture", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-08", "not_W08_symmetricConflict", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-08h", "not_W08_symmetricHeadOn", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-09", "not_W09_mutualKill", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-11", "not_W11_finishedFrozen", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-D11", "not_W_D11_thirdUnitBlocksWinner", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-D13", "not_W_D13_secondCombatReducedHp", "f1_witnesses_2x4", WITNESS_2X4.maxTurns, 8),
 ]
 
+// Apalacheの検査サーバーのヒープ。TLCのヒープは --tlc-config で別に指定する。
+const ENV = { ...process.env, JVM_ARGS: process.env["JVM_ARGS"] ?? "-Xmx8G" }
+
 /** @param {string} command @param {string[]} args */
-function execute(command, args) {
+function execute(command, args, timeout = TIMEOUT_MS) {
   const startedAt = performance.now()
-  const proc = spawnSync(command, args, { cwd: ROOT, encoding: "utf8", timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 })
+  const proc = spawnSync(command, args, { cwd: ROOT, encoding: "utf8", timeout, maxBuffer: 64 * 1024 * 1024, env: ENV })
   return {
     exitCode: proc.status,
     out: `${proc.stdout ?? ""}${proc.stderr ?? ""}${proc.error ? `\n${proc.error.message}` : ""}`,
@@ -88,8 +189,11 @@ function execute(command, args) {
 /** @param {Check} check @returns {{ result: CheckResult, out: string }} */
 function runCheck(check) {
   // 前回の生成物を今回の結果と取り違えないよう、先に消す。
-  if (check.itf) rmSync(join(ROOT, check.itf.path), { force: true })
-  const { exitCode, out, wallMs } = execute("./scripts/quint", check.args)
+  for (const path of check.itf?.paths ?? []) {
+    mkdirSync(dirname(join(ROOT, path)), { recursive: true })
+    rmSync(join(ROOT, path), { force: true })
+  }
+  const { exitCode, out, wallMs } = execute("./scripts/quint", check.args, check.timeoutMs)
   writeFileSync(join(LOG_DIR, `${check.id}.log`), out)
 
   const actual = classifyResult(check.kind, exitCode, out)
@@ -105,11 +209,10 @@ function runCheck(check) {
   if (check.kind === "tlc" && actual === "violation" && tlc) {
     notes.push(tlc.queued > 0 ? "反例発見時点で打ち切り（状態数は途中の値）" : "反例あり")
   }
-  if (check.itf) {
+  for (const path of check.itf?.paths ?? []) {
     try {
-      const path = join(ROOT, check.itf.path)
-      if (!existsSync(path)) throw new Error("ITFが生成されていません")
-      notes.push(check.itf.check(JSON.parse(readFileSync(path, "utf8")).states))
+      if (!existsSync(join(ROOT, path))) throw new Error(`${path} が生成されていません`)
+      notes.push(/** @type {NonNullable<Check["itf"]>} */ (check.itf).check(JSON.parse(read(path)).states))
     } catch (error) {
       ok = false
       notes.push(`ITFの確認に失敗: ${error instanceof Error ? error.message : String(error)}`)
@@ -142,18 +245,24 @@ function runCheck(check) {
   }
 }
 
-/** モデルの設定はソースの pure val から読む。 @param {string} path @param {{ label: string, name: string }[]} names */
-function modelInfo(path, names) {
-  const source = readFileSync(join(ROOT, path), "utf8")
+/**
+ * モデルの設定はソースの pure val から読む。
+ * @param {string} path @param {{ label: string, name: string }[]} names @param {import("./quint-output.mjs").NamedValue[]} extra
+ */
+function modelInfo(path, names, extra = []) {
+  const source = read(path)
   return {
     path,
     sha256: createHash("sha256").update(source).digest("hex"),
-    params: names.map(({ label, name }) => ({
-      name: `${label}（${name}）`,
-      value: source.match(new RegExp(`^\\s*pure val ${name} = (.+)$`, "m"))?.[1],
-    })),
+    params: [...names.map(({ label, name }) => ({ name: `${label}（${name}）`, value: pureVal(source, name) })), ...extra],
   }
 }
+
+/** @param {string} module @param {{ board: string, maxTurns: number, plottable: string }} instance */
+const instanceParam = (module, { board, maxTurns, plottable }) => ({
+  name: `インスタンス ${module}`,
+  value: `BOARD=${board}、MAX_TURNS=${maxTurns}、PLOTTABLE=${plottable}`,
+})
 
 /** @returns {Promise<boolean>} */
 function isServerRunning() {
@@ -202,6 +311,13 @@ const versions = [
 ]
 
 const results = runs.map((run) => run.result)
+/** @type {StepRow[]} */
+const steps = CHECKS.flatMap((check) => {
+  const { turns } = check
+  if (turns === undefined) return []
+  const backend = check.kind === "tlc" ? "TLC" : check.kind === "apalache" ? "Apalache" : "quint run"
+  return [{ id: check.id, backend, turns, slots: f1Slots, maxSteps: results.find((result) => result.id === check.id)?.maxSteps }]
+})
 writeFileSync(REPORT, renderReport({
   startedAt,
   versions,
@@ -213,15 +329,35 @@ writeFileSync(REPORT, renderReport({
       { label: "初期HPの候補", name: "INITIAL_HPS" },
       { label: "攻撃力", name: "ATK" },
     ]),
+    modelInfo(CORE_TYPES, []),
+    modelInfo(F1, [
+        { label: "部隊", name: "UNIT_IDS" },
+        { label: "初期HP", name: "INITIAL_HP" },
+        { label: "攻撃力", name: "ATK" },
+        { label: "1ターンの行動枠数", name: "SLOTS_PER_TURN" },
+        { label: "道路化の通行回数", name: "ROAD_THRESHOLD" },
+      ], [
+        instanceParam("f1_slot_movement", LINE7),
+        instanceParam("f1_board_2x4", BOARD_2X4),
+        instanceParam("f1_ten_turns", TEN_TURNS),
+        { name: `F1のTLC設定（${F1_TLC_CONFIG}）`, value: read(F1_TLC_CONFIG).replace(/\s+/g, " ").trim() },
+        { name: "Apalacheのヒープ（JVM_ARGS）", value: ENV.JVM_ARGS },
+      ]),
+    modelInfo(F1_WITNESS, [], [instanceParam("f1_witnesses", WITNESS_LINE7), instanceParam("f1_witnesses_2x4", WITNESS_2X4)]),
   ],
   results,
+  steps,
   limits: [
-    "ゲームターン数・1ターンの行動枠数・必要Quintステップ数 T×(S+2): poc_minimal にターンとPlotTurn/EndTurnがないため該当なし。1ステップ=1行動枠の解決。実際の--max-stepsは検査結果の表を参照。",
-    "Apalacheは指定max-stepsまでの有界検査。TLCは各モデルの到達可能状態を網羅するが、時相性質の違反と不変条件の違反では反例発見時点で止まる。",
+    "poc_minimal にはターンがないため、ステップ換算表の対象外（1ステップ=1行動枠の解決）。",
+    "Apalacheは指定max-stepsまでの有界検査。換算表で「不足」の行は、完走できるターン数までしか調べていない。TLCは各インスタンスの到達可能状態をターン上限まで網羅するが、違反を見つけた検査は反例発見時点で止まる。",
     "TLCは --max-steps を使わず、反例ITFも出力しない。反例ITFはApalacheで生成する。quintはTLCに -deadlock を渡すため、デッドロックは検査していない。",
-    "poc_minimal は中央マスへの前進と同着だけを扱う。近接攻撃、すれ違い（辺の逆向き）、2マス移動、空くマスへの進入、領有、通行回数、道路、補給、経済、首都陥落、行動枠の予約、ターン進行は未検証（T01以降）。",
-    "初期HP2は競合後の部隊に相当する検証用の設定で、正本の初期値ではない。",
-    "eventuallySettled は step 全体の弱公平性を前提とする。プレイヤーが実際に前進を選ぶことの保証ではない。時相性質はTLCだけで検査した。",
+    "F1の網羅範囲: 7マスの一列は3ターン、2×4は2ターンまで。4ターン目以降の長い展開と、3×3・7×7・ヘクスは未検証（M2のエンジンとfast-checkで補う）。",
+    "f1_ten_turns は予約できる部隊を A0・B0 に絞った縮約で、10ターンの時間切れ（D-12）と決着後の停止を調べる。10ターン全域の戦闘の網羅ではない。",
+    "F1に含まないもの: 先着収入、安定生産、補給接続、道路の効果、施設、徴兵、研究、技術伝播、VP、AI、霧、クリティカル、長距離攻撃、海の解禁、3枠目。",
+    "途中マスだけを共有する交差と、空の敵首都の通過（#5）は一列・2×4では作れないため、5マスの十字盤面の run テストだけで確認した。",
+    "PlotTurn は不正な予約を生成しない。不正な予約の失効（#6、P-02の重複など）は run テストで確認した。",
+    "TLCの深さは、ワーカーが複数のとき厳密でないことがある（状態数は変わらない）。",
+    "poc_minimal の初期HP2は競合後の部隊に相当する検証用の設定で、正本の初期値ではない。eventuallySettled は step の弱公平性を前提とし、TLCだけで検査した。",
     "toolchain-smoke は導入確認用のカウンタで、ゲームのルールを表さない。",
     "TypeScriptの型検査・Vitest・fast-checkはこのスイートに含めない（npm run typecheck と npm test で確認する）。",
   ],
