@@ -76,14 +76,29 @@ module f1_witness_defs {
     s.tiles.get(m.dst).owner == Some(m.owner),
   })
 
+  // 両勢力の命令が、対称写像で写り合うか。
+  pure def isMirroredCommands(cfg: BoardConfig, cmds: PlayerId -> SlotCommand): bool =
+    match cmds.get("A") {
+      | NoCommand => cmds.get("B") == NoCommand
+      | Move(a) => match cmds.get("B") {
+        | NoCommand => false
+        | Move(b) => and {
+          b.unit == swapUnitId(a.unit),
+          b.path.length() == a.path.length(),
+          a.path.indices().forall(i => b.path[i] == cfg.mirror.get(a.path[i])),
+        }
+      }
+    }
+
   pure def isSymmetricScene(s: Scene): bool = and {
     isMirrored(s.cfg, s.ev.lastPreSlotUnits, s.ev.lastPreSlotOwners),
+    isMirroredCommands(s.cfg, s.ev.lastCommands),
     isMirrored(s.cfg, s.units, s.tiles.keys().mapBy(t => s.tiles.get(t).owner)),
   }
 
-  // W-08: 対称な配置から同着または正面すれ違いが起き、結果も対称になる。
-  pure def w08(s: Scene): bool = and {
-    s.ev.sameDestConflicts != Set() or s.ev.headOnConflicts != Set(),
+  // W-08: 対称な配置と対称な命令から、同着または正面すれ違いが起き、結果も対称になる。
+  pure def w08SameDest(s: Scene): bool = and {
+    s.ev.sameDestConflicts != Set(),
     isSymmetricScene(s),
   }
 
@@ -134,8 +149,9 @@ module f1_witnesses {
     UNIT_IDS.filter(id => playerOf(id) == p).subseteq(movedThisTurn)))
 
   val not_W03_passThroughNonCapture = not(w03(scene))
-  val not_W08_symmetricConflict = not(w08(scene))
-  // W-08 の正面すれ違いだけの版（同着の版だけで到達とみなさないため）。
+  val not_W08_symmetricConflict = not(w08SameDest(scene) or w08HeadOn(scene))
+  // 片方の事象だけで到達とみなさないための、同着だけ・正面すれ違いだけの版。
+  val not_W08_symmetricSameDest = not(w08SameDest(scene))
   val not_W08_symmetricHeadOn = not(w08HeadOn(scene))
   val not_W09_mutualKill = not(w09(scene))
 

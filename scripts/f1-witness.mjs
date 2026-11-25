@@ -139,6 +139,14 @@ const isLineSymmetric = (units) => Object.entries(units).every(([id, unit]) => {
   return unit.hp === other.hp && (unit.hp <= 0 || unit.pos === 6 - other.pos)
 })
 
+/** 解決前の配置・両勢力の命令・解決後の配置が、どれも左右対称か。 @param {Scene} s */
+function isSymmetricSlot(s) {
+  const a = s.commands["A"]
+  const b = s.commands["B"]
+  return a != null && b != null && PARTNER[a.unit] === b.unit && a.path.length === b.path.length &&
+    a.path.every((tile, i) => tile === 6 - /** @type {number} */ (b.path[i])) && isLineSymmetric(s.pre) && isLineSymmetric(s.units)
+}
+
 /** @type {Record<string, (s: Scene, states: Record<string, any>[]) => boolean>} */
 const WITNESSES = {
   "W-01a": (s) => {
@@ -170,8 +178,9 @@ const WITNESSES = {
         s.traffic[mid] === /** @type {number} */ (s.preTraffic[mid]) + 1 && s.units[command.unit]?.pos === dst
     })
   },
-  "W-08": (s) => s.events.sameDest.length + s.events.headOn.length === 2 && isLineSymmetric(s.pre) && isLineSymmetric(s.units),
-  "W-08h": (s) => s.events.headOn.length === 2 && isLineSymmetric(s.pre) && isLineSymmetric(s.units),
+  "W-08": (s) => s.events.sameDest.length + s.events.headOn.length === 2 && isSymmetricSlot(s),
+  "W-08s": (s) => s.events.sameDest.length === 2 && isSymmetricSlot(s),
+  "W-08h": (s) => s.events.headOn.length === 2 && isSymmetricSlot(s),
   "W-09": (s) => {
     const f = facts(s)
     return s.events.mutual.length === 2 && s.events.mutual.every((id) => f.died(id) && f.hpBefore(id) <= ATK) && f.tilesUntouched

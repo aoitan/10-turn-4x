@@ -45,7 +45,6 @@ const F1 = "formal/f1_slot_movement.qnt"
 const F1_WITNESS = "formal/witnesses/f1_witnesses.qnt"
 const F1_TLC_CONFIG = "formal/tlc-f1.json"
 const TLC = ["--backend=tlc", "--tlc-config=formal/tlc.json"]
-const F1_APALACHE = ["--backend=apalache", "--apalache-config=formal/apalache-f1.json"]
 const F1_TLC = ["--backend=tlc", `--tlc-config=${F1_TLC_CONFIG}`]
 
 /** @param {Record<string, any>[]} states */
@@ -103,7 +102,7 @@ const f1Tlc = (id, main, turns, invariants) => ({
 /** @param {string} id @param {string} main @param {number} turns @param {number} maxSteps @param {string[]} invariants @returns {Check} */
 const f1Apalache = (id, main, turns, maxSteps, invariants) => ({
   id, model: `${F1}（${main}）`, kind: "apalache", property: invariants.join("、"), expected: "pass", turns, timeoutMs: LONG_TIMEOUT_MS,
-  args: ["verify", F1, `--main=${main}`, ...F1_APALACHE, `--max-steps=${maxSteps}`, "--invariants", ...invariants],
+  args: ["verify", F1, `--main=${main}`, "--backend=apalache", `--max-steps=${maxSteps}`, "--invariants", ...invariants],
 })
 
 /** @param {string} name @param {string} invariant @param {string} main @param {number} turns @param {number} maxSteps @returns {Check} */
@@ -113,7 +112,7 @@ const f1Witness = (name, invariant, main, turns, maxSteps) => {
     id: `f1-witness-${name}`, model: `${F1_WITNESS}（${main}）`, kind: "apalache", property: invariant, expected: "violation",
     turns, timeoutMs: LONG_TIMEOUT_MS,
     args: [
-      "verify", F1_WITNESS, `--main=${main}`, ...F1_APALACHE, `--max-steps=${maxSteps}`, `--invariant=${invariant}`, `--out-itf=${path}`,
+      "verify", F1_WITNESS, `--main=${main}`, "--backend=apalache", `--max-steps=${maxSteps}`, `--invariant=${invariant}`, `--out-itf=${path}`,
     ],
     itf: { paths: [path], check: (states) => { checkF1Witness(name, states); return describeScene(states) } },
   }
@@ -165,6 +164,7 @@ const CHECKS = [
   f1Witness("W-02", "not_W02_twoUnitsInTurn", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
   f1Witness("W-03", "not_W03_passThroughNonCapture", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
   f1Witness("W-08", "not_W08_symmetricConflict", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
+  f1Witness("W-08s", "not_W08_symmetricSameDest", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
   f1Witness("W-08h", "not_W08_symmetricHeadOn", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
   f1Witness("W-09", "not_W09_mutualKill", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
   f1Witness("W-11", "not_W11_finishedFrozen", "f1_witnesses", WITNESS_LINE7.maxTurns, 12),
