@@ -4,3 +4,8 @@ node_modules/
 artifacts/
 _apalache-out/
 .vitest/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+.DS_Store
