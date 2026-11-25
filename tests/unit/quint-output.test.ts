@@ -3,6 +3,7 @@ import {
   classifyResult,
   parseApalacheDepth,
   parseApalacheVersion,
+  parseInstance,
   parseJavaVersion,
   parseQuintMillis,
   parseTestCounts,
@@ -10,6 +11,8 @@ import {
   parseTlcVersion,
   parseTraceLength,
   renderReport,
+  requiredSteps,
+  stepCoverage,
 } from "../../scripts/quint-output.mjs"
 
 const APALACHE_OK = `# APALACHE version: 0.62.4 | build: 7954daf                       I@12:54:30.310
@@ -156,5 +159,59 @@ describe("renderReport", () => {
 
   it("表を壊す縦棒をエスケープする", () => {
     expect(renderReport(base)).toContain("a\\|b")
+  })
+})
+
+describe("ターン数とステップ数の対応", () => {
+  it("S枠のTターンに必要なステップ数は T×(S+2)", () => {
+    expect(requiredSteps(1, 2)).toBe(4)
+    expect(requiredSteps(2, 2)).toBe(8)
+    expect(requiredSteps(3, 2)).toBe(12)
+    expect(requiredSteps(10, 2)).toBe(40)
+    expect(requiredSteps(2, 3)).toBe(10)
+  })
+
+  it("指定したステップ数で完走できるターン数と不足を示す", () => {
+    expect(stepCoverage({ turns: 3, slots: 2, maxSteps: 12 })).toEqual({ required: 12, fullTurns: 3, enough: true })
+    expect(stepCoverage({ turns: 3, slots: 2, maxSteps: 11 })).toEqual({ required: 12, fullTurns: 2, enough: false })
+    expect(stepCoverage({ turns: 3, slots: 2, maxSteps: 3 })).toEqual({ required: 12, fullTurns: 0, enough: false })
+    expect(stepCoverage({ turns: 2, slots: 2, maxSteps: 9 })).toEqual({ required: 8, fullTurns: 2, enough: true })
+  })
+
+  it("網羅検査（指定なし）ではターン数を設定値とし、不足にしない", () => {
+    expect(stepCoverage({ turns: 3, slots: 2, maxSteps: undefined })).toEqual({ required: 12, fullTurns: 3, enough: true })
+  })
+
+  it("レポートに4値を併記する", () => {
+    const report = renderReport({
+      startedAt: "2026-11-25T00:00:00.000Z", versions: [], models: [], results: [], limits: [],
+      steps: [
+        { id: "a", backend: "Apalache", turns: 3, slots: 2, maxSteps: 12 },
+        { id: "b", backend: "Apalache", turns: 3, slots: 2, maxSteps: 8 },
+        { id: "c", backend: "TLC", turns: 2, slots: 2, maxSteps: undefined },
+      ],
+    })
+    expect(report).toContain("| a | Apalache | 3 | 2 | 12 | 12 | 3 | 足りる |")
+    expect(report).toContain("| b | Apalache | 3 | 2 | 12 | 8 | 2 | 不足 |")
+    expect(report).toContain("| c | TLC | 2 | 2 | 8 | 指定なし（網羅） | 2 | 足りる |")
+  })
+})
+
+describe("インスタンス設定の読み取り", () => {
+  const source = `module f1_a {
+  import f1_machine(BOARD = LINE7, MAX_TURNS = 3, PLOTTABLE = UNIT_IDS).*
+}
+module f1_ab {
+  import f1_machine(BOARD = BOARD_2X4, MAX_TURNS = 2, PLOTTABLE = Set("A0", "B0")).* from "../x"
+}`
+
+  it("モジュールごとの引数を読む", () => {
+    expect(parseInstance(source, "f1_a")).toEqual({ board: "LINE7", maxTurns: 3, plottable: "UNIT_IDS" })
+    expect(parseInstance(source, "f1_ab")).toEqual({ board: "BOARD_2X4", maxTurns: 2, plottable: 'Set("A0", "B0")' })
+  })
+
+  it("見つからなければ undefined を返す", () => {
+    expect(parseInstance(source, "f1")).toBeUndefined()
+    expect(parseInstance("module f1_a {\n}", "f1_a")).toBeUndefined()
   })
 })
