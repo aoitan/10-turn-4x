@@ -5,6 +5,7 @@ import type { EngineState } from "../core/engine.ts"
 import type { ConflictResolvedEvent, DefeatCause, GameEvent, MoveKindTag, SlotStepSummary } from "../core/events.ts"
 import type { PlayerId, Phase, PlotRejectionReason, SkipReason, SlotCommand, TileId, UnitId, Winner } from "../core/types.ts"
 import { countTerritory } from "../core/victory.ts"
+import type { InputHint } from "./plot-input.ts"
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
@@ -266,6 +267,53 @@ export function formatEventMessage(event: GameEvent, summary?: SlotStepSummary):
       )
     default:
       return assertNever(event)
+  }
+}
+
+/** 予約入力で受け付けなかった理由や、次の操作の案内。 */
+export function formatInputHint(hint: InputHint): string {
+  switch (hint.kind) {
+    case "NotPlotting":
+      return "予約入力のフェーズではないため、予約は変更できない"
+    case "NoActiveSlot":
+      return "先に枠を選ぶ（または部隊のいるマスをクリックする）"
+    case "SelectUnitFirst":
+      return "先に部隊のいるマスをクリックして、動かす部隊を選ぶ"
+    case "NotOwnUnit":
+      return `${hint.unitId}は${formatPlayer(hint.player)}の枠では選べない（自勢力の部隊ではない）`
+    case "UnitAlreadyAssigned":
+      return `${hint.unitId}は枠${hint.slot}に予約済み（1部隊1ターン1コマンド）`
+    case "NotAdjacent":
+      return `${formatTile(hint.tile)}は直前のマスと隣接していない`
+    case "Impassable":
+      return `${formatTile(hint.tile)}は進入できない地形（海または山）`
+    case "RoundTrip":
+      return `${formatTile(hint.tile)}は出発元へ戻る経路になるため入れられない（往復は不可）`
+    case "PathFull":
+      return "経路は最大の長さに達しているため、これ以上は足せない"
+    case "NoEmptySlot":
+      return `${formatPlayer(hint.player)}に空き枠がない。枠をクリアしてから選ぶ`
+    default:
+      return assertNever(hint)
+  }
+}
+
+/** 画面の操作の記録（盤面の選択ややり直し、予約の確定）。 */
+export type SystemMessage =
+  | { readonly kind: "BoardSelected"; readonly label: string }
+  | { readonly kind: "GameRestarted"; readonly label: string }
+  | { readonly kind: "PlotsConfirmed" }
+
+export function formatSystemMessage(message: SystemMessage): string {
+  switch (message.kind) {
+    case "BoardSelected":
+      return `盤面「${message.label}」を選んだ。最初から始める`
+    case "GameRestarted":
+      return `盤面「${message.label}」を最初からやり直し`
+    case "PlotsConfirmed":
+      return "両勢力の予約を確定した。枠1から1枠ずつ解決する"
+    default:
+      return assertNever(message)
   }
 }
 
