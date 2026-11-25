@@ -63,3 +63,11 @@ BGMとSEはルール確認版に含めない（計画書 §2.0）。
 - 仕様正本スナップショット（`docs/spec/game-design-v0.2.md`）はオーケストレーターが事前配置する。
 - `npm test` 単体実行時に `artifacts/poc.itf.json` を自動生成する（`pretest` に組み込む）。
 - T00・T01の完了時に、オーケストレーターが軽量ゲート確認を行う。
+
+## 5. M1（T01）検証基準の設計判断（ADR）
+
+| ID | 決定事項 | 内容と根拠 |
+|---|---|---|
+| **ADR-M1-01** | P-08（勢力処理順非依存）の Apalache 検証方式 | `f1_slot_movement` の経路つき Apalache `--max-steps=8` は State 6 まで成立し State 7 で2時間打ち切りとなったため、①経路つき `--max-steps=4`（1ターン）の Apalache 検査、②`formal/f1_symmetry.qnt` による「1マス1部隊・HP∈{2,4}・任意領有・通行回数0..12・任意acted・任意コマンド（失効含む）」の全盤面空間に対する1枠対称性 `invP08_AnyBoard` の Apalache 帰納検査（`--max-steps=0`、一列・2×4両盤面）、③TLC全探索（一列3T・2×4 2T・10T縮約）による `invP08_PlayerSymmetry` と `invP08_EventSymmetry` の網羅検証の3点セットで受け入れ条件3を満たすものとして承認する（任意盤面の帰納検査は8ステップ有界より強い）。 |
+| **ADR-M1-02** | 一列インスタンスの Apalache 検査範囲 | 主インスタンス `f1_slot_movement`（`MAX_TURNS=3`、必要12ステップ）の Apalache 6性質は `--max-steps=8`（2ターン完走）までとし、3ターン目は TLC 全探索（1,047,745 distinct states、深さ14、キュー残り0）で網羅する。ステップ不足は `latest-verification.md` の換算表に明記する。 |
+| **ADR-M1-03** | `formal/tlc-f1.json` のワーカー設定 | 1GBヒープ制約（`-Xmx1G`）を維持したまま、`workers` のみ `8` とし、TLC全探索が現実的な時間（1〜7分）で完了することを許容する。 |
