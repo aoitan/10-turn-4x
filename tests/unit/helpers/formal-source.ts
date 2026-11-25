@@ -70,7 +70,7 @@ export function parseFormalBoard(source: string, name: string): FormalBoard {
   const capitals = { A: -1, B: -1 }
   for (const m of capitalsText.matchAll(/"([AB])"\s*->\s*(\d+)/g)) capitals[m[1] as "A" | "B"] = Number(m[2])
 
-  const territoryText = /territory:\s*Map\(([\s\S]*?)\),\n/.exec(block)?.[1] ?? ""
+  const territoryText = /territory:\s*Map\(([\s\S]*?)\),\s*placement:/.exec(block)?.[1] ?? ""
   const territoryByTile = new Map<number, string | null>()
   for (const m of territoryText.matchAll(/(\d+)\s*->\s*(None|Some\("([AB])"\))/g)) {
     territoryByTile.set(Number(m[1]), m[3] ?? null)
