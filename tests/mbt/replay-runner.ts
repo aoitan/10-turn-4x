@@ -2,6 +2,7 @@
 //
 // - `--mbt` トレース: mbt::actionTaken と mbt::nondetPicks から操作を決める。
 // - Apalache の反例（mbt 情報なし）: 前後の状態から遷移を特定し、予約は plots から取る。
+//   予約は検証なしで入れ、検証も受け付けることを別に確かめる。
 //
 // トレースの不備（ItfReplayError）と、エンジンとの不一致（ReplayResult.mismatch）は区別する。
 // エンジンの例外・予約の拒否・射影できない状態は、エンジンとの不一致として扱う。
@@ -222,6 +223,16 @@ function submitValidated(engine: EngineAdapter, state: EngineState, plots: TurnP
   throw new EngineDivergence(`submitTurnPlots が予約を拒否した: ${JSON.stringify(submitted.rejections)}`)
 }
 
+/**
+ * Apalache の反例の予約は検証なしで入れる。ただし F1 の PlotTurn は有効な予約だけを出すので、
+ * エンジンの検証も同じ予約を受け付けなければならない（P-02 などの予約の規則を照合から漏らさない）。
+ */
+function submitFromWitness(engine: EngineAdapter, state: EngineState, plots: TurnPlot): EngineStep {
+  const step = engine.submitPlotsUnchecked(state, plots)
+  submitValidated(engine, state, plots)
+  return step
+}
+
 /** 決着後はどの操作も拒否され、状態が変わらない（P-11）。 */
 function stayFinished(engine: EngineAdapter, state: EngineState): EngineStep {
   const noCommands = (): PlayerTurnPlot =>
@@ -309,7 +320,7 @@ export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = 
     const perform = (): EngineStep => {
       if (current === undefined) return { state: engine.createInitialState(boardId, config), events: NO_EVENTS }
       if (plots !== undefined) {
-        return mbt === undefined ? engine.submitPlotsUnchecked(current, plots) : submitValidated(engine, current, plots)
+        return mbt === undefined ? submitFromWitness(engine, current, plots) : submitValidated(engine, current, plots)
       }
       if (action === "ResolveSlot") return engine.resolveNextSlot(current)
       if (action === "EndTurn") return engine.endTurn(current)
