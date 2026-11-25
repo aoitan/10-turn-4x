@@ -1,12 +1,28 @@
 // 1行動枠の同時解決（順序非依存のマイクロフェーズ）。formal/f1_slot_movement.qnt の f1_rules に対応する。
 // 部隊は UNIT_IDS、勢力は PLAYER_IDS の順に並べるだけで、並び順を規則の判定には使わない（P-08）。
-import type { ConflictOutcome, DefeatCause, GameEvent } from "./events.ts"
-import type { GameState, MoveIntent, PlayerId, SkipReason, SlotCommand, TileId, UnitId, UnitState } from "./types.ts"
-import { PLAYER_IDS, UNIT_IDS } from "./types.ts"
+import { createEmptySlotSummary } from "./events.ts"
+import type { ConflictOutcome, DefeatCause, GameEvent, SlotStepSummary } from "./events.ts"
+import type { RuleConfig } from "./ruleset.ts"
+import type {
+  GameState,
+  GameStatus,
+  MoveIntent,
+  PlayerId,
+  SkipReason,
+  SlotCommand,
+  TileId,
+  TileState,
+  UnitId,
+  UnitState,
+  Winner,
+} from "./types.ts"
+import { PLAYER_IDS, UNIT_IDS, otherPlayer } from "./types.ts"
 import { findUnit, isAlive, isValidPath } from "./validation.ts"
 import type { RuleContext } from "./validation.ts"
+import { assertNotFinished, countTerritory, evaluateCapitalVictory, evaluateTimeUpVictory } from "./victory.ts"
 
 type Units = Readonly<Record<UnitId, UnitState>>
+type Tiles = Readonly<Record<TileId, TileState>>
 
 /** 枠の解決に必要な状態（F1 の BoardState）。 */
 export type SlotBoardState = Pick<GameState, "units" | "tiles" | "actedThisTurn">
@@ -362,4 +378,138 @@ export function applyMovementAndCombat(
     secondCombat: follow.defenders.some((id) => fought.includes(id)),
     events: [...conflict.events, ...direct.events, ...follow.events],
   }
+}
+
+// ---- Phase 4: 通行回数・道路化・領有 ----
+
+export interface InfrastructureResult {
+  readonly tiles: Tiles
+  readonly events: readonly SlotEventDraft[]
+}
+
+/** 進入が確定した移動だけが通過マスと到着マスに加算する（#7）。領有は到着した陸だけ（P-03、P-10）。 */
+export function applyInfrastructure(
+  context: RuleContext,
+  tiles: Tiles,
+  entered: readonly MoveIntent[],
+): InfrastructureResult {
+  const { board, config } = context
+  const moves = [...entered].sort((a, b) => byUnitOrder(a.unitId, b.unitId))
+  const next: Record<TileId, TileState> = { ...tiles }
+  const passages: SlotEventDraft[] = []
+  for (const { unitId, path } of moves) {
+    for (const tileId of new Set(path)) {
+      const newTraffic = next[tileId].traffic + 1
+      next[tileId] = { ...next[tileId], traffic: newTraffic }
+      passages.push({ kind: "TrafficIncremented", tileId, newTraffic, causedByUnitId: unitId })
+    }
+  }
+  const roads: SlotEventDraft[] = []
+  for (const tileId of board.graph.tileIds) {
+    const tile = next[tileId]
+    if (tile.hasRoad || tile.traffic < config.roadThreshold) continue
+    next[tileId] = { ...tile, hasRoad: true }
+    roads.push({ kind: "RoadBuilt", tileId, newTraffic: tile.traffic })
+  }
+  const claims: SlotEventDraft[] = []
+  const captures: SlotEventDraft[] = []
+  for (const { owner: newOwner, dst: tileId } of moves) {
+    const previousOwner = next[tileId].owner
+    if (board.graph.getTerrain(tileId) !== "Land" || previousOwner === newOwner) continue
+    next[tileId] = { ...next[tileId], owner: newOwner }
+    claims.push({ kind: "TileClaimed", tileId, previousOwner, newOwner, captured: previousOwner !== null })
+    const capitalOf = otherPlayer(newOwner)
+    if (board.capitals[capitalOf] === tileId) {
+      captures.push({ kind: "CapitalCaptured", tileId, capitalOf, capturedBy: newOwner })
+    }
+  }
+  return { tiles: next, events: [...passages, ...roads, ...claims, ...captures] }
+}
+
+// ---- Phase 7: 首都陥落 ----
+
+export function checkSlotVictory(context: RuleContext, tiles: Tiles): Winner {
+  return evaluateCapitalVictory(tiles, context.board.capitals)
+}
+
+// ---- 枠全体・ターン終了 ----
+
+export interface SlotPosition {
+  readonly turn: number
+  readonly slot: number
+  /** この枠の最初のイベントの seq。 */
+  readonly firstSeq: number
+}
+
+/** F1 の SlotResult。events は summary に加えて、起きた順の個別の事実を持つ。 */
+export interface SlotResolution extends SlotBoardState {
+  readonly status: GameStatus
+  readonly winner: Winner
+  readonly summary: SlotStepSummary
+  readonly events: readonly GameEvent[]
+}
+
+/** 1行動枠の同時解決。Phase 5（非移動）・6（補給）は M2 では何もしない。 */
+export function resolveSlot(
+  context: RuleContext,
+  board: SlotBoardState,
+  position: SlotPosition,
+  commands: SlotCommands,
+): SlotResolution {
+  const { turn, slot, firstSeq } = position
+  const { intents, skipped, commanded } = collectSlotIntents(context, board, commands)
+  const classified = classifyMoveConflicts(board, intents)
+  const combat = applyMovementAndCombat(context, board, classified)
+  const infrastructure = applyInfrastructure(context, board.tiles, combat.entered)
+  const { tiles } = infrastructure
+  const winner = checkSlotVictory(context, tiles)
+
+  const unitsOfKind = (kind: MoveKind): UnitId[] =>
+    classified.filter((move) => move.kind === kind).map((move) => move.intent.unitId)
+  const copyCommand = (command: SlotCommand): SlotCommand =>
+    command.type === "NoCommand" ? command : { ...command, path: [...command.path] }
+  const summary: SlotStepSummary = {
+    ...createEmptySlotSummary(board),
+    slot,
+    lastCommands: { A: copyCommand(commands.A), B: copyCommand(commands.B) },
+    skippedCommands: skipped.map(({ unitId, reason }) => ({ unitId, reason })),
+    sameDestConflicts: unitsOfKind("SameDestinationConflict"),
+    headOnConflicts: unitsOfKind("HeadOnConflict"),
+    mutualKills: combat.mutualKills,
+    meleeCount: combat.meleeCount,
+    dependentMovesSucceeded: combat.dependentSucceeded,
+    dependentMovesFailedToMelee: combat.dependentFailed,
+    d11BlockedCount: combat.d11Blocked.length,
+    d13SecondCombatOccurred: combat.secondCombat,
+    settledMoves: combat.entered,
+  }
+  const drafts: SlotEventDraft[] = [
+    ...skipped.map((command): SlotEventDraft => ({ kind: "CommandSkipped", ...command })),
+    ...combat.events,
+    ...infrastructure.events,
+    { kind: "SlotResolved", summary },
+  ]
+  if (winner !== "NoWinner") drafts.push({ kind: "GameFinished", winner, territoryCounts: countTerritory(tiles) })
+  return {
+    units: combat.units,
+    tiles,
+    // 失効したコマンドも1回の行動として数える。
+    actedThisTurn: inUnitOrder([...board.actedThisTurn, ...commanded]),
+    status: winner === "NoWinner" ? "Playing" : "Finished",
+    winner,
+    summary,
+    events: drafts.map((draft, i) => ({ ...draft, seq: firstSeq + i, turn, slot }) as GameEvent),
+  }
+}
+
+/** 最終枠のあとのターン終了。上限のターンなら勝敗を出さずに時間切れで止める（D-12）。 */
+export function resolveEndOfTurn(
+  config: RuleConfig,
+  state: Pick<GameState, "turn" | "status" | "winner">,
+): Pick<GameState, "turn" | "phase" | "slot" | "status" | "winner" | "actedThisTurn"> {
+  assertNotFinished(state)
+  const { turn, winner } = state
+  const timeUp = evaluateTimeUpVictory(turn, config.maxTurns, state.status)
+  if (timeUp !== null) return { turn, phase: "GameOver", slot: 0, ...timeUp, actedThisTurn: [] }
+  return { turn: turn + 1, phase: "Plotting", slot: 0, status: "Playing", winner, actedThisTurn: [] }
 }
