@@ -137,6 +137,42 @@ export function asStrMap(value: ItfValue): ReadonlyMap<string, ItfValue> {
   return result
 }
 
+export const asList = (value: ItfValue): readonly ItfValue[] => expectKind(value, "list").items
+
+export function asIntMap(value: ItfValue): ReadonlyMap<bigint, ItfValue> {
+  const result = new Map<bigint, ItfValue>()
+  for (const [rawKey, item] of expectKind(value, "map").entries) {
+    const key = asInt(rawKey)
+    if (result.has(key)) throw new ItfDecodeError("$", `mapのキーが重複しています: ${key}`)
+    result.set(key, item)
+  }
+  return result
+}
+
+export type LocalVariables = {
+  /** 先頭のモジュール名（例: f1_witnesses_2x4）。接頭辞がなければ空文字。 */
+  readonly module: string
+  readonly values: ReadonlyMap<string, ItfValue>
+}
+
+/**
+ * 変数を、最後の `::` より後ろの名前で引けるようにする（T01 §9 #7）。
+ * 接頭辞は main モジュールで変わる。末尾の名前の衝突やモジュールの混在は、黙って選ばずに拒否する。
+ */
+export function localVariables(state: ItfState): LocalVariables {
+  const modules = new Set<string>()
+  const values = new Map<string, ItfValue>()
+  for (const [name, value] of state.variables) {
+    const parts = name.split("::")
+    const local = parts[parts.length - 1]
+    if (values.has(local)) throw new ItfDecodeError("$", `末尾の名前が同じ変数が複数あります: ${local}`)
+    values.set(local, value)
+    modules.add(parts.length > 1 ? parts[0] : "")
+  }
+  if (modules.size > 1) throw new ItfDecodeError("$", `変数のモジュールが混在しています: ${[...modules].join(", ")}`)
+  return { module: [...modules][0] ?? "", values }
+}
+
 export function field(value: ItfValue, name: string): ItfValue {
   const found = asRecord(value).get(name)
   if (found === undefined) throw new ItfDecodeError("$", `フィールドがありません: ${name}`)
