@@ -2,7 +2,7 @@
 
 `node scripts/run-quint-suite.mjs` の出力です。手で編集しません。
 
-- 開始日時: 2026-11-25T04:01:41.204Z
+- 開始日時: 2026-11-25T04:04:46.243Z
 - 総合結果: **PASS**（13/13）
 
 ## バージョン
@@ -13,7 +13,7 @@
 | Quint | 0.34.0 |
 | Java（.tools） | 21.0.13.1 |
 | Apalache | 0.62.4 (build 7954daf) |
-| TLC（Apalache同梱） | 表示値 2026.11.25.040216（実行ごとに変わる時刻形式のため、ビルド版の特定には使えない） |
+| TLC（Apalache同梱） | 表示値 2026.11.25.040521（実行ごとに変わる時刻形式のため、ビルド版の特定には使えない） |
 
 ## モデルの設定
 
@@ -30,19 +30,19 @@
 
 | ID | モデル | 種類 | 対象 | 期待 | 結果 | 判定 | 終了コード | 全体(ms) | ツール(ms) | 指定max-steps | 検査した最大ステップ | TLC generated | TLC distinct | TLC深さ | TLC残り | テスト | 補足 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| smoke-typecheck | formal/toolchain-smoke.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 174 | — | — | — | — | — | — | — | — | — |
-| smoke-apalache | formal/toolchain-smoke.qnt | apalache | bounded | 成功 | 成功 | OK | 0 | 3694 | 3081 | 8 | 8 | — | — | — | — | — | — |
-| smoke-tlc | formal/toolchain-smoke.qnt | tlc | bounded | 成功 | 成功 | OK | 0 | 3342 | 258 | — | — | 5 | 4 | 4 | 0 | — | — |
-| poc-typecheck | formal/poc_minimal.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 379 | — | — | — | — | — | — | — | — | — |
-| poc-test | formal/poc_minimal.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 420 | — | — | — | — | — | — | — | 8成功/0失敗 | — |
+| smoke-typecheck | formal/toolchain-smoke.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 175 | — | — | — | — | — | — | — | — | — |
+| smoke-apalache | formal/toolchain-smoke.qnt | apalache | bounded | 成功 | 成功 | OK | 0 | 3743 | 3055 | 8 | 8 | — | — | — | — | — | — |
+| smoke-tlc | formal/toolchain-smoke.qnt | tlc | bounded | 成功 | 成功 | OK | 0 | 3319 | 254 | — | — | 5 | 4 | 4 | 0 | — | — |
+| poc-typecheck | formal/poc_minimal.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 365 | — | — | — | — | — | — | — | — | — |
+| poc-test | formal/poc_minimal.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 408 | — | — | — | — | — | — | — | 8成功/0失敗 | — |
 | poc-run-mbt | formal/poc_minimal.qnt | run | ITF生成（--mbt） | 成功 | 成功 | OK | 0 | 362 | 13 | 5 | 5 | — | — | — | — | — | ITF 6状態、全状態にmbt情報あり |
-| poc-apalache-stacking | formal/poc_minimal.qnt | apalache | invNoStacking | 成功 | 成功 | OK | 0 | 4774 | 3936 | 5 | 5 | — | — | — | — | — | — |
-| poc-tlc-stacking | formal/poc_minimal.qnt | tlc | invNoStacking | 成功 | 成功 | OK | 0 | 3661 | 272 | — | — | 57 | 23 | 3 | 0 | — | — |
-| poc-apalache-witness | formal/poc_minimal.qnt | apalache | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 4496 | 3620 | 5 | 1 | — | — | — | — | — | 反例ITF 2状態、最終状態で競合あり |
-| poc-tlc-witness | formal/poc_minimal.qnt | tlc | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 3639 | 286 | — | — | 8 | 8 | 2 | 6 | — | 反例発見時点で打ち切り（状態数は途中の値） |
-| poc-tlc-settled | formal/poc_minimal.qnt | tlc | eventuallySettled | 成功 | 成功 | OK | 0 | 3692 | 318 | — | — | 57 | 23 | 3 | 0 | — | — |
-| poc-tlc-settled-broken | formal/poc_minimal.qnt | tlc | eventuallySettledBroken（stepBroken） | 違反 | 違反 | OK | 1 | 3673 | 300 | — | — | 84 | 32 | 3 | 0 | — | 反例あり |
-| poc-tlc-settled-unfair | formal/poc_minimal.qnt | tlc | eventuallySettledWithoutFairness | 違反 | 違反 | OK | 1 | 3666 | 287 | — | — | 57 | 23 | 3 | 0 | — | 反例あり |
+| poc-apalache-stacking | formal/poc_minimal.qnt | apalache | invNoStacking | 成功 | 成功 | OK | 0 | 4645 | 3770 | 5 | 5 | — | — | — | — | — | — |
+| poc-tlc-stacking | formal/poc_minimal.qnt | tlc | invNoStacking | 成功 | 成功 | OK | 0 | 3618 | 267 | — | — | 57 | 23 | 3 | 0 | — | — |
+| poc-apalache-witness | formal/poc_minimal.qnt | apalache | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 4442 | 3557 | 5 | 1 | — | — | — | — | — | 反例ITF 2状態、最終状態で競合あり |
+| poc-tlc-witness | formal/poc_minimal.qnt | tlc | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 3666 | 270 | — | — | 8 | 8 | 2 | 6 | — | 反例発見時点で打ち切り（状態数は途中の値） |
+| poc-tlc-settled | formal/poc_minimal.qnt | tlc | eventuallySettled | 成功 | 成功 | OK | 0 | 3713 | 299 | — | — | 57 | 23 | 3 | 0 | — | — |
+| poc-tlc-settled-broken | formal/poc_minimal.qnt | tlc | eventuallySettledBroken（stepBroken） | 違反 | 違反 | OK | 1 | 3691 | 299 | — | — | 84 | 32 | 3 | 0 | — | 反例あり |
+| poc-tlc-settled-unfair | formal/poc_minimal.qnt | tlc | eventuallySettledWithoutFairness | 違反 | 違反 | OK | 1 | 3712 | 296 | — | — | 57 | 23 | 3 | 0 | — | 反例あり |
 
 ## 実行コマンド
 
