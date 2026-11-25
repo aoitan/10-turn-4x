@@ -107,7 +107,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
         .filter((move) => move.path.length === 2)
         .reduce((acc, move) => editTiles(acc, [move.path[0]], () => ({ owner: move.owner })), state),
     ),
-    witness: ["W-03", 2],
+    witness: ["W-03", 3],
     action: "ResolveSlot",
     evidence: "state.tiles.3.owner",
   },
@@ -139,7 +139,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
     ),
     witness: ["W-D11", 6],
     action: "ResolveSlot",
-    evidence: "state.units.B0.pos",
+    evidence: "state.units.A0.pos",
   },
   {
     id: "failedMoveAddsTraffic",
@@ -159,7 +159,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
         .filter((move) => move.path.length === 2)
         .reduce((acc, move) => editTiles(acc, [move.path[0]], () => ({ traffic: before.tiles[move.path[0]].traffic })), state),
     ),
-    witness: ["W-03", 2],
+    witness: ["W-03", 3],
     action: "ResolveSlot",
     evidence: "state.tiles.3.traffic",
   },
@@ -405,7 +405,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
     id: "summarySettledDropped",
     label: "要約から進入した移動を落とす",
     engine: afterSummary(() => ({ settledMoves: [] })),
-    witness: ["W-03", 2],
+    witness: ["W-03", 3],
     action: "ResolveSlot",
     evidence: "summary.settledMoves",
   },

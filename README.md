@@ -37,7 +37,9 @@ npm run check:toolchain
 | `npm run formal:simulate` | 8遷移のシミュレーションとITF生成 |
 | `npm run formal:apalache` | 不変条件を8遷移まで有界検査 |
 | `npm run formal:tlc` | 4つの到達可能状態を網羅検査 |
-| `npm test` | ITF再生成後、Vitestとfast-checkを実行 |
+| `npm test` | ITF再生成後（F1は固定シードの70本）、Vitestとfast-checkを実行 |
+| `npm run mbt:traces` | F1の `--mbt` トレースを固定シードで生成（`npm test` の前に自動実行） |
+| `npm run mbt:fresh` | 固定シードに加え、毎回変わるシードでF1のトレースを生成し、エンジンと照合（`F1_SEED` で再現できる） |
 | `npm run typecheck` | TypeScriptの型検査 |
 | `npm run formal:typecheck:f1` | F1（移動・同着）とWitnessの型検査 |
 | `npm run formal:test:f1` | F1のrunテスト（7マスの一列、2×4、10ターン時間切れ） |
@@ -75,7 +77,7 @@ npm run quint -- verify formal/toolchain-smoke.qnt --backend=apalache --invarian
 npm run quint -- verify formal/toolchain-smoke.qnt --backend=tlc --invariant=deliberatelyFalse --tlc-config=formal/tlc.json
 ```
 
-ITF再生は導入確認用の小さな例です。ゲームエンジン用の適合性検査アダプターは、エンジンのインターフェース決定後に実装します。
+ITF再生は導入確認用の小さな例です。ゲームエンジンとF1モデルの照合は `tests/mbt/f1-conformance.test.ts` で行い、不一致は元のITFと差分JSONを `tests/regressions/itf/` に保存します。
 有界検査の遷移数と、ゲームのターン数は別です。
 
 ## 再インストール

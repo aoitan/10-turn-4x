@@ -174,10 +174,15 @@ describe("Apalache の Witness 反例12本", () => {
       expect(itfFiles(ARTIFACT_WITNESS_DIR).map((file) => basename(file))).toEqual(WITNESS_IDS.map((id) => `${id}.itf.json`).sort())
     })
 
-    it.each(WITNESS_IDS)("artifactWitnessTest: %s がフィクスチャと同じ内容で、全ステップが一致", (id) => {
-      const path = witnessPath(ARTIFACT_WITNESS_DIR, id)
-      expect(contentOf(path)).toEqual(contentOf(witnessPath(FIXTURE_DIR, id)))
-      expectConformance(replayItfTrace(loadItfTrace(path)))
+    it.each(WITNESS_IDS)("artifactWitnessTest: %s の全ステップが一致", (id) => {
+      expectConformance(replayItfTrace(loadItfTrace(witnessPath(ARTIFACT_WITNESS_DIR, id))))
+    })
+
+    // Apalache の反例は実行ごとに変わる。スイートで作り直すと、再生が一致していてもここだけ失敗する。
+    it.each(WITNESS_IDS)("artifactSameContentTest: %s がフィクスチャと同じ内容", (id) => {
+      const artifact = contentOf(witnessPath(ARTIFACT_WITNESS_DIR, id))
+      const message = `${id}: artifacts/witnesses が作り直されている。採用するなら tests/mbt/fixtures/witnesses を更新する`
+      expect(artifact, message).toEqual(contentOf(witnessPath(FIXTURE_DIR, id)))
     })
   })
 })
