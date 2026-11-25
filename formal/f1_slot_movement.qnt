@@ -1,0 +1,1315 @@
+// F1: 同時プロット・2マス移動・同着・正面すれ違い・近接・空くマスへの進入・首都陥落。
+//
+// 1 Quintステップ = 1フェーズ遷移。S=2枠なので1ゲームターン = S+2 = 4ステップ。
+//   PlotTurn → ResolveSlot（枠1） → ResolveSlot（枠2） → EndTurn
+// 通行回数と道路化フラグは記録するだけで、補給・経済の効果は持たない（M3）。
+//
+// モジュール:
+//   f1_rules          状態を持たない規則（TSエンジンの resolver に対応）
+//   f1_boards         盤面の設定
+//   f1_machine        状態機械と不変条件（盤面・ターン上限・予約できる部隊は const）
+//   f1_board_2x4      2×4盤面のインスタンスと run テスト
+//   f1_ten_turns      10ターン時間切れ（D-12）用のインスタンスと run テスト
+//   f1_slot_movement  主インスタンス（7マスの一列）と run テスト
+
+module f1_rules {
+  import core_types.* from "./core_types"
+
+  // 決定 #8・#10・#11 と道路の閾値。P0の試作パラメータ。
+  pure val INITIAL_HP = 4
+  pure val ATK = 2
+  pure val SLOTS_PER_TURN = 2
+  pure val ROAD_THRESHOLD = 2
+  pure val PLAYERS: Set[PlayerId] = Set("A", "B")
+  pure val UNIT_IDS: Set[UnitId] = Set("A0", "A1", "B0", "B1")
+  // 消滅した部隊の位置。同じ盤面を1つの状態にそろえるために使う。
+  pure val OFF_BOARD: TileId = -1
+
+  type BoardConfig = {
+    graph: Graph,
+    capitals: PlayerId -> TileId,
+    territory: TileId -> Owner,
+    placement: UnitId -> TileId,
+    // 盤面の対称写像（Aの初期配置をBの初期配置へ写す）。
+    mirror: TileId -> TileId,
+  }
+
+  // 枠の解決に必要な盤面の状態。
+  type BoardState = {
+    units: UnitId -> Unit,
+    tiles: TileId -> TileState,
+    acted: Set[UnitId],
+  }
+
+  type SlotResult = {
+    units: UnitId -> Unit,
+    tiles: TileId -> TileState,
+    acted: Set[UnitId],
+    status: GameStatus,
+    winner: Winner,
+    events: SlotOutcomeSummary,
+  }
+
+  pure def isAlive(u: Unit): bool = u.hp > 0
+
+  pure def playerOf(id: UnitId): PlayerId = if (Set("A0", "A1").contains(id)) "A" else "B"
+
+  pure val EMPTY_PLOTS: PlayerId -> List[SlotCommand] = PLAYERS.mapBy(p => [NoCommand, NoCommand])
+
+  // 枠の解決ではないステップの要約。写しは現在の値と同じにする。
+  pure def emptyEvents(st: BoardState): SlotOutcomeSummary = {
+    slot: 0,
+    lastCommands: PLAYERS.mapBy(p => NoCommand),
+    lastPreSlotUnits: st.units,
+    lastPreSlotOwners: st.tiles.keys().mapBy(t => st.tiles.get(t).owner),
+    lastPreSlotTraffic: st.tiles.keys().mapBy(t => st.tiles.get(t).traffic),
+    lastPreSlotActed: st.acted,
+    skippedCommands: Set(),
+    sameDestConflicts: Set(),
+    headOnConflicts: Set(),
+    mutualKills: Set(),
+    meleeCount: 0,
+    dependentMovesSucceeded: Set(),
+    dependentMovesFailedToMelee: Set(),
+    d11BlockedCount: 0,
+    d13SecondCombatOccurred: false,
+    settledMoves: Set(),
+  }
+
+  // ---- ここから仮実装（Red） ----
+
+  pure def isValidPlot(cfg: BoardConfig, us: UnitId -> Unit, p: PlayerId, plot: List[SlotCommand]): bool = true
+
+  pure def commandOptions(cfg: BoardConfig, us: UnitId -> Unit, plottable: Set[UnitId], p: PlayerId): Set[SlotCommand] =
+    Set(NoCommand)
+
+  pure def isCompatible(first: SlotCommand, second: SlotCommand): bool = true
+
+  pure def resolveSlot(cfg: BoardConfig, st: BoardState, slot: int, cmds: PlayerId -> SlotCommand): SlotResult = {
+    units: st.units,
+    tiles: st.tiles,
+    acted: st.acted,
+    status: Playing,
+    winner: NoWinner,
+    events: { ...emptyEvents(st), slot: slot },
+  }
+
+  pure def swapPlayer(p: PlayerId): PlayerId = p
+  pure def swapUnitId(id: UnitId): UnitId = id
+  pure def swapConfig(cfg: BoardConfig): BoardConfig = cfg
+  pure def swapState(st: BoardState): BoardState = st
+  pure def swapCommands(cmds: PlayerId -> SlotCommand): PlayerId -> SlotCommand = cmds
+  pure def swapResult(r: SlotResult): SlotResult = r
+}
+
+module f1_boards {
+  import core_types.* from "./core_types"
+  import f1_rules.*
+
+  // 主設定: 7マスの一列（海 A 陸 陸 陸 B 海）。3 だけが中立の陸。
+  pure val LINE7: BoardConfig = {
+    graph: {
+      tiles: 0.to(6),
+      edges: Set((0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6)),
+      terrain: Map(0 -> Sea, 1 -> Land, 2 -> Land, 3 -> Land, 4 -> Land, 5 -> Land, 6 -> Sea),
+    },
+    capitals: Map("A" -> 1, "B" -> 5),
+    territory: Map(
+      0 -> None, 1 -> Some("A"), 2 -> Some("A"), 3 -> None, 4 -> Some("B"), 5 -> Some("B"), 6 -> None
+    ),
+    placement: Map("A0" -> 1, "A1" -> 2, "B0" -> 5, "B1" -> 4),
+    mirror: Map(0 -> 6, 1 -> 5, 2 -> 4, 3 -> 3, 4 -> 2, 5 -> 1, 6 -> 0),
+  }
+
+  // 副設定: 2×4の正方形4近傍（計画書 3.3）。
+  //   0海 1陸 2陸 3A
+  //   4B  5陸 6陸 7海
+  pure val BOARD_2X4: BoardConfig = {
+    graph: {
+      tiles: 0.to(7),
+      edges: Set((0, 1), (1, 2), (2, 3), (4, 5), (5, 6), (6, 7), (0, 4), (1, 5), (2, 6), (3, 7)),
+      terrain: Map(
+        0 -> Sea, 1 -> Land, 2 -> Land, 3 -> Land, 4 -> Land, 5 -> Land, 6 -> Land, 7 -> Sea
+      ),
+    },
+    capitals: Map("A" -> 3, "B" -> 4),
+    territory: Map(
+      0 -> None, 1 -> None, 2 -> Some("A"), 3 -> Some("A"),
+      4 -> Some("B"), 5 -> Some("B"), 6 -> None, 7 -> None
+    ),
+    placement: Map("A0" -> 3, "A1" -> 2, "B0" -> 4, "B1" -> 5),
+    mirror: Map(0 -> 7, 1 -> 6, 2 -> 5, 3 -> 4, 4 -> 3, 5 -> 2, 6 -> 1, 7 -> 0),
+  }
+
+  // 規則の単体テスト専用: 中心0に1〜4がつながる十字。中心はBの首都。
+  // 途中マスだけの交差と、敵首都の通過は上の2盤面では作れない。
+  pure val CROSS: BoardConfig = {
+    graph: {
+      tiles: 0.to(4),
+      edges: Set((0, 1), (0, 2), (0, 3), (0, 4)),
+      terrain: 0.to(4).mapBy(t => Land),
+    },
+    capitals: Map("A" -> 1, "B" -> 0),
+    territory: Map(0 -> Some("B"), 1 -> Some("A"), 2 -> None, 3 -> None, 4 -> Some("B")),
+    placement: Map("A0" -> 1, "A1" -> 2, "B0" -> 0, "B1" -> 4),
+    mirror: 0.to(4).mapBy(t => t),
+  }
+
+  pure def unitAt(id: UnitId, pos: TileId, hp: int): Unit = { owner: playerOf(id), pos: pos, hp: hp }
+
+  pure def deadUnit(id: UnitId): Unit = unitAt(id, OFF_BOARD, 0)
+
+  pure def initialUnits(cfg: BoardConfig): UnitId -> Unit =
+    UNIT_IDS.mapBy(id => unitAt(id, cfg.placement.get(id), INITIAL_HP))
+
+  pure def initialTiles(cfg: BoardConfig): TileId -> TileState =
+    cfg.graph.tiles.mapBy(t => { owner: cfg.territory.get(t), traffic: 0, hasRoad: false })
+}
+
+module f1_machine {
+  import core_types.* from "./core_types"
+  import f1_rules.*
+  import f1_boards.*
+
+  const BOARD: BoardConfig
+  const MAX_TURNS: int
+  // 予約できる部隊。状態数を抑えた設定で絞る（通常は UNIT_IDS）。
+  const PLOTTABLE: Set[UnitId]
+
+  type Snapshot = {
+    turn: int,
+    units: UnitId -> Unit,
+    tiles: TileId -> TileState,
+    acted: Set[UnitId],
+    winner: Winner,
+  }
+
+  var turn: int
+  var phase: Phase
+  // 次に解決する枠（1〜S）。枠の解決中でなければ 0。
+  var slot: int
+  var status: GameStatus
+  var winner: Winner
+  var units: UnitId -> Unit
+  var tiles: TileId -> TileState
+  // 未解決の予約。解決した枠は NoCommand に戻す。
+  var plots: PlayerId -> List[SlotCommand]
+  var actedThisTurn: Set[UnitId]
+
+  // --- 検査用の補助変数（規則の判定には使わない） ---
+  var lastStepEvents: SlotOutcomeSummary
+  // このターンに進入が確定した部隊。
+  var movedThisTurn: Set[UnitId]
+  // 決着した瞬間の写し。決着前は空集合。
+  var frozen: Set[Snapshot]
+  // 決着後に実行したステップ数（1で飽和）。
+  var postFinishSteps: int
+
+  val board: BoardState = { units: units, tiles: tiles, acted: actedThisTurn }
+
+  action initWith(us: UnitId -> Unit, ts: TileId -> TileState): bool = all {
+    turn' = 1,
+    phase' = Plotting,
+    slot' = 0,
+    status' = Playing,
+    winner' = NoWinner,
+    units' = us,
+    tiles' = ts,
+    plots' = EMPTY_PLOTS,
+    actedThisTurn' = Set(),
+    lastStepEvents' = emptyEvents({ units: us, tiles: ts, acted: Set() }),
+    movedThisTurn' = Set(),
+    frozen' = Set(),
+    postFinishSteps' = 0,
+  }
+
+  action init = initWith(initialUnits(BOARD), initialTiles(BOARD))
+
+  // 予約の検査をしない版。テストで不正な予約を流すためだけに使う。
+  action plotUnchecked(newPlots: PlayerId -> List[SlotCommand]): bool = all {
+    status == Playing,
+    phase == Plotting,
+    phase' = ResolvingSlot,
+    slot' = 1,
+    plots' = newPlots,
+    lastStepEvents' = emptyEvents(board),
+    turn' = turn,
+    status' = status,
+    winner' = winner,
+    units' = units,
+    tiles' = tiles,
+    actedThisTurn' = actedThisTurn,
+    movedThisTurn' = movedThisTurn,
+    frozen' = frozen,
+    postFinishSteps' = postFinishSteps,
+  }
+
+  action plotWith(newPlots: PlayerId -> List[SlotCommand]): bool = all {
+    PLAYERS.forall(p => isValidPlot(BOARD, units, p, newPlots.get(p))),
+    plotUnchecked(newPlots),
+  }
+
+  // 両勢力が2枠を同時に予約する。
+  action PlotTurn = all {
+    status == Playing,
+    phase == Plotting,
+    {
+      nondet a1 = commandOptions(BOARD, units, PLOTTABLE, "A").oneOf()
+      nondet a2 = commandOptions(BOARD, units, PLOTTABLE, "A").filter(c => isCompatible(a1, c)).oneOf()
+      nondet b1 = commandOptions(BOARD, units, PLOTTABLE, "B").oneOf()
+      nondet b2 = commandOptions(BOARD, units, PLOTTABLE, "B").filter(c => isCompatible(b1, c)).oneOf()
+      plotUnchecked(Map("A" -> [a1, a2], "B" -> [b1, b2]))
+    },
+  }
+
+  action ResolveSlot = all {
+    status == Playing,
+    phase == ResolvingSlot,
+    {
+      val result = resolveSlot(BOARD, board, slot, PLAYERS.mapBy(p => plots.get(p)[slot - 1]))
+      val isOver = result.status == Finished
+      all {
+        turn' = turn,
+        phase' = if (isOver) GameOver else if (slot < SLOTS_PER_TURN) ResolvingSlot else EndingTurn,
+        slot' = if (isOver or slot >= SLOTS_PER_TURN) 0 else slot + 1,
+        status' = result.status,
+        winner' = result.winner,
+        units' = result.units,
+        tiles' = result.tiles,
+        plots' =
+          if (isOver) EMPTY_PLOTS
+          else PLAYERS.mapBy(p => plots.get(p).replaceAt(slot - 1, NoCommand)),
+        actedThisTurn' = result.acted,
+        lastStepEvents' = result.events,
+        movedThisTurn' = movedThisTurn.union(result.events.settledMoves.map(m => m.unit)),
+        frozen' =
+          if (isOver) Set({
+            turn: turn, units: result.units, tiles: result.tiles, acted: result.acted, winner: result.winner,
+          })
+          else frozen,
+        postFinishSteps' = postFinishSteps,
+      }
+    },
+  }
+
+  action EndTurn = {
+    val isTimeUp = false
+    all {
+      status == Playing,
+      phase == EndingTurn,
+      // D-12: 勝敗は出さず、時間切れで停止する。
+      turn' = if (isTimeUp) turn else turn + 1,
+      phase' = if (isTimeUp) GameOver else Plotting,
+      slot' = 0,
+      status' = if (isTimeUp) Finished else Playing,
+      winner' = if (isTimeUp) TimeUp else winner,
+      units' = units,
+      tiles' = tiles,
+      plots' = plots,
+      actedThisTurn' = Set(),
+      lastStepEvents' = emptyEvents({ units: units, tiles: tiles, acted: Set() }),
+      movedThisTurn' = Set(),
+      frozen' =
+        if (isTimeUp) Set({ turn: turn, units: units, tiles: tiles, acted: Set(), winner: TimeUp })
+        else frozen,
+      postFinishSteps' = postFinishSteps,
+    }
+  }
+
+  // 決着後は何も変えない（P-11）。変えるのは検査用の要約と postFinishSteps だけ。
+  action stayFinished = all {
+    status == Finished,
+    turn' = turn,
+    phase' = phase,
+    slot' = slot,
+    status' = status,
+    winner' = winner,
+    units' = units,
+    tiles' = tiles,
+    plots' = plots,
+    actedThisTurn' = actedThisTurn,
+    lastStepEvents' = emptyEvents(board),
+    movedThisTurn' = movedThisTurn,
+    frozen' = frozen,
+    postFinishSteps' = 1,
+  }
+
+  action step = any { PlotTurn, ResolveSlot, EndTurn, stayFinished }
+
+  // ===== 不変条件 =====
+  // 解決前の写し（lastPreSlot*）と実行したコマンド（lastCommands）だけから判定し、
+  // 実装が出した settledMoves などの要約に頼らない。
+
+  val ev = lastStepEvents
+  val afterSlot = ev.slot > 0
+
+  def preUnit(id: UnitId): Unit = ev.lastPreSlotUnits.get(id)
+
+  // 直前の枠で id に出されたコマンドの経路（なければ空）。
+  def commandedPaths(id: UnitId): Set[List[TileId]] = PLAYERS.map(p =>
+    match ev.lastCommands.get(p) {
+      | NoCommand => Set()
+      | Move(m) => if (m.unit == id) Set(m.path) else Set()
+    }).flatten()
+
+  def changedPosition(id: UnitId): bool =
+    units.get(id).isAlive() and units.get(id).pos != preUnit(id).pos
+
+  def diedThisSlot(id: UnitId): bool = preUnit(id).isAlive() and not(units.get(id).isAlive())
+
+  val tilesUnchanged = tiles.keys().forall(t => and {
+    tiles.get(t).owner == ev.lastPreSlotOwners.get(t),
+    tiles.get(t).traffic == ev.lastPreSlotTraffic.get(t),
+  })
+
+  val invP01_NoStacking = UNIT_IDS.forall(a => UNIT_IDS.forall(b =>
+    (a != b and units.get(a).isAlive() and units.get(b).isAlive())
+      implies units.get(a).pos != units.get(b).pos
+  ))
+
+  val invP02_OneCommandPerUnitPerTurn = and {
+    // 残りの予約は、まだ行動していない部隊を高々1回だけ使う。
+    PLAYERS.forall(p => {
+      val plot = plots.get(p)
+      and {
+        isCompatible(plot[0], plot[1]),
+        plot.indices().forall(i => match plot[i] {
+          | NoCommand => true
+          | Move(m) => not(actedThisTurn.contains(m.unit))
+        }),
+      }
+    }),
+    // 位置が変わった部隊は、この枠より前に行動しておらず、この枠で予約されている。
+    afterSlot implies UNIT_IDS.forall(id => changedPosition(id) implies and {
+      not(ev.lastPreSlotActed.contains(id)),
+      commandedPaths(id) != Set(),
+    }),
+    // 予約された部隊は行動済みになる。
+    afterSlot implies UNIT_IDS.forall(id =>
+      commandedPaths(id) != Set() implies actedThisTurn.contains(id)),
+    movedThisTurn.subseteq(actedThisTurn),
+  }
+
+  // 領有者が変わるのは、この枠で到着した部隊がいるマスだけ。
+  val invP03_PassThroughDoesNotCapture = afterSlot implies tiles.keys().forall(t =>
+    tiles.get(t).owner != ev.lastPreSlotOwners.get(t) implies UNIT_IDS.exists(id => and {
+      changedPosition(id),
+      units.get(id).pos == t,
+      tiles.get(t).owner == Some(playerOf(id)),
+    }))
+
+  // 写しから枠の解決前の状態を復元する。
+  val preSlotBoard: BoardState = {
+    units: ev.lastPreSlotUnits,
+    tiles: tiles.keys().mapBy(t => {
+      owner: ev.lastPreSlotOwners.get(t),
+      traffic: ev.lastPreSlotTraffic.get(t),
+      hasRoad: ev.lastPreSlotTraffic.get(t) >= ROAD_THRESHOLD,
+    }),
+    acted: ev.lastPreSlotActed,
+  }
+
+  // 実際に解決された枠すべてについて、勢力を入れ替えて解決しても結果が対称になる。
+  // 予約は全組を列挙するので、到達状態とコマンド組のすべてを検査する。
+  val invP08_PlayerSymmetry = afterSlot implies {
+    val swapped = swapResult(resolveSlot(
+      swapConfig(BOARD), swapState(preSlotBoard), ev.slot, swapCommands(ev.lastCommands)))
+    and {
+      swapped.units == units,
+      swapped.tiles == tiles,
+      swapped.acted == actedThisTurn,
+      swapped.status == status,
+      swapped.winner == winner,
+      swapped.events == ev,
+    }
+  }
+
+  // 両勢力の動かした部隊がともに消滅した枠では、領有も通行回数も変わらない。
+  val invP09_MutualKillNoOwnerOrTrafficChange = and {
+    (afterSlot and PLAYERS.forall(p => UNIT_IDS.exists(id => and {
+      playerOf(id) == p,
+      commandedPaths(id) != Set(),
+      diedThisSlot(id),
+    }))) implies tilesUnchanged,
+    ev.mutualKills != Set() implies and {
+      tilesUnchanged,
+      ev.mutualKills.forall(id => diedThisSlot(id)),
+    },
+  }
+
+  val invP10_SeaImpassableAndUnowned = BOARD.graph.tiles.forall(t =>
+    BOARD.graph.terrain.get(t) != Land implies and {
+      tiles.get(t).owner == None,
+      tiles.get(t).traffic == 0,
+      not(tiles.get(t).hasRoad),
+      UNIT_IDS.forall(id => units.get(id).isAlive() implies units.get(id).pos != t),
+    })
+
+  val invP11_FinishedIsFrozen =
+    if (status == Finished) and {
+      frozen == Set({ turn: turn, units: units, tiles: tiles, acted: actedThisTurn, winner: winner }),
+      phase == GameOver,
+      winner != NoWinner,
+      plots == EMPTY_PLOTS,
+    } else and {
+      frozen == Set(),
+      postFinishSteps == 0,
+      winner == NoWinner,
+    }
+
+  // #7: 通行回数は、実際に位置が変わった部隊の経路の分だけ増える。
+  val invTrafficOnlyFromEntry = and {
+    afterSlot implies tiles.keys().forall(t =>
+      tiles.get(t).traffic - ev.lastPreSlotTraffic.get(t) == UNIT_IDS.filter(id => and {
+        changedPosition(id),
+        commandedPaths(id).exists(path => path.indices().exists(i => path[i] == t)),
+      }).size()),
+    tiles.keys().forall(t => tiles.get(t).hasRoad == (tiles.get(t).traffic >= ROAD_THRESHOLD)),
+  }
+
+  // #7: 動いた部隊は予約の到着マスにいる。動かなかった部隊は出発元に残るか消滅している。
+  val invFailedMoveReturnsToStart = afterSlot implies UNIT_IDS.forall(id =>
+    changedPosition(id) implies commandedPaths(id).forall(path =>
+      units.get(id).pos == path[path.length() - 1]))
+
+  // C-01: 陸のマスにいる部隊は、そのマスの領有者と同じ勢力。
+  val invUnitStandsOnOwnLand = UNIT_IDS.forall(id =>
+    units.get(id).isAlive() implies tiles.get(units.get(id).pos).owner == Some(playerOf(id)))
+
+  // 決着は、首都の領有者と時間切れだけで決まる（D-12 を含む）。
+  val invWinnerMatchesCapitals = {
+    val aFell = tiles.get(BOARD.capitals.get("A")).owner == Some("B")
+    val bFell = tiles.get(BOARD.capitals.get("B")).owner == Some("A")
+    and {
+      (winner == Draw) iff (aFell and bFell),
+      (winner == WinnerA) iff (bFell and not(aFell)),
+      (winner == WinnerB) iff (aFell and not(bFell)),
+      winner == TimeUp implies turn == MAX_TURNS,
+      turn <= MAX_TURNS,
+    }
+  }
+
+  val invHpRange = UNIT_IDS.forall(id => and {
+    Set(0, 2, 4).contains(units.get(id).hp),
+    units.get(id).isAlive() iff units.get(id).pos != OFF_BOARD,
+  })
+
+  // 観察事項: HP4・攻撃力2・1勢力1枠1コマンドでは、#3で近接になった追従側は必ず撃破して進入する。
+  // 規則ではないので、パラメータを変えたら成り立たなくてよい。
+  val obsFollowerAlwaysKills = ev.dependentMovesFailedToMelee.forall(id => changedPosition(id))
+}
+
+module f1_test_helpers {
+  import core_types.* from "./core_types"
+  import f1_rules.*
+  import f1_boards.*
+
+  pure def go(unit: UnitId, path: List[TileId]): SlotCommand = Move({ unit: unit, path: path })
+
+  pure def plan(a: List[SlotCommand], b: List[SlotCommand]): PlayerId -> List[SlotCommand] =
+    Map("A" -> a, "B" -> b)
+
+  // 枠1だけを使う予約。
+  pure def slot1(a: SlotCommand, b: SlotCommand): PlayerId -> List[SlotCommand] =
+    plan([a, NoCommand], [b, NoCommand])
+
+  pure val HOLD: PlayerId -> List[SlotCommand] = plan([NoCommand, NoCommand], [NoCommand, NoCommand])
+
+  // 4部隊の配置。at(位置, HP)、HP0 は消滅。
+  pure def placed(
+    a0: (TileId, int), a1: (TileId, int), b0: (TileId, int), b1: (TileId, int)
+  ): UnitId -> Unit = Map(
+    "A0" -> unitAt("A0", a0._1, a0._2),
+    "A1" -> unitAt("A1", a1._1, a1._2),
+    "B0" -> unitAt("B0", b0._1, b0._2),
+    "B1" -> unitAt("B1", b1._1, b1._2),
+  )
+  pure val GONE: (TileId, int) = (OFF_BOARD, 0)
+
+  // 部隊の足元の陸をその勢力の領土にした盤面。
+  pure def tilesFor(cfg: BoardConfig, us: UnitId -> Unit): TileId -> TileState =
+    UNIT_IDS.fold(initialTiles(cfg), (acc, id) =>
+      if (us.get(id).isAlive())
+        acc.set(us.get(id).pos, { ...acc.get(us.get(id).pos), owner: Some(playerOf(id)) })
+      else acc)
+
+  pure def boardOf(cfg: BoardConfig, us: UnitId -> Unit): BoardState =
+    { units: us, tiles: tilesFor(cfg, us), acted: Set() }
+
+  pure def solve(cfg: BoardConfig, us: UnitId -> Unit, a: SlotCommand, b: SlotCommand): SlotResult =
+    resolveSlot(cfg, boardOf(cfg, us), 1, Map("A" -> a, "B" -> b))
+
+  pure def totalTraffic(ts: TileId -> TileState): int =
+    ts.keys().fold(0, (acc, t) => acc + ts.get(t).traffic)
+
+  // 勢力を入れ替えた入力を解決して入れ替え直すと、元の解決と一致する（P-08）。
+  pure def isSymmetric(cfg: BoardConfig, us: UnitId -> Unit, a: SlotCommand, b: SlotCommand): bool = {
+    val st = boardOf(cfg, us)
+    val cmds = Map("A" -> a, "B" -> b)
+    and {
+      swapResult(resolveSlot(swapConfig(cfg), swapState(st), 1, swapCommands(cmds)))
+        == resolveSlot(cfg, st, 1, cmds),
+      // 恒等写像だと検査にならないので、入れ替えが実際に効いていることも見る。
+      swapState(st) != st,
+      swapState(swapState(st)) == st,
+      swapCommands(swapCommands(cmds)) == cmds,
+    }
+  }
+}
+
+module f1_board_2x4 {
+  import core_types.* from "./core_types"
+  import f1_rules.*
+  import f1_boards.*
+  import f1_test_helpers.*
+  import f1_machine(BOARD = BOARD_2X4, MAX_TURNS = 2, PLOTTABLE = UNIT_IDS).*
+
+  pure val D13_UNITS = placed((6, 4), (1, 4), (4, 4), (5, 4))
+
+  // #3・D-13: B1 は A0 を攻撃して反撃を受け（HP2）、空かなかった5で A1 の攻撃を残HPで受ける。
+  run d13SecondCombatUsesReducedHpTest =
+    initWith(D13_UNITS, tilesFor(BOARD_2X4, D13_UNITS))
+      .then(plotWith(slot1(go("A1", [5]), go("B1", [6]))))
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A0") == unitAt("A0", 6, 2),
+        units.get("B1") == deadUnit("B1"),
+        units.get("A1") == unitAt("A1", 5, 4),
+        ev.dependentMovesFailedToMelee == Set("A1"),
+        ev.dependentMovesSucceeded == Set(),
+        ev.d13SecondCombatOccurred,
+        ev.meleeCount == 2,
+        tiles.get(5).owner == Some("A"),
+        tiles.get(5).traffic == 1,
+        tiles.get(6).traffic == 0,
+      })
+
+  // 上の勢力を入れ替えた版。
+  run d13MirroredTest = assert({
+    val r = solve(BOARD_2X4, placed((3, 4), (2, 4), (1, 4), (6, 4)), go("A1", [1]), go("B1", [2]))
+    and {
+      // A1 は B0（待機）を攻撃、B1 は A1 が空けるはずの2へ。
+      r.units.get("B0") == unitAt("B0", 1, 2),
+      r.units.get("A1") == deadUnit("A1"),
+      r.units.get("B1") == unitAt("B1", 2, 4),
+      r.events.dependentMovesFailedToMelee == Set("B1"),
+      r.events.d13SecondCombatOccurred,
+    }
+  })
+
+  // #3: 空いたマスへの進入（相手が待機部隊を撃破して出て行った場合）。
+  run dependentSucceedsAfterLeaderKillsTest = assert({
+    val r = solve(BOARD_2X4, placed((6, 2), (1, 4), (4, 4), (5, 4)), go("A1", [5]), go("B1", [6]))
+    and {
+      r.units.get("A0") == deadUnit("A0"),
+      r.units.get("B1") == unitAt("B1", 6, 4),
+      r.units.get("A1") == unitAt("A1", 5, 4),
+      r.events.dependentMovesSucceeded == Set("A1"),
+      r.events.meleeCount == 1,
+      not(r.events.d13SecondCombatOccurred),
+    }
+  })
+
+  // #3: 相手が反撃で消滅した場合も、空いたマスへの通常の進入になる。
+  run dependentSucceedsAfterLeaderDiesTest = assert({
+    val r = solve(BOARD_2X4, placed((6, 4), (1, 4), (4, 4), (5, 2)), go("A1", [5]), go("B1", [6]))
+    and {
+      r.units.get("B1") == deadUnit("B1"),
+      r.units.get("A0") == unitAt("A0", 6, 2),
+      r.units.get("A1") == unitAt("A1", 5, 4),
+      r.events.dependentMovesSucceeded == Set("A1"),
+      r.events.dependentMovesFailedToMelee == Set(),
+    }
+  })
+
+  // #1: 2マスの経路で一周しながら出発元を交換する場合も競合になる。
+  run swapPositionsByDifferentRoutesIsHeadOnTest = assert({
+    val r = solve(BOARD_2X4, placed((1, 4), (3, 4), (6, 4), (4, 4)), go("A0", [2, 6]), go("B0", [5, 1]))
+    and {
+      r.events.headOnConflicts == Set("A0", "B0"),
+      r.units.get("A0") == unitAt("A0", 1, 2),
+      r.units.get("B0") == unitAt("B0", 6, 2),
+      totalTraffic(r.tiles) == 0,
+    }
+  })
+
+  // #1: 途中マスを共有するだけの交差は競合しない。
+  run crossingAtMidTileIsNotConflictTest = assert({
+    val r = solve(CROSS, placed((1, 4), GONE, (4, 4), GONE), go("A0", [0, 2]), go("B0", [0, 3]))
+    and {
+      r.events.headOnConflicts == Set(),
+      r.events.sameDestConflicts == Set(),
+      r.units.get("A0") == unitAt("A0", 2, 4),
+      r.units.get("B0") == unitAt("B0", 3, 4),
+      r.tiles.get(0).traffic == 2,
+      r.tiles.get(0).hasRoad,
+      r.tiles.get(0).owner == Some("B"),
+    }
+  })
+
+  // #5: 空の敵首都を通過しただけでは陥落しない。到着すれば陥落する。
+  run passingEmptyCapitalDoesNotCaptureTest = assert({
+    val us = placed((1, 4), GONE, (4, 4), GONE)
+    val passing = solve(CROSS, us, go("A0", [0, 2]), NoCommand)
+    val arriving = solve(CROSS, us, go("A0", [0]), NoCommand)
+    and {
+      passing.status == Playing,
+      passing.tiles.get(0).owner == Some("B"),
+      passing.tiles.get(0).traffic == 1,
+      passing.units.get("A0").pos == 2,
+      arriving.status == Finished,
+      arriving.winner == WinnerA,
+    }
+  })
+
+  run symmetryOnBoard2x4Test = all {
+    assert(isSymmetric(BOARD_2X4, D13_UNITS, go("A1", [5]), go("B1", [6]))),
+    assert(isSymmetric(BOARD_2X4, placed((1, 4), (3, 2), (6, 2), (4, 4)), go("A0", [2, 6]), go("B0", [5, 1]))),
+    assert(isSymmetric(BOARD_2X4, placed((3, 4), (2, 4), (4, 2), (5, 4)), go("A1", [6]), go("B1", [6]))),
+  }
+
+  run initialPlacement2x4Test =
+    init.expect(and {
+      invP01_NoStacking,
+      invP10_SeaImpassableAndUnowned,
+      invUnitStandsOnOwnLand,
+      UNIT_IDS.forall(id =>
+        BOARD.mirror.get(units.get(id).pos) == units.get(swapUnitId(id)).pos),
+    })
+}
+
+module f1_ten_turns {
+  import core_types.* from "./core_types"
+  import f1_rules.*
+  import f1_boards.*
+  import f1_test_helpers.*
+  import f1_machine(BOARD = LINE7, MAX_TURNS = 10, PLOTTABLE = Set("A0", "B0")).*
+
+  action holdTurn = plotWith(HOLD).then(ResolveSlot).then(ResolveSlot).then(EndTurn)
+
+  // D-12: 10ターン目の終わりに勝敗なしで停止し、以後の操作を受け付けない。
+  run d12TimeUpAtTurnTenTest =
+    init
+      .then(9.reps(_ => holdTurn))
+      .expect(and { turn == 10, status == Playing, phase == Plotting })
+      .then(plotWith(HOLD)).then(ResolveSlot).then(ResolveSlot)
+      .expect(and { status == Playing, phase == EndingTurn })
+      .then(EndTurn)
+      .expect(and { status == Finished, winner == TimeUp, turn == 10, phase == GameOver })
+
+  run d12RejectsPlotAfterTimeUpTest =
+    init.then(10.reps(_ => holdTurn)).expect(status == Finished).then(plotWith(HOLD).fail())
+
+  run d12RejectsResolveAfterTimeUpTest =
+    init.then(10.reps(_ => holdTurn)).expect(status == Finished).then(ResolveSlot.fail())
+
+  run d12RejectsEndTurnAfterTimeUpTest =
+    init.then(10.reps(_ => holdTurn)).expect(status == Finished).then(EndTurn.fail())
+
+  run d12StaysFrozenAfterTimeUpTest =
+    init
+      .then(10.reps(_ => holdTurn))
+      .then(stayFinished)
+      .then(stayFinished)
+      .expect(and {
+        status == Finished,
+        winner == TimeUp,
+        units == initialUnits(BOARD),
+        tiles == initialTiles(BOARD),
+        invP11_FinishedIsFrozen,
+      })
+
+  // 10ターン目の枠で首都が陥落した場合は、時間切れではなく首都陥落で決着する。
+  run d12CapitalFallOnLastTurnTest = {
+    val us = placed((4, 4), GONE, GONE, GONE)
+    initWith(us, tilesFor(BOARD, us))
+      .then(9.reps(_ => holdTurn))
+      .then(plotWith(slot1(go("A0", [5]), NoCommand)))
+      .then(ResolveSlot)
+      .expect(and { status == Finished, winner == WinnerA, turn == 10 })
+  }
+}
+
+module f1_slot_movement {
+  import core_types.* from "./core_types"
+  import f1_rules.*
+  import f1_boards.*
+  import f1_test_helpers.*
+  import f1_machine(BOARD = LINE7, MAX_TURNS = 3, PLOTTABLE = UNIT_IDS).*
+
+  // ===== 初期状態・ターン進行 =====
+
+  run initialPlacementTest =
+    init.expect(and {
+      units == Map(
+        "A0" -> unitAt("A0", 1, 4), "A1" -> unitAt("A1", 2, 4),
+        "B0" -> unitAt("B0", 5, 4), "B1" -> unitAt("B1", 4, 4)
+      ),
+      tiles.get(3).owner == None,
+      tiles.get(0).owner == None,
+      turn == 1,
+      phase == Plotting,
+    })
+
+  run oneTurnIsFourStepsTest =
+    init
+      .then(plotWith(HOLD)).expect(and { phase == ResolvingSlot, slot == 1 })
+      .then(ResolveSlot).expect(and { phase == ResolvingSlot, slot == 2 })
+      .then(ResolveSlot).expect(and { phase == EndingTurn, slot == 0 })
+      .then(EndTurn).expect(and { phase == Plotting, turn == 2 })
+
+  run cannotResolveBeforePlotTest = init.then(ResolveSlot.fail())
+
+  run cannotPlotTwiceTest = init.then(plotWith(HOLD)).then(plotWith(HOLD).fail())
+
+  run cannotEndTurnBeforeSlotsTest = init.then(plotWith(HOLD)).then(ResolveSlot).then(EndTurn.fail())
+
+  // ===== 予約の検査 =====
+
+  run plotRejectsRoundTripTest =
+    init.then(plotWith(slot1(go("A1", [3, 2]), NoCommand)).fail())
+
+  run plotRejectsSeaTest =
+    init.then(plotWith(slot1(go("A0", [0]), NoCommand)).fail())
+
+  run plotRejectsNonAdjacentTest =
+    init.then(plotWith(slot1(go("A1", [4]), NoCommand)).fail())
+
+  run plotRejectsThreeStepsTest =
+    init.then(plotWith(slot1(go("A0", [2, 3, 4]), NoCommand)).fail())
+
+  run plotRejectsEmptyPathTest =
+    init.then(plotWith(slot1(go("A0", []), NoCommand)).fail())
+
+  run plotRejectsEnemyUnitTest =
+    init.then(plotWith(slot1(go("B1", [3]), NoCommand)).fail())
+
+  // P-02: 同じ部隊を2枠に予約できない。
+  run plotRejectsSameUnitTwiceTest =
+    init.then(plotWith(plan([go("A1", [3]), go("A1", [3])], [NoCommand, NoCommand])).fail())
+
+  run plotRejectsWrongSlotCountTest =
+    init.then(plotWith(plan([NoCommand], [NoCommand, NoCommand])).fail())
+
+  run plotRejectsDeadUnitTest = {
+    val us = placed((1, 4), GONE, (5, 4), (4, 4))
+    initWith(us, tilesFor(BOARD, us)).then(plotWith(slot1(go("A1", [3]), NoCommand)).fail())
+  }
+
+  // 候補の列挙は、予約の検査を通るものと一致する。
+  run commandOptionsMatchValidationTest =
+    init.expect(and {
+      commandOptions(BOARD, units, UNIT_IDS, "A") == Set(
+        NoCommand, go("A0", [2]), go("A0", [2, 3]), go("A1", [1]), go("A1", [3]), go("A1", [3, 4])
+      ),
+      commandOptions(BOARD, units, UNIT_IDS, "A").forall(c => isValidPlot(BOARD, units, "A", [c, NoCommand])),
+      commandOptions(BOARD, units, Set("A0"), "A") == Set(NoCommand, go("A0", [2]), go("A0", [2, 3])),
+    })
+
+  // ===== 移動・領有・通行回数 =====
+
+  run uncontestedMoveCapturesTest =
+    init
+      .then(plotWith(slot1(go("A1", [3]), NoCommand)))
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A1") == unitAt("A1", 3, 4),
+        tiles.get(3) == { owner: Some("A"), traffic: 1, hasRoad: false },
+        tiles.get(2).owner == Some("A"),
+        tiles.get(2).traffic == 0,
+        actedThisTurn == Set("A1"),
+        plots == EMPTY_PLOTS,
+      })
+
+  run twoUnitsMoveInOneTurnTest =
+    init
+      .then(plotWith(plan([go("A1", [3]), go("A0", [2])], [NoCommand, NoCommand])))
+      .then(ResolveSlot)
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A1").pos == 3,
+        units.get("A0").pos == 2,
+        actedThisTurn == Set("A0", "A1"),
+        movedThisTurn == Set("A0", "A1"),
+      })
+      .then(EndTurn)
+      .expect(and { actedThisTurn == Set(), movedThisTurn == Set() })
+
+  // P-03: 通過した中立マスは領有せず、通行回数だけ増える。
+  run passThroughDoesNotCaptureTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 4), (5, 4), GONE), go("A1", [3, 4]), NoCommand)
+    and {
+      r.units.get("A1").pos == 4,
+      r.tiles.get(3) == { owner: None, traffic: 1, hasRoad: false },
+      r.tiles.get(4) == { owner: Some("A"), traffic: 1, hasRoad: false },
+    }
+  })
+
+  // 失効した予約は通行回数に入らない。往復して2回目の到着で道路化フラグが立つ。
+  run roadAfterTwoPassagesTest =
+    init
+      .then(plotWith(plan([go("A1", [3]), go("A0", [2, 3])], [NoCommand, NoCommand])))
+      .then(ResolveSlot)
+      .expect(tiles.get(3) == { owner: Some("A"), traffic: 1, hasRoad: false })
+      .then(ResolveSlot)
+      .expect(and { tiles.get(3).traffic == 1, tiles.get(2).traffic == 0 })
+      .then(EndTurn)
+      .then(plotWith(slot1(go("A1", [2]), NoCommand)))
+      .then(ResolveSlot).then(ResolveSlot).then(EndTurn)
+      .expect(tiles.get(2) == { owner: Some("A"), traffic: 1, hasRoad: false })
+      .then(plotWith(slot1(go("A0", [2, 3]), NoCommand)))
+      .then(ResolveSlot)
+      .expect(and {
+        tiles.get(2) == { owner: Some("A"), traffic: 2, hasRoad: true },
+        tiles.get(3) == { owner: Some("A"), traffic: 2, hasRoad: true },
+      })
+
+  // 通過だけで閾値に達した中立マスも道路になる。
+  run roadFlagTest = assert({
+    val us = placed((2, 4), GONE, (5, 4), GONE)
+    val st = boardOf(LINE7, us)
+    val worn = { ...st, tiles: st.tiles.set(3, { owner: None, traffic: 1, hasRoad: false }) }
+    val r = resolveSlot(LINE7, worn, 1, Map("A" -> go("A0", [3, 4]), "B" -> NoCommand))
+    and {
+      r.tiles.get(3) == { owner: None, traffic: 2, hasRoad: true },
+      r.tiles.get(4) == { owner: Some("A"), traffic: 1, hasRoad: false },
+    }
+  })
+
+  // ===== 枠開始時の判定（#4、D-01、D-02） =====
+
+  run friendOnWaypointIsPassableTest =
+    init
+      .then(plotWith(slot1(go("A0", [2, 3]), NoCommand)))
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A0").pos == 3,
+        units.get("A1").pos == 2,
+        tiles.get(2).traffic == 1,
+        ev.skippedCommands == Set(),
+      })
+
+  run friendAtDestinationIsSkippedTest =
+    init
+      .then(plotWith(slot1(go("A0", [2]), NoCommand)))
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A0").pos == 1,
+        ev.skippedCommands == Set({ unit: "A0", reason: FriendAtDestination }),
+        // 失効しても行動は使う。
+        actedThisTurn == Set("A0"),
+      })
+
+  // #4: 枠開始時に途中マスへ敵がいれば失効する。同じ枠で敵が退いても通れない。
+  run enemyOnWaypointIsSkippedTest = assert({
+    val r = solve(LINE7, placed((2, 4), GONE, (5, 2), (3, 4)), go("A0", [3, 4]), go("B1", [4]))
+    and {
+      r.events.skippedCommands == Set({ unit: "A0", reason: EnemyOnWaypoint }),
+      r.units.get("A0") == unitAt("A0", 2, 4),
+      r.units.get("B1") == unitAt("B1", 4, 4),
+      r.tiles.get(3).traffic == 0,
+    }
+  })
+
+  // #4→#1: 途中マスの敵で失効した移動は競合に参加せず、相手の移動は待機部隊への近接になる。
+  run skippedMoveDoesNotCollideHeadOnTest = assert({
+    val r = solve(LINE7, placed((2, 4), GONE, GONE, (3, 4)), go("A0", [3, 4]), go("B1", [2]))
+    and {
+      r.events.skippedCommands == Set({ unit: "A0", reason: EnemyOnWaypoint }),
+      r.events.headOnConflicts == Set(),
+      r.events.meleeCount == 1,
+      r.units.get("A0") == unitAt("A0", 2, 2),
+      r.units.get("B1") == unitAt("B1", 3, 2),
+    }
+  })
+
+  // D-02: 枠1で押し戻された味方が到着マスに残り、枠2の予約が失効する。
+  run laterSlotSkippedWhenFriendPushedBackTest =
+    init
+      .then(plotWith(plan([go("A1", [3]), go("A0", [2])], [go("B1", [3]), NoCommand])))
+      .then(ResolveSlot)
+      .expect(units.get("A1") == unitAt("A1", 2, 2))
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A0") == unitAt("A0", 1, 4),
+        ev.skippedCommands == Set({ unit: "A0", reason: FriendAtDestination }),
+      })
+
+  // D-02: 枠1で消滅した部隊の枠2の予約は失効する。
+  run laterSlotSkippedWhenUnitDiedTest = {
+    val us = placed((2, 2), (1, 4), (5, 4), (3, 4))
+    initWith(us, tilesFor(BOARD, us))
+      .then(plotWith(plan([NoCommand, go("A0", [3])], [go("B1", [2]), NoCommand])))
+      .then(ResolveSlot)
+      .expect(and { units.get("A0") == deadUnit("A0"), units.get("B1").pos == 2 })
+      .then(ResolveSlot)
+      .expect(and {
+        ev.skippedCommands == Set({ unit: "A0", reason: UnitDead }),
+        status == Playing,
+      })
+  }
+
+  // P-02: 検査を通らない重複予約が来ても、2回目は失効する。
+  run duplicateCommandIsSkippedAtRuntimeTest =
+    init
+      .then(plotUnchecked(plan([go("A1", [3]), go("A1", [3, 4])], [NoCommand, NoCommand])))
+      .then(ResolveSlot)
+      .expect(units.get("A1").pos == 3)
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A1").pos == 3,
+        ev.skippedCommands == Set({ unit: "A1", reason: AlreadyActed }),
+      })
+
+  // #6・P-10: 検査を通らない経路が来ても、枠の解決で失効する。
+  run invalidPathIsSkippedAtRuntimeTest = all {
+    assert(solve(LINE7, placed((2, 4), GONE, GONE, GONE), go("A0", [3, 2]), NoCommand).events.skippedCommands
+      == Set({ unit: "A0", reason: InvalidPath })),
+    assert(solve(LINE7, placed((1, 4), GONE, GONE, GONE), go("A0", [0]), NoCommand).events.skippedCommands
+      == Set({ unit: "A0", reason: InvalidPath })),
+    assert(solve(LINE7, placed((1, 4), GONE, (5, 4), GONE), go("B0", [4]), NoCommand).events.skippedCommands
+      == Set({ unit: "B0", reason: NotOwnUnit })),
+  }
+
+  // ===== 同着競合 =====
+
+  run sameDestPushbackTest =
+    init
+      .then(plotWith(slot1(go("A1", [3]), go("B1", [3]))))
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A1") == unitAt("A1", 2, 2),
+        units.get("B1") == unitAt("B1", 4, 2),
+        tiles == initialTiles(BOARD),
+        ev.sameDestConflicts == Set("A1", "B1"),
+        ev.meleeCount == 0,
+      })
+
+  run sameDestSoleSurvivorEntersTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 4), GONE, (4, 2)), go("A1", [3]), go("B1", [3]))
+    and {
+      r.units.get("A1") == unitAt("A1", 3, 2),
+      r.units.get("B1") == deadUnit("B1"),
+      r.tiles.get(3) == { owner: Some("A"), traffic: 1, hasRoad: false },
+      r.events.sameDestConflicts == Set("A1", "B1"),
+      r.events.mutualKills == Set(),
+    }
+  })
+
+  run sameDestSoleSurvivorMirroredTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 2), GONE, (4, 4)), go("A1", [3]), go("B1", [3]))
+    and {
+      r.units.get("A1") == deadUnit("A1"),
+      r.units.get("B1") == unitAt("B1", 3, 2),
+      r.tiles.get(3).owner == Some("B"),
+    }
+  })
+
+  // P-09: 相打ちでは領有も通行回数も変わらない。
+  run sameDestMutualKillTest = assert({
+    val us = placed(GONE, (2, 2), GONE, (4, 2))
+    val r = solve(LINE7, us, go("A1", [3]), go("B1", [3]))
+    and {
+      r.units.get("A1") == deadUnit("A1"),
+      r.units.get("B1") == deadUnit("B1"),
+      r.tiles == tilesFor(LINE7, us),
+      r.events.mutualKills == Set("A1", "B1"),
+      r.status == Playing,
+    }
+  })
+
+  // 1マス移動と2マス移動の同着。#7: 失敗した2マス移動は途中マスにも加算しない。
+  run sameDestWithTwoStepPushbackTest = assert({
+    val r = solve(LINE7, placed((1, 4), GONE, GONE, (4, 4)), go("A0", [2, 3]), go("B1", [3]))
+    and {
+      r.units.get("A0") == unitAt("A0", 1, 2),
+      r.units.get("B1") == unitAt("B1", 4, 2),
+      totalTraffic(r.tiles) == 0,
+    }
+  })
+
+  // ===== 正面すれ違い（#1） =====
+
+  run headOnSwapPushbackTest = assert({
+    val us = placed(GONE, (2, 4), GONE, (3, 4))
+    val r = solve(LINE7, us, go("A1", [3]), go("B1", [2]))
+    and {
+      r.units.get("A1") == unitAt("A1", 2, 2),
+      r.units.get("B1") == unitAt("B1", 3, 2),
+      r.tiles == tilesFor(LINE7, us),
+      r.events.headOnConflicts == Set("A1", "B1"),
+      r.events.meleeCount == 0,
+    }
+  })
+
+  // 例 0→1→2 と 2→1 に当たる配置: A0 は 2→3→4、B1 は 4→3。
+  // 枠開始時の3は空で、到着マスも異なるが、辺3-4を逆向きに通る。
+  run headOnReverseEdgeTest = assert({
+    val us = placed((2, 4), GONE, GONE, (4, 4))
+    val r = solve(LINE7, us, go("A0", [3, 4]), go("B1", [3]))
+    and {
+      r.events.headOnConflicts == Set("A0", "B1"),
+      r.events.sameDestConflicts == Set(),
+      r.units.get("A0") == unitAt("A0", 2, 2),
+      r.units.get("B1") == unitAt("B1", 4, 2),
+      r.tiles == tilesFor(LINE7, us),
+    }
+  })
+
+  // 両者が2マス移動で中央の辺を逆向きに通る。
+  run headOnReverseMiddleEdgeTest = assert({
+    val r = solve(LINE7, placed((2, 4), GONE, (5, 4), GONE), go("A0", [3, 4]), go("B0", [4, 3]))
+    and {
+      r.events.headOnConflicts == Set("A0", "B0"),
+      r.units.get("A0") == unitAt("A0", 2, 2),
+      r.units.get("B0") == unitAt("B0", 5, 2),
+      totalTraffic(r.tiles) == 0,
+    }
+  })
+
+  run headOnSoleSurvivorEntersTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 4), GONE, (3, 2)), go("A1", [3]), go("B1", [2]))
+    and {
+      r.units.get("A1") == unitAt("A1", 3, 2),
+      r.units.get("B1") == deadUnit("B1"),
+      r.tiles.get(3).owner == Some("A"),
+      r.tiles.get(3).traffic == 1,
+      r.tiles.get(2).traffic == 0,
+    }
+  })
+
+  run headOnMutualKillTest = assert({
+    val us = placed((2, 2), GONE, (4, 2), GONE)
+    val r = solve(LINE7, us, go("A0", [3, 4]), go("B0", [3, 2]))
+    and {
+      r.events.mutualKills == Set("A0", "B0"),
+      r.tiles == tilesFor(LINE7, us),
+    }
+  })
+
+  // ===== D-11 =====
+
+  // A0 が勝つが、行き先3に第三の部隊 B0 がいるので出発元1に残る。
+  run d11WinnerStaysWhenThirdUnitRemainsTest = {
+    val us = placed((1, 4), (2, 4), (3, 4), (4, 2))
+    initWith(us, tilesFor(BOARD, us))
+      .then(plotWith(slot1(go("A0", [2, 3]), go("B1", [3, 2]))))
+      .then(ResolveSlot)
+      .expect(and {
+        units.get("A0") == unitAt("A0", 1, 2),
+        units.get("B1") == deadUnit("B1"),
+        // 第三の部隊とは戦わない。
+        units.get("B0") == unitAt("B0", 3, 4),
+        units.get("A1") == unitAt("A1", 2, 4),
+        ev.headOnConflicts == Set("A0", "B1"),
+        ev.d11BlockedCount == 1,
+        ev.meleeCount == 0,
+        tiles == tilesFor(BOARD, us),
+      })
+  }
+
+  run d11MirroredTest = assert({
+    val us = placed((1, 2), (2, 4), (3, 4), (4, 4))
+    val r = solve(LINE7, us, go("A0", [2, 3]), go("B1", [3, 2]))
+    and {
+      r.units.get("B1") == unitAt("B1", 4, 2),
+      r.units.get("A0") == deadUnit("A0"),
+      r.units.get("A1") == unitAt("A1", 2, 4),
+      r.events.d11BlockedCount == 1,
+      r.tiles == tilesFor(LINE7, us),
+    }
+  })
+
+  // 行き先に第三の部隊がいても、双方生存なら通常の押し戻し。
+  run d11DoesNotApplyWhenBothSurviveTest = assert({
+    val r = solve(LINE7, placed((1, 4), (2, 4), (3, 4), (4, 4)), go("A0", [2, 3]), go("B1", [3, 2]))
+    and {
+      r.units.get("A0") == unitAt("A0", 1, 2),
+      r.units.get("B1") == unitAt("B1", 4, 2),
+      r.events.d11BlockedCount == 0,
+    }
+  })
+
+  // ===== 近接（#2） =====
+
+  run meleeDefenderSurvivesAndCountersTest = assert({
+    val us = placed(GONE, (2, 4), GONE, (3, 4))
+    val r = solve(LINE7, us, go("A1", [3]), NoCommand)
+    and {
+      r.units.get("A1") == unitAt("A1", 2, 2),
+      r.units.get("B1") == unitAt("B1", 3, 2),
+      r.tiles == tilesFor(LINE7, us),
+      r.events.meleeCount == 1,
+    }
+  })
+
+  run meleeKillEntersWithoutCounterTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 2), GONE, (3, 2)), go("A1", [3]), NoCommand)
+    and {
+      // 先制で倒したので反撃を受けない。
+      r.units.get("A1") == unitAt("A1", 3, 2),
+      r.units.get("B1") == deadUnit("B1"),
+      r.tiles.get(3).owner == Some("A"),
+      r.tiles.get(3).traffic == 1,
+    }
+  })
+
+  run meleeAttackerDiesByCounterTest = assert({
+    val us = placed(GONE, (2, 2), GONE, (3, 4))
+    val r = solve(LINE7, us, go("A1", [3]), NoCommand)
+    and {
+      r.units.get("A1") == deadUnit("A1"),
+      r.units.get("B1") == unitAt("B1", 3, 2),
+      r.tiles == tilesFor(LINE7, us),
+    }
+  })
+
+  // #7: 2マス先の敵を倒せなければ、途中マスにも加算せず出発元に戻る。
+  run twoStepMeleeFailureKeepsTrafficTest = assert({
+    val us = placed(GONE, (2, 4), GONE, (4, 4))
+    val r = solve(LINE7, us, go("A1", [3, 4]), NoCommand)
+    and {
+      r.units.get("A1") == unitAt("A1", 2, 2),
+      r.tiles == tilesFor(LINE7, us),
+    }
+  })
+
+  // 予約が失効した敵は「動かない敵」として近接の対象になる。
+  run skippedEnemyIsMeleeTargetTest = assert({
+    val r = solve(LINE7, placed(GONE, (3, 4), (5, 4), (4, 4)), go("A1", [4]), go("B1", [5]))
+    and {
+      r.events.skippedCommands == Set({ unit: "B1", reason: FriendAtDestination }),
+      r.events.meleeCount == 1,
+      r.units.get("A1") == unitAt("A1", 3, 2),
+      r.units.get("B1") == unitAt("B1", 4, 2),
+    }
+  })
+
+  // 双方が別々の待機部隊を同時に攻撃する。
+  run simultaneousIndependentMeleesTest = assert({
+    val r = solve(LINE7, placed((1, 4), (3, 4), (2, 4), (4, 4)), go("A1", [4]), go("B0", [1]))
+    and {
+      r.events.meleeCount == 2,
+      UNIT_IDS.forall(id => r.units.get(id).hp == 2),
+      r.units.get("A1").pos == 3,
+      r.units.get("B0").pos == 2,
+    }
+  })
+
+  // ===== 空くマスへの進入（#3） =====
+
+  run dependentMoveEntersVacatedTileTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 4), GONE, (3, 4)), go("A1", [3]), go("B1", [4]))
+    and {
+      r.units.get("A1") == unitAt("A1", 3, 4),
+      r.units.get("B1") == unitAt("B1", 4, 4),
+      r.events.dependentMovesSucceeded == Set("A1"),
+      r.events.dependentMovesFailedToMelee == Set(),
+      r.events.meleeCount == 0,
+      r.tiles.get(3).owner == Some("A"),
+    }
+  })
+
+  run dependentTwoStepMoveTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 4), GONE, (4, 4)), go("A1", [3, 4]), go("B1", [5]))
+    and {
+      r.units.get("A1").pos == 4,
+      r.units.get("B1").pos == 5,
+      r.tiles.get(3) == { owner: None, traffic: 1, hasRoad: false },
+      r.events.dependentMovesSucceeded == Set("A1"),
+    }
+  })
+
+  // ===== 首都陥落と凍結（P-11） =====
+
+  run capitalFallsOnArrivalTest = assert({
+    val r = solve(LINE7, placed((4, 4), GONE, GONE, (2, 4)), go("A0", [5]), NoCommand)
+    and {
+      r.status == Finished,
+      r.winner == WinnerA,
+      r.tiles.get(5).owner == Some("A"),
+    }
+  })
+
+  run capitalFallsByMeleeTest = assert({
+    val r = solve(LINE7, placed((4, 4), GONE, (5, 2), GONE), go("A0", [5]), NoCommand)
+    and { r.status == Finished, r.winner == WinnerA }
+  })
+
+  run capitalFallsMirroredTest = assert({
+    val r = solve(LINE7, placed((4, 4), GONE, GONE, (2, 4)), NoCommand, go("B1", [1]))
+    and { r.status == Finished, r.winner == WinnerB }
+  })
+
+  run simultaneousCapitalFallIsDrawTest = assert({
+    val r = solve(LINE7, placed((4, 4), GONE, GONE, (2, 4)), go("A0", [5]), go("B1", [1]))
+    and { r.status == Finished, r.winner == Draw }
+  })
+
+  run bothDeadIsNotFinishedTest = assert({
+    val r = solve(LINE7, placed(GONE, (2, 2), GONE, (4, 2)), go("A1", [3]), go("B1", [3]))
+    and { r.units.get("A1") == deadUnit("A1"), r.units.get("B1") == deadUnit("B1"), r.status == Playing, r.winner == NoWinner }
+  })
+
+  // 枠1で決着したら、枠2の予約は解決しない。
+  run remainingSlotsAreSkippedAfterFinishTest = {
+    val us = placed((4, 4), (2, 4), GONE, GONE)
+    initWith(us, tilesFor(BOARD, us))
+      .then(plotWith(plan([go("A0", [5]), go("A1", [3])], [NoCommand, NoCommand])))
+      .then(ResolveSlot)
+      .expect(and { status == Finished, winner == WinnerA, phase == GameOver, plots == EMPTY_PLOTS })
+      .then(stayFinished)
+      .expect(and {
+        units.get("A1").pos == 2,
+        units.get("A0").pos == 5,
+        winner == WinnerA,
+        invP11_FinishedIsFrozen,
+      })
+  }
+
+  run finishedRejectsResolveTest = {
+    val us = placed((4, 4), (2, 4), GONE, GONE)
+    initWith(us, tilesFor(BOARD, us))
+      .then(plotWith(plan([go("A0", [5]), go("A1", [3])], [NoCommand, NoCommand])))
+      .then(ResolveSlot)
+      .expect(status == Finished)
+      .then(ResolveSlot.fail())
+  }
+
+  run finishedRejectsPlotTest = {
+    val us = placed((4, 4), (2, 4), GONE, GONE)
+    initWith(us, tilesFor(BOARD, us))
+      .then(plotWith(slot1(go("A0", [5]), NoCommand)))
+      .then(ResolveSlot)
+      .expect(status == Finished)
+      .then(plotWith(HOLD).fail())
+  }
+
+  run finishedRejectsEndTurnTest = {
+    val us = placed((4, 4), (2, 4), GONE, GONE)
+    initWith(us, tilesFor(BOARD, us))
+      .then(plotWith(slot1(go("A0", [5]), NoCommand)))
+      .then(ResolveSlot)
+      .expect(status == Finished)
+      .then(EndTurn.fail())
+  }
+
+  // D-12: この設定の上限（3ターン）でも時間切れで停止する。
+  run timeUpAtMaxTurnsTest =
+    init
+      .then(MAX_TURNS.reps(_ => plotWith(HOLD).then(ResolveSlot).then(ResolveSlot).then(EndTurn)))
+      .expect(and { status == Finished, winner == TimeUp, turn == MAX_TURNS })
+
+  // ===== 対称性（P-08） =====
+
+  run symmetryOnLineTest = all {
+    // 同着、すれ違い、D-11、近接、空くマスへの進入、首都陥落。
+    assert(isSymmetric(LINE7, placed((1, 4), (2, 4), (5, 4), (4, 2)), go("A1", [3]), go("B1", [3]))),
+    assert(isSymmetric(LINE7, placed((2, 4), GONE, GONE, (4, 4)), go("A0", [3, 4]), go("B1", [3]))),
+    assert(isSymmetric(LINE7, placed((1, 4), (2, 4), (3, 4), (4, 2)), go("A0", [2, 3]), go("B1", [3, 2]))),
+    assert(isSymmetric(LINE7, placed(GONE, (2, 2), GONE, (3, 4)), go("A1", [3]), NoCommand)),
+    assert(isSymmetric(LINE7, placed(GONE, (2, 4), GONE, (3, 4)), go("A1", [3]), go("B1", [4]))),
+    assert(isSymmetric(LINE7, placed((4, 4), GONE, GONE, (2, 4)), go("A0", [5]), go("B1", [1]))),
+    assert(isSymmetric(LINE7, placed((4, 4), GONE, GONE, (2, 4)), go("A0", [5]), NoCommand)),
+  }
+}
