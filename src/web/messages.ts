@@ -371,3 +371,22 @@ export function formatMemoMarkdown(memo: WorkMemo): string {
   })
   return `## 作業後メモ\n\n${sections.join("\n")}`
 }
+
+/** 予約パネルの1枠の表示。待機、または「部隊: 出発元→経路」。 */
+export function formatSlotCommand(command: SlotCommand, start?: TileId): string {
+  switch (command.type) {
+    case "NoCommand":
+      return "待機"
+    case "Move":
+      return `${command.unitId}: ${formatRoute(start, command.path)}`
+    default:
+      return assertNever(command)
+  }
+}
+
+/** 「勢力A 枠1」。予約パネルの見出し。 */
+export const formatSlotLabel = (player: PlayerId, slot: number): string => `${formatPlayer(player)} 枠${slot}`
+
+/** 解決ログの見出し。枠に属さない記録はターンだけ。 */
+export const formatLogLabel = (turn: number, slot: number | null): string =>
+  slot === null ? `ターン${turn}` : `ターン${turn} 枠${slot}`
