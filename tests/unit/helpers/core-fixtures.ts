@@ -13,6 +13,7 @@ import type {
   TurnPlot,
   UnitId,
   UnitState,
+  Winner,
 } from "../../../src/core/types.ts"
 import type { BoardSetup, EngineState, RuleContext } from "../../../src/core/validation.ts"
 
@@ -101,3 +102,32 @@ export function deepFreeze<T>(value: T): T {
 
 const swapPlayer = (player: PlayerId): PlayerId => (player === "A" ? "B" : "A")
 export const swapUnitId = (id: UnitId): UnitId => `${swapPlayer(playerOf(id))}${id[1]}` as UnitId
+
+// ---- 勢力の入れ替え（P-08）。F1 の swapConfig / swapState と同じく、位置は変えず呼び名・首都・勝者だけを入れ替える。
+// 対称写像のない盤面でも使える。engine.ts の swapPlayersState（対称盤面向け）とは別の定義にしておく。
+
+const swapOwner = (owner: PlayerId | null): PlayerId | null => (owner === null ? null : swapPlayer(owner))
+
+export const swapContext = (context: RuleContext): RuleContext => ({
+  ...context,
+  board: { ...context.board, capitals: { A: context.board.capitals.B, B: context.board.capitals.A } },
+})
+
+export const swapUnits = (units: Readonly<Record<UnitId, UnitState>>): Record<UnitId, UnitState> =>
+  Object.fromEntries(
+    UNIT_IDS.map((id) => [id, { ...units[swapUnitId(id)], id, owner: playerOf(id) }]),
+  ) as Record<UnitId, UnitState>
+
+export const swapTiles = (tiles: Readonly<Record<TileId, TileState>>): Record<TileId, TileState> =>
+  Object.fromEntries(Object.entries(tiles).map(([id, tile]) => [id, { ...tile, owner: swapOwner(tile.owner) }]))
+
+export const swapIds = (ids: readonly UnitId[]): UnitId[] => {
+  const swapped = ids.map(swapUnitId)
+  return UNIT_IDS.filter((id) => swapped.includes(id))
+}
+
+export const swapCommand = (command: SlotCommand): SlotCommand =>
+  command.type === "NoCommand" ? command : { ...command, unitId: swapUnitId(command.unitId) }
+
+export const swapWinner = (winner: Winner): Winner =>
+  winner === "WinnerA" ? "WinnerB" : winner === "WinnerB" ? "WinnerA" : winner
