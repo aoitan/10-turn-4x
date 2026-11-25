@@ -428,6 +428,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
           ? { ok: false, rejections: [{ player: "A", reason: "InvalidPathLength" }] }
           : CORE_ENGINE.submitTurnPlots(state, plots),
     },
+    witness: ["W-03", 1],
     action: "PlotTurn",
     evidence: "InvalidPathLength",
   },

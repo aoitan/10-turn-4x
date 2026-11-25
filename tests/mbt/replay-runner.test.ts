@@ -133,7 +133,23 @@ describe("Apalache 反例（mbt 情報なし）の再生", () => {
   it("witnessUsesUncheckedTest: 予約は plots から submitPlotsUnchecked で入れる", () => {
     const calls: string[] = []
     replayItfTrace(load("W-01b"), { engine: recording(calls), regressionDir: null })
-    expect(calls).toEqual(["createInitialState", "submitPlotsUnchecked", "resolveNextSlot"])
+    expect(calls.filter((call) => call !== "submitTurnPlots")).toEqual([
+      "createInitialState",
+      "submitPlotsUnchecked",
+      "resolveNextSlot",
+    ])
+  })
+
+  it("witnessPlotsAreValidTest: PlotTurn の予約は検証も受け付ける。モデルだけが受け付けた予約は不一致になる", () => {
+    // T01 の破壊テスト M02（P-02 の検査を外したモデル）の反例と同じ形。同じ部隊を2枠に予約する。
+    const trace = edited("W-01b", (raw, p) => {
+      const a = raw.states[1][`${p}plots`]["#map"][0][1]
+      a[1] = a[0]
+      raw.states.length = 2
+    })
+    const mismatch = expectMismatch(trace)
+    expect(mismatch).toMatchObject({ stepIndex: 1, action: "PlotTurn" })
+    expect(mismatch.error).toContain("DuplicateUnitInTurn")
   })
 
   it("dummySkipMetaTest: 除いたダミー部隊の失効を、ステップ番号つきで返す", () => {
