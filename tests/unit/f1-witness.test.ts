@@ -159,6 +159,23 @@ describe("Witnessの中身の確認", () => {
     expect(() => checkWitness("W-11", [finished(5)])).toThrow("W-11")
   })
 
+  it("W-08は命令も鏡写しであることを求め、同着とすれ違いを区別する", () => {
+    const base = {
+      pre: { A0: [1, 4], A1: [2, 4], B0: [5, 4], B1: [4, 4] } as Record<string, UnitSpec>,
+      post: { A0: [1, 4], A1: [2, 2], B0: [5, 4], B1: [4, 2] } as Record<string, UnitSpec>,
+    }
+    const headOn = { headOnConflicts: set(["A1", "B1"]) }
+    const symmetric = scene({ ...base, a: { unit: "A1", path: [3, 4] }, b: { unit: "B1", path: [3, 2] }, events: headOn })
+    const lopsided = scene({ ...base, a: { unit: "A1", path: [3] }, b: { unit: "B1", path: [3, 2] }, events: headOn })
+    expect(() => checkWitness("W-08", [symmetric])).not.toThrow()
+    expect(() => checkWitness("W-08h", [symmetric])).not.toThrow()
+    expect(() => checkWitness("W-08s", [symmetric])).toThrow("W-08s")
+    expect(() => checkWitness("W-08", [lopsided])).toThrow("W-08")
+    expect(() => checkWitness("W-08h", [lopsided])).toThrow("W-08h")
+    expect(() => checkWitness("W-08s", [pushback])).not.toThrow()
+    expect(() => checkWitness("W-08h", [pushback])).toThrow("W-08h")
+  })
+
   it("未知のWitness名はエラーにする", () => {
     expect(() => checkWitness("W-99", [pushback])).toThrow("W-99")
   })
