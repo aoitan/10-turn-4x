@@ -798,17 +798,27 @@ module f1_machine {
 
   // P-08: 解決された枠すべてについて、勢力を入れ替えて解決しても結果が対称になる。
   // 予約は全組を列挙するので、到達した（盤面・コマンド組）のすべてを検査する。
-  def isCurrentOutcome(r: SlotResult): bool = and {
-    r.units == units,
-    r.tiles == tiles,
-    r.acted == actedThisTurn,
-    r.status == status,
-    r.winner == winner,
-    r.events == ev,
+  // 引数を val で束ねるのは、Apalacheが引数を使用箇所へ展開するため。
+  val swappedOutcome: SlotResult = {
+    val cfg = swapConfig(BOARD)
+    val st = preSlotBoard
+    val swappedSt = swapState(st)
+    val cmds = swapCommands(ev.lastCommands)
+    val raw = resolveSlot(cfg, swappedSt, ev.slot, cmds)
+    swapResult(raw)
   }
 
-  val invP08_PlayerSymmetry = afterSlot implies isCurrentOutcome(swapResult(resolveSlot(
-    swapConfig(BOARD), swapState(preSlotBoard), ev.slot, swapCommands(ev.lastCommands))))
+  val invP08_PlayerSymmetry = afterSlot implies {
+    val r = swappedOutcome
+    and {
+      r.units == units,
+      r.tiles == tiles,
+      r.acted == actedThisTurn,
+      r.status == status,
+      r.winner == winner,
+      r.events == ev,
+    }
+  }
 
   // 両勢力の動かした部隊がともに消滅した枠では、領有も通行回数も変わらない。
   val invP09_MutualKillNoOwnerOrTrafficChange = and {
