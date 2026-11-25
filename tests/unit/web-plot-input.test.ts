@@ -125,6 +125,14 @@ describe("予約の入力", () => {
     expect(after.draft.A[0]).toEqual({ type: "NoCommand" })
   })
 
+  it("reselectWhenPathFullTest: 経路が上限のとき、隣接していても自軍の別の部隊をクリックすると選び直す", () => {
+    const input = enter(fresh(), linear, "A", 1, "A0", [2, 3])
+    const after = clickTile(input, linear, 2)
+    expect(after.hint).toBeNull()
+    expect(after.selectedUnit).toBe("A1")
+    expect(after.draft.A[0]).toEqual({ type: "NoCommand" })
+  })
+
   it("stepOntoFriendTest: 隣接する味方のマスも1歩目として入る（失効は解決時）", () => {
     const after = enter(fresh(), linear, "A", 1, "A1", [1])
     expect(after.draft.A[0]).toEqual({ type: "Move", unitId: "A1", path: [1] })
