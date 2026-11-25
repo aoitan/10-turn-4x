@@ -170,7 +170,7 @@ function extendPath(input: PlotInput, state: EngineState, active: ActiveSlot, un
  * マスのクリックを受ける。
  * - 枠を選んでいなければ、部隊のいるマスで、その勢力の最初の空き枠を選ぶ。
  * - 部隊を選んでいなければ、部隊のいるマスで選ぶ。
- * - 部隊を選んでいれば、経路の次のマスとして足す。補助が有効で、隣接しない自勢力の別の部隊なら選び直す。
+ * - 部隊を選んでいれば、経路の次のマスとして足す。補助が有効で、隣接しない、または経路が上限に達している自勢力の別の部隊なら選び直す。
  */
 export function clickTile(input: PlotInput, state: EngineState, tile: TileId): PlotInput {
   if (state.status === "Finished" || state.phase !== "Plotting") {
@@ -200,7 +200,8 @@ export function clickTile(input: PlotInput, state: EngineState, tile: TileId): P
   if (!input.relaxed && clicked !== null && clicked !== selected && state.units[clicked].owner === active.player) {
     const path = pathOf(commandAt(input.draft, active.player, active.slot))
     const end = path.length === 0 ? state.units[selected].pos : path[path.length - 1]
-    if (!state.context.board.graph.isAdjacent(end, tile)) return pickUnit(input, active, clicked)
+    const isFull = path.length >= state.context.config.maxMoveSteps
+    if (isFull || !state.context.board.graph.isAdjacent(end, tile)) return pickUnit(input, active, clicked)
   }
   return extendPath(input, state, active, selected, tile)
 }
