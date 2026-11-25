@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>10ターン4X ルール確認版</title>
+    <style>
+      :root {
+        --a: #1d4ed8;
+        --b: #b91c1c;
+        --line: #d6d3d1;
+        --bg: #fafaf9;
+        --text: #1c1917;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: system-ui, "Hiragino Sans", sans-serif; color: var(--text); background: var(--bg); line-height: 1.5; }
+      header { padding: 8px 16px; border-bottom: 1px solid var(--line); background: #fff; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+      header h1 { font-size: 16px; margin: 0; }
+      #status { font-weight: bold; }
+      main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 16px; padding: 16px; align-items: start; }
+      @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+      section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+      h2 { font-size: 14px; margin: 0 0 8px; }
+      #board svg { width: 100%; height: auto; max-height: 70vh; }
+      .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 12px; font-size: 13px; }
+      .legend li { display: flex; gap: 8px; align-items: baseline; }
+      .legend-symbol { min-width: 6.5em; font-weight: bold; }
+      button { font: inherit; padding: 4px 10px; border: 1px solid #78716c; border-radius: 6px; background: #fff; cursor: pointer; }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      button[aria-pressed="true"] { background: #fef3c7; border-color: #f59e0b; border-width: 2px; }
+      .slot { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+      .slot-a .slot-name::before { content: "● "; color: var(--a); }
+      .slot-b .slot-name::before { content: "◆ "; color: var(--b); }
+      .slot-name { font-weight: bold; }
+      .slot-buttons { display: flex; gap: 4px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      #hint { min-height: 1.5em; font-size: 13px; color: #44403c; }
+      #rejections { margin: 8px 0 0; padding: 0; list-style: none; color: #7f1d1d; font-size: 13px; }
+      #rejections li { background: #fee2e2; border: 1px solid var(--b); border-radius: 6px; padding: 4px 8px; margin-top: 4px; }
+      #log { margin: 0; padding: 0; list-style: none; max-height: 280px; overflow-y: auto; font-size: 13px; }
+      #log li { padding: 2px 0; border-bottom: 1px solid #f5f5f4; }
+      #log .meta { display: inline-block; min-width: 7em; color: #57534e; font-weight: bold; }
+      #log .rejection { color: #7f1d1d; }
+      #log .system { color: #44403c; font-style: italic; }
+      .memo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+      .memo-grid label { display: block; font-size: 13px; font-weight: bold; }
+      textarea { width: 100%; min-height: 4.5em; font: inherit; }
+      #memo-output { width: 100%; min-height: 8em; margin-top: 8px; }
+      .bottom { padding: 0 16px 16px; }
+      .note { font-size: 12px; color: #57534e; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>10ターン4X ルール確認版</h1>
+      <label>盤面
+        <select id="board-select"></select>
+      </label>
+      <button id="restart" type="button">最初からやり直す</button>
+      <span id="status" role="status" aria-live="polite"></span>
+    </header>
+    <main>
+      <div>
+        <section aria-labelledby="board-title">
+          <h2 id="board-title">盤面</h2>
+          <div id="board"></div>
+        </section>
+        <section aria-labelledby="legend-title">
+          <h2 id="legend-title">凡例（色＋形/記号）</h2>
+          <div id="legend"></div>
+          <p class="note">用語は <code>docs/glossary.md</code> を参照。HP と攻撃力は内部値（HP4 = 表示2）。</p>
+        </section>
+      </div>
+      <div>
+        <section aria-labelledby="plots-title">
+          <h2 id="plots-title">予約（両軍2枠）</h2>
+          <p class="note">「選ぶ」で枠を選び、盤面の自軍部隊 → 1歩目 →（2歩目）の順にクリックする。部隊のいるマスを先にクリックしても、空き枠が選ばれる。</p>
+          <div id="plots"></div>
+          <p id="hint" role="status" aria-live="polite"></p>
+          <label><input type="checkbox" id="relaxed" /> 不正入力モード（海・山・往復・非隣接・同じ部隊の重複・相手の部隊をそのまま入力し、確定時のエンジンの拒否理由を確認する）</label>
+          <div class="actions">
+            <button id="confirm" type="button">予約確定</button>
+            <button id="resolve-1" type="button">第1枠を解決</button>
+            <button id="resolve-2" type="button">第2枠を解決</button>
+            <button id="end-turn" type="button">ターン終了</button>
+          </div>
+          <ul id="rejections" role="alert" aria-label="拒否理由"></ul>
+        </section>
+      </div>
+    </main>
+    <div class="bottom">
+      <section aria-labelledby="log-title">
+        <h2 id="log-title">解決ログ</h2>
+        <ol id="log"></ol>
+      </section>
+      <section aria-labelledby="memo-title">
+        <h2 id="memo-title">作業後メモ</h2>
+        <div class="memo-grid" id="memo-fields"></div>
+        <div class="actions">
+          <button id="memo-copy" type="button">Markdownにまとめてコピー</button>
+          <span id="memo-status" class="note" role="status" aria-live="polite"></span>
+        </div>
+        <textarea id="memo-output" readonly aria-label="Markdownまとめ" hidden></textarea>
+      </section>
+    </div>
+    <script type="module" src="/src/web/main.ts"></script>
+  </body>
+</html>

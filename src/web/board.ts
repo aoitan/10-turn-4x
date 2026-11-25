@@ -103,8 +103,14 @@ function hexPoints(cx: number, cy: number, radius: number): string {
 const TERRAIN_NAME = { Land: "陸", Sea: "海", Mountain: "山" } as const
 const TERRAIN_FILL = { Land: COLOR.land, Sea: COLOR.sea, Mountain: COLOR.mountain } as const
 
-function text(x: number, y: number, size: number, content: string, extra = ""): string {
-  return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${size}" text-anchor="middle" fill="${COLOR.text}"${extra}>${content}</text>`
+interface TextStyle {
+  readonly bold?: boolean
+  readonly fill?: string
+}
+
+function text(x: number, y: number, size: number, content: string, style: TextStyle = {}): string {
+  const weight = style.bold === true ? ' font-weight="bold"' : ""
+  return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${size}" text-anchor="middle" fill="${style.fill ?? COLOR.text}"${weight}>${content}</text>`
 }
 
 function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<TileId, PlayerId>): string {
@@ -137,7 +143,7 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
         ? `<polygon points="${hexPoints(cx, cy, shape.halfHeight - 6)}" fill="none" stroke="${COLOR.reach}" stroke-width="3"${ringDash}/>`
         : `<rect x="${fmt(cx - shape.halfWidth + 5)}" y="${fmt(cy - shape.halfHeight + 5)}" width="${fmt(shape.halfWidth * 2 - 10)}" height="${fmt(shape.halfHeight * 2 - 10)}" rx="4" fill="none" stroke="${COLOR.reach}" stroke-width="3"${ringDash}/>`,
     )
-    parts.push(text(cx + 24, cy - 24, 12, `${reach}歩`, ` font-weight="bold" fill="${COLOR.reach}"`))
+    parts.push(text(cx + 24, cy - 24, 12, `${reach}歩`, { bold: true, fill: COLOR.reach }))
   }
   if (selected) {
     parts.push(
@@ -150,7 +156,7 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
   // 1行目: マス番号と地形名（記号と文字の両方）。
   const symbol = capital !== undefined ? "★" : terrain === "Sea" ? "〜" : terrain === "Mountain" ? "▲" : ""
   const terrainName = capital !== undefined ? `首都${capital}` : TERRAIN_NAME[terrain]
-  parts.push(text(cx, cy - 31, 12, `#${id} ${terrainName}`, ' font-weight="bold"'))
+  parts.push(text(cx, cy - 31, 12, `#${id} ${terrainName}`, { bold: true }))
   if (symbol !== "") parts.push(text(cx, cy - 8, 24, symbol))
   if (isLand) {
     // 2行目: 領有ラベルと通行回数。
@@ -176,7 +182,7 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
       ? `<circle data-unit="${unitId}" cx="${fmt(cx - 40)}" cy="${fmt(uy - 4)}" r="6" fill="${color}"/>`
       : `<polygon data-unit="${unitId}" points="${fmt(cx - 40)},${fmt(uy - 11)} ${fmt(cx - 33)},${fmt(uy - 4)} ${fmt(cx - 40)},${fmt(uy + 3)} ${fmt(cx - 47)},${fmt(uy - 4)}" fill="${color}"/>`
     parts.push(marker)
-    parts.push(text(cx + 4, uy, 13, `${isA ? "●" : "◆"}${unitId} HP${unit.hp}`, ` font-weight="bold" fill="${color}"`))
+    parts.push(text(cx + 4, uy, 13, `${isA ? "●" : "◆"}${unitId} HP${unit.hp}`, { bold: true, fill: color }))
   }
 
   const aria = [

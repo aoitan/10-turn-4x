@@ -7,6 +7,8 @@
     "node": "^24.0.0"
   },
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
     "quint": "./scripts/quint",
     "typecheck": "tsc --noEmit",
     "formal:typecheck": "npm run quint -- typecheck formal/toolchain-smoke.qnt",
