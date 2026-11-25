@@ -4,13 +4,16 @@ import { createInitialState, resolveNextSlot, submitTurnPlots } from "../../src/
 import type { PlayerPlotRejection } from "../../src/core/engine.ts"
 import { CONFLICT_OUTCOMES, CONFLICT_TYPES, DEFEAT_CAUSES, GAME_EVENT_KINDS, MOVE_KIND_TAGS, createEmptySlotSummary } from "../../src/core/events.ts"
 import type { GameEvent, SlotStepSummary } from "../../src/core/events.ts"
+import type { InputHint } from "../../src/web/plot-input.ts"
 import { PLOT_REJECTION_REASONS, SKIP_REASONS } from "../../src/core/types.ts"
 import type { UnitId, Winner } from "../../src/core/types.ts"
 import {
   formatEventMessage,
   formatGameStatusSummary,
+  formatInputHint,
   formatPlotRejection,
   formatSkipReason,
+  formatSystemMessage,
   formatWinner,
 } from "../../src/web/messages.ts"
 
@@ -542,6 +545,55 @@ describe("formatGameStatusSummary", () => {
     const text = formatGameStatusSummary(finished)
     expect(text).toContain("時間切れ")
     expect(text).toContain("ターン10/10")
+  })
+})
+
+describe("formatInputHint（入力補助の案内）", () => {
+  const hints: readonly [InputHint, readonly string[]][] = [
+    [{ kind: "NotPlotting" }, ["予約入力"]],
+    [{ kind: "NoActiveSlot" }, ["枠を選ぶ"]],
+    [{ kind: "SelectUnitFirst" }, ["部隊のいるマス"]],
+    [{ kind: "NotOwnUnit", unitId: "B0", player: "A" }, ["B0", "勢力A", "自勢力の部隊ではない"]],
+    [{ kind: "UnitAlreadyAssigned", unitId: "A1", slot: 1 }, ["A1", "枠1", "1部隊1ターン1コマンド"]],
+    [{ kind: "NotAdjacent", tile: 5 }, ["マス5", "隣接していない"]],
+    [{ kind: "Impassable", tile: 0 }, ["マス0", "進入できない地形"]],
+    [{ kind: "RoundTrip", tile: 2 }, ["マス2", "出発元へ戻る"]],
+    [{ kind: "PathFull" }, ["経路は最大"]],
+    [{ kind: "NoEmptySlot", player: "B" }, ["勢力B", "空き枠がない"]],
+  ]
+  for (const [hint, phrases] of hints) {
+    it(`inputHintTest: ${hint.kind}`, () => {
+      const text = formatInputHint(hint)
+      for (const phrase of phrases) expect(text).toContain(phrase)
+    })
+  }
+
+  it("inputHintUniqueTest: 全種の案内は互いに異なる", () => {
+    expect(new Set(hints.map(([hint]) => formatInputHint(hint))).size).toBe(hints.length)
+  })
+
+  it("inputHintAssertNeverTest: 未知の案内は例外", () => {
+    expect(() => formatInputHint({ kind: "Bogus" } as never)).toThrow()
+  })
+})
+
+describe("formatSystemMessage（操作の記録）", () => {
+  it("systemBoardSelectedTest: 盤面の選択", () => {
+    expect(formatSystemMessage({ kind: "BoardSelected", label: "7マスの一列" })).toContain("7マスの一列")
+  })
+
+  it("systemGameRestartedTest: 最初からやり直し", () => {
+    const text = formatSystemMessage({ kind: "GameRestarted", label: "2×4 ヘクス6近傍" })
+    expect(text).toContain("最初からやり直し")
+    expect(text).toContain("2×4 ヘクス6近傍")
+  })
+
+  it("systemPlotsConfirmedTest: 予約の確定", () => {
+    expect(formatSystemMessage({ kind: "PlotsConfirmed" })).toContain("予約を確定")
+  })
+
+  it("systemAssertNeverTest: 未知の記録は例外", () => {
+    expect(() => formatSystemMessage({ kind: "Bogus" } as never)).toThrow()
   })
 })
 
