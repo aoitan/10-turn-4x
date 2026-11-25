@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { checkWitness } from "../../scripts/f1-witness.mjs"
 import { ENGINE_MUTATIONS } from "./helpers/engine-mutations.ts"
-import { DEFAULT_REGRESSION_DIR, loadItfTrace, replayItfTrace } from "./replay-runner.ts"
+import { DEFAULT_REGRESSION_DIR, loadItfTrace, parseItfText, replayItfTrace } from "./replay-runner.ts"
 import type { F1InstanceName, LoadedItfTrace, ReplayMismatch, ReplayResult } from "./replay-runner.ts"
 
 const root = (path: string): string => fileURLToPath(new URL(`../../${path}`, import.meta.url))
@@ -95,7 +95,7 @@ describe.each([PINNED_LINEAR7, PINNED_2X4, ...FRESH_SETS])("F1 の --mbt トレ�
   it.each(files.map((file) => [basename(file), file]))("mbtConformanceTest: %s の全ステップが一致", (_name, file) => {
     const result = replayItfTrace(loadItfTrace(file))
     expectConformance(result)
-    expect(result).toMatchObject({ source: "mbt", instance: set.instance, excludedDummySkips: [] })
+    expect(result).toMatchObject({ source: "mbt", instance: set.instance })
   })
 })
 
@@ -130,6 +130,53 @@ const FIXTURE_DIR = root("tests/mbt/fixtures/witnesses")
 const ARTIFACT_WITNESS_DIR = root("artifacts/witnesses")
 const witnessPath = (dir: string, id: string): string => join(dir, `${id}.itf.json`)
 
+// 失効の要約は「失効した予約」の記録なので、どの枠でも、予約された実在の部隊に限られる。
+function expectRealSkips(path: string): void {
+  const { steps } = replayItfTrace(loadItfTrace(path), { regressionDir: null })
+  for (const { index, summary } of steps) {
+    const commanded = Object.values(summary.lastCommands).flatMap((command) => (command.type === "Move" ? [command.unit] : []))
+    const unexpected = summary.skippedCommands.filter((skip) => !commanded.includes(skip.unit))
+    expect(unexpected, `${basename(path)} ステップ${index}`).toEqual([])
+  }
+}
+
+type Skip = readonly [unit: string, reason: string]
+/** A01-02 の負例。かつて除外していた None / NotOwnUnit・InvalidPath も、許さない。 */
+const FORGED_SKIPS: readonly (readonly [string, readonly Skip[]])[] = [
+  ["ダミー None / NotOwnUnit", [["None", "NotOwnUnit"]]],
+  ["ダミー None / InvalidPath", [["None", "InvalidPath"]]],
+  ["未許可の理由 None / UnitDead", [["None", "UnitDead"]]],
+  ["未知の理由 None / UnknownReason", [["None", "UnknownReason"]]],
+  ["実在する部隊 A1 / InvalidPath", [["A1", "InvalidPath"]]],
+  ["別の未知ID Ghost / InvalidPath", [["Ghost", "InvalidPath"]]],
+  ["NoCommand 数を超える None 3件", [["None", "NotOwnUnit"], ["None", "InvalidPath"], ["None", "UnitDead"]]],
+]
+
+/** 各反例の枠の解決を1つずつ選び、失効を足して、そのステップの失効の違いとして検出されることを確かめる。 */
+function expectForgedSkipsDetected(paths: readonly string[], forged: readonly Skip[]): void {
+  let checked = 0
+  for (const path of paths) {
+    const text = readFileSync(path, "utf8")
+    for (const index of JSON.parse(text).states.keys()) {
+      const raw = JSON.parse(text)
+      const state = raw.states[index]
+      const events = state[Object.keys(state).find((name) => name.endsWith("::lastStepEvents")) as string]
+      if (events.slot["#bigint"] === "0") continue
+      events.skippedCommands["#set"].push(
+        ...forged.map(([unit, reason]) => ({ unit, reason: { tag: reason, value: { "#tup": [] } } })),
+      )
+      const name = `${basename(path)} ステップ${index}`
+      const { ok, mismatch } = replayItfTrace(parseItfText(basename(path), JSON.stringify(raw)), { regressionDir: null })
+      expect(ok, name).toBe(false)
+      expect(mismatch?.stepIndex, name).toBe(index)
+      expect(mismatch?.differences.every((difference) => difference.path.startsWith("summary.skippedCommands")), name).toBe(true)
+      expect(mismatch?.differences.length, name).toBeGreaterThan(0)
+      checked += 1
+    }
+  }
+  expect(checked).toBeGreaterThanOrEqual(paths.length)
+}
+
 describe("Apalache の Witness 反例12本", () => {
   it("witnessSetTest: フィクスチャは必須の12本ちょうど", () => {
     expect(itfFiles(FIXTURE_DIR).map((file) => basename(file))).toEqual(WITNESS_IDS.map((id) => `${id}.itf.json`).sort())
@@ -147,14 +194,22 @@ describe("Apalache の Witness 反例12本", () => {
     expect(() => checkWitness(id, states)).not.toThrow()
   })
 
-  it("witnessDummyTest: 比較から除いたダミー部隊 None は、全12本で5件だけ", () => {
-    const excluded = WITNESS_IDS.map((id) => replayItfTrace(loadItfTrace(witnessPath(FIXTURE_DIR, id)), { regressionDir: null }))
-      .flatMap((result) => result.excludedDummySkips.map((skip) => `${result.name}#${skip.stepIndex} ${skip.unit} ${skip.reason}`))
-    expect(excluded).toEqual([
-      "W-03#2 None NotOwnUnit", "W-03#3 None InvalidPath",
-      "W-11#3 None InvalidPath", "W-11#7 None NotOwnUnit",
-      "W-D13#2 None NotOwnUnit",
-    ])
+  it.each(WITNESS_IDS)("witnessSkipTest: %s の失効は、その枠で予約された実在の部隊だけ（A01-02）", (id) => {
+    expectRealSkips(witnessPath(FIXTURE_DIR, id))
+  })
+
+  it.each(FORGED_SKIPS)("forgedSkipTest: 固定反例に、実際には起きていない失効（%s）を足すと、どの枠でも不一致になる", (_label, forged) => {
+    expectForgedSkipsDetected(WITNESS_IDS.map((id) => witnessPath(FIXTURE_DIR, id)), forged)
+  })
+
+  it("forgedMovedTest: W-01b の補助変数を W-02 らしく書き換えると、再生は一致しても W-02 の事象検査が落ちる（A01-01）", () => {
+    const raw = JSON.parse(readFileSync(witnessPath(FIXTURE_DIR, "W-01b"), "utf8"))
+    const last = raw.states.at(-1)
+    const key = Object.keys(last).find((name) => name.endsWith("::movedThisTurn")) as string
+    last[key] = { "#set": ["A0", "A1"] }
+    // 補助変数は再生照合の対象外なので、独立した事象検査で落とす。
+    expect(replayItfTrace(parseItfText("W-02", JSON.stringify(raw)), { regressionDir: null }).ok).toBe(true)
+    expect(() => checkWitness("W-02", raw.states)).toThrow("W-02")
   })
 
   it("witnessCoverageTest: 12本を合わせて、D-11・D-13・#3の失敗・相打ち・首都陥落・決着後の停止が起きている", () => {
@@ -176,6 +231,14 @@ describe("Apalache の Witness 反例12本", () => {
 
     it.each(WITNESS_IDS)("artifactWitnessTest: %s の全ステップが一致", (id) => {
       expectConformance(replayItfTrace(loadItfTrace(witnessPath(ARTIFACT_WITNESS_DIR, id))))
+    })
+
+    it.each(WITNESS_IDS)("artifactSkipTest: %s の失効は、その枠で予約された実在の部隊だけ（A01-02）", (id) => {
+      expectRealSkips(witnessPath(ARTIFACT_WITNESS_DIR, id))
+    })
+
+    it.each(FORGED_SKIPS)("artifactForgedSkipTest: 生成した反例に、実際には起きていない失効（%s）を足すと、どの枠でも不一致になる", (_label, forged) => {
+      expectForgedSkipsDetected(WITNESS_IDS.map((id) => witnessPath(ARTIFACT_WITNESS_DIR, id)), forged)
     })
 
     // Apalache の反例は実行ごとに変わるため内容の完全一致ではなく、事象の妥当性と全ステップ再生一致を検証する。

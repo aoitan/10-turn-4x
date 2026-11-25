@@ -2,7 +2,7 @@
 
 `node scripts/run-quint-suite.mjs` の出力です。手で編集しません。
 
-- 開始日時: 2026-11-25T10:12:58.790Z
+- 開始日時: 2026-11-25T20:56:30.811Z
 - 総合結果: **PASS**（42/42）
 
 ## バージョン
@@ -13,7 +13,7 @@
 | Quint | 0.34.0 |
 | Java（.tools） | 21.0.13.1 |
 | Apalache | 0.62.4 (build 7954daf) |
-| TLC（Apalache同梱） | 表示値 2026.11.25.111326（実行ごとに変わる時刻形式のため、ビルド版の特定には使えない） |
+| TLC（Apalache同梱） | 表示値 2026.11.25.214845（実行ごとに変わる時刻形式のため、ビルド版の特定には使えない） |
 
 ## モデルの設定
 
@@ -23,8 +23,8 @@
   - 部隊（UNIT_IDS）: Set("P1", "P2")
   - 初期HPの候補（INITIAL_HPS）: Set(2, 4)
   - 攻撃力（ATK）: 2
-- formal/core_types.qnt（SHA-256: 0c09c4b349535b9f7989a9f5e1acef8b161096d657c4622ed4a30f8def85c7c2）
-- formal/f1_slot_movement.qnt（SHA-256: 20f47eb26b71cc5c2bface7cc23361eb23376864361ca4ccf126dc7cfb80d1ed）
+- formal/core_types.qnt（SHA-256: 20c334329fed64c0a6f4a360f8a9ade59ddbc877379a4f3af11031c99bbc8905）
+- formal/f1_slot_movement.qnt（SHA-256: d9fd83217e91a25c2b2132cd0c55e4c039310c83aaed549c833f71d070e3ffc1）
   - 部隊（UNIT_IDS）: Set("A0", "A1", "B0", "B1")
   - 初期HP（INITIAL_HP）: 4
   - 攻撃力（ATK）: 2
@@ -35,8 +35,8 @@
   - インスタンス f1_ten_turns: BOARD=LINE7、MAX_TURNS=10、PLOTTABLE=Set("A0", "B0")
   - F1のTLC設定（formal/tlc-f1.json）: { "maxHeap": "-Xmx1G", "workers": "8" }
   - Apalacheのヒープ（JVM_ARGS）: -Xmx8G
-- formal/f1_symmetry.qnt（SHA-256: 9ab850cf3f616868d550833be86ca068f4305895877fdd08a3826f0d87b6f474）
-- formal/witnesses/f1_witnesses.qnt（SHA-256: 3f058929fcdfdf346b42b3cb4a7f75893b3251cab29e3d3e2f7759a0409c45f8）
+- formal/f1_symmetry.qnt（SHA-256: 9c4bd14eeb488d13096ba652cd3fe3c0090b508e4bb67de89d586173141cc10f）
+- formal/witnesses/f1_witnesses.qnt（SHA-256: 05c65b5c382bfac6d2809293292e3880a814bcbb54e61d91781e623523cf959f）
   - インスタンス f1_witnesses: BOARD=LINE7、MAX_TURNS=3、PLOTTABLE=UNIT_IDS
   - インスタンス f1_witnesses_2x4: BOARD=BOARD_2X4、MAX_TURNS=2、PLOTTABLE=UNIT_IDS
 
@@ -46,48 +46,48 @@
 
 | ID | モデル | 種類 | 対象 | 期待 | 結果 | 判定 | 終了コード | 全体(ms) | ツール(ms) | 指定max-steps | 検査した最大ステップ | TLC generated | TLC distinct | TLC深さ | TLC残り | テスト | 補足 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| smoke-typecheck | formal/toolchain-smoke.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 378 | — | — | — | — | — | — | — | — | — |
-| smoke-apalache | formal/toolchain-smoke.qnt | apalache | bounded | 成功 | 成功 | OK | 0 | 6420 | 5512 | 8 | 8 | — | — | — | — | — | — |
-| smoke-tlc | formal/toolchain-smoke.qnt | tlc | bounded | 成功 | 成功 | OK | 0 | 5417 | 518 | — | — | 5 | 4 | 4 | 0 | — | — |
-| poc-typecheck | formal/poc_minimal.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 954 | — | — | — | — | — | — | — | — | — |
-| poc-test | formal/poc_minimal.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 967 | — | — | — | — | — | — | — | 8成功/0失敗 | — |
-| poc-run-mbt | formal/poc_minimal.qnt | run | ITF生成（--mbt） | 成功 | 成功 | OK | 0 | 852 | 31 | 5 | 5 | — | — | — | — | — | ITF 6状態、全状態にmbt情報あり |
-| poc-apalache-stacking | formal/poc_minimal.qnt | apalache | invNoStacking | 成功 | 成功 | OK | 0 | 8638 | 7170 | 5 | 5 | — | — | — | — | — | — |
-| poc-tlc-stacking | formal/poc_minimal.qnt | tlc | invNoStacking | 成功 | 成功 | OK | 0 | 6227 | 580 | — | — | 57 | 23 | 3 | 0 | — | — |
-| poc-apalache-witness | formal/poc_minimal.qnt | apalache | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 7988 | 6377 | 5 | 1 | — | — | — | — | — | 反例ITF 2状態、最終状態で競合あり |
-| poc-tlc-witness | formal/poc_minimal.qnt | tlc | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 6282 | 578 | — | — | 8 | 8 | 2 | 6 | — | 反例発見時点で打ち切り（状態数は途中の値） |
-| poc-tlc-settled | formal/poc_minimal.qnt | tlc | eventuallySettled | 成功 | 成功 | OK | 0 | 6391 | 616 | — | — | 57 | 23 | 3 | 0 | — | — |
-| poc-tlc-settled-broken | formal/poc_minimal.qnt | tlc | eventuallySettledBroken（stepBroken） | 違反 | 違反 | OK | 1 | 6354 | 643 | — | — | 84 | 32 | 3 | 0 | — | 反例あり |
-| poc-tlc-settled-unfair | formal/poc_minimal.qnt | tlc | eventuallySettledWithoutFairness | 違反 | 違反 | OK | 1 | 6498 | 635 | — | — | 57 | 23 | 3 | 0 | — | 反例あり |
-| core-typecheck | formal/core_types.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 681 | — | — | — | — | — | — | — | — | — |
-| core-test | formal/core_types_tests.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 924 | — | — | — | — | — | — | — | 9成功/0失敗 | — |
-| f1-typecheck | formal/f1_slot_movement.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 5010 | — | — | — | — | — | — | — | — | — |
-| f1-witness-typecheck | formal/witnesses/f1_witnesses.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 5409 | — | — | — | — | — | — | — | — | — |
-| f1-test-line7 | formal/f1_slot_movement.qnt（f1_slot_movement） | test | runテスト | 成功 | 成功 | OK | 0 | 14045 | — | — | — | — | — | — | — | 61成功/0失敗 | — |
-| f1-test-2x4 | formal/f1_slot_movement.qnt（f1_board_2x4） | test | runテスト | 成功 | 成功 | OK | 0 | 6956 | — | — | — | — | — | — | — | 10成功/0失敗 | — |
-| f1-test-ten-turns | formal/f1_slot_movement.qnt（f1_ten_turns） | test | runテスト（D-12） | 成功 | 成功 | OK | 0 | 6170 | — | — | — | — | — | — | — | 6成功/0失敗 | — |
-| f1-run-mbt | formal/f1_slot_movement.qnt（f1_slot_movement） | run | ITF生成（--mbt） | 成功 | 成功 | OK | 0 | 5753 | 219 | 12 | 12 | — | — | — | — | — | ITF 13状態、全状態にmbt情報あり、ITF 13状態、全状態にmbt情報あり、ITF 13状態、全状態にmbt情報あり |
-| f1-symmetry-typecheck | formal/f1_symmetry.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 5681 | — | — | — | — | — | — | — | — | — |
-| f1-apalache-line7 | formal/f1_slot_movement.qnt（f1_slot_movement） | apalache | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen | 成功 | 成功 | OK | 0 | 1348589 | 1339512 | 8 | 8 | — | — | — | — | — | — |
-| f1-apalache-2x4 | formal/f1_slot_movement.qnt（f1_board_2x4） | apalache | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen | 成功 | 成功 | OK | 0 | 1071437 | 1067302 | 8 | 8 | — | — | — | — | — | — |
-| f1-apalache-line7-p08 | formal/f1_slot_movement.qnt（f1_slot_movement） | apalache | invP08_PlayerSymmetry | 成功 | 成功 | OK | 0 | 151645 | 147870 | 4 | 4 | — | — | — | — | — | — |
-| f1-apalache-symmetry-line7 | formal/f1_symmetry.qnt（f1_symmetry） | apalache | invP08_AnyBoard | 成功 | 成功 | OK | 0 | 132669 | 128510 | 0 | 0 | — | — | — | — | — | — |
-| f1-apalache-symmetry-2x4 | formal/f1_symmetry.qnt（f1_symmetry_2x4） | apalache | invP08_AnyBoard | 成功 | 成功 | OK | 0 | 234723 | 230617 | 0 | 0 | — | — | — | — | — | — |
-| f1-tlc-line7 | formal/f1_slot_movement.qnt（f1_slot_movement） | tlc | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP08_PlayerSymmetry、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invTrafficOnlyFromEntry、invFailedMoveReturnsToStart、invUnitStandsOnOwnLand、invWinnerMatchesCapitals、invHpRange、invP08_EventSymmetry、obsFollowerAlwaysKills、obsLineNeverFailsDependent | 成功 | 成功 | OK | 0 | 125887 | 119033 | — | — | 1417570 | 1047745 | 14 | 0 | — | — |
-| f1-tlc-2x4 | formal/f1_slot_movement.qnt（f1_board_2x4） | tlc | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP08_PlayerSymmetry、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invTrafficOnlyFromEntry、invFailedMoveReturnsToStart、invUnitStandsOnOwnLand、invWinnerMatchesCapitals、invHpRange、invP08_EventSymmetry、obsFollowerAlwaysKills | 成功 | 成功 | OK | 0 | 441663 | 434218 | — | — | 3416637 | 2470788 | 10 | 0 | — | — |
-| f1-tlc-ten-turns | formal/f1_slot_movement.qnt（f1_ten_turns） | tlc | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP08_PlayerSymmetry、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invTrafficOnlyFromEntry、invFailedMoveReturnsToStart、invUnitStandsOnOwnLand、invWinnerMatchesCapitals、invHpRange、invP08_EventSymmetry、obsFollowerAlwaysKills | 成功 | 成功 | OK | 0 | 79412 | 72368 | — | — | 753548 | 574119 | 42 | 0 | — | — |
-| f1-witness-W-01a | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W01_sameDestEntry | 違反 | 違反 | OK | 1 | 21484 | 16432 | 12 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A1: 2→3 / B0: 5→4→3、結果 A1 2(HP2)→消滅 / B0 5(HP4)→3(HP2) |
-| f1-witness-W-01b | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W01_pushback | 違反 | 違反 | OK | 1 | 18338 | 12907 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A1: 2→3 / B0: 5→4→3、結果 A1 2(HP4)→2(HP2) / B0 5(HP4)→5(HP2) |
-| f1-witness-W-01c | formal/witnesses/f1_witnesses.qnt（f1_witnesses_2x4） | apalache | not_W01_dependentFailed | 違反 | 違反 | OK | 1 | 22850 | 17740 | 8 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A1: 2→1→5 / B1: 5→6、結果 A0 6(HP4)→6(HP2) / A1 2(HP4)→5(HP4) / B1 5(HP4)→消滅 |
-| f1-witness-W-02 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W02_twoUnitsInTurn | 違反 | 違反 | OK | 1 | 20267 | 14986 | 12 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A1: 2→3 / B0: 5→4、結果 A1 2(HP4)→2(HP2) / B0 5(HP4)→4(HP4) / B1 3(HP4)→3(HP2) |
-| f1-witness-W-03 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W03_passThroughNonCapture | 違反 | 違反 | OK | 1 | 20956 | 15707 | 12 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 B1: 4→3→2、結果 A1 2(HP2)→消滅 / B1 4(HP4)→2(HP4) |
-| f1-witness-W-08 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W08_symmetricConflict | 違反 | 違反 | OK | 1 | 21133 | 16008 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A1: 2→3 / B1: 4→3、結果 A1 2(HP4)→2(HP2) / B1 4(HP4)→4(HP2) |
-| f1-witness-W-08s | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W08_symmetricSameDest | 違反 | 違反 | OK | 1 | 19607 | 14493 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A0: 1→2→3 / B0: 5→4→3、結果 A0 1(HP4)→1(HP2) / B0 5(HP4)→5(HP2) |
-| f1-witness-W-08h | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W08_symmetricHeadOn | 違反 | 違反 | OK | 1 | 19560 | 14389 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A1: 2→3→4 / B1: 4→3→2、結果 A1 2(HP4)→2(HP2) / B1 4(HP4)→4(HP2) |
-| f1-witness-W-09 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W09_mutualKill | 違反 | 違反 | OK | 1 | 31725 | 26512 | 12 | 6 | — | — | — | — | — | 反例7状態、T2枠1、命令 A0: 1→2→3 / B1: 3→2、結果 A0 1(HP2)→消滅 / B1 3(HP2)→消滅 |
-| f1-witness-W-11 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W11_finishedFrozen | 違反 | 違反 | OK | 1 | 146120 | 140967 | 12 | 8 | — | — | — | — | — | 反例9状態、T2、Finished/WinnerB、決着後のステップ1 |
-| f1-witness-W-D11 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W_D11_thirdUnitBlocksWinner | 違反 | 違反 | OK | 1 | 33915 | 29279 | 12 | 6 | — | — | — | — | — | 反例7状態、T2枠1、命令 A1: 2→3→4 / B0: 5→4→3、結果 A1 2(HP2)→消滅 / B0 5(HP4)→5(HP2) |
-| f1-witness-W-D13 | formal/witnesses/f1_witnesses.qnt（f1_witnesses_2x4） | apalache | not_W_D13_secondCombatReducedHp | 違反 | 違反 | OK | 1 | 20617 | 15959 | 8 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A1: 2→1 / B1: 5→6→2、結果 A1 2(HP4)→消滅 / B0 1(HP4)→1(HP2) / B1 5(HP4)→2(HP4) |
+| smoke-typecheck | formal/toolchain-smoke.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 188 | — | — | — | — | — | — | — | — | — |
+| smoke-apalache | formal/toolchain-smoke.qnt | apalache | bounded | 成功 | 成功 | OK | 0 | 3791 | 3118 | 8 | 8 | — | — | — | — | — | — |
+| smoke-tlc | formal/toolchain-smoke.qnt | tlc | bounded | 成功 | 成功 | OK | 0 | 3386 | 279 | — | — | 5 | 4 | 4 | 0 | — | — |
+| poc-typecheck | formal/poc_minimal.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 352 | — | — | — | — | — | — | — | — | — |
+| poc-test | formal/poc_minimal.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 409 | — | — | — | — | — | — | — | 8成功/0失敗 | — |
+| poc-run-mbt | formal/poc_minimal.qnt | run | ITF生成（--mbt） | 成功 | 成功 | OK | 0 | 363 | 13 | 5 | 5 | — | — | — | — | — | ITF 6状態、全状態にmbt情報あり |
+| poc-apalache-stacking | formal/poc_minimal.qnt | apalache | invNoStacking | 成功 | 成功 | OK | 0 | 4699 | 3823 | 5 | 5 | — | — | — | — | — | — |
+| poc-tlc-stacking | formal/poc_minimal.qnt | tlc | invNoStacking | 成功 | 成功 | OK | 0 | 3691 | 279 | — | — | 57 | 23 | 3 | 0 | — | — |
+| poc-apalache-witness | formal/poc_minimal.qnt | apalache | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 4449 | 3535 | 5 | 1 | — | — | — | — | — | 反例ITF 2状態、最終状態で競合あり |
+| poc-tlc-witness | formal/poc_minimal.qnt | tlc | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 3699 | 271 | — | — | 8 | 8 | 2 | 6 | — | 反例発見時点で打ち切り（状態数は途中の値） |
+| poc-tlc-settled | formal/poc_minimal.qnt | tlc | eventuallySettled | 成功 | 成功 | OK | 0 | 3737 | 321 | — | — | 57 | 23 | 3 | 0 | — | — |
+| poc-tlc-settled-broken | formal/poc_minimal.qnt | tlc | eventuallySettledBroken（stepBroken） | 違反 | 違反 | OK | 1 | 3719 | 311 | — | — | 84 | 32 | 3 | 0 | — | 反例あり |
+| poc-tlc-settled-unfair | formal/poc_minimal.qnt | tlc | eventuallySettledWithoutFairness | 違反 | 違反 | OK | 1 | 3715 | 295 | — | — | 57 | 23 | 3 | 0 | — | 反例あり |
+| core-typecheck | formal/core_types.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 296 | — | — | — | — | — | — | — | — | — |
+| core-test | formal/core_types_tests.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 403 | — | — | — | — | — | — | — | 9成功/0失敗 | — |
+| f1-typecheck | formal/f1_slot_movement.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 1909 | — | — | — | — | — | — | — | — | — |
+| f1-witness-typecheck | formal/witnesses/f1_witnesses.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 2178 | — | — | — | — | — | — | — | — | — |
+| f1-test-line7 | formal/f1_slot_movement.qnt（f1_slot_movement） | test | runテスト | 成功 | 成功 | OK | 0 | 6324 | — | — | — | — | — | — | — | 61成功/0失敗 | — |
+| f1-test-2x4 | formal/f1_slot_movement.qnt（f1_board_2x4） | test | runテスト | 成功 | 成功 | OK | 0 | 2684 | — | — | — | — | — | — | — | 10成功/0失敗 | — |
+| f1-test-ten-turns | formal/f1_slot_movement.qnt（f1_ten_turns） | test | runテスト（D-12） | 成功 | 成功 | OK | 0 | 2390 | — | — | — | — | — | — | — | 6成功/0失敗 | — |
+| f1-run-mbt | formal/f1_slot_movement.qnt（f1_slot_movement） | run | ITF生成（--mbt） | 成功 | 成功 | OK | 0 | 2053 | 115 | 12 | 12 | — | — | — | — | — | ITF 13状態、全状態にmbt情報あり、ITF 13状態、全状態にmbt情報あり、ITF 13状態、全状態にmbt情報あり |
+| f1-symmetry-typecheck | formal/f1_symmetry.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 2021 | — | — | — | — | — | — | — | — | — |
+| f1-apalache-line7 | formal/f1_slot_movement.qnt（f1_slot_movement） | apalache | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen | 成功 | 成功 | OK | 0 | 783571 | 779797 | 8 | 8 | — | — | — | — | — | — |
+| f1-apalache-2x4 | formal/f1_slot_movement.qnt（f1_board_2x4） | apalache | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen | 成功 | 成功 | OK | 0 | 1133072 | 1129267 | 8 | 8 | — | — | — | — | — | — |
+| f1-apalache-line7-p08 | formal/f1_slot_movement.qnt（f1_slot_movement） | apalache | invP08_PlayerSymmetry | 成功 | 成功 | OK | 0 | 168145 | 164389 | 4 | 4 | — | — | — | — | — | — |
+| f1-apalache-symmetry-line7 | formal/f1_symmetry.qnt（f1_symmetry） | apalache | invP08_AnyBoard | 成功 | 成功 | OK | 0 | 102079 | 97862 | 0 | 0 | — | — | — | — | — | — |
+| f1-apalache-symmetry-2x4 | formal/f1_symmetry.qnt（f1_symmetry_2x4） | apalache | invP08_AnyBoard | 成功 | 成功 | OK | 0 | 249271 | 245201 | 0 | 0 | — | — | — | — | — | — |
+| f1-tlc-line7 | formal/f1_slot_movement.qnt（f1_slot_movement） | tlc | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP08_PlayerSymmetry、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invTrafficOnlyFromEntry、invFailedMoveReturnsToStart、invUnitStandsOnOwnLand、invWinnerMatchesCapitals、invHpRange、invP08_EventSymmetry、invP08_TrafficWithinRange、invMovedThisTurnIsActual、obsFollowerAlwaysKills、obsLineNeverFailsDependent | 成功 | 成功 | OK | 0 | 179751 | 172822 | — | — | 1421660 | 1051835 | 14 | 0 | — | — |
+| f1-tlc-2x4 | formal/f1_slot_movement.qnt（f1_board_2x4） | tlc | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP08_PlayerSymmetry、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invTrafficOnlyFromEntry、invFailedMoveReturnsToStart、invUnitStandsOnOwnLand、invWinnerMatchesCapitals、invHpRange、invP08_EventSymmetry、invP08_TrafficWithinRange、invMovedThisTurnIsActual、obsFollowerAlwaysKills | 成功 | 成功 | OK | 0 | 455264 | 447737 | — | — | 3424497 | 2478648 | 10 | 0 | — | — |
+| f1-tlc-ten-turns | formal/f1_slot_movement.qnt（f1_ten_turns） | tlc | invP01_NoStacking、invP02_OneCommandPerUnitPerTurn、invP03_PassThroughDoesNotCapture、invP08_PlayerSymmetry、invP09_MutualKillNoOwnerOrTrafficChange、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invTrafficOnlyFromEntry、invFailedMoveReturnsToStart、invUnitStandsOnOwnLand、invWinnerMatchesCapitals、invHpRange、invP08_EventSymmetry、invP08_TrafficWithinRange、invMovedThisTurnIsActual、obsFollowerAlwaysKills | 成功 | 成功 | OK | 0 | 81885 | 74770 | — | — | 762306 | 582877 | 42 | 0 | — | — |
+| f1-witness-W-01a | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W01_sameDestEntry | 違反 | 違反 | OK | 1 | 21921 | 16074 | 12 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A0: 1→2→3 / B1: 4→3、結果 A0 1(HP4)→3(HP2) / B1 4(HP2)→消滅 |
+| f1-witness-W-01b | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W01_pushback | 違反 | 違反 | OK | 1 | 19244 | 13582 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A0: 1→2→3 / B1: 4→3、結果 A0 1(HP4)→1(HP2) / B1 4(HP4)→4(HP2) |
+| f1-witness-W-01c | formal/witnesses/f1_witnesses.qnt（f1_witnesses_2x4） | apalache | not_W01_dependentFailed | 違反 | 違反 | OK | 1 | 23925 | 18345 | 8 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A1: 2→6 / B1: 5→1→2、結果 A1 2(HP4)→消滅 / B0 6(HP4)→6(HP2) / B1 5(HP4)→2(HP4) |
+| f1-witness-W-02 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W02_twoUnitsInTurn | 違反 | 違反 | OK | 1 | 22641 | 16654 | 12 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A0: 1→2→3 / B1: 4→5、結果 A0 1(HP4)→1(HP2) / B0 3(HP4)→3(HP2) / B1 4(HP4)→5(HP4) |
+| f1-witness-W-03 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W03_passThroughNonCapture | 違反 | 違反 | OK | 1 | 21816 | 15929 | 12 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 B1: 4→3→2、結果 A1 2(HP2)→消滅 / B1 4(HP2)→2(HP2) |
+| f1-witness-W-08 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W08_symmetricConflict | 違反 | 違反 | OK | 1 | 21933 | 16218 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A1: 2→3 / B1: 4→3、結果 A1 2(HP4)→2(HP2) / B1 4(HP4)→4(HP2) |
+| f1-witness-W-08s | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W08_symmetricSameDest | 違反 | 違反 | OK | 1 | 20571 | 14838 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A0: 1→2→3 / B0: 5→4→3、結果 A0 1(HP4)→1(HP2) / B0 5(HP4)→5(HP2) |
+| f1-witness-W-08h | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W08_symmetricHeadOn | 違反 | 違反 | OK | 1 | 20343 | 14755 | 12 | 2 | — | — | — | — | — | 反例3状態、T1枠1、命令 A1: 2→3→4 / B1: 4→3→2、結果 A1 2(HP4)→2(HP2) / B1 4(HP4)→4(HP2) |
+| f1-witness-W-09 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W09_mutualKill | 違反 | 違反 | OK | 1 | 34284 | 28633 | 12 | 6 | — | — | — | — | — | 反例7状態、T2枠1、命令 A0: 1→2→3 / B0: 5→4→3、結果 A0 1(HP2)→消滅 / B0 5(HP2)→消滅 |
+| f1-witness-W-11 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W11_finishedFrozen | 違反 | 違反 | OK | 1 | 175359 | 169473 | 12 | 8 | — | — | — | — | — | 反例9状態、T2、Finished/WinnerB、決着後のステップ1 |
+| f1-witness-W-D11 | formal/witnesses/f1_witnesses.qnt（f1_witnesses） | apalache | not_W_D11_thirdUnitBlocksWinner | 違反 | 違反 | OK | 1 | 39112 | 33555 | 12 | 6 | — | — | — | — | — | 反例7状態、T2枠1、命令 A0: 1→2→3 / B1: 4→3→2、結果 A0 1(HP4)→1(HP2) / B1 4(HP2)→消滅 |
+| f1-witness-W-D13 | formal/witnesses/f1_witnesses.qnt（f1_witnesses_2x4） | apalache | not_W_D13_secondCombatReducedHp | 違反 | 違反 | OK | 1 | 24675 | 18999 | 8 | 3 | — | — | — | — | — | 反例4状態、T1枠2、命令 A1: 2→1→5 / B1: 5→6、結果 A0 6(HP4)→6(HP2) / A1 2(HP4)→5(HP4) / B1 5(HP4)→消滅 |
 
 ## ゲームターン数とQuintステップ数の対応
 
@@ -144,9 +144,9 @@
 - f1-apalache-line7-p08: `./scripts/quint verify formal/f1_slot_movement.qnt --main=f1_slot_movement --backend=apalache --max-steps=4 --invariants invP08_PlayerSymmetry`
 - f1-apalache-symmetry-line7: `./scripts/quint verify formal/f1_symmetry.qnt --main=f1_symmetry --backend=apalache --max-steps=0 --invariant=invP08_AnyBoard`
 - f1-apalache-symmetry-2x4: `./scripts/quint verify formal/f1_symmetry.qnt --main=f1_symmetry_2x4 --backend=apalache --max-steps=0 --invariant=invP08_AnyBoard`
-- f1-tlc-line7: `./scripts/quint verify formal/f1_slot_movement.qnt --main=f1_slot_movement --backend=tlc --tlc-config=formal/tlc-f1.json --invariants invP01_NoStacking invP02_OneCommandPerUnitPerTurn invP03_PassThroughDoesNotCapture invP08_PlayerSymmetry invP09_MutualKillNoOwnerOrTrafficChange invP10_SeaImpassableAndUnowned invP11_FinishedIsFrozen invTrafficOnlyFromEntry invFailedMoveReturnsToStart invUnitStandsOnOwnLand invWinnerMatchesCapitals invHpRange invP08_EventSymmetry obsFollowerAlwaysKills obsLineNeverFailsDependent`
-- f1-tlc-2x4: `./scripts/quint verify formal/f1_slot_movement.qnt --main=f1_board_2x4 --backend=tlc --tlc-config=formal/tlc-f1.json --invariants invP01_NoStacking invP02_OneCommandPerUnitPerTurn invP03_PassThroughDoesNotCapture invP08_PlayerSymmetry invP09_MutualKillNoOwnerOrTrafficChange invP10_SeaImpassableAndUnowned invP11_FinishedIsFrozen invTrafficOnlyFromEntry invFailedMoveReturnsToStart invUnitStandsOnOwnLand invWinnerMatchesCapitals invHpRange invP08_EventSymmetry obsFollowerAlwaysKills`
-- f1-tlc-ten-turns: `./scripts/quint verify formal/f1_slot_movement.qnt --main=f1_ten_turns --backend=tlc --tlc-config=formal/tlc-f1.json --invariants invP01_NoStacking invP02_OneCommandPerUnitPerTurn invP03_PassThroughDoesNotCapture invP08_PlayerSymmetry invP09_MutualKillNoOwnerOrTrafficChange invP10_SeaImpassableAndUnowned invP11_FinishedIsFrozen invTrafficOnlyFromEntry invFailedMoveReturnsToStart invUnitStandsOnOwnLand invWinnerMatchesCapitals invHpRange invP08_EventSymmetry obsFollowerAlwaysKills`
+- f1-tlc-line7: `./scripts/quint verify formal/f1_slot_movement.qnt --main=f1_slot_movement --backend=tlc --tlc-config=formal/tlc-f1.json --invariants invP01_NoStacking invP02_OneCommandPerUnitPerTurn invP03_PassThroughDoesNotCapture invP08_PlayerSymmetry invP09_MutualKillNoOwnerOrTrafficChange invP10_SeaImpassableAndUnowned invP11_FinishedIsFrozen invTrafficOnlyFromEntry invFailedMoveReturnsToStart invUnitStandsOnOwnLand invWinnerMatchesCapitals invHpRange invP08_EventSymmetry invP08_TrafficWithinRange invMovedThisTurnIsActual obsFollowerAlwaysKills obsLineNeverFailsDependent`
+- f1-tlc-2x4: `./scripts/quint verify formal/f1_slot_movement.qnt --main=f1_board_2x4 --backend=tlc --tlc-config=formal/tlc-f1.json --invariants invP01_NoStacking invP02_OneCommandPerUnitPerTurn invP03_PassThroughDoesNotCapture invP08_PlayerSymmetry invP09_MutualKillNoOwnerOrTrafficChange invP10_SeaImpassableAndUnowned invP11_FinishedIsFrozen invTrafficOnlyFromEntry invFailedMoveReturnsToStart invUnitStandsOnOwnLand invWinnerMatchesCapitals invHpRange invP08_EventSymmetry invP08_TrafficWithinRange invMovedThisTurnIsActual obsFollowerAlwaysKills`
+- f1-tlc-ten-turns: `./scripts/quint verify formal/f1_slot_movement.qnt --main=f1_ten_turns --backend=tlc --tlc-config=formal/tlc-f1.json --invariants invP01_NoStacking invP02_OneCommandPerUnitPerTurn invP03_PassThroughDoesNotCapture invP08_PlayerSymmetry invP09_MutualKillNoOwnerOrTrafficChange invP10_SeaImpassableAndUnowned invP11_FinishedIsFrozen invTrafficOnlyFromEntry invFailedMoveReturnsToStart invUnitStandsOnOwnLand invWinnerMatchesCapitals invHpRange invP08_EventSymmetry invP08_TrafficWithinRange invMovedThisTurnIsActual obsFollowerAlwaysKills`
 - f1-witness-W-01a: `./scripts/quint verify formal/witnesses/f1_witnesses.qnt --main=f1_witnesses --backend=apalache --max-steps=12 --invariant=not_W01_sameDestEntry --out-itf=artifacts/witnesses/W-01a.itf.json`
 - f1-witness-W-01b: `./scripts/quint verify formal/witnesses/f1_witnesses.qnt --main=f1_witnesses --backend=apalache --max-steps=12 --invariant=not_W01_pushback --out-itf=artifacts/witnesses/W-01b.itf.json`
 - f1-witness-W-01c: `./scripts/quint verify formal/witnesses/f1_witnesses.qnt --main=f1_witnesses_2x4 --backend=apalache --max-steps=8 --invariant=not_W01_dependentFailed --out-itf=artifacts/witnesses/W-01c.itf.json`
@@ -166,6 +166,8 @@
 - Apalacheは指定max-stepsまでの有界検査。換算表で「不足」の行は、完走できるターン数までしか調べていない。TLCは各インスタンスの到達可能状態をターン上限まで網羅するが、違反を見つけた検査は反例発見時点で止まる。
 - TLCは --max-steps を使わず、反例ITFも出力しない。反例ITFはApalacheで生成する。quintはTLCに -deadlock を渡すため、デッドロックは検査していない。
 - P-08: 経路つきのApalache検査は4ステップ（1ターン）まで。それより深い範囲は、任意の盤面・任意の命令から1枠だけ解決する f1_symmetry（Apalache、深さに依存しない。通行回数は0〜12）と、TLCの全探索で調べる。
+- P-08の前提の境界（A01-04）: invP08_AnyBoard（--max-steps=0）の盤面は LINE7 と BOARD_2X4、部隊は4部隊、陸マスの通行回数は 0..12。比較対象は状態射影（units・tiles・acted・status・winner）で、イベント要約の対称性はTLC側の invP08_EventSymmetry で調べる。
+- P-08の通行回数 0..12 は、LINE7 3T（最大12）、BOARD_2X4 2T（最大8）、10T縮約 f1_ten_turns（最大12）をすべて包含する（TLCの invP08_TrafficWithinRange）。4部隊全予約の通常10Tの LINE7 は包含せず、T10 枠1後に13、枠2後に14 に到達し得る（A01監査の例。より早い予約では T7 枠2後に13、T10 枠2後に19）。通常10Tや新しい盤面へ広げるときは、枠前の入力の通行回数の上限を再確認する。
 - Apalacheは既定の符号化だけを使う。funArrays は P-11 で偽の反例（値を比べると一致している）を出したため、採用しない。
 - F1の網羅範囲: 7マスの一列は3ターン、2×4は2ターンまで。4ターン目以降の長い展開と、3×3・7×7・ヘクスは未検証（M2のエンジンとfast-checkで補う）。
 - f1_ten_turns は予約できる部隊を A0・B0 に絞った縮約で、10ターンの時間切れ（D-12）と決着後の停止を調べる。10ターン全域の戦闘の網羅ではない。

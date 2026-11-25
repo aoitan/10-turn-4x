@@ -8,7 +8,6 @@
 import type { EngineState } from "../../src/core/engine.ts"
 import { createEmptySlotSummary, eventsOfKind } from "../../src/core/events.ts"
 import type { GameEvent, SlotStepSummary } from "../../src/core/events.ts"
-import { UNIT_IDS } from "../../src/core/types.ts"
 import type { GameState, MoveIntent, SlotCommand, TileState, UnitState } from "../../src/core/types.ts"
 import {
   asBool,
@@ -316,62 +315,26 @@ export function decodeModelState(state: ItfState): CanonicalModelState {
   }
 }
 
-export type DecodedSummary = {
-  readonly summary: CanonicalSlotSummary
-  /** 比較から除いた、Apalache のダミー部隊の失効。 */
-  readonly excludedDummySkips: readonly CanonicalSkip[]
-}
-
-/**
- * Apalache が NoCommand の枠を符号化するときに混ぜる、実在しない部隊の名前（T02b の申し送り）。
- * match の Move 側が、選ばれない枝のダミー値で評価されて失効の集合に残る。
- */
-const APALACHE_DUMMY_UNIT = "None"
-
-/**
- * 除くのは、Apalache の反例（mbt 情報なし）の枠の解決で、NoCommand の勢力の数まで現れる "None" だけ。
- * それ以外（実在する部隊、別の未知の名前、--mbt トレース、数が合わないもの）は残して不一致にする。
- */
-function splitDummySkips(
-  state: ItfState,
-  slot: number,
-  lastCommands: Readonly<Record<string, CanonicalCommand>>,
-  skips: readonly CanonicalSkip[],
-): { kept: readonly CanonicalSkip[]; excluded: readonly CanonicalSkip[] } {
-  const isDummy = (skip: CanonicalSkip): boolean =>
-    skip.unit === APALACHE_DUMMY_UNIT && !UNIT_IDS.some((id) => id === skip.unit)
-  const excluded = skips.filter(isDummy)
-  const noCommands = Object.values(lastCommands).filter((command) => command.type === "NoCommand").length
-  const isKnownArtifact = state.mbt === undefined && slot > 0 && excluded.length <= noCommands
-  if (!isKnownArtifact) return { kept: skips, excluded: [] }
-  return { kept: skips.filter((skip) => !isDummy(skip)), excluded }
-}
-
-export function decodeModelSummary(state: ItfState): DecodedSummary {
+/** 失効を含め、要約の要素は1つも除かない。余分な要素は、そのまま不一致になる（A01-02）。 */
+export function decodeModelSummary(state: ItfState): CanonicalSlotSummary {
   const get = decodeRecord(modelVariables(state)("lastStepEvents"), SUMMARY_KEYS, "lastStepEvents")
-  const slot = decodeNumber(get("slot"))
-  const lastCommands = decodeByPlayer(get("lastCommands"), decodeModelCommand)
-  const { kept, excluded } = splitDummySkips(state, slot, lastCommands, decodeSet(get("skippedCommands"), decodeSkip))
   return {
-    summary: {
-      slot,
-      lastCommands,
-      lastPreSlotUnits: decodeByPlayer(get("lastPreSlotUnits"), decodeUnit),
-      lastPreSlotOwners: decodeByTile(get("lastPreSlotOwners"), decodeOwner),
-      lastPreSlotTraffic: decodeByTile(get("lastPreSlotTraffic"), decodeNumber),
-      lastPreSlotActed: decodeIds(get("lastPreSlotActed")),
-      skippedCommands: kept,
-      sameDestConflicts: decodeIds(get("sameDestConflicts")),
-      headOnConflicts: decodeIds(get("headOnConflicts")),
-      mutualKills: decodeIds(get("mutualKills")),
-      meleeCount: decodeNumber(get("meleeCount")),
-      dependentMovesSucceeded: decodeIds(get("dependentMovesSucceeded")),
-      dependentMovesFailedToMelee: decodeIds(get("dependentMovesFailedToMelee")),
-      d11BlockedCount: decodeNumber(get("d11BlockedCount")),
-      d13SecondCombatOccurred: asBool(get("d13SecondCombatOccurred")),
-      settledMoves: decodeSet(get("settledMoves"), decodeMove),
-    },
-    excludedDummySkips: excluded,
+    slot: decodeNumber(get("slot")),
+    lastCommands: decodeByPlayer(get("lastCommands"), decodeModelCommand),
+    lastPreSlotUnits: decodeByPlayer(get("lastPreSlotUnits"), decodeUnit),
+    lastPreSlotOwners: decodeByTile(get("lastPreSlotOwners"), decodeOwner),
+    lastPreSlotTraffic: decodeByTile(get("lastPreSlotTraffic"), decodeNumber),
+    lastPreSlotActed: decodeIds(get("lastPreSlotActed")),
+    skippedCommands: decodeSet(get("skippedCommands"), decodeSkip),
+    sameDestConflicts: decodeIds(get("sameDestConflicts")),
+    headOnConflicts: decodeIds(get("headOnConflicts")),
+    mutualKills: decodeIds(get("mutualKills")),
+    meleeCount: decodeNumber(get("meleeCount")),
+    dependentMovesSucceeded: decodeIds(get("dependentMovesSucceeded")),
+    dependentMovesFailedToMelee: decodeIds(get("dependentMovesFailedToMelee")),
+    d11BlockedCount: decodeNumber(get("d11BlockedCount")),
+    d13SecondCombatOccurred: asBool(get("d13SecondCombatOccurred")),
+    settledMoves: decodeSet(get("settledMoves"), decodeMove),
   }
 }
 

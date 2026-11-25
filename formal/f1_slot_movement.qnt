@@ -22,6 +22,9 @@ module f1_rules {
   pure val ROAD_THRESHOLD = 2
   pure val PLAYERS: Set[PlayerId] = Set("A", "B")
   pure val UNIT_IDS: Set[UnitId] = Set("A0", "A1", "B0", "B1")
+  // f1_symmetry の任意入力検査で、陸の通行回数として選ぶ上限（規則の判定には使わない）。
+  // 各インスタンスの到達状態が範囲に収まることは invP08_TrafficWithinRange で調べる。
+  pure val P08_MAX_TRAFFIC = 12
   // 消滅した部隊の位置。同じ盤面を1つの状態にそろえるために使う。
   pure val OFF_BOARD: TileId = -1
 
@@ -161,7 +164,10 @@ module f1_rules {
     }).flatten()
     {
       intents: checked.filter(c => c.reasons == Set()).map(c => c.order),
-      skipped: checked.map(c => c.reasons.map(r => { unit: c.order.unit, reason: r })).flatten(),
+      // Apalacheは反例を書き出すとき、NoCommand の枝のダミー部隊（"None"）を flatten の結果に混ぜる
+      // （検査の式では含まれない）。最後に UNIT_IDS で絞ると混ざらない（A01-02）。
+      skipped: checked.map(c => c.reasons.map(r => { unit: c.order.unit, reason: r })).flatten()
+        .filter(s => UNIT_IDS.contains(s.unit)),
       commanded: checked.filter(c => not(c.reasons.contains(NotOwnUnit))).map(c => c.order.unit),
     }
   }
@@ -578,8 +584,8 @@ module f1_machine {
 
   // --- 検査用の補助変数（規則の判定には使わない） ---
   var lastStepEvents: SlotOutcomeSummary
-  // このターンに進入が確定した部隊。
-  var movedThisTurn: Set[UnitId]
+  // このターンに進入が確定した移動。枠の前後の位置と一致することは invMovedThisTurnIsActual で調べる。
+  var movedThisTurn: Set[SettledEntry]
   // 決着した瞬間の写し。決着前は空集合。
   var frozen: Set[Snapshot]
   // 決着後に実行したステップ数（1で飽和）。
@@ -659,7 +665,8 @@ module f1_machine {
         else PLAYERS.mapBy(p => plots.get(p).replaceAt(slot - 1, NoCommand)),
       actedThisTurn' = result.acted,
       lastStepEvents' = result.events,
-      movedThisTurn' = movedThisTurn.union(result.events.settledMoves.map(m => m.unit)),
+      movedThisTurn' = movedThisTurn.union(
+        result.events.settledMoves.map(m => { slot: slot, unit: m.unit, start: m.start, dst: m.dst })),
       frozen' =
         if (isOver) Set({
           turn: turn, units: result.units, tiles: result.tiles, acted: result.acted, winner: result.winner,
@@ -775,7 +782,7 @@ module f1_machine {
     // 予約された部隊は行動済みになる。
     afterSlot implies UNIT_IDS.forall(id =>
       commandedPaths(id) != Set() implies actedThisTurn.contains(id)),
-    movedThisTurn.subseteq(actedThisTurn),
+    movedThisTurn.forall(m => actedThisTurn.contains(m.unit)),
   }
 
   // 領有者が変わるのは、この枠で到着した部隊がいるマスだけ。
@@ -822,6 +829,10 @@ module f1_machine {
 
   // P-08 のうち、イベント要約も対称になること（Apalacheには重いので別に分ける）。
   val invP08_EventSymmetry = afterSlot implies swappedOutcome.events == ev
+
+  // f1_symmetry の任意入力検査が、到達した枠前の盤面を含むための前提（A01-04）。
+  val invP08_TrafficWithinRange =
+    tiles.keys().forall(t => 0 <= tiles.get(t).traffic and tiles.get(t).traffic <= P08_MAX_TRAFFIC)
 
   // 両勢力の動かした部隊がともに消滅した枠では、領有も通行回数も変わらない。
   val invP09_MutualKillNoOwnerOrTrafficChange = and {
@@ -892,6 +903,19 @@ module f1_machine {
     Set(0, 2, 4).contains(units.get(id).hp),
     units.get(id).isAlive() iff units.get(id).pos != OFF_BOARD,
   })
+
+  // 補助変数 movedThisTurn のこの枠の記録は、枠の前後の位置と予約から見た実際の進入とちょうど一致する（A01-01）。
+  val invMovedThisTurnIsActual = and {
+    movedThisTurn.forall(m => 1 <= m.slot and m.slot <= SLOTS_PER_TURN and m.start != m.dst),
+    afterSlot implies and {
+      movedThisTurn.forall(m => m.slot <= ev.slot),
+      movedThisTurn.filter(m => m.slot == ev.slot) ==
+        UNIT_IDS.filter(id => and {
+          changedPosition(id),
+          commandedPaths(id).exists(path => units.get(id).pos == path[path.length() - 1]),
+        }).map(id => { slot: ev.slot, unit: id, start: preUnit(id).pos, dst: units.get(id).pos }),
+    },
+  }
 
   // 観察事項: HP4・攻撃力2・1勢力1枠1コマンドでは、#3で近接になった追従側は必ず撃破して進入する。
   // 規則ではないので、パラメータを変えたら成り立たなくてよい。
@@ -1241,7 +1265,10 @@ module f1_slot_movement {
         units.get("A1").pos == 3,
         units.get("A0").pos == 2,
         actedThisTurn == Set("A0", "A1"),
-        movedThisTurn == Set("A0", "A1"),
+        movedThisTurn == Set(
+          { slot: 1, unit: "A1", start: 2, dst: 3 },
+          { slot: 2, unit: "A0", start: 1, dst: 2 }
+        ),
       })
       .then(EndTurn)
       .expect(and { actedThisTurn == Set(), movedThisTurn == Set() })

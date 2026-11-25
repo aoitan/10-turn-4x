@@ -123,7 +123,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
     ),
     witness: ["W-01b", 2],
     action: "ResolveSlot",
-    evidence: "state.units.A1.hp",
+    evidence: "state.units.A0.hp",
   },
   {
     id: "d11WinnerEnters",
@@ -221,7 +221,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
     ),
     witness: ["W-D13", 3],
     action: "ResolveSlot",
-    evidence: "state.units.A1.hp",
+    evidence: "state.units.B1.hp",
   },
   {
     id: "deadUnitKeepsTile",
@@ -235,7 +235,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
     ),
     witness: ["W-03", 3],
     action: "ResolveSlot",
-    evidence: "state.units.B1.pos",
+    evidence: "state.units.A1.pos",
   },
   {
     id: "skippedNotActed",
@@ -322,7 +322,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
     engine: withConfig(() => ({ attackPower: 1 })),
     witness: ["W-01b", 2],
     action: "ResolveSlot",
-    evidence: "state.units.A1.hp",
+    evidence: "state.units.A0.hp",
   },
   {
     id: "oneMoreTurn",
@@ -415,7 +415,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
     engine: afterSummary((_summary, state) => ({ lastPreSlotUnits: state.units })),
     witness: ["W-01b", 2],
     action: "ResolveSlot",
-    evidence: "summary.lastPreSlotUnits.A1.hp",
+    evidence: "summary.lastPreSlotUnits.A0.hp",
   },
   // ---- 操作の受け付けを壊す ----
   {

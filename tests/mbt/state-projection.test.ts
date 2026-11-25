@@ -183,7 +183,7 @@ describe("decodeModelState・decodeModelSummary", () => {
     const board = vars[0].startsWith("f1_witnesses_2x4::") ? "grid2x4_square4" : "linear7"
     const engine = createInitialState(board)
     expect(decodeModelState(states[0])).toEqual(projectEngineStateToModel(engine))
-    expect(decodeModelSummary(states[0]).summary).toEqual(projectSlotSummary([], engine))
+    expect(decodeModelSummary(states[0])).toEqual(projectSlotSummary([], engine))
   })
 
   it("decodeW03Test: W-03 の最終状態を、手で書いた値と照らす", () => {
@@ -191,12 +191,12 @@ describe("decodeModelState・decodeModelSummary", () => {
     expect(model).toMatchObject({ turn: 1, phase: "EndingTurn", slot: 0, status: "Playing", winner: "NoWinner" })
     expect(model.units).toEqual({
       A0: { owner: "A", pos: 1, hp: 4 },
-      A1: { owner: "A", pos: 4, hp: 2 },
+      A1: { owner: "A", pos: -1, hp: 0 },
       B0: { owner: "B", pos: 5, hp: 4 },
-      B1: { owner: "B", pos: -1, hp: 0 },
+      B1: { owner: "B", pos: 2, hp: 2 },
     })
     expect(model.tiles[3]).toEqual({ owner: null, traffic: 1, hasRoad: false })
-    expect(model.tiles[4]).toEqual({ owner: "A", traffic: 1, hasRoad: false })
+    expect(model.tiles[2]).toEqual({ owner: "B", traffic: 1, hasRoad: false })
     expect(model.actedThisTurn).toEqual(["A1", "B1"])
   })
 
@@ -219,71 +219,34 @@ describe("decodeModelState・decodeModelSummary", () => {
   })
 })
 
-describe("Apalache の NoCommand 由来のダミー部隊 None の除外", () => {
-  const dummies = (id: string) =>
-    witness(id).states.flatMap((state, step) =>
-      decodeModelSummary(state).excludedDummySkips.map((skip) => `${step}:${skip.unit}:${skip.reason}`),
-    )
-
-  it("dummyCountTest: 除外は W-03 の2件、W-11 の2件、W-D13 の1件だけで、ほかの9本は0件", () => {
-    const found = Object.fromEntries(WITNESS_IDS.map((id) => [id, dummies(id)]).filter(([, list]) => list.length > 0))
-    expect(found).toEqual({
-      "W-03": ["2:None:NotOwnUnit", "3:None:InvalidPath"],
-      "W-11": ["3:None:InvalidPath", "7:None:NotOwnUnit"],
-      "W-D13": ["2:None:NotOwnUnit"],
-    })
-  })
-
-  it("realSkipKeptTest: 実在する部隊の失効は残す", () => {
-    const { summary, excludedDummySkips } = decodeModelSummary(witness("W-01a").states[2])
-    expect(summary.skippedCommands).toEqual([{ unit: "B0", reason: "FriendAtDestination" }])
-    expect(excludedDummySkips).toEqual([])
-  })
-
+describe("失効の要約は、どのトレースからも1件も除かない（A01-02）", () => {
   const skips = (...list: [string, string][]) => ({
     "#set": list.map(([unit, reason]) => ({ unit, reason: { tag: reason, value: { tag: "UNIT" } } })),
   })
-  const setSkips = (index: number, value: object) =>
-    decodeModelSummary(edited("W-03", index, (raw, p) => (raw[`${p}lastStepEvents`].skippedCommands = value)))
+  const decodedSkips = (id: string, index: number, value: object) =>
+    decodeModelSummary(edited(id, index, (raw, p) => (raw[`${p}lastStepEvents`].skippedCommands = value))).skippedCommands
 
-  it("mixedDummyTest: ダミーと実在する部隊が混ざっていれば、ダミーだけを除く", () => {
-    const { summary, excludedDummySkips } = setSkips(2, skips(["None", "NotOwnUnit"], ["A0", "UnitDead"]))
-    expect(summary.skippedCommands).toEqual([{ unit: "A0", reason: "UnitDead" }])
-    expect(excludedDummySkips).toEqual([{ unit: "None", reason: "NotOwnUnit" }])
+  it("realSkipKeptTest: 実在する部隊の失効は残す", () => {
+    expect(decodeModelSummary(witness("W-01a").states[2]).skippedCommands).toEqual([{ unit: "B0", reason: "FriendAtDestination" }])
   })
 
-  it.each(["", "none", "C0", "A2"])("unknownUnitKeptTest: None 以外の未知の部隊 %j は除かない", (unit) => {
-    const { summary, excludedDummySkips } = setSkips(2, skips([unit, "NotOwnUnit"]))
-    expect(summary.skippedCommands).toEqual([{ unit, reason: "NotOwnUnit" }])
-    expect(excludedDummySkips).toEqual([])
+  it("witnessNoDummyTest: 固定反例12本の失効は、実在する部隊だけ", () => {
+    const units = WITNESS_IDS.flatMap((id) =>
+      witness(id).states.flatMap((state) => decodeModelSummary(state).skippedCommands.map((skip) => skip.unit)))
+    expect(units.length).toBeGreaterThan(0)
+    expect(units.filter((unit) => !["A0", "A1", "B0", "B1"].includes(unit))).toEqual([])
   })
 
-  it("dummyMoreThanNoCommandTest: NoCommand の勢力の数を超えるダミーは、既知の混入ではないので除かない", () => {
-    const { summary, excludedDummySkips } = setSkips(2, skips(["None", "NotOwnUnit"], ["None", "InvalidPath"]))
-    expect(summary.skippedCommands).toHaveLength(2)
-    expect(excludedDummySkips).toEqual([])
+  it.each([
+    ["None", "NotOwnUnit"], ["None", "InvalidPath"], ["None", "UnitDead"], ["None", "UnknownReason"],
+    ["A1", "InvalidPath"], ["Ghost", "InvalidPath"], ["", "NotOwnUnit"],
+  ])("skipKeptTest: Apalache の反例の NoCommand がある枠でも、%j / %s を除かない", (unit, reason) => {
+    expect(decodedSkips("W-03", 2, skips([unit, reason]))).toEqual([{ unit, reason }])
   })
 
-  it("dummyWithoutNoCommandTest: 両勢力が命令しているステップの None は除かない", () => {
-    const state = edited("W-01a", 2, (raw, p) => {
-      raw[`${p}lastStepEvents`].skippedCommands = skips(["None", "NotOwnUnit"])
-    })
-    expect(decodeModelSummary(state).summary.skippedCommands).toEqual([{ unit: "None", reason: "NotOwnUnit" }])
-  })
-
-  it("dummyInNonSlotStepTest: 枠の解決でないステップ（slot 0）の None は除かない", () => {
-    const { summary } = setSkips(1, skips(["None", "NotOwnUnit"]))
-    expect(summary.skippedCommands).toEqual([{ unit: "None", reason: "NotOwnUnit" }])
-  })
-
-  it("dummyInMbtTraceTest: シミュレータの --mbt トレースの None は除かない", () => {
-    const state = edited("W-03", 2, (raw) => {
-      raw["mbt::actionTaken"] = "ResolveSlot"
-      raw["mbt::nondetPicks"] = {}
-    })
-    const { summary, excludedDummySkips } = decodeModelSummary(state)
-    expect(summary.skippedCommands).toEqual([{ unit: "None", reason: "NotOwnUnit" }])
-    expect(excludedDummySkips).toEqual([])
+  it("manySkipsKeptTest: 複数の失効をすべて残す", () => {
+    const list: [string, string][] = [["None", "NotOwnUnit"], ["None", "InvalidPath"], ["A0", "UnitDead"]]
+    expect(decodedSkips("W-03", 2, skips(...list))).toHaveLength(3)
   })
 })
 

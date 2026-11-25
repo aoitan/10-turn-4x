@@ -40,6 +40,9 @@ module core_types {
     dst: TileId,
   }
 
+  // 進入が確定した移動の、枠つきの記録（検査用）。
+  type SettledEntry = { slot: int, unit: UnitId, start: TileId, dst: TileId }
+
   // 直近の1ステップで起きたことの要約。slot が 0 のときは枠の解決ではない。
   // lastPreSlot* と lastCommands は解決前の値の写しで、解決結果から計算しない。
   type SlotOutcomeSummary = {

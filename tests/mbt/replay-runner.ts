@@ -39,7 +39,6 @@ import type {
   CanonicalCommand,
   CanonicalDifference,
   CanonicalModelState,
-  CanonicalSkip,
   CanonicalSlotSummary,
 } from "./state-projection.ts"
 
@@ -141,8 +140,6 @@ export interface ReplayResult {
   readonly comparedSteps: number
   /** 一致したステップ。 */
   readonly steps: readonly ReplayStep[]
-  /** 比較から除いた Apalache のダミー部隊の失効。 */
-  readonly excludedDummySkips: readonly (CanonicalSkip & { readonly stepIndex: number })[]
   readonly mismatch?: ReplayMismatch
   readonly regression?: RegressionPaths
 }
@@ -298,16 +295,13 @@ export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = 
   const config = createRuleConfig({ maxTurns })
 
   const steps: ReplayStep[] = []
-  const excludedDummySkips: (CanonicalSkip & { stepIndex: number })[] = []
   let mismatch: ReplayMismatch | undefined
   let before: CanonicalModelState | undefined
   let current: EngineState | undefined
 
   for (const [index, modelStep] of states.entries()) {
     const { mbt } = modelStep
-    const decoded = decodeModelSummary(modelStep)
-    const expected: Observation = { state: decodeModelState(modelStep), summary: decoded.summary }
-    excludedDummySkips.push(...decoded.excludedDummySkips.map((skip) => ({ stepIndex: index, ...skip })))
+    const expected: Observation = { state: decodeModelState(modelStep), summary: decodeModelSummary(modelStep) }
     const inferred = before === undefined ? "init" : inferAction(before, expected.state, expected.summary)
     const action = resolveAction(index, mbt, inferred)
     const plots =
@@ -355,7 +349,6 @@ export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = 
     totalSteps: states.length,
     comparedSteps: steps.length,
     steps,
-    excludedDummySkips,
     ...(mismatch === undefined ? {} : { mismatch }),
   }
   if (mismatch === undefined || regressionDir === null) return result
@@ -402,7 +395,6 @@ export function saveRegressionArtifact(input: {
     maxTurns: result.maxTurns,
     totalSteps: result.totalSteps,
     ...mismatch,
-    excludedDummySkips: result.excludedDummySkips,
   }
   mkdirSync(dir, { recursive: true })
   writeFileSync(itfPath, loaded.text)

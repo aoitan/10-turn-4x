@@ -91,7 +91,7 @@ const F1_REQUIRED = [
 ]
 const F1_EXTRA = [
   "invTrafficOnlyFromEntry", "invFailedMoveReturnsToStart", "invUnitStandsOnOwnLand", "invWinnerMatchesCapitals",
-  "invHpRange", "invP08_EventSymmetry", "obsFollowerAlwaysKills",
+  "invHpRange", "invP08_EventSymmetry", "invP08_TrafficWithinRange", "invMovedThisTurnIsActual", "obsFollowerAlwaysKills",
 ]
 // P-08 はApalacheに重いので、経路つきは短く、深さに依存しない検査を f1_symmetry で行う。
 const F1_P08 = "invP08_PlayerSymmetry"
@@ -367,6 +367,8 @@ writeFileSync(REPORT, renderReport({
     "Apalacheは指定max-stepsまでの有界検査。換算表で「不足」の行は、完走できるターン数までしか調べていない。TLCは各インスタンスの到達可能状態をターン上限まで網羅するが、違反を見つけた検査は反例発見時点で止まる。",
     "TLCは --max-steps を使わず、反例ITFも出力しない。反例ITFはApalacheで生成する。quintはTLCに -deadlock を渡すため、デッドロックは検査していない。",
     "P-08: 経路つきのApalache検査は4ステップ（1ターン）まで。それより深い範囲は、任意の盤面・任意の命令から1枠だけ解決する f1_symmetry（Apalache、深さに依存しない。通行回数は0〜12）と、TLCの全探索で調べる。",
+    "P-08の前提の境界（A01-04）: invP08_AnyBoard（--max-steps=0）の盤面は LINE7 と BOARD_2X4、部隊は4部隊、陸マスの通行回数は 0..12。比較対象は状態射影（units・tiles・acted・status・winner）で、イベント要約の対称性はTLC側の invP08_EventSymmetry で調べる。",
+    "P-08の通行回数 0..12 は、LINE7 3T（最大12）、BOARD_2X4 2T（最大8）、10T縮約 f1_ten_turns（最大12）をすべて包含する（TLCの invP08_TrafficWithinRange）。4部隊全予約の通常10Tの LINE7 は包含せず、T10 枠1後に13、枠2後に14 に到達し得る（A01監査の例。より早い予約では T7 枠2後に13、T10 枠2後に19）。通常10Tや新しい盤面へ広げるときは、枠前の入力の通行回数の上限を再確認する。",
     "Apalacheは既定の符号化だけを使う。funArrays は P-11 で偽の反例（値を比べると一致している）を出したため、採用しない。",
     "F1の網羅範囲: 7マスの一列は3ターン、2×4は2ターンまで。4ターン目以降の長い展開と、3×3・7×7・ヘクスは未検証（M2のエンジンとfast-checkで補う）。",
     "f1_ten_turns は予約できる部隊を A0・B0 に絞った縮約で、10ターンの時間切れ（D-12）と決着後の停止を調べる。10ターン全域の戦闘の網羅ではない。",

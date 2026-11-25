@@ -220,6 +220,14 @@ describe("formatEventMessage: ConflictResolved", () => {
     expect(text).toContain("B0（マス2→1）")
   })
 
+  it.each(["BothPushedBack", "MutualKill"] as const)(
+    "conflictHeadOnTargetTileUnusedTest: 勝者のない正面すれ違い（%s）の文は targetTile に依存しない（A01-05）",
+    (outcome) => {
+      const text = (targetTile: number): string => formatEventMessage(conflict("HeadOn", outcome, { targetTile }))
+      expect(text(2)).toBe(text(4))
+    },
+  )
+
   it("conflictHeadOnSameEdgeTest: 同じ辺の逆向き通行は交換と区別して書く", () => {
     const summary = summaryWith({
       lastCommands: {

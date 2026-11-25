@@ -152,12 +152,8 @@ describe("Apalache 反例（mbt 情報なし）の再生", () => {
     expect(mismatch.error).toContain("DuplicateUnitInTurn")
   })
 
-  it("dummySkipMetaTest: 除いたダミー部隊の失効を、ステップ番号つきで返す", () => {
-    expect(replayItfTrace(load("W-03"), { regressionDir: null }).excludedDummySkips).toEqual([
-      { stepIndex: 2, unit: "None", reason: "NotOwnUnit" },
-      { stepIndex: 3, unit: "None", reason: "InvalidPath" },
-    ])
-    expect(replayItfTrace(load("W-01a"), { regressionDir: null }).excludedDummySkips).toEqual([])
+  it("noExclusionTest: 比較から除いた失効の一覧を持たない（除外の仕組みがない）", () => {
+    expect(replayItfTrace(load("W-03"), { regressionDir: null })).not.toHaveProperty("excludedDummySkips")
   })
 
   it.each<[string, number, number, string]>([
@@ -168,13 +164,13 @@ describe("Apalache 反例（mbt 情報なし）の再生", () => {
   ])("impossibleTransitionTest: %sは特定できず、例外にする", (_label, from, to, id) => {
     const { states } = parseItfTrace(readRaw(id))
     expect(() =>
-      inferAction(decodeModelState(states[from]), decodeModelState(states[to]), decodeModelSummary(states[to]).summary),
+      inferAction(decodeModelState(states[from]), decodeModelState(states[to]), decodeModelSummary(states[to])),
     ).toThrow(ItfReplayError)
   })
 
   it("inferLastCommandsTest: 枠の命令が直前の予約と食い違えば、ResolveSlot と特定しない", () => {
     const { states } = parseItfTrace(readRaw("W-01a"))
-    const summary = decodeModelSummary(states[2]).summary
+    const summary = decodeModelSummary(states[2])
     const broken = { ...summary, lastCommands: { ...summary.lastCommands, A: { type: "NoCommand" as const } } }
     expect(() => inferAction(decodeModelState(states[1]), decodeModelState(states[2]), broken)).toThrow(ItfReplayError)
   })
@@ -417,7 +413,7 @@ describe("回帰ITFの保存", () => {
     })
     expect(diff.expected.state.turn).toBe(2)
     expect(diff.actual.state.turn).toBe(1)
-    expect(diff.actual.summary.sameDestConflicts).toEqual(["A1", "B1"])
+    expect(diff.actual.summary.sameDestConflicts).toEqual(["A0", "B1"])
     expect(diff.itfFile).toBe(itfPath.slice(dir.length + 1))
   })
 

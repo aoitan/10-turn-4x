@@ -1,12 +1,16 @@
 // F1のWitness反例ITFの中身を、Quintの式を使わずに確かめる。
-// 最終状態の「枠の解決前の写し」と「解決後の盤面」の差から、事象が実際に起きたかを判定する。
+// 「枠の解決前の写し」と「解決後の盤面」の差から、事象が実際に起きたかを判定する。
+// 複数のステップにわたる事象（W-02・W-11）は、連続する状態どうしを比べる。
+// モデルの検査用の補助変数（movedThisTurn・frozen・postFinishSteps）は判定に使わない。
 
 /** @typedef {{ pos: number, hp: number }} UnitView */
 /** @typedef {{ unit: string, path: number[] }} Command */
 /**
  * @typedef {object} Scene
  * @property {number} turn
- * @property {number} slot
+ * @property {number} slot 直前のステップで解決した枠（枠の解決でなければ 0）
+ * @property {string} phase
+ * @property {number} nextSlot 次に解決する枠
  * @property {string} status
  * @property {string} winner
  * @property {Record<string, UnitView>} pre
@@ -16,7 +20,8 @@
  * @property {Record<string, string | null>} owners
  * @property {Record<string, number>} preTraffic
  * @property {Record<string, number>} traffic
- * @property {string[]} moved
+ * @property {string[]} acted
+ * @property {Record<string, (Command | null)[]>} plots
  * @property {number} postFinishSteps
  * @property {{ sameDest: string[], headOn: string[], mutual: string[], fellToMelee: string[], d11: number, second: boolean }} events
  */
@@ -34,7 +39,10 @@ function decode(raw) {
   if ("#set" in raw) return raw["#set"].map(decode)
   if ("#tup" in raw) return raw["#tup"].map(decode)
   if ("#map" in raw) {
-    return Object.fromEntries(raw["#map"].map((/** @type {any[]} */ [key, value]) => [String(decode(key)), decode(value)]))
+    // ITFのmapは状態ごとに並びが違い得るので、キーでそろえる。
+    /** @type {[string, any][]} */
+    const entries = raw["#map"].map((/** @type {any[]} */ [key, value]) => [String(decode(key)), decode(value)])
+    return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)))
   }
   return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, decode(value)]))
 }
@@ -55,26 +63,29 @@ const mapValues = (record, fn) => Object.fromEntries(Object.entries(record).map(
 /** @param {any} unit @returns {UnitView} */
 const unitView = (unit) => ({ pos: unit.pos, hp: unit.hp })
 
-/** @param {Record<string, any>[]} states @param {number} [fromEnd] @returns {Scene} */
-export function decodeFinalScene(states, fromEnd = 1) {
-  const state = states.at(-fromEnd)
-  if (!state) throw new Error("状態がありません")
+/** @param {any} command @returns {Command | null} */
+const commandView = (command) => (command.tag === "Move" ? { unit: command.value.unit, path: command.value.path } : null)
+
+/** @param {Record<string, any>} state @returns {Scene} */
+function decodeScene(state) {
   const events = variable(state, "lastStepEvents")
   const tiles = variable(state, "tiles")
   return {
     turn: variable(state, "turn"),
     slot: events.slot,
+    phase: variable(state, "phase").tag,
+    nextSlot: variable(state, "slot"),
     status: variable(state, "status").tag,
     winner: variable(state, "winner").tag,
     pre: mapValues(events.lastPreSlotUnits, unitView),
     units: mapValues(variable(state, "units"), unitView),
-    commands: mapValues(events.lastCommands, (/** @type {any} */ command) =>
-      command.tag === "Move" ? { unit: command.value.unit, path: command.value.path } : null),
+    commands: mapValues(events.lastCommands, commandView),
     preOwners: mapValues(events.lastPreSlotOwners, ownerName),
     owners: mapValues(tiles, (/** @type {any} */ tile) => ownerName(tile.owner)),
     preTraffic: events.lastPreSlotTraffic,
     traffic: mapValues(tiles, (/** @type {any} */ tile) => tile.traffic),
-    moved: variable(state, "movedThisTurn"),
+    acted: variable(state, "actedThisTurn").sort(),
+    plots: mapValues(variable(state, "plots"), (/** @type {any[]} */ plot) => plot.map(commandView)),
     postFinishSteps: variable(state, "postFinishSteps"),
     events: {
       sameDest: events.sameDestConflicts,
@@ -85,6 +96,13 @@ export function decodeFinalScene(states, fromEnd = 1) {
       second: events.d13SecondCombatOccurred,
     },
   }
+}
+
+/** @param {Record<string, any>[]} states @returns {Scene} */
+export function decodeFinalScene(states) {
+  const state = states.at(-1)
+  if (!state) throw new Error("状態がありません")
+  return decodeScene(state)
 }
 
 /** @param {UnitView} unit */
@@ -147,6 +165,68 @@ function isSymmetricSlot(s) {
     a.path.every((tile, i) => tile === 6 - /** @type {number} */ (b.path[i])) && isLineSymmetric(s.pre) && isLineSymmetric(s.units)
 }
 
+/**
+ * 連続する2状態の差から、枠の解決で実際に進入した部隊を挙げる。
+ * 直前の状態と位置が違い、予約の行き先に生きている部隊だけを数える。
+ * @param {Scene[]} scenes
+ */
+function actualEntries(scenes) {
+  return scenes.slice(1).flatMap((curr, i) => {
+    const prev = /** @type {Scene} */ (scenes[i])
+    if (curr.slot === 0 || prev.phase !== "ResolvingSlot" || prev.nextSlot !== curr.slot || prev.turn !== curr.turn) return []
+    return Object.entries(curr.commands).flatMap(([player, command]) => {
+      if (!command || !command.unit.startsWith(player)) return []
+      const before = prev.units[command.unit]
+      const after = curr.units[command.unit]
+      const entered = before && after && before.hp > 0 && after.hp > 0 &&
+        after.pos === command.path.at(-1) && after.pos !== before.pos
+      return entered ? [{ turn: curr.turn, slot: curr.slot, player, unit: command.unit }] : []
+    })
+  })
+}
+
+/**
+ * 空くはずのマスが空かず、追従側が近接になった組（#3）を、予約・位置・HPから特定する。
+ * - leader: 追従側の行き先にいて、別のマスへの予約を持つ敵。blocker を攻撃し、反撃を受けて動けない。
+ * - blocker: leader の行き先にいた追従側の味方。第1戦闘で ATK を受けて、そこに残る。
+ * - follower: 出発元から leader を攻撃する。撃破すれば無傷で進入し、残れば反撃を受けて出発元に残る。
+ * @param {Scene} s
+ */
+function failedFollows(s) {
+  const f = facts(s)
+  /** @param {string} id */
+  const ownerOf = (id) => id.charAt(0)
+  /** @param {string} id */
+  const orderOf = (id) => {
+    const command = s.commands[ownerOf(id)]
+    return command?.unit === id ? command.path.at(-1) : undefined
+  }
+  /** @param {string} id */
+  const before = (id) => /** @type {UnitView} */ (s.pre[id])
+  /** @param {string} id */
+  const after = (id) => /** @type {UnitView} */ (s.units[id])
+  return s.events.fellToMelee.flatMap((follower) => f.ids.flatMap((leader) => f.ids.flatMap((blocker) => {
+    const isCast = ownerOf(leader) !== ownerOf(follower) && ownerOf(blocker) === ownerOf(follower) && blocker !== follower &&
+      [follower, leader, blocker].every((id) => before(id).hp > 0) &&
+      orderOf(follower) === before(leader).pos && orderOf(leader) === before(blocker).pos
+    if (!isCast) return []
+    // 第1戦闘: leader の攻撃に blocker が耐えて、その場に残り、反撃する。
+    const leaderHp = before(leader).hp - ATK
+    if (!f.pushedBack(blocker) || leaderHp <= 0) return []
+    // 第2戦闘: leader は反撃後の残HPで、follower の攻撃を受ける。
+    const isKill = leaderHp <= ATK
+    const isSettled = isKill
+      ? f.died(leader) && after(follower).pos === before(leader).pos && after(follower).hp === before(follower).hp
+      : after(leader).pos === before(leader).pos && after(leader).hp === leaderHp - ATK && f.pushedBack(follower)
+    return isSettled ? [{ follower, leader, blocker, isKill }] : []
+  })))
+}
+
+/** 決着後に変わってはならない、観測できる状態のすべて。 @param {Scene} s */
+const observable = (s) => JSON.stringify([
+  s.turn, s.phase, s.nextSlot, s.status, s.winner, s.units, s.owners, s.traffic, s.acted, s.plots,
+])
+
 /** @type {Record<string, (s: Scene, states: Record<string, any>[]) => boolean>} */
 const WITNESSES = {
   "W-01a": (s) => {
@@ -159,16 +239,12 @@ const WITNESSES = {
     const f = facts(s)
     return f.sameDst && s.events.sameDest.length === 2 && s.events.sameDest.every(f.pushedBack) && f.tilesUntouched
   },
-  "W-01c": (s) => {
-    const f = facts(s)
-    return s.events.fellToMelee.some((id) => {
-      const own = Object.values(s.commands).find((command) => command?.unit === id)
-      const other = Object.values(s.commands).find((command) => command && command.unit !== id)
-      // 行き先が、動く予定だった敵の出発元であり、その敵は別のマスへ出られていない。
-      return own && other && s.pre[other.unit]?.pos === own.path.at(-1) && !f.entered(other.unit)
-    })
+  "W-01c": (s) => failedFollows(s).length > 0,
+  "W-02": (_s, states) => {
+    const entries = actualEntries(states.map(decodeScene))
+    return entries.some((a) => entries.some((b) =>
+      a.turn === b.turn && a.slot !== b.slot && a.player === b.player && a.unit !== b.unit))
   },
-  "W-02": (s) => ["A", "B"].some((player) => s.moved.filter((id) => id.startsWith(player)).length === 2),
   "W-03": (s) => {
     const f = facts(s)
     return Object.entries(s.commands).some(([player, command]) => {
@@ -185,12 +261,12 @@ const WITNESSES = {
     const f = facts(s)
     return s.events.mutual.length === 2 && s.events.mutual.every((id) => f.died(id) && f.hpBefore(id) <= ATK) && f.tilesUntouched
   },
-  "W-11": (s, states) => {
-    if (states.length < 2 || s.status !== "Finished" || !["WinnerA", "WinnerB"].includes(s.winner) || s.postFinishSteps !== 1) return false
-    const previous = decodeFinalScene(states, 2)
-    /** @param {Scene} scene */
-    const board = (scene) => JSON.stringify([scene.turn, scene.status, scene.winner, scene.units, scene.owners, scene.traffic])
-    return board(previous) === board(s)
+  "W-11": (_s, states) => {
+    const scenes = states.map(decodeScene)
+    const first = scenes.findIndex((scene) => scene.status === "Finished")
+    const [decided, ...later] = first === -1 ? [] : scenes.slice(first)
+    return decided !== undefined && later.length > 0 && ["WinnerA", "WinnerB"].includes(decided.winner) &&
+      decided.phase === "GameOver" && later.every((scene) => observable(scene) === observable(decided))
   },
   "W-D11": (s) => {
     const f = facts(s)
@@ -200,16 +276,13 @@ const WITNESSES = {
       // 行き先に、競合に参加していない部隊が無傷で残っている。
       f.ids.some((id) => !s.events.headOn.includes(id) && s.units[id]?.pos === command.path.at(-1) && s.units[id]?.hp === s.pre[id]?.hp)
   },
-  "W-D13": (s) => {
-    const f = facts(s)
-    return s.events.second && s.events.fellToMelee.some(f.entered) &&
-      f.ids.some((id) => f.died(id) && f.hpBefore(id) === INITIAL_HP)
-  },
+  // 攻撃力2なので、HP4の leader が消滅するのは、第1戦闘の残HP2を第2戦闘へ引き継いだときだけ。
+  "W-D13": (s) => s.events.second && failedFollows(s).some(({ leader, isKill }) => isKill && s.pre[leader]?.hp === INITIAL_HP),
 }
 
-/** 反例の最終状態でWitnessの事象が起きていなければ例外にする。 @param {string} name @param {Record<string, any>[]} states */
+/** 反例でWitnessの事象が起きていなければ例外にする。 @param {string} name @param {Record<string, any>[]} states */
 export function checkWitness(name, states) {
   const check = WITNESSES[name]
   if (!check) throw new Error(`${name} は定義されていません`)
-  if (!check(decodeFinalScene(states), states)) throw new Error(`${name} の事象が反例の最終状態で確認できません`)
+  if (!check(decodeFinalScene(states), states)) throw new Error(`${name} の事象が反例で確認できません`)
 }

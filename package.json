@@ -16,7 +16,7 @@
     "formal:typecheck:f1": "npm run quint -- typecheck formal/core_types.qnt && npm run quint -- typecheck formal/f1_slot_movement.qnt && npm run quint -- typecheck formal/f1_symmetry.qnt && npm run quint -- typecheck formal/witnesses/f1_witnesses.qnt",
     "formal:test": "npm run quint -- test formal/toolchain-smoke.qnt --backend=typescript",
     "formal:test:poc": "npm run quint -- test formal/poc_minimal.qnt",
-    "formal:test:f1": "npm run quint -- test formal/core_types_tests.qnt && npm run quint -- test formal/f1_slot_movement.qnt && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_board_2x4 && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_ten_turns",
+    "formal:test:f1": "npm run quint -- test formal/core_types_tests.qnt && npm run quint -- test formal/f1_slot_movement.qnt && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_board_2x4 && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_ten_turns && npm run quint -- test formal/witnesses/f1_witnesses.qnt && npm run quint -- test formal/witnesses/f1_witnesses.qnt --main=f1_witnesses_2x4",
     "formal:simulate": "mkdir -p artifacts && npm run quint -- run formal/toolchain-smoke.qnt --backend=typescript --invariant=bounded --seed=20261123 --max-samples=10 --max-steps=8 --out-itf=artifacts/toolchain-smoke.itf.json",
     "formal:simulate:poc": "mkdir -p artifacts && npm run quint -- run formal/poc_minimal.qnt --mbt --seed=1 --max-samples=10 --max-steps=5 --out-itf=artifacts/poc.itf.json",
     "formal:simulate:f1": "mkdir -p artifacts && npm run quint -- run formal/f1_slot_movement.qnt --mbt --seed=1 --max-samples=20 --max-steps=12 --n-traces=3 --out-itf=artifacts/f1-smoke_{seq}.itf.json --verbosity=1",

@@ -7,8 +7,18 @@
 // f1_machine の到達状態はこの盤面の範囲に含まれる:
 //   1マス1部隊（invP01）、HPは0・2・4（invHpRange）、海は中立で通行回数0（invP10）、
 //   道路は通行回数2以上（invTrafficOnlyFromEntry）。これらはTLCで全探索済み。
-//   通行回数は、1ターンに4部隊が高々1回ずつ通るので3ターンで12以下。
-// 到達しない盤面と失効する命令も含むため、invP08_PlayerSymmetry より広い。
+//   通行回数は下の境界（invP08_TrafficWithinRange でTLCが全探索済み）。
+// 到達しない盤面と失効する命令も含むため、この範囲では invP08_PlayerSymmetry より広い。
+//
+// invP08_AnyBoard（--max-steps=0）の前提の境界（A01-04）:
+//   盤面は LINE7 と BOARD_2X4 だけ。部隊は4部隊（A0・A1・B0・B1）。陸マスの通行回数は 0..12。
+//   比較対象は状態射影（units・tiles・acted・status・winner）だけ。イベント要約の対称性は、
+//   TLC 側の invP08_EventSymmetry（f1_machine の到達状態の全探索）で調べる。
+//   通行回数 0..12 は、1ターンに4部隊が高々1回ずつ通るので、LINE7 3T（最大12）と BOARD_2X4 2T（最大8）を、
+//   TLCの全探索により10T縮約 f1_ten_turns（最大12）を、すべて包含する。
+//   4部隊全予約の通常10Tの LINE7 は包含しない。T10 枠1後に13、枠2後に14 に到達し得る（A01監査の例）。
+//   より早く超える予約もあり、T7 枠2後に13、T10 枠2後に19 に届く（tests/unit/p08-boundary.test.ts）。
+//   通常10Tや新しい盤面へ広げるときは、枠前の入力の通行回数の上限を再確認する。
 module f1_symmetry_machine {
   import core_types.* from "./core_types"
   import f1_rules.* from "./f1_slot_movement"
@@ -31,7 +41,7 @@ module f1_symmetry_machine {
     nondet pos = UNIT_IDS.setOfMaps(LAND.union(Set(OFF_BOARD))).oneOf()
     nondet hp = UNIT_IDS.setOfMaps(Set(2, 4)).oneOf()
     nondet owners = LAND.setOfMaps(OWNERS).oneOf()
-    nondet traffic = LAND.setOfMaps(0.to(12)).oneOf()
+    nondet traffic = LAND.setOfMaps(0.to(P08_MAX_TRAFFIC)).oneOf()
     nondet acted = UNIT_IDS.powerset().oneOf()
     nondet a = COMMANDS.oneOf()
     nondet b = COMMANDS.oneOf()
