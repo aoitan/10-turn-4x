@@ -15,6 +15,7 @@ import type {
   UnitState,
   Winner,
 } from "../../../src/core/types.ts"
+import { isValidPath } from "../../../src/core/validation.ts"
 import type { BoardSetup, EngineState, RuleContext } from "../../../src/core/validation.ts"
 
 export const NO: SlotCommand = { type: "NoCommand" }
@@ -131,3 +132,35 @@ export const swapCommand = (command: SlotCommand): SlotCommand =>
 
 export const swapWinner = (winner: Winner): Winner =>
   winner === "WinnerA" ? "WinnerB" : winner === "WinnerB" ? "WinnerA" : winner
+
+// ---- T02c で追加: 全コマンドの列挙と、固定の疑似乱数（テスト内だけで使う。src/core には置かない）。
+
+/** 1部隊が今の位置から出せる、通行できる1〜2マスの経路の全コマンド（NoCommand を含まない）。 */
+export function moveCommandsOf(context: RuleContext, unit: UnitState): SlotCommand[] {
+  const { tileIds } = context.board.graph
+  const paths = [...tileIds.map((a) => [a]), ...tileIds.flatMap((a) => tileIds.map((b) => [a, b]))]
+  return paths.filter((path) => isValidPath(context, unit.pos, path)).map((path) => go(unit.id, path))
+}
+
+/** 1勢力が1枠に出せる全コマンド（NoCommand を先頭に含む）。 */
+export function candidateCommands(
+  context: RuleContext,
+  units: Readonly<Record<UnitId, UnitState>>,
+  player: PlayerId,
+): SlotCommand[] {
+  return [
+    NO,
+    ...UNIT_IDS.filter((id) => playerOf(id) === player && units[id].hp > 0).flatMap((id) =>
+      moveCommandsOf(context, units[id]),
+    ),
+  ]
+}
+
+/** 線形合同法。シードが同じなら同じ列を返す決定論的な疑似乱数（0以上1未満）。 */
+export function createLcg(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 0x100000000
+  }
+}
