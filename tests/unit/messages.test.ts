@@ -29,8 +29,7 @@ const SKIP_PHRASE: Record<(typeof SKIP_REASONS)[number], string> = {
 const REJECTION_PHRASE: Record<(typeof PLOT_REJECTION_REASONS)[number], string> = {
   GameFinished: "決着済み",
   WrongPhase: "予約できるフェーズではない",
-  WrongSlotCount: "枠数が合わない",
-  DuplicateUnitInTurn: "同じ部隊を1ターンに2回以上予約",
+  WrongSlotCount: "枠数が合わない",  DuplicateUnitInTurn: "同じ部隊を1ターンに2回以上予約",
   NotOwnUnit: "自勢力の部隊ではない",
   UnitDead: "消滅した部隊",
   InvalidPathLength: "経路の長さが不正",
