@@ -181,8 +181,6 @@ module f1_rules {
     if (i.path.length() == 2) Set((i.start, i.path[0]), (i.path[0], i.path[1]))
     else Set((i.start, i.path[0]))
 
-  pure def visitedTiles(i: Intent): Set[TileId] = Set(i.path[0], i.dst)
-
   // #1: 位置の交換、または同じ辺の逆向き通行。途中マスの共有だけでは競合しない。
   pure def isHeadOn(i: Intent, j: Intent): bool = or {
     i.start == j.dst and j.start == i.dst,
@@ -234,13 +232,12 @@ module f1_rules {
 
   // 行き先に敵が残っていれば近接（先制→生存時のみ反撃）、空いていれば進入する。
   // 近接で撃破したときも進入する。敵は渡された盤面 us の残HPで戦う（D-13）。
-  // 1マス1部隊（P-01）なので、1つの移動が戦う相手は高々1体。
+  // 1マス1部隊（P-01）・1勢力1枠1コマンドなので、1つの部隊が1回の settle で受ける攻撃は高々1回。
   pure def settle(us: UnitId -> Unit, movers: Set[Intent]): SettleResult = {
     val targeted = UNIT_IDS.filter(id => movers.exists(m =>
       m.owner != us.get(id).owner and isAt(us.get(id), m.dst)))
     pure def struckUnit(id: UnitId): Unit = {
-      val hits = movers.filter(m => m.owner != us.get(id).owner and isAt(us.get(id), m.dst)).size()
-      damaged(us.get(id), ATK * hits)
+      damaged(us.get(id), if (targeted.contains(id)) ATK else 0)
     }
     val struck = Map("A0" -> struckUnit("A0"), "A1" -> struckUnit("A1"), "B0" -> struckUnit("B0"), "B1" -> struckUnit("B1"))
     val attackers = movers.filter(m => targeted.exists(id =>
@@ -274,10 +271,10 @@ module f1_rules {
     st: BoardState, intents: Set[Intent], classified: Set[ClassifiedMove]
   ): CombatResult = {
     // 同着・正面すれ違い: 事前HPから同時にダメージ（防御ボーナスなし）。
+    // 1勢力1枠1コマンドなので、競合の相手は1体。
     val conflicts = classified.filter(c => c.foes != Set())
     pure def clashedUnit(id: UnitId): Unit = {
-      val hits = conflicts.filter(c => c.foes.contains(id)).size()
-      damaged(st.units.get(id), ATK * hits)
+      damaged(st.units.get(id), if (conflicts.exists(c => c.foes.contains(id))) ATK else 0)
     }
     val clashed = Map("A0" -> clashedUnit("A0"), "A1" -> clashedUnit("A1"), "B0" -> clashedUnit("B0"), "B1" -> clashedUnit("B1"))
     val winners = conflicts.filter(c => and {
@@ -329,7 +326,8 @@ module f1_rules {
   ): TileId -> TileState =
     tiles.keys().mapBy(t => {
       val old = tiles.get(t)
-      val traffic = old.traffic + entered.filter(m => visitedTiles(m).contains(t)).size()
+      val traffic = entered.fold(old.traffic, (acc, m) =>
+        if (m.path[0] == t or m.dst == t) acc + 1 else acc)
       {
         owner: entered.fold(old.owner, (acc, m) =>
           if (m.dst == t and cfg.graph.terrain.get(t) == Land) Some(m.owner) else acc),
