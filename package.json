@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "formal:typecheck": "npm run quint -- typecheck formal/toolchain-smoke.qnt",
     "formal:typecheck:poc": "npm run quint -- typecheck formal/poc_minimal.qnt",
-    "formal:typecheck:f1": "npm run quint -- typecheck formal/core_types.qnt && npm run quint -- typecheck formal/f1_slot_movement.qnt && npm run quint -- typecheck formal/witnesses/f1_witnesses.qnt",
+    "formal:typecheck:f1": "npm run quint -- typecheck formal/core_types.qnt && npm run quint -- typecheck formal/f1_slot_movement.qnt && npm run quint -- typecheck formal/f1_symmetry.qnt && npm run quint -- typecheck formal/witnesses/f1_witnesses.qnt",
     "formal:test": "npm run quint -- test formal/toolchain-smoke.qnt --backend=typescript",
     "formal:test:poc": "npm run quint -- test formal/poc_minimal.qnt",
     "formal:test:f1": "npm run quint -- test formal/core_types_tests.qnt && npm run quint -- test formal/f1_slot_movement.qnt && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_board_2x4 && npm run quint -- test formal/f1_slot_movement.qnt --main=f1_ten_turns",

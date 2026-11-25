@@ -43,6 +43,7 @@ const CORE_TYPES = "formal/core_types.qnt"
 const CORE_TESTS = "formal/core_types_tests.qnt"
 const F1 = "formal/f1_slot_movement.qnt"
 const F1_WITNESS = "formal/witnesses/f1_witnesses.qnt"
+const F1_SYMMETRY = "formal/f1_symmetry.qnt"
 const F1_TLC_CONFIG = "formal/tlc-f1.json"
 const TLC = ["--backend=tlc", "--tlc-config=formal/tlc.json"]
 const F1_TLC = ["--backend=tlc", `--tlc-config=${F1_TLC_CONFIG}`]
@@ -90,8 +91,11 @@ const F1_REQUIRED = [
 ]
 const F1_EXTRA = [
   "invTrafficOnlyFromEntry", "invFailedMoveReturnsToStart", "invUnitStandsOnOwnLand", "invWinnerMatchesCapitals",
-  "invHpRange", "obsFollowerAlwaysKills",
+  "invHpRange", "invP08_EventSymmetry", "obsFollowerAlwaysKills",
 ]
+// P-08 はApalacheに重いので、経路つきは短く、深さに依存しない検査を f1_symmetry で行う。
+const F1_P08 = "invP08_PlayerSymmetry"
+const F1_WITHOUT_P08 = F1_REQUIRED.filter((name) => name !== F1_P08)
 
 /** @param {string} id @param {string} main @param {number} turns @param {string[]} invariants @returns {Check} */
 const f1Tlc = (id, main, turns, invariants) => ({
@@ -103,6 +107,12 @@ const f1Tlc = (id, main, turns, invariants) => ({
 const f1Apalache = (id, main, turns, maxSteps, invariants) => ({
   id, model: `${F1}（${main}）`, kind: "apalache", property: invariants.join("、"), expected: "pass", turns, timeoutMs: LONG_TIMEOUT_MS,
   args: ["verify", F1, `--main=${main}`, "--backend=apalache", `--max-steps=${maxSteps}`, "--invariants", ...invariants],
+})
+
+/** 任意の盤面から1枠だけ解決するP-08の検査（経路の深さに依存しない）。 @param {string} id @param {string} main @returns {Check} */
+const f1Symmetry = (id, main) => ({
+  id, model: `${F1_SYMMETRY}（${main}）`, kind: "apalache", property: "invP08_AnyBoard", expected: "pass", timeoutMs: LONG_TIMEOUT_MS,
+  args: ["verify", F1_SYMMETRY, `--main=${main}`, "--backend=apalache", "--max-steps=0", "--invariant=invP08_AnyBoard"],
 })
 
 /** @param {string} name @param {string} invariant @param {string} main @param {number} turns @param {number} maxSteps @returns {Check} */
@@ -153,8 +163,12 @@ const CHECKS = [
     args: ["run", F1, "--mbt", "--seed=1", "--max-samples=20", "--max-steps=12", "--n-traces=3", "--out-itf=artifacts/f1-smoke_{seq}.itf.json"],
     itf: { paths: [0, 1, 2].map((seq) => `artifacts/f1-smoke_${seq}.itf.json`), check: checkMbt },
   },
-  f1Apalache("f1-apalache-line7", "f1_slot_movement", LINE7.maxTurns, 8, F1_REQUIRED),
-  f1Apalache("f1-apalache-2x4", "f1_board_2x4", BOARD_2X4.maxTurns, 8, F1_REQUIRED),
+  { id: "f1-symmetry-typecheck", model: F1_SYMMETRY, kind: "typecheck", property: "型・effect", expected: "pass", args: ["typecheck", F1_SYMMETRY] },
+  f1Apalache("f1-apalache-line7", "f1_slot_movement", LINE7.maxTurns, 8, F1_WITHOUT_P08),
+  f1Apalache("f1-apalache-2x4", "f1_board_2x4", BOARD_2X4.maxTurns, 8, F1_WITHOUT_P08),
+  f1Apalache("f1-apalache-line7-p08", "f1_slot_movement", LINE7.maxTurns, 4, [F1_P08]),
+  f1Symmetry("f1-apalache-symmetry-line7", "f1_symmetry"),
+  f1Symmetry("f1-apalache-symmetry-2x4", "f1_symmetry_2x4"),
   f1Tlc("f1-tlc-line7", "f1_slot_movement", LINE7.maxTurns, [...F1_REQUIRED, ...F1_EXTRA, "obsLineNeverFailsDependent"]),
   f1Tlc("f1-tlc-2x4", "f1_board_2x4", BOARD_2X4.maxTurns, [...F1_REQUIRED, ...F1_EXTRA]),
   f1Tlc("f1-tlc-ten-turns", "f1_ten_turns", TEN_TURNS.maxTurns, [...F1_REQUIRED, ...F1_EXTRA]),
@@ -343,6 +357,7 @@ writeFileSync(REPORT, renderReport({
         { name: `F1のTLC設定（${F1_TLC_CONFIG}）`, value: read(F1_TLC_CONFIG).replace(/\s+/g, " ").trim() },
         { name: "Apalacheのヒープ（JVM_ARGS）", value: ENV.JVM_ARGS },
       ]),
+    modelInfo(F1_SYMMETRY, []),
     modelInfo(F1_WITNESS, [], [instanceParam("f1_witnesses", WITNESS_LINE7), instanceParam("f1_witnesses_2x4", WITNESS_2X4)]),
   ],
   results,
@@ -351,6 +366,8 @@ writeFileSync(REPORT, renderReport({
     "poc_minimal にはターンがないため、ステップ換算表の対象外（1ステップ=1行動枠の解決）。",
     "Apalacheは指定max-stepsまでの有界検査。換算表で「不足」の行は、完走できるターン数までしか調べていない。TLCは各インスタンスの到達可能状態をターン上限まで網羅するが、違反を見つけた検査は反例発見時点で止まる。",
     "TLCは --max-steps を使わず、反例ITFも出力しない。反例ITFはApalacheで生成する。quintはTLCに -deadlock を渡すため、デッドロックは検査していない。",
+    "P-08: 経路つきのApalache検査は4ステップ（1ターン）まで。それより深い範囲は、任意の盤面・任意の命令から1枠だけ解決する f1_symmetry（Apalache、深さに依存しない。通行回数は0〜12）と、TLCの全探索で調べる。",
+    "Apalacheは既定の符号化だけを使う。funArrays は P-11 で偽の反例（値を比べると一致している）を出したため、採用しない。",
     "F1の網羅範囲: 7マスの一列は3ターン、2×4は2ターンまで。4ターン目以降の長い展開と、3×3・7×7・ヘクスは未検証（M2のエンジンとfast-checkで補う）。",
     "f1_ten_turns は予約できる部隊を A0・B0 に絞った縮約で、10ターンの時間切れ（D-12）と決着後の停止を調べる。10ターン全域の戦闘の網羅ではない。",
     "F1に含まないもの: 先着収入、安定生産、補給接続、道路の効果、施設、徴兵、研究、技術伝播、VP、AI、霧、クリティカル、長距離攻撃、海の解禁、3枠目。",
