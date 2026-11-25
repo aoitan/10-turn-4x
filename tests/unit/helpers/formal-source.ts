@@ -9,7 +9,8 @@ export const f1Source = (): string => read("formal/f1_slot_movement.qnt")
 
 /** `type SkipReason = | A | B ...` の列挙子を、書かれた順に返す。 */
 export function parseVariantNames(source: string, typeName: string): string[] {
-  const match = new RegExp(`type ${typeName}\\s*=([\\s\\S]*?)\\n\\s*\\n`).exec(source)
+  // 先頭行の残りと、`|` で始まる継続行だけを列挙子の定義として読む。
+  const match = new RegExp(`type ${typeName}\\s*=([^\\n]*(?:\\n\\s*\\|[^\\n]*)*)`).exec(source)
   if (!match) throw new Error(`type ${typeName} not found`)
   return [...match[1].matchAll(/\|?\s*([A-Z][A-Za-z0-9]*)/g)].map((m) => m[1])
 }
