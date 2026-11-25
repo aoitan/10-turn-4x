@@ -568,34 +568,37 @@ module f1_machine {
     },
   }
 
+  // 解決結果を状態へ反映する。結果を引数で受けるのは、TLCが変数ごとに解決を
+  // 計算し直すのを避けるため（val で束ねた場合より約6倍速い）。
+  action applySlot(result: SlotResult): bool = {
+    val isOver = result.status == Finished
+    all {
+      turn' = turn,
+      phase' = if (isOver) GameOver else if (slot < SLOTS_PER_TURN) ResolvingSlot else EndingTurn,
+      slot' = if (isOver or slot >= SLOTS_PER_TURN) 0 else slot + 1,
+      status' = result.status,
+      winner' = result.winner,
+      units' = result.units,
+      tiles' = result.tiles,
+      plots' =
+        if (isOver) EMPTY_PLOTS
+        else PLAYERS.mapBy(p => plots.get(p).replaceAt(slot - 1, NoCommand)),
+      actedThisTurn' = result.acted,
+      lastStepEvents' = result.events,
+      movedThisTurn' = movedThisTurn.union(result.events.settledMoves.map(m => m.unit)),
+      frozen' =
+        if (isOver) Set({
+          turn: turn, units: result.units, tiles: result.tiles, acted: result.acted, winner: result.winner,
+        })
+        else frozen,
+      postFinishSteps' = postFinishSteps,
+    }
+  }
+
   action ResolveSlot = all {
     status == Playing,
     phase == ResolvingSlot,
-    {
-      val result = resolveSlot(BOARD, board, slot, PLAYERS.mapBy(p => plots.get(p)[slot - 1]))
-      val isOver = result.status == Finished
-      all {
-        turn' = turn,
-        phase' = if (isOver) GameOver else if (slot < SLOTS_PER_TURN) ResolvingSlot else EndingTurn,
-        slot' = if (isOver or slot >= SLOTS_PER_TURN) 0 else slot + 1,
-        status' = result.status,
-        winner' = result.winner,
-        units' = result.units,
-        tiles' = result.tiles,
-        plots' =
-          if (isOver) EMPTY_PLOTS
-          else PLAYERS.mapBy(p => plots.get(p).replaceAt(slot - 1, NoCommand)),
-        actedThisTurn' = result.acted,
-        lastStepEvents' = result.events,
-        movedThisTurn' = movedThisTurn.union(result.events.settledMoves.map(m => m.unit)),
-        frozen' =
-          if (isOver) Set({
-            turn: turn, units: result.units, tiles: result.tiles, acted: result.acted, winner: result.winner,
-          })
-          else frozen,
-        postFinishSteps' = postFinishSteps,
-      }
-    },
+    applySlot(resolveSlot(BOARD, board, slot, PLAYERS.mapBy(p => plots.get(p)[slot - 1]))),
   }
 
   action EndTurn = {
@@ -677,12 +680,13 @@ module f1_machine {
     // 残りの予約は、まだ行動していない部隊を高々1回だけ使う。
     PLAYERS.forall(p => {
       val plot = plots.get(p)
+      val uses = plot.indices().map(i => match plot[i] {
+        | NoCommand => Set()
+        | Move(m) => Set({ slot: i, unit: m.unit })
+      }).flatten()
       and {
-        isCompatible(plot[0], plot[1]),
-        plot.indices().forall(i => match plot[i] {
-          | NoCommand => true
-          | Move(m) => not(actedThisTurn.contains(m.unit))
-        }),
+        uses.forall(u => not(actedThisTurn.contains(u.unit))),
+        uses.forall(u => uses.forall(v => u.unit == v.unit implies u.slot == v.slot)),
       }
     }),
     // 位置が変わった部隊は、この枠より前に行動しておらず、この枠で予約されている。
@@ -715,20 +719,19 @@ module f1_machine {
     acted: ev.lastPreSlotActed,
   }
 
-  // 実際に解決された枠すべてについて、勢力を入れ替えて解決しても結果が対称になる。
-  // 予約は全組を列挙するので、到達状態とコマンド組のすべてを検査する。
-  val invP08_PlayerSymmetry = afterSlot implies {
-    val swapped = swapResult(resolveSlot(
-      swapConfig(BOARD), swapState(preSlotBoard), ev.slot, swapCommands(ev.lastCommands)))
-    and {
-      swapped.units == units,
-      swapped.tiles == tiles,
-      swapped.acted == actedThisTurn,
-      swapped.status == status,
-      swapped.winner == winner,
-      swapped.events == ev,
-    }
+  // P-08: 解決された枠すべてについて、勢力を入れ替えて解決しても結果が対称になる。
+  // 予約は全組を列挙するので、到達した（盤面・コマンド組）のすべてを検査する。
+  def isCurrentOutcome(r: SlotResult): bool = and {
+    r.units == units,
+    r.tiles == tiles,
+    r.acted == actedThisTurn,
+    r.status == status,
+    r.winner == winner,
+    r.events == ev,
   }
+
+  val invP08_PlayerSymmetry = afterSlot implies isCurrentOutcome(swapResult(resolveSlot(
+    swapConfig(BOARD), swapState(preSlotBoard), ev.slot, swapCommands(ev.lastCommands))))
 
   // 両勢力の動かした部隊がともに消滅した枠では、領有も通行回数も変わらない。
   val invP09_MutualKillNoOwnerOrTrafficChange = and {
@@ -1042,6 +1045,9 @@ module f1_slot_movement {
   import f1_boards.*
   import f1_test_helpers.*
   import f1_machine(BOARD = LINE7, MAX_TURNS = 3, PLOTTABLE = UNIT_IDS).*
+
+  // 観察事項: 一列では「空くはずのマスが空かない」は起きない（2×4で検査する理由）。
+  val obsLineNeverFailsDependent = ev.dependentMovesFailedToMelee == Set()
 
   // ===== 初期状態・ターン進行 =====
 
