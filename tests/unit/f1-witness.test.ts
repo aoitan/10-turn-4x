@@ -65,6 +65,22 @@ const fixtureStates = (id: string): RawState[] =>
 const keyOf = (state: RawState, name: string): string =>
   Object.keys(state).find((key) => key === name || key.endsWith(`::${name}`)) as string
 
+/** タイル t の道路フラグを反転した写し。 */
+function withRoad(state: RawState, t: number): RawState {
+  const copy = structuredClone(state)
+  const entry = copy[keyOf(copy, "tiles")]["#map"].find(([key]: [{ "#bigint": string }]) => key["#bigint"] === String(t))
+  entry[1].hasRoad = !entry[1].hasRoad
+  return copy
+}
+
+/** 部隊 id の所有者を書き換えた写し。 */
+function withUnitOwner(state: RawState, id: string, player: string): RawState {
+  const copy = structuredClone(state)
+  const entry = copy[keyOf(copy, "units")]["#map"].find(([key]: [string]) => key === id)
+  entry[1].owner = player
+  return copy
+}
+
 const OFF: UnitSpec = [-1, 0]
 const pushback = scene({
   pre: { A0: [1, 4], A1: [2, 4], B0: [5, 4], B1: [4, 4] },
@@ -77,9 +93,17 @@ const pushback = scene({
 describe("反例ITFの最終状態の読み取り", () => {
   it("変数名の接頭辞を外して読む", () => {
     const decoded = decodeFinalScene([pushback])
-    expect(decoded.pre["A1"]).toEqual({ pos: 2, hp: 4 })
-    expect(decoded.units["A1"]).toEqual({ pos: 2, hp: 2 })
+    expect(decoded.pre["A1"]).toEqual({ owner: "A", pos: 2, hp: 4 })
+    expect(decoded.units["A1"]).toEqual({ owner: "A", pos: 2, hp: 2 })
     expect(decoded.commands).toEqual({ A: { unit: "A1", path: [3] }, B: { unit: "B1", path: [3] } })
+  })
+
+  it("decodeAllFieldsTest: 部隊・タイルの全項目と、枠番号・予約を読む（R1-02）", () => {
+    const decoded = decodeFinalScene([pushback])
+    expect(decoded.units["B0"]).toEqual({ owner: "B", pos: 5, hp: 4 })
+    expect(decoded.tiles["3"]).toEqual({ owner: null, traffic: 0, hasRoad: false })
+    expect(decoded.nextSlot).toBe(1)
+    expect(decoded.plots).toEqual({ A: [null, null], B: [null, null] })
   })
 
   it("最終状態の出来事を1行で書く", () => {
@@ -184,7 +208,7 @@ describe("Witnessの中身の確認", () => {
       expect(() => checkWitness("W-11", [playing, finished({ [`${v}postFinishSteps`]: int(1) })])).toThrow("W-11")
     })
 
-    const changes: [string, ReturnType<typeof scene>][] = [
+    const changes: [string, RawState][] = [
       ["turn", finished({ [`${v}turn`]: int(2) })],
       ["phase", finished({ [`${v}phase`]: { tag: "Plotting", value: UNIT } })],
       ["slot", finished({ [`${v}slot`]: int(1) })],
@@ -198,6 +222,8 @@ describe("Witnessの中身の確認", () => {
       ["plots", finished({
         [`${v}plots`]: map([["A", [command({ unit: "A1", path: [3] }), command(null)]], ["B", [command(null), command(null)]]]),
       })],
+      ["tiles の道路", withRoad(finished(), 3)],
+      ["units の所有者", withUnitOwner(finished(), "B0", "A")],
     ]
     it.each(changes)("finishedChangedTest: 決着後に %s が変わった反例を受け入れない（最後・途中とも）", (_name, changed) => {
       expect(() => checkWitness("W-11", [playing, finished(), changed])).toThrow("W-11")
@@ -220,6 +246,21 @@ describe("Witnessの中身の確認", () => {
     it("finishedWinnerTest: 首都陥落の勝者がいない決着を受け入れない", () => {
       const timeUp = finished({ [`${v}winner`]: { tag: "TimeUp", value: UNIT } })
       expect(() => checkWitness("W-11", [playing, timeUp, timeUp])).toThrow("W-11")
+    })
+
+    // R1-02: 固定反例の決着後の状態を1項目だけ書き換える。
+    const fixtureMutations: [string, (state: RawState) => RawState][] = [
+      ["tiles[3].hasRoad の反転", (state) => withRoad(state, 3)],
+      ["units.B0.owner を A に変更", (state) => withUnitOwner(state, "B0", "A")],
+      ["slot を 1 に変更", (state) => ({ ...state, [keyOf(state, "slot")]: int(1) })],
+    ]
+    it.each(fixtureMutations)("finishedFixtureMutationTest: 固定反例の決着後に %s をした負例を受け入れない（最後・途中とも）", (_name, mutate) => {
+      const states = fixtureStates("W-11")
+      expect(() => checkWitness("W-11", states)).not.toThrow()
+      const last = states.at(-1) as RawState
+      expect(() => checkWitness("W-11", [...states.slice(0, -1), mutate(structuredClone(last))])).toThrow("W-11")
+      // 途中の決着後の状態だけを書き換え、最後は元に戻した反例。
+      expect(() => checkWitness("W-11", [...states.slice(0, -1), mutate(structuredClone(last)), last])).toThrow("W-11")
     })
 
     it("finishedPhaseFixtureTest: 固定反例の決着後を phase=Plotting にした負例を受け入れない（A01-03）", () => {

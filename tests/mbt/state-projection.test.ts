@@ -191,13 +191,13 @@ describe("decodeModelState・decodeModelSummary", () => {
     expect(model).toMatchObject({ turn: 1, phase: "EndingTurn", slot: 0, status: "Playing", winner: "NoWinner" })
     expect(model.units).toEqual({
       A0: { owner: "A", pos: 1, hp: 4 },
-      A1: { owner: "A", pos: -1, hp: 0 },
+      A1: { owner: "A", pos: 4, hp: 2 },
       B0: { owner: "B", pos: 5, hp: 4 },
-      B1: { owner: "B", pos: 2, hp: 2 },
+      B1: { owner: "B", pos: -1, hp: 0 },
     })
     expect(model.tiles[3]).toEqual({ owner: null, traffic: 1, hasRoad: false })
-    expect(model.tiles[2]).toEqual({ owner: "B", traffic: 1, hasRoad: false })
-    expect(model.actedThisTurn).toEqual(["A1", "B1"])
+    expect(model.tiles[4]).toEqual({ owner: "A", traffic: 1, hasRoad: false })
+    expect(model.actedThisTurn).toEqual(["A1", "B0", "B1"])
   })
 
   it("decodeUnknownVariableTest: 知らない状態変数があれば、比較から漏らさず例外にする", () => {

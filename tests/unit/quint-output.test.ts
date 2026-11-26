@@ -47,6 +47,12 @@ const TLC_TEMPORAL = `Error: Temporal property q_temporalProps was violated.
 84 states generated, 32 distinct states found, 0 states left on queue.
 [violation] Found an issue (294ms).`
 
+// [][A]_v の形の遷移性質（R1-01 の propHistoryPreserved）は、TLC では Action property として報告される。
+const TLC_ACTION = `Error: Action property f1_slot_movement_f1_machine_propHistoryPreserved is violated.
+8861 states generated, 8757 distinct states found, 5493 states left on queue.
+[violation] Found an issue (1227ms).
+error: found a counterexample`
+
 describe("バージョンの抽出", () => {
   it("各ツールの出力から読む", () => {
     expect(parseApalacheVersion(APALACHE_OK)).toBe("0.62.4 (build 7954daf)")
@@ -102,6 +108,7 @@ describe("classifyResult", () => {
     expect(classifyResult("apalache", 1, APALACHE_VIOLATION)).toBe("violation")
     expect(classifyResult("tlc", 1, TLC_VIOLATION)).toBe("violation")
     expect(classifyResult("tlc", 1, TLC_TEMPORAL)).toBe("violation")
+    expect(classifyResult("tlc", 1, TLC_ACTION)).toBe("violation")
   })
 
   it("終了コード1でも、反例がないツールエラーは違反と数えない", () => {

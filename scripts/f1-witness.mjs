@@ -3,7 +3,8 @@
 // 複数のステップにわたる事象（W-02・W-11）は、連続する状態どうしを比べる。
 // モデルの検査用の補助変数（movedThisTurn・frozen・postFinishSteps）は判定に使わない。
 
-/** @typedef {{ pos: number, hp: number }} UnitView */
+/** @typedef {{ owner: string, pos: number, hp: number }} UnitView */
+/** @typedef {{ owner: string | null, traffic: number, hasRoad: boolean }} TileView */
 /** @typedef {{ unit: string, path: number[] }} Command */
 /**
  * @typedef {object} Scene
@@ -20,6 +21,7 @@
  * @property {Record<string, string | null>} owners
  * @property {Record<string, number>} preTraffic
  * @property {Record<string, number>} traffic
+ * @property {Record<string, TileView>} tiles タイルの全項目（領有・通行回数・道路）
  * @property {string[]} acted
  * @property {Record<string, (Command | null)[]>} plots
  * @property {number} postFinishSteps
@@ -61,7 +63,10 @@ const ownerName = (owner) => (owner.tag === "Some" ? owner.value : null)
 const mapValues = (record, fn) => Object.fromEntries(Object.entries(record).map(([key, value]) => [key, fn(value)]))
 
 /** @param {any} unit @returns {UnitView} */
-const unitView = (unit) => ({ pos: unit.pos, hp: unit.hp })
+const unitView = (unit) => ({ owner: unit.owner, pos: unit.pos, hp: unit.hp })
+
+/** @param {any} tile @returns {TileView} */
+const tileView = (tile) => ({ owner: ownerName(tile.owner), traffic: tile.traffic, hasRoad: tile.hasRoad })
 
 /** @param {any} command @returns {Command | null} */
 const commandView = (command) => (command.tag === "Move" ? { unit: command.value.unit, path: command.value.path } : null)
@@ -84,6 +89,7 @@ function decodeScene(state) {
     owners: mapValues(tiles, (/** @type {any} */ tile) => ownerName(tile.owner)),
     preTraffic: events.lastPreSlotTraffic,
     traffic: mapValues(tiles, (/** @type {any} */ tile) => tile.traffic),
+    tiles: mapValues(tiles, tileView),
     acted: variable(state, "actedThisTurn").sort(),
     plots: mapValues(variable(state, "plots"), (/** @type {any[]} */ plot) => plot.map(commandView)),
     postFinishSteps: variable(state, "postFinishSteps"),
@@ -222,10 +228,18 @@ function failedFollows(s) {
   })))
 }
 
-/** 決着後に変わってはならない、観測できる状態のすべて。 @param {Scene} s */
+/**
+ * 決着後に変わってはならない、観測できる状態のすべて（R1-02）。
+ * 部隊は所有者・位置・HP、タイルは領有・通行回数・道路の全項目を比べる。
+ * @param {Scene} s
+ */
 const observable = (s) => JSON.stringify([
-  s.turn, s.phase, s.nextSlot, s.status, s.winner, s.units, s.owners, s.traffic, s.acted, s.plots,
+  s.turn, s.phase, s.nextSlot, s.status, s.winner, s.units, s.tiles, s.acted, s.plots,
 ])
+
+/** 決着した状態の形: GameOver、次の枠なし、Finished、予約が空。 @param {Scene} s */
+const isSettledShape = (s) => s.phase === "GameOver" && s.nextSlot === 0 && s.status === "Finished" &&
+  Object.values(s.plots).every((plot) => plot.every((command) => command === null))
 
 /** @type {Record<string, (s: Scene, states: Record<string, any>[]) => boolean>} */
 const WITNESSES = {
@@ -266,7 +280,7 @@ const WITNESSES = {
     const first = scenes.findIndex((scene) => scene.status === "Finished")
     const [decided, ...later] = first === -1 ? [] : scenes.slice(first)
     return decided !== undefined && later.length > 0 && ["WinnerA", "WinnerB"].includes(decided.winner) &&
-      decided.phase === "GameOver" && later.every((scene) => observable(scene) === observable(decided))
+      isSettledShape(decided) && later.every((scene) => observable(scene) === observable(decided))
   },
   "W-D11": (s) => {
     const f = facts(s)

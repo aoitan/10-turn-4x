@@ -7,6 +7,7 @@ import { createRuleConfig } from "../../src/core/ruleset.ts"
 import type { TileId, TurnPlot } from "../../src/core/types.ts"
 import { go, NO, plan } from "./helpers/core-fixtures.ts"
 import { f1Source, parseIntVal } from "./helpers/formal-source.ts"
+import { measureTrafficReach } from "./helpers/traffic-reach.ts"
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")
 const symmetrySource = (): string => read("formal/f1_symmetry.qnt")
@@ -53,6 +54,19 @@ describe("P-08 任意入力検査の前提（通行回数 0..12）", () => {
     expect(suiteSource()).toContain('"invP08_TrafficWithinRange"')
   })
 
+  // R1-03: 12 は許容上限（検査上限）で、到達最大値ではない。到達最大値は全合法予約の列挙で求める。
+  const reaches: [string, Parameters<typeof measureTrafficReach>, number, number][] = [
+    ["一列3T", ["linear7", 3], 5, 179_856],
+    ["2×4 2T", ["grid2x4_square4", 2], 4, 942_491],
+    ["10T縮約（A0・B0のみ予約可）", ["linear7", 10, ["A0", "B0"]], 10, 21_033],
+  ]
+  it.each(reaches)("trafficReachMaxTest: %s の単一マスの到達最大値は %i で、許容上限12より小さい", (_name, args, reach, transitions) => {
+    const result = measureTrafficReach(...args)
+    expect(result.max).toBe(reach)
+    expect(result.transitions).toBe(transitions)
+    expect(result.max).toBeLessThan(parseIntVal(f1Source(), "P08_MAX_TRAFFIC"))
+  }, 120_000)
+
   it("rangeCheckedTest: 検証記録で、一列3T・2×4 2T・10T縮約の TLC が通行回数の範囲を調べて成功している", () => {
     for (const id of ["f1-tlc-line7", "f1-tlc-2x4", "f1-tlc-ten-turns"]) {
       const row = report().split("\n").find((line) => line.startsWith(`| ${id} |`) && line.includes("invP01"))
@@ -73,8 +87,18 @@ describe("P-08 任意入力検査の前提境界の明記（A01-04）", () => {
     const text = source()
     for (const phrase of [
       "invP08_AnyBoard", "--max-steps=0", "LINE7", "BOARD_2X4", "4部隊", "0..12", "状態射影", "invP08_EventSymmetry",
-      "最大12", "最大8", "f1_ten_turns", "T10 枠1後に13", "枠2後に14", "T7 枠2後に13", "再確認",
+      "f1_ten_turns", "T10 枠1後に13", "枠2後に14", "T7 枠2後に13", "再確認",
     ]) expect(text, phrase).toContain(phrase)
+  })
+
+  // R1-03: 12 を到達最大値と読める書き方をせず、許容上限と到達最大値の実測を分けて書く。
+  it.each(sources)("trafficBoundWordingTest: %s で、12 が許容上限であり到達最大値ではないことと、到達最大値の実測が区別されている", (_name, source) => {
+    const text = source()
+    for (const phrase of [
+      "P08_MAX_TRAFFIC", "安全な許容上限", "到達最大値ではない", "invP08_TrafficWithinRange",
+      "一列3T: 5", "2×4 2T: 4", "10T縮約: 10", "tests/unit/p08-boundary.test.ts",
+    ]) expect(text, phrase).toContain(phrase)
+    for (const phrase of ["最大12", "最大8", "（最大"]) expect(text, phrase).not.toContain(phrase)
   })
 })
 

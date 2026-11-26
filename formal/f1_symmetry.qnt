@@ -14,9 +14,11 @@
 //   盤面は LINE7 と BOARD_2X4 だけ。部隊は4部隊（A0・A1・B0・B1）。陸マスの通行回数は 0..12。
 //   比較対象は状態射影（units・tiles・acted・status・winner）だけ。イベント要約の対称性は、
 //   TLC 側の invP08_EventSymmetry（f1_machine の到達状態の全探索）で調べる。
-//   通行回数 0..12 は、1ターンに4部隊が高々1回ずつ通るので、LINE7 3T（最大12）と BOARD_2X4 2T（最大8）を、
-//   TLCの全探索により10T縮約 f1_ten_turns（最大12）を、すべて包含する。
-//   4部隊全予約の通常10Tの LINE7 は包含しない。T10 枠1後に13、枠2後に14 に到達し得る（A01監査の例）。
+//   上限12（P08_MAX_TRAFFIC）は、この入力定義と invP08_TrafficWithinRange（TLCの全探索）が用いる安全な許容上限
+//   （検査上限）で、単一マスの到達最大値ではない。LINE7 3T、BOARD_2X4 2T、10T縮約 f1_ten_turns の全到達状態が
+//   許容上限 0..12 に収まることを invP08_TrafficWithinRange で確認した。単一マスの到達最大値は、TSエンジンで
+//   全合法予約を列挙した実測で 一列3T: 5、2×4 2T: 4、10T縮約: 10（tests/unit/p08-boundary.test.ts）。
+//   4部隊全予約の通常10Tの LINE7 は許容上限を超える。T10 枠1後に13、枠2後に14 に到達し得る（A01監査の例）。
 //   より早く超える予約もあり、T7 枠2後に13、T10 枠2後に19 に届く（tests/unit/p08-boundary.test.ts）。
 //   通常10Tや新しい盤面へ広げるときは、枠前の入力の通行回数の上限を再確認する。
 module f1_symmetry_machine {

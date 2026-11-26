@@ -22,8 +22,8 @@ module f1_rules {
   pure val ROAD_THRESHOLD = 2
   pure val PLAYERS: Set[PlayerId] = Set("A", "B")
   pure val UNIT_IDS: Set[UnitId] = Set("A0", "A1", "B0", "B1")
-  // f1_symmetry の任意入力検査で、陸の通行回数として選ぶ上限（規則の判定には使わない）。
-  // 各インスタンスの到達状態が範囲に収まることは invP08_TrafficWithinRange で調べる。
+  // f1_symmetry の任意入力検査で、陸の通行回数として選ぶ安全な許容上限（規則の判定には使わない）。
+  // 単一マスの到達最大値ではない。各インスタンスの到達状態が範囲に収まることは invP08_TrafficWithinRange で調べる。
   pure val P08_MAX_TRAFFIC = 12
   // 消滅した部隊の位置。同じ盤面を1つの状態にそろえるために使う。
   pure val OFF_BOARD: TileId = -1
@@ -63,6 +63,21 @@ module f1_rules {
   pure def playerOf(id: UnitId): PlayerId = if (Set("A0", "A1").contains(id)) "A" else "B"
 
   pure val EMPTY_PLOTS: PlayerId -> List[SlotCommand] = PLAYERS.mapBy(p => [NoCommand, NoCommand])
+
+  // 枠 slot で実際に進入した移動（R1-01）。解決の要約には頼らず、枠のコマンドと前後の盤面だけで決める:
+  // 自勢力の部隊へのコマンドがあり、解決後に生存して、出発元と異なる予約の到達先にいる。
+  // match の結果は bool だけにする（集合を返すと、Apalacheがダミー値を混ぜることがある）。
+  pure def enteredEntries(
+    slot: int, cmds: PlayerId -> SlotCommand, before: UnitId -> Unit, after: UnitId -> Unit
+  ): Set[SettledEntry] =
+    UNIT_IDS.filter(id => and {
+      after.get(id).isAlive(),
+      after.get(id).pos != before.get(id).pos,
+      PLAYERS.exists(p => match cmds.get(p) {
+        | NoCommand => false
+        | Move(m) => and { m.unit == id, playerOf(id) == p, m.path[m.path.length() - 1] == after.get(id).pos }
+      }),
+    }).map(id => { slot: slot, unit: id, start: before.get(id).pos, dst: after.get(id).pos })
 
   // 枠の解決ではないステップの要約。写しは現在の値と同じにする。
   pure def emptyEvents(st: BoardState): SlotOutcomeSummary = {
@@ -562,8 +577,12 @@ module f1_machine {
   // 予約できる部隊。状態数を抑えた設定で絞る（通常は UNIT_IDS）。
   const PLOTTABLE: Set[UnitId]
 
+  // 決着後に変わってはならない状態のすべて（R1-02 で phase・slot・plots を追加）。
   type Snapshot = {
     turn: int,
+    phase: Phase,
+    slot: int,
+    plots: PlayerId -> List[SlotCommand],
     units: UnitId -> Unit,
     tiles: TileId -> TileState,
     acted: Set[UnitId],
@@ -650,8 +669,13 @@ module f1_machine {
 
   // 解決結果を状態へ反映する。結果を引数で受けるのは、TLCが変数ごとに解決を計算し直すのを
   // 避けるため。呼び出し側で val に束ねるのは、Apalacheが引数を使用箇所へ展開するため。
-  action applySlot(result: SlotResult): bool = {
+  action applySlot(result: SlotResult): bool = applySlotWith(result, Set())
+
+  // extra は検査の負例専用（R1-01）。通常の遷移では空集合。
+  action applySlotWith(result: SlotResult, extra: Set[SettledEntry]): bool = {
     val isOver = result.status == Finished
+    val cmds = PLAYERS.mapBy(p => plots.get(p)[slot - 1])
+    val entries = enteredEntries(slot, cmds, units, result.units)
     all {
       turn' = turn,
       phase' = if (isOver) GameOver else if (slot < SLOTS_PER_TURN) ResolvingSlot else EndingTurn,
@@ -665,11 +689,12 @@ module f1_machine {
         else PLAYERS.mapBy(p => plots.get(p).replaceAt(slot - 1, NoCommand)),
       actedThisTurn' = result.acted,
       lastStepEvents' = result.events,
-      movedThisTurn' = movedThisTurn.union(
-        result.events.settledMoves.map(m => { slot: slot, unit: m.unit, start: m.start, dst: m.dst })),
+      // この枠の記録は、枠のコマンドと前後の盤面から作る（R1-01）。過去の枠の記録はそのまま残す。
+      movedThisTurn' = movedThisTurn.union(entries).union(extra),
       frozen' =
         if (isOver) Set({
-          turn: turn, units: result.units, tiles: result.tiles, acted: result.acted, winner: result.winner,
+          turn: turn, phase: GameOver, slot: 0, plots: EMPTY_PLOTS,
+          units: result.units, tiles: result.tiles, acted: result.acted, winner: result.winner,
         })
         else frozen,
       postFinishSteps' = postFinishSteps,
@@ -683,6 +708,17 @@ module f1_machine {
       val cmds = PLAYERS.mapBy(p => plots.get(p)[slot - 1])
       val result = resolveSlot(BOARD, board, slot, cmds)
       applySlot(result)
+    },
+  }
+
+  // 検査の負例専用（R1-01）: 枠を正しく解決したうえで、記録に extra を足す。
+  action resolveSlotForging(extra: Set[SettledEntry]): bool = all {
+    status == Playing,
+    phase == ResolvingSlot,
+    {
+      val cmds = PLAYERS.mapBy(p => plots.get(p)[slot - 1])
+      val result = resolveSlot(BOARD, board, slot, cmds)
+      applySlotWith(result, extra)
     },
   }
 
@@ -704,23 +740,28 @@ module f1_machine {
       lastStepEvents' = emptyEvents({ units: units, tiles: tiles, acted: Set() }),
       movedThisTurn' = Set(),
       frozen' =
-        if (isTimeUp) Set({ turn: turn, units: units, tiles: tiles, acted: Set(), winner: TimeUp })
+        if (isTimeUp) Set({
+          turn: turn, phase: GameOver, slot: 0, plots: plots, units: units, tiles: tiles, acted: Set(), winner: TimeUp,
+        })
         else frozen,
       postFinishSteps' = postFinishSteps,
     }
   }
 
   // 決着後は何も変えない（P-11）。変えるのは検査用の要約と postFinishSteps だけ。
-  action stayFinished = all {
+  action stayFinished = stayFinishedUnchecked(phase, slot, plots)
+
+  // 検査の負例専用（R1-02）: 決着後に枠・予約・フェーズを書き換える。
+  action stayFinishedUnchecked(newPhase: Phase, newSlot: int, newPlots: PlayerId -> List[SlotCommand]): bool = all {
     status == Finished,
     turn' = turn,
-    phase' = phase,
-    slot' = slot,
+    phase' = newPhase,
+    slot' = newSlot,
     status' = status,
     winner' = winner,
     units' = units,
     tiles' = tiles,
-    plots' = plots,
+    plots' = newPlots,
     actedThisTurn' = actedThisTurn,
     lastStepEvents' = emptyEvents(board),
     movedThisTurn' = movedThisTurn,
@@ -855,10 +896,17 @@ module f1_machine {
       UNIT_IDS.forall(id => units.get(id).isAlive() implies units.get(id).pos != t),
     })
 
+  // 決着時の写しと現在の状態の、決着後に変わってはならない部分のすべて。
+  val currentSnapshot: Snapshot = {
+    turn: turn, phase: phase, slot: slot, plots: plots,
+    units: units, tiles: tiles, acted: actedThisTurn, winner: winner,
+  }
+
   val invP11_FinishedIsFrozen =
     if (status == Finished) and {
-      frozen == Set({ turn: turn, units: units, tiles: tiles, acted: actedThisTurn, winner: winner }),
+      frozen == Set(currentSnapshot),
       phase == GameOver,
+      slot == 0,
       winner != NoWinner,
       plots == EMPTY_PLOTS,
     } else and {
@@ -905,17 +953,72 @@ module f1_machine {
   })
 
   // 補助変数 movedThisTurn のこの枠の記録は、枠の前後の位置と予約から見た実際の進入とちょうど一致する（A01-01）。
-  val invMovedThisTurnIsActual = and {
-    movedThisTurn.forall(m => 1 <= m.slot and m.slot <= SLOTS_PER_TURN and m.start != m.dst),
+  // 単一状態の検査なので、前の枠の記録の改変は propHistoryPreserved（遷移の検査）で調べる（R1-01）。
+  val invMovedThisTurnIsActual = movedIsActual(movedThisTurn)
+
+  def movedIsActual(moved: Set[SettledEntry]): bool = and {
+    moved.forall(m => 1 <= m.slot and m.slot <= SLOTS_PER_TURN and m.start != m.dst),
     afterSlot implies and {
-      movedThisTurn.forall(m => m.slot <= ev.slot),
-      movedThisTurn.filter(m => m.slot == ev.slot) ==
+      moved.forall(m => m.slot <= ev.slot),
+      moved.filter(m => m.slot == ev.slot) ==
         UNIT_IDS.filter(id => and {
           changedPosition(id),
           commandedPaths(id).exists(path => units.get(id).pos == path[path.length() - 1]),
         }).map(id => { slot: ev.slot, unit: id, start: preUnit(id).pos, dst: units.get(id).pos }),
     },
   }
+
+  // ===== 遷移の検査（R1-01） =====
+  // invMovedThisTurnIsActual は単一状態の検査なので、後の枠で過去の枠の記録を足しても
+  // 「行動済みで、主張する到達先に生存」なら通ってしまう。そこで、遷移前の状態だけから
+  // 次の状態の記録と盤面を求め、実際の次の状態と比べる（propHistoryPreserved）。
+  //
+  // Quint の effect 検査では next(...) を関数の引数やフィールド参照に渡せないので、
+  // 期待値（historyExpectation）を遷移前の状態で計算し、next(変数) と == で比べる。
+
+  type HistoryExpectation = {
+    // 遷移前の記録が、このステップの前提を満たす。
+    pre: bool,
+    // 次の状態の movedThisTurn と units。
+    moved: Set[SettledEntry],
+    units: UnitId -> Unit,
+  }
+
+  // ステップの種類は遷移前のフェーズで決める（要約や記録そのものは信用しない）。
+  //   枠の解決    過去の枠（< 解決する枠）の記録はそのまま残り、解決する枠の記録は、枠のコマンドと
+  //               前後の位置から求めた実際の進入とちょうど一致する。解決前に、この枠以降の記録はない。
+  //               次の盤面は、枠の解決結果と一致する（実際の次の位置から進入を求めたことになる）。
+  //   ターン終了  記録は空になる。盤面は変わらない。
+  //   それ以外    予約・決着後のステップでは記録も盤面も変わらない。予約の前（ターン開始時）の記録は空。
+  val historyExpectation: HistoryExpectation =
+    if (status == Playing and phase == ResolvingSlot) {
+      val cmds = PLAYERS.mapBy(p => plots.get(p)[slot - 1])
+      val after = resolveSlot(BOARD, board, slot, cmds).units
+      {
+        pre: movedThisTurn.forall(m => m.slot < slot),
+        moved: movedThisTurn.union(enteredEntries(slot, cmds, units, after)),
+        units: after,
+      }
+    }
+    else if (status == Playing and phase == EndingTurn) { pre: true, moved: Set(), units: units }
+    else { pre: phase == Plotting implies movedThisTurn == Set(), moved: movedThisTurn, units: units }
+
+  // propHistoryPreserved の1ステップ分（run テストで、遷移前の期待値と遷移後の状態を比べるため）。
+  pure def historyStepOk(e: HistoryExpectation, nextMoved: Set[SettledEntry], nextUnits: UnitId -> Unit): bool =
+    and { e.pre, nextMoved == e.moved, nextUnits == e.units }
+
+  val allVars = (
+    turn, phase, slot, status, winner, units, tiles, plots, actedThisTurn,
+    lastStepEvents, movedThisTurn, frozen, postFinishSteps,
+  )
+
+  // 全ステップ（PlotTurn・ResolveSlot・EndTurn・stayFinished）で、過去の枠の記録を追加・改変・削除せず、
+  // 解決した枠の記録は実際の進入と一致する（R1-01）。式は historyStepOk と同じ。TLC で検査する。
+  temporal propHistoryPreserved = always(and {
+    historyExpectation.pre,
+    next(movedThisTurn) == historyExpectation.moved,
+    next(units) == historyExpectation.units,
+  }.orKeep(allVars))
 
   // 観察事項: HP4・攻撃力2・1勢力1枠1コマンドでは、#3で近接になった追従側は必ず撃破して進入する。
   // 規則ではないので、パラメータを変えたら成り立たなくてよい。
@@ -1737,6 +1840,131 @@ module f1_slot_movement {
     init
       .then(MAX_TURNS.reps(_ => plotWith(HOLD).then(ResolveSlot).then(ResolveSlot).then(EndTurn)))
       .expect(and { status == Finished, winner == TimeUp, turn == MAX_TURNS })
+
+  // ===== 過去の枠の記録の遷移検査（R1-01） =====
+
+  // 1ターンの2枠で A1（2→3）と A0（1→2）が別々に進入する。
+  pure val E1: SettledEntry = { slot: 1, unit: "A1", start: 2, dst: 3 }
+  pure val E2: SettledEntry = { slot: 2, unit: "A0", start: 1, dst: 2 }
+  pure val TWO_MOVES_PLOTS = plan([go("A1", [3]), go("A0", [2])], [NoCommand, NoCommand])
+  pure val TWO_MOVES_UNITS = placed((2, 4), (3, 4), (5, 4), (4, 4))
+
+  // A01-reaudit1 の反例: 枠1で A1（2）と B1（4）が3へ同着して双方押し戻し、枠2で A0 だけが 1→2→3 へ進入する。
+  pure val R101_PLOTS = plan([go("A1", [3]), go("A0", [2, 3])], [go("B1", [3]), NoCommand])
+  pure val R101_ACTUAL: SettledEntry = { slot: 2, unit: "A0", start: 1, dst: 3 }
+  pure val R101_FORGED: SettledEntry = { slot: 1, unit: "A1", start: 3, dst: 2 }
+  pure val R101_UNITS = placed((3, 4), (2, 2), (5, 4), (4, 2))
+
+  // 予約・枠1・枠2・ターン終了の各ステップで、遷移前の期待値と遷移後の状態が一致する。
+  run historyTwoMovesStepTest =
+    init
+      .expect(historyExpectation == { pre: true, moved: Set(), units: units })
+      .then(plotWith(TWO_MOVES_PLOTS))
+      .expect(historyExpectation.moved == Set(E1))
+      .then(ResolveSlot)
+      .expect(and {
+        movedThisTurn == Set(E1),
+        historyExpectation == { pre: true, moved: Set(E1, E2), units: TWO_MOVES_UNITS },
+      })
+      .then(ResolveSlot)
+      .expect(and {
+        historyStepOk({ pre: true, moved: Set(E1, E2), units: TWO_MOVES_UNITS }, movedThisTurn, units),
+        historyExpectation == { pre: true, moved: Set(), units: units },
+      })
+      .then(EndTurn)
+      .expect(movedThisTurn == Set())
+
+  // 単一状態の検査（invMovedThisTurnIsActual・invP02）は、枠2で足した枠1の偽の進入を通してしまう。
+  // 遷移の検査 historyStepOk（= propHistoryPreserved の1ステップ）はこれを拒否する。
+  run historyForgedPastEntryTest =
+    init.then(plotWith(R101_PLOTS)).then(ResolveSlot)
+      .expect(and {
+        units == placed((1, 4), (2, 2), (5, 4), (4, 2)),
+        movedThisTurn == Set(),
+        historyExpectation == { pre: true, moved: Set(R101_ACTUAL), units: R101_UNITS },
+      })
+      .then(resolveSlotForging(Set(R101_FORGED)))
+      .expect(and {
+        movedThisTurn == Set(R101_ACTUAL, R101_FORGED),
+        units == R101_UNITS,
+        invMovedThisTurnIsActual,
+        invP02_OneCommandPerUnitPerTurn,
+        not(historyStepOk({ pre: true, moved: Set(R101_ACTUAL), units: R101_UNITS }, movedThisTurn, units)),
+        // 偽造しない遷移は受け入れる。
+        historyStepOk({ pre: true, moved: Set(R101_ACTUAL), units: R101_UNITS }, Set(R101_ACTUAL), units),
+      })
+
+  // 過去の枠の記録の改変・消失・追加と、現在の枠の偽の記録・記録漏れ・盤面の食い違いを拒否する。
+  run historyTamperedTest = {
+    val e = { pre: true, moved: Set(E1, E2), units: TWO_MOVES_UNITS }
+    all {
+      assert(historyStepOk(e, Set(E1, E2), TWO_MOVES_UNITS)),
+      // 過去の枠: 消失、到達先・出発元の改変、別部隊の追加。
+      assert(not(historyStepOk(e, Set(E2), TWO_MOVES_UNITS))),
+      assert(not(historyStepOk(e, Set({ ...E1, dst: 4 }, E2), TWO_MOVES_UNITS))),
+      assert(not(historyStepOk(e, Set({ ...E1, start: 1 }, E2), TWO_MOVES_UNITS))),
+      assert(not(historyStepOk(e, Set(E1, E2, { ...E1, unit: "B1", start: 4 }), TWO_MOVES_UNITS))),
+      // 現在の枠: 記録漏れ、到達先の改変、偽の記録の追加。
+      assert(not(historyStepOk(e, Set(E1), TWO_MOVES_UNITS))),
+      assert(not(historyStepOk(e, Set(E1, { ...E2, dst: 3 }), TWO_MOVES_UNITS))),
+      assert(not(historyStepOk(e, Set(E1, E2, { ...E2, unit: "B1", start: 4 }), TWO_MOVES_UNITS))),
+      // 次の盤面が解決結果と違う。前提（遷移前の記録）を満たさない。
+      assert(not(historyStepOk(e, Set(E1, E2), placed((1, 4), (3, 4), (5, 4), (4, 4))))),
+      assert(not(historyStepOk({ ...e, pre: false }, Set(E1, E2), TWO_MOVES_UNITS))),
+    }
+  }
+
+  // 解決前の記録に、解決する枠以降の記録があれば前提を満たさない。予約の前の記録は空。
+  run historyPreconditionTest =
+    init
+      .then(plotWith(TWO_MOVES_PLOTS)).then(ResolveSlot)
+      .then(resolveSlotForging(Set({ ...E1, slot: 2 })))
+      .then(EndTurn)
+      .expect(historyExpectation.pre)
+      .then(plotWith(HOLD))
+      .then(resolveSlotForging(Set({ ...E1, slot: 2 })))
+      .expect(not(historyExpectation.pre))
+
+  // TLC の負例専用（R1-01）: 枠2の解決で、まだ記録のない行動済みの A1 が、枠1に3から現在地へ
+  // 進入したという偽の記録を足す。単一状態の検査はすべて通り、propHistoryPreserved だけが落ちる。
+  val forgedPastEntry: Set[SettledEntry] =
+    if (and {
+      slot == 2,
+      actedThisTurn.contains("A1"),
+      units.get("A1").isAlive(),
+      units.get("A1").pos != 3,
+      not(movedThisTurn.exists(m => m.unit == "A1")),
+    }) Set({ slot: 1, unit: "A1", start: 3, dst: units.get("A1").pos })
+    else Set()
+
+  action stepForgedHistory = any { PlotTurn, resolveSlotForging(forgedPastEntry), EndTurn, stayFinished }
+
+  // ===== 決着後の凍結の負例（R1-02） =====
+
+  // 枠1で A0 が B の首都5へ進入して決着する。初期化を含むアクションを定義すると TLC へ変換できない
+  // （QNT409）ので、run ごとに展開する。
+  pure val FINISH_UNITS = placed((4, 4), (2, 4), GONE, GONE)
+  pure val FINISH_PLOTS = plan([go("A0", [5]), go("A1", [3])], [NoCommand, NoCommand])
+
+  run finishedStaysFrozenTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinished)
+      .expect(invP11_FinishedIsFrozen)
+
+  run finishedSlotMutationTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinishedUnchecked(GameOver, 1, EMPTY_PLOTS))
+      .expect(not(invP11_FinishedIsFrozen))
+
+  run finishedPlotsMutationTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinishedUnchecked(GameOver, 0, plan([go("A1", [3]), NoCommand], [NoCommand, NoCommand])))
+      .expect(not(invP11_FinishedIsFrozen))
+
+  run finishedPhaseMutationTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinishedUnchecked(Plotting, 0, EMPTY_PLOTS))
+      .expect(not(invP11_FinishedIsFrozen))
 
   // ===== 対称性（P-08） =====
 

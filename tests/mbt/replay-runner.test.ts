@@ -413,7 +413,7 @@ describe("回帰ITFの保存", () => {
     })
     expect(diff.expected.state.turn).toBe(2)
     expect(diff.actual.state.turn).toBe(1)
-    expect(diff.actual.summary.sameDestConflicts).toEqual(["A0", "B1"])
+    expect(diff.actual.summary.sameDestConflicts).toEqual(["A1", "B0"])
     expect(diff.itfFile).toBe(itfPath.slice(dir.length + 1))
   })
 

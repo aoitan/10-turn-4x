@@ -119,7 +119,7 @@ export function classifyResult(kind, exitCode, out) {
   const evidence =
     kind === "apalache"
       ? { ok: /The outcome is: NoError/, violation: /The outcome is: Error/ }
-      : { ok: /Model checking completed\. No error has been found/, violation: /(?:Invariant|Temporal property) \S+ (?:is|was) violated/ }
+      : { ok: /Model checking completed\. No error has been found/, violation: /(?:Invariant|Temporal property|Action property) \S+ (?:is|was) violated/ }
   if (reportedOk) return exitCode === 0 && evidence.ok.test(out) ? "pass" : "error"
   return exitCode === 1 && evidence.violation.test(out) ? "violation" : "error"
 }

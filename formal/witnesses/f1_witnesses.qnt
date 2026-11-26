@@ -231,12 +231,15 @@ module f1_witnesses {
   val not_W09_mutualKill = not(w09(scene))
 
   // W-11: 首都陥落で決着した後、さらに1ステップ進めても決着時の写しと同じ。
+  // 写しは枠番号・予約・フェーズも含む（R1-02）。
   val not_W11_finishedFrozen = not(and {
     status == Finished,
     phase == GameOver,
+    slot == 0,
+    plots == EMPTY_PLOTS,
     winner == WinnerA or winner == WinnerB,
     postFinishSteps == 1,
-    frozen == Set({ turn: turn, units: units, tiles: tiles, acted: actedThisTurn, winner: winner }),
+    frozen == Set(currentSnapshot),
   })
 
   val not_W_D11_thirdUnitBlocksWinner = not(wD11(scene))
@@ -299,6 +302,65 @@ module f1_witnesses {
         movedThisTurn == Set({ slot: 1, unit: "A1", start: 2, dst: 3 }),
         not(w02(scene, FORGED_ENTRIES)),
       })
+
+  // ===== 過去の枠の偽の記録（R1-01） =====
+
+  // A01-reaudit1 の反例: 枠1で A1・B1 が3へ同着して押し戻し、枠2は A0 だけが 1→2→3 へ進入する。
+  pure val R101_PLOTS = plan([go("A1", [3]), go("A0", [2, 3])], [go("B1", [3]), NoCommand])
+  pure val R101_FORGED: SettledEntry = { slot: 1, unit: "A1", start: 3, dst: 2 }
+  pure val R101_EXPECTED: HistoryExpectation = {
+    pre: true,
+    moved: Set({ slot: 2, unit: "A0", start: 1, dst: 3 }),
+    units: placed((3, 4), (2, 2), (5, 4), (4, 2)),
+  }
+
+  // 実際の遷移では W-02 は成立しない。
+  run w02PastEntryActualTest =
+    init.then(plotWith(R101_PLOTS)).then(ResolveSlot).expect(historyExpectation == R101_EXPECTED)
+      .then(ResolveSlot)
+      .expect(and {
+        not(w02(scene, movedThisTurn)),
+        not_W02_twoUnitsInTurn,
+        historyStepOk(R101_EXPECTED, movedThisTurn, units),
+      })
+
+  // 枠2で枠1の偽の進入を足すと、単一状態の検査と述語 w02 は通ってしまうが、遷移の検査が拒否する。
+  run w02PastEntryForgedTest =
+    init.then(plotWith(R101_PLOTS)).then(ResolveSlot).expect(historyExpectation == R101_EXPECTED)
+      .then(resolveSlotForging(Set(R101_FORGED)))
+      .expect(and {
+        invMovedThisTurnIsActual,
+        w02(scene, movedThisTurn),
+        not(not_W02_twoUnitsInTurn),
+        not(historyStepOk(R101_EXPECTED, movedThisTurn, units)),
+      })
+
+  // ===== 決着後の凍結の負例（R1-02） =====
+
+  // 枠1で A0 が B の首都5へ進入して決着する。初期化を含むアクションを定義すると TLC へ変換できない
+  // （QNT409）ので、run ごとに展開する。
+  pure val FINISH_UNITS = placed((4, 4), (2, 4), GONE, GONE)
+  pure val FINISH_PLOTS = plan([go("A0", [5]), go("A1", [3])], [NoCommand, NoCommand])
+
+  run w11FrozenTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinished)
+      .expect(not(not_W11_finishedFrozen))
+
+  run w11SlotMutationTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinishedUnchecked(GameOver, 1, EMPTY_PLOTS))
+      .expect(not_W11_finishedFrozen)
+
+  run w11PlotsMutationTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinishedUnchecked(GameOver, 0, plan([go("A1", [3]), NoCommand], [NoCommand, NoCommand])))
+      .expect(not_W11_finishedFrozen)
+
+  run w11PhaseMutationTest =
+    initWith(FINISH_UNITS, tilesFor(BOARD, FINISH_UNITS)).then(plotWith(FINISH_PLOTS)).then(ResolveSlot)
+      .then(stayFinishedUnchecked(Plotting, 0, EMPTY_PLOTS))
+      .expect(not_W11_finishedFrozen)
 }
 
 // 副設定（2×4）。
@@ -320,7 +382,8 @@ module f1_witnesses_2x4 {
   pure val CHAIN_UNITS = placed((6, 4), (1, 4), (4, 4), (5, 4))
 
   // B1 は A0 を攻撃して反撃を受け（HP4→2）、空かなかった5で A1 の攻撃を受けて消滅する（HP2→0）。
-  action chain = initWith(CHAIN_UNITS, tilesFor(BOARD_2X4, CHAIN_UNITS))
+  // 初期化を含むので action ではなく run にする（action だと TLC へ変換できない。QNT409）。
+  run chain = initWith(CHAIN_UNITS, tilesFor(BOARD_2X4, CHAIN_UNITS))
     .then(plotWith(slot1(go("A1", [5]), go("B1", [6]))))
     .then(ResolveSlot)
 
