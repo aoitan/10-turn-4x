@@ -171,9 +171,15 @@ function isSymmetricSlot(s) {
     a.path.every((tile, i) => tile === 6 - /** @type {number} */ (b.path[i])) && isLineSymmetric(s.pre) && isLineSymmetric(s.units)
 }
 
+/** 2つの命令が、部隊も経路も同じか。 @param {Command | null | undefined} a @param {Command | null | undefined} b */
+const sameCommand = (a, b) => a != null && b != null && a.unit === b.unit &&
+  a.path.length === b.path.length && a.path.every((tile, i) => tile === b.path[i])
+
 /**
  * 連続する2状態の差から、枠の解決で実際に進入した部隊を挙げる。
- * 直前の状態と位置が違い、予約の行き先に生きている部隊だけを数える。
+ * 命令は、直前の状態に残っていた予約 plots[勢力][枠−1] を一次の根拠とし、
+ * 解決後の要約 lastCommands とも部隊・経路が一致するものだけを使う（R2-01）。
+ * そのうえで、直前の状態と位置が違い、予約の行き先に生きている部隊だけを数える。
  * @param {Scene[]} scenes
  */
 function actualEntries(scenes) {
@@ -181,7 +187,8 @@ function actualEntries(scenes) {
     const prev = /** @type {Scene} */ (scenes[i])
     if (curr.slot === 0 || prev.phase !== "ResolvingSlot" || prev.nextSlot !== curr.slot || prev.turn !== curr.turn) return []
     return Object.entries(curr.commands).flatMap(([player, command]) => {
-      if (!command || !command.unit.startsWith(player)) return []
+      const plotCmd = prev.plots[player]?.[prev.nextSlot - 1]
+      if (!command || !sameCommand(plotCmd, command) || !command.unit.startsWith(player)) return []
       const before = prev.units[command.unit]
       const after = curr.units[command.unit]
       const entered = before && after && before.hp > 0 && after.hp > 0 &&
