@@ -55,16 +55,16 @@
   - `W2-04`（海解禁・3×3）: **海マスへの進入・累計2回通行による航路化（`hasRoad == true`）・しかし `owner == None` 維持、かつ航路上の敵退去による再接続（または航路経由の自領接続）**。
 - `scripts/f2-supply-witness.mjs`（`scripts/itf-strict.mjs` 使用、補助変数不使用、状態0の初期化チェック＋生状態遷移チェック）と `tests/unit/f2-supply-witness.test.ts`（正例＋改変/偽造否定テスト各複数件）を TDD で実装すること。
 
-### 4. `package.json` スクリプト追加と検証（`ADR-M3-01` 準拠）
-- **重要追記（`ADR-M3-01`）**:
-  - `formal/f2_road_supply.qnt` に、`.powerset()` を含まない距離 witness 方式の独立閉包述語 `invP05_SupplyClosureNoPowerset` を追加すること（TLC 全探索では `invP05_SupplyMatchesClosure` ＋ `invP05_SupplyClosureNoPowerset`、Apalache 有界チェック `--max-steps=2` かつ `JVM_ARGS=-Xmx8G` では `invP05_SupplyClosureNoPowerset` を含む集合を検査して OOM を回避する）。
-  - `W2-01`〜`W2-04` の ITF 生成は、`scripts/run-v3-quint-suite.mjs` と同じ **Apalache TLA+ 変換 → `tlc2.TLC -dumpTrace json` → 厳格 ITF 変換（`scripts/tlc-trace-to-itf.mjs` を汎用化するか F2 用ラッパー・コンバータを使用）→ `scripts/f2-supply-witness.mjs`（`scripts/itf-strict.mjs` 使用）で独立検証** 方式を採用すること。
-  - `scripts/run-f2-checks.mjs` で `JVM_ARGS=-Xmx8G` を設定し、Apalache サーバー（port 8822）と TLC が絶対に競合しない順で直列実行すること。
+### 4. `package.json` スクリプト追加と検証（`ADR-M3-01` 改定準拠）
+- **重要追記（`ADR-M3-01` 改定）**:
+  - BFS `foldl` を含む `F2` では、Apalache 有界 SMT 検査（`--backend=apalache`）は `-Xmx8G` でも OOM / 15 分超となるため実施しない（`scripts/run-f2-checks.mjs` から `f2-apalache-*` を外し、理由コメントを残す）。Apalache は Quint Snowcat 型検査および TLA+ 変換（TLC 前段）のみに用いる。
+  - 代わりに、**TLC 全探索**（`f2_road_supply_land`, `f2_road_supply_sea`）では厳密カット条件 `invP05_SupplyMatchesClosure` と距離 witness 述語 `invP05_SupplyClosureNoPowerset` の**両方**（＋`invP04`, `invP10`, `invUnitsConsistent`）を全到達状態 100% 網羅で検証する。
+  - `W2-01`〜`W2-04` の ITF 生成は、**Apalache TLA+ 変換 → `tlc2.TLC -dumpTrace json` → 厳格 ITF 変換（`scripts/tlc-trace-to-itf.mjs`）→ `scripts/f2-supply-witness.mjs` 独立検証** で行う。
 - `package.json` に `formal:typecheck:f2`, `formal:test:f2`, `formal:simulate:f2` 相当を追加し、`npm run quint:check` に組み込むこと。
-- 以下の直列検証（Apalache / TLC は順番に実行し、ログを `docs/handoffs/tasks/M3-T01a-report.md` に記録）を完了すること：
+- 以下の直列検証（全 9 項目：TLC 全探索 2 + TLC 負例 3 + Witness 4、ログを `docs/handoffs/tasks/M3-T01a-report.md` に記録）を完了すること：
   - `npm run typecheck`
   - `npm run quint:check`
   - `npm test`
-  - `f2_road_supply_land` / `f2_road_supply_sea` の TLC 全探索（生成・distinct 状態数・深さ・所要時間を記録）＆ Apalache 有界検査＆負例 TLC 3 件（すべて exit 1）
+  - `f2_road_supply_land` / `f2_road_supply_sea` の TLC 全探索（生成・distinct 状態数・深さ・所要時間を記録）＆負例 TLC 3 件（すべて exit 1）
   - `W2-01`〜`W2-04` の TLC `-dumpTrace json` → 厳格 ITF 生成（`artifacts/m3-witnesses/W2-01..04.itf.json`）と `scripts/f2-supply-witness.mjs` 検証通過
 - 変更を日本語コミット（バッククォート禁止、追加テスト列挙）で `main` にコミットすること。
