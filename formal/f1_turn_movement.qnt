@@ -414,7 +414,10 @@ module f1_turn_machine {
     stepMoveRevisiting(id, dst)
   }
 
-  // 決着後に生存部隊1体の MP だけが戻ってしまう（P-11 違反）。タイル（通行回数・領有）には触れず、決着後の凍結だけを破る。
+  // 決着後に生存部隊1体の MP だけが戻ってしまう（P-11 違反）。タイル（通行回数・領有）には触れない。
+  // P-02 も Finished では mp == 0 を求めるため、この負例は P-02 と P-11 の両方を破る（V3-A01-R1-m01）。
+  // TLC の負例検査（stepThawFinished）は P-11 と時相 propTurnTransitions を指定し、P-11 の検出能力を確かめる。
+  // P-11 だけを破る分離は stayFinishedCorruptStationedWith と corruptStationedAfterFinishIsRejectedTest が担う。
   action stayFinishedThawingWith(id: UnitId): bool = all {
     units.get(id).isAlive(),
     stayFinishedWith(units.set(id, { ...units.get(id), mp: MOVE_LIMIT }), tiles),
@@ -423,6 +426,15 @@ module f1_turn_machine {
   action stayFinishedThawing = {
     nondet id = UNIT_IDS.oneOf()
     stayFinishedThawingWith(id)
+  }
+
+  // 決着後に生存部隊1体の手番開始位置だけを別の陸マスへ書き換える（P-11 だけの違反、V3-A01-R1-m01）。
+  // 位置・MP・行動フラグ・訪問記録・タイルは変えないので、P-11 以外の11個の不変条件は保たれる。
+  action stayFinishedCorruptStationedWith(id: UnitId, t: TileId): bool = all {
+    units.get(id).isAlive(),
+    isPassable(BOARD.graph, t),
+    t != units.get(id).stationedAtTurnStart,
+    stayFinishedWith(units.set(id, { ...units.get(id), stationedAtTurnStart: t }), tiles),
   }
 
   action stepCaptureOnMove = any { StepMoveCapturing, MeleeAttack, EndPlayerTurn, stayFinished }
@@ -928,10 +940,30 @@ module f1_turn_movement {
       .then(stepMoveWith("B1", 6)).then(stepMoveWith("B0", 5)).then(stepMoveWith("B0", 2)).then(EndPlayerTurn)
       .then(stepMoveWith("A1", 4)).then(EndPlayerTurn)
       .then(stayFinishedThawingWith("A1"))
-      // 決着後に1部隊の MP だけが変わる。タイルは変えないので P-03・P-07 は保たれ、P-11 だけで拒否する。
+      // 決着後に1部隊の MP だけが変わる。タイルは変えないので P-03・P-07 は保たれる。
+      // P-02 は Finished で mp == 0 を求めるので P-02 も破れる（P-02 と P-11 の重なり、V3-A01-R1-m01）。残る10個は成立する。
       .expect(and {
-        status == Finished, units.get("A1").mp == MOVE_LIMIT, not(invP11_FinishedIsFrozen),
-        invP03_OwnerOnlyUpdatedAtTurnEnd, invP07_TrafficAndRoadConsistency,
+        status == Finished, units.get("A1").mp == MOVE_LIMIT,
+        not(invP11_FinishedIsFrozen), not(invP02_SlotAndMpBounds),
+        invP01_NoStacking, invP03_OwnerOnlyUpdatedAtTurnEnd, invP05_EmptyCapitalPassDoesNotWin,
+        invP06_NoRevisitWithinTurn, invP07_TrafficAndRoadConsistency, invP10_SeaImpassableAndUnowned,
+        invWinnerMatchesCapitals, invHpRange, invTrafficNonNegative, invUnitStandsOnOwnLand,
+      })
+
+  // P-11 単独の分離（V3-A01-R1-m01）: 決着後に生存部隊1体の stationedAtTurnStart だけを隣接する陸マスへ変える。
+  // 手番開始位置は P-02・P-06（進行中のみ）・P-03・P-07 のどれも決着後には参照しないので、12個のうち P-11 だけが破れる。
+  run corruptStationedAfterFinishIsRejectedTest =
+    init.then(stepMoveWith("A1", 1)).then(EndPlayerTurn)
+      .then(stepMoveWith("B1", 6)).then(stepMoveWith("B0", 5)).then(stepMoveWith("B0", 2)).then(EndPlayerTurn)
+      .then(stepMoveWith("A1", 4)).then(EndPlayerTurn)
+      .expect(and { status == Finished, units.get("A1").stationedAtTurnStart == 1, allInvariants })
+      .then(stayFinishedCorruptStationedWith("A1", 5))
+      .expect(and {
+        status == Finished, units.get("A1").stationedAtTurnStart == 5, posOf("A1") == 4, units.get("A1").mp == 0,
+        not(invP11_FinishedIsFrozen),
+        invP01_NoStacking, invP02_SlotAndMpBounds, invP03_OwnerOnlyUpdatedAtTurnEnd, invP05_EmptyCapitalPassDoesNotWin,
+        invP06_NoRevisitWithinTurn, invP07_TrafficAndRoadConsistency, invP10_SeaImpassableAndUnowned,
+        invWinnerMatchesCapitals, invHpRange, invTrafficNonNegative, invUnitStandsOnOwnLand,
       })
 
   // 通行回数の偽装（進入なしに +1）は P-07 が拒否する。

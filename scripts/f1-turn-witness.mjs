@@ -1,9 +1,11 @@
 // v0.3（逐次ターン・ヘクス）F1 の Witness 反例ITFを、Quintの式を使わずに確かめる。
 //
+// 生 ITF の整数・集合・map・列挙・Option の表現を正規化の前に厳格に検査し（重複キー・異型キー・未知タグを拒否）、
 // 各状態を部隊8項目・タイル3項目まで欠けなくデコードし、盤面・部隊のキー集合と状態の整合（枠・MP・訪問履歴・
 // 撃破後の位置など）を確かめる。連続する状態 states[i] → states[i+1] は、states[i] から規則どおりに作れる
 // 次の状態（移動・攻撃・手番終了、決着後は無変化）を列挙し、観測8変数が完全に一致する操作がちょうど1つのときだけ
-// その操作として分類する。その列から事象が実際に起きたかを判定する。
+// その操作として分類する。その列から事象が実際に起きたかを判定する。完全な Witness（checkTurnWitness）では、
+// 先頭状態が formal/f1_turn_movement.qnt の init と一致することも求める（部分列の classifyTransitions は求めない）。
 // モデルの検査用の補助変数（lastAction・frozen・postFinishSteps）は判定に使わない。
 //
 // 盤面は formal/f1_turn_types.qnt の BOARD_2X4_HEX（odd-r、2行×4列）、ターン上限は
@@ -55,27 +57,118 @@ const playerOf = (id) => id.slice(0, 1)
 
 export const TURN_WITNESS_NAMES = ["W-01", "W-02", "W-03", "W-04", "W-05", "W-06", "W-07", "W-08"]
 
-/** @param {any} raw @returns {any} */
-function decode(raw) {
-  if (raw === null || typeof raw !== "object") return raw
-  if (Array.isArray(raw)) return raw.map(decode)
-  if ("#bigint" in raw) return Number(raw["#bigint"])
-  if ("#set" in raw) return raw["#set"].map(decode)
-  if ("#tup" in raw) return raw["#tup"].map(decode)
-  if ("#map" in raw) {
-    // ITFのmapは状態ごとに並びが違い得るので、キーでそろえる。
-    /** @type {[string, any][]} */
-    const entries = raw["#map"].map((/** @type {any[]} */ [key, value]) => [String(decode(key)), decode(value)])
-    return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)))
-  }
-  return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, decode(value)]))
+// ---- 生 ITF の厳格デコード（V3-A01-R1-M01） ----
+// 正規化（キーの文字列化・Object.fromEntries）の前に、許可した ITF 表現だけを受け入れる。
+// 整数は { "#bigint": "<10進整数>" } だけ、集合は { "#set": [...] } で要素の型が合い重複がないもの、
+// map は { "#map": [[キー, 値], ...] } でキーの型が合い重複がないもの、列挙・Option は余分なキーのないタグだけを許す。
+
+const INTEGER = /^-?\d+$/
+const PHASES = ["PlayerTurn", "GameOver"]
+const STATUSES = ["Playing", "Finished"]
+const WINNERS = ["NoWinner", "WinnerA", "WinnerB", "Draw", "TimeUp"]
+const PLAYERS = ["A", "B"]
+
+/** @param {unknown} raw @returns {raw is Record<string, unknown>} */
+const isPlainObject = (raw) => raw !== null && typeof raw === "object" && !Array.isArray(raw)
+
+/** 余分なキーのないオブジェクトか。 @param {unknown} raw @param {string[]} keys @param {string} where @returns {Record<string, any>} */
+function exactObject(raw, keys, where) {
+  if (!isPlainObject(raw)) throw new Error(`${where} がオブジェクトではありません: ${JSON.stringify(raw)}`)
+  expectKeys(raw, keys, where)
+  return raw
 }
 
-/** @param {Record<string, any>} state @param {string} name */
+/** ITF の整数 { "#bigint": "<10進整数>" }（安全な整数の範囲）だけを許す。 @param {unknown} raw @param {string} where */
+function itfInt(raw, where) {
+  const text = exactObject(raw, ["#bigint"], where)["#bigint"]
+  if (typeof text !== "string" || !INTEGER.test(text)) throw new Error(`${where} の #bigint が10進整数の文字列ではありません: ${JSON.stringify(text)}`)
+  const value = Number(text)
+  if (!Number.isSafeInteger(value)) throw new Error(`${where} の #bigint が安全な整数の範囲外です: ${text}`)
+  return value
+}
+
+/** @param {unknown} raw @param {string} where */
+function itfStr(raw, where) {
+  if (typeof raw !== "string") throw new Error(`${where} が文字列ではありません: ${JSON.stringify(raw)}`)
+  return raw
+}
+
+/** @param {unknown} raw @param {string} where */
+function itfBool(raw, where) {
+  if (typeof raw !== "boolean") throw new Error(`${where} が真偽値ではありません: ${JSON.stringify(raw)}`)
+  return raw
+}
+
+/** 空の組。Quint は { "#tup": [] }、Apalache は { tag: "UNIT" } と書く（tests/mbt/itf-parser.ts と同じ）。 @param {unknown} raw @param {string} where */
+function itfUnit(raw, where) {
+  if (isPlainObject(raw) && "#tup" in raw) {
+    const items = exactObject(raw, ["#tup"], where)["#tup"]
+    if (Array.isArray(items) && items.length === 0) return
+  } else if (isPlainObject(raw) && "tag" in raw && exactObject(raw, ["tag"], where)["tag"] === "UNIT") {
+    return
+  }
+  throw new Error(`${where} が空の組ではありません: ${JSON.stringify(raw)}`)
+}
+
+/** { tag, value } だけのタグ。 @param {unknown} raw @param {string} where @returns {{ tag: string, value: unknown }} */
+function itfTagged(raw, where) {
+  const { tag, value } = exactObject(raw, ["tag", "value"], where)
+  return { tag: itfStr(tag, `${where}.tag`), value }
+}
+
+/** 引数なしの列挙値。許可したタグだけを受け入れる。 @param {unknown} raw @param {string[]} allowed @param {string} where */
+function itfEnum(raw, allowed, where) {
+  const { tag, value } = itfTagged(raw, where)
+  if (!allowed.includes(tag)) throw new Error(`${where} のタグ ${tag} が ${allowed.join(" / ")} のいずれでもありません`)
+  itfUnit(value, `${where}.value`)
+  return tag
+}
+
+/** タイルの領有 Option: None（空の組）か Some(勢力)。 @param {unknown} raw @param {string} where @returns {string | null} */
+function itfOwner(raw, where) {
+  const { tag, value } = itfTagged(raw, where)
+  if (tag === "None") { itfUnit(value, `${where}.value`); return null }
+  if (tag === "Some") {
+    const player = itfStr(value, `${where}.value`)
+    if (!PLAYERS.includes(player)) throw new Error(`${where}.value の勢力 ${player} が A / B ではありません`)
+    return player
+  }
+  throw new Error(`${where} のタグ ${tag} が None / Some ではありません`)
+}
+
+/** 集合。要素を decodeItem で読み、重複を拒否する。 @template T @param {unknown} raw @param {(item: unknown, where: string) => T} decodeItem @param {string} where @returns {T[]} */
+function itfSet(raw, decodeItem, where) {
+  const items = exactObject(raw, ["#set"], where)["#set"]
+  if (!Array.isArray(items)) throw new Error(`${where} の #set が配列ではありません`)
+  const values = items.map((item, i) => decodeItem(item, `${where}[${i}]`))
+  if (new Set(values.map((v) => JSON.stringify(v))).size !== values.length) throw new Error(`${where} の #set に重複した要素があります`)
+  return values
+}
+
+/**
+ * map。キーを decodeKey で読み、重複キーを正規化（上書き）の前に拒否する。値は生のまま返す。
+ * @param {unknown} raw @param {(key: unknown, where: string) => string | number} decodeKey @param {string} where @returns {Record<string, unknown>}
+ */
+function itfMap(raw, decodeKey, where) {
+  const entries = exactObject(raw, ["#map"], where)["#map"]
+  if (!Array.isArray(entries)) throw new Error(`${where} の #map が配列ではありません`)
+  /** @type {Map<string, unknown>} */
+  const out = new Map()
+  entries.forEach((entry, i) => {
+    if (!Array.isArray(entry) || entry.length !== 2) throw new Error(`${where}[${i}] がキーと値の2要素ではありません`)
+    const key = String(decodeKey(entry[0], `${where}[${i}] のキー`))
+    if (out.has(key)) throw new Error(`${where} のキー ${key} が重複しています`)
+    out.set(key, entry[1])
+  })
+  return Object.fromEntries(out)
+}
+
+/** 状態から変数を名前（または接頭辞つきの末尾名）でちょうど1つ引く。 @param {Record<string, any>} state @param {string} name @returns {unknown} */
 function variable(state, name) {
-  const key = Object.keys(state).find((candidate) => candidate === name || candidate.endsWith(`::${name}`))
-  if (key === undefined) throw new Error(`変数 ${name} がありません`)
-  return decode(state[key])
+  const keys = Object.keys(state).filter((candidate) => candidate === name || candidate.endsWith(`::${name}`))
+  if (keys.length === 0) throw new Error(`変数 ${name} がありません`)
+  if (keys.length > 1) throw new Error(`変数 ${name} が複数あります: ${keys.join(", ")}`)
+  return state[/** @type {string} */ (keys[0])]
 }
 
 /** @template T, U @param {Record<string, T>} record @param {(value: T, key: string) => U} fn @returns {Record<string, U>} */
@@ -89,40 +182,34 @@ function expectKeys(value, expected, where) {
   if (JSON.stringify(keys) !== JSON.stringify(want)) throw new Error(`${where} のキー ${JSON.stringify(keys)} が ${JSON.stringify(want)} と一致しません`)
 }
 
-/** @param {unknown} v @param {string} where */
-const int = (v, where) => { if (!Number.isInteger(v)) throw new Error(`${where} が整数ではありません`); return /** @type {number} */ (v) }
-/** @param {unknown} v @param {string} where */
-const bool = (v, where) => { if (typeof v !== "boolean") throw new Error(`${where} が真偽値ではありません`); return v }
-
-/** 部隊8項目・タイル3項目を欠けなく読む。キー集合が盤面・部隊一覧と違えば例外。 @param {Record<string, any>} state @returns {TurnState} */
+/** 部隊8項目・タイル3項目を欠けなく読む。キー集合・表現が盤面・部隊一覧・ITF の型と違えば例外。 @param {Record<string, any>} state @returns {TurnState} */
 function decodeState(state) {
-  const units = variable(state, "units")
-  const tiles = variable(state, "tiles")
+  // 部隊のキーは ITF の文字列、タイルのキーは ITF の整数だけを許す（異型キーで同名に化けるのを防ぐ）。
+  const units = itfMap(variable(state, "units"), itfStr, "units")
+  const tiles = itfMap(variable(state, "tiles"), itfInt, "tiles")
   expectKeys(units, UNIT_IDS, "units")
   expectKeys(tiles, TILE_IDS.map(String), "tiles")
   return {
-    turn: int(variable(state, "turn"), "turn"),
-    activePlayer: variable(state, "activePlayer"),
-    phase: variable(state, "phase").tag,
-    remainingSlots: int(variable(state, "remainingSlots"), "remainingSlots"),
-    status: variable(state, "status").tag,
-    winner: variable(state, "winner").tag,
-    units: mapValues(units, (/** @type {any} */ u, id) => {
-      expectKeys(u, UNIT_FIELDS, `units.${id}`)
-      const visited = /** @type {unknown[]} */ (u.visitedThisTurn).map((t) => int(t, `units.${id}.visitedThisTurn`)).sort((a, b) => a - b)
-      if (new Set(visited).size !== visited.length) throw new Error(`units.${id}.visitedThisTurn に重複があります`)
+    turn: itfInt(variable(state, "turn"), "turn"),
+    activePlayer: itfStr(variable(state, "activePlayer"), "activePlayer"),
+    phase: itfEnum(variable(state, "phase"), PHASES, "phase"),
+    remainingSlots: itfInt(variable(state, "remainingSlots"), "remainingSlots"),
+    status: itfEnum(variable(state, "status"), STATUSES, "status"),
+    winner: itfEnum(variable(state, "winner"), WINNERS, "winner"),
+    units: mapValues(units, (raw, id) => {
+      const at = `units.${id}`
+      const u = exactObject(raw, UNIT_FIELDS, at)
       return {
-        owner: u.owner, pos: int(u.pos, `units.${id}.pos`), hp: int(u.hp, `units.${id}.hp`), mp: int(u.mp, `units.${id}.mp`),
-        actedThisTurn: bool(u.actedThisTurn, `units.${id}.actedThisTurn`), hasMovedThisTurn: bool(u.hasMovedThisTurn, `units.${id}.hasMovedThisTurn`),
-        visitedThisTurn: visited, stationedAtTurnStart: int(u.stationedAtTurnStart, `units.${id}.stationedAtTurnStart`),
+        owner: itfStr(u.owner, `${at}.owner`), pos: itfInt(u.pos, `${at}.pos`), hp: itfInt(u.hp, `${at}.hp`), mp: itfInt(u.mp, `${at}.mp`),
+        actedThisTurn: itfBool(u.actedThisTurn, `${at}.actedThisTurn`), hasMovedThisTurn: itfBool(u.hasMovedThisTurn, `${at}.hasMovedThisTurn`),
+        visitedThisTurn: itfSet(u.visitedThisTurn, itfInt, `${at}.visitedThisTurn`).sort((a, b) => a - b),
+        stationedAtTurnStart: itfInt(u.stationedAtTurnStart, `${at}.stationedAtTurnStart`),
       }
     }),
-    tiles: mapValues(tiles, (/** @type {any} */ t, id) => {
-      expectKeys(t, TILE_FIELDS, `tiles.${id}`)
-      return {
-        owner: t.owner.tag === "Some" ? t.owner.value : null, traffic: int(t.traffic, `tiles.${id}.traffic`),
-        hasRoad: bool(t.hasRoad, `tiles.${id}.hasRoad`),
-      }
+    tiles: mapValues(tiles, (raw, id) => {
+      const at = `tiles.${id}`
+      const t = exactObject(raw, TILE_FIELDS, at)
+      return { owner: itfOwner(t.owner, `${at}.owner`), traffic: itfInt(t.traffic, `${at}.traffic`), hasRoad: itfBool(t.hasRoad, `${at}.hasRoad`) }
     }),
   }
 }
@@ -314,6 +401,36 @@ function classifyEnd(prev, curr, index) {
   return pickExact([{ transition: { kind: "end", index, player: prev.activePlayer }, next: endSuccessor(prev) }], curr, `状態${index}→${index + 1}`, "手番終了")
 }
 
+/** formal/f1_turn_types.qnt の BOARD_2X4_HEX の初期配置と初期領有。 */
+const PLACEMENT = { A0: 3, A1: 2, B0: 4, B1: 5 }
+/** @type {Record<number, string | null>} */
+const TERRITORY = { 0: null, 1: null, 2: "A", 3: "A", 4: "B", 5: "B", 6: null, 7: null }
+const INITIAL_HP = 4
+
+/**
+ * formal/f1_turn_movement.qnt の init（initialUnits・initialTiles）と同じ状態。先手 A の部隊だけが手番開始済み。
+ * @returns {TurnState}
+ */
+function initialState() {
+  /** @type {Record<string, UnitView>} */
+  const units = Object.fromEntries(UNIT_IDS.map((id) => {
+    const pos = /** @type {number} */ (PLACEMENT[/** @type {keyof typeof PLACEMENT} */ (id)])
+    /** @type {UnitView} */
+    const resting = { owner: playerOf(id), pos, hp: INITIAL_HP, mp: 0, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [], stationedAtTurnStart: pos }
+    return [id, playerOf(id) === "A" ? startUnit(resting) : resting]
+  }))
+  return {
+    turn: 1, activePlayer: "A", phase: "PlayerTurn", remainingSlots: SLOTS_PER_TURN, status: "Playing", winner: "NoWinner", units,
+    tiles: Object.fromEntries(TILE_IDS.map((t) => [t, { owner: TERRITORY[t] ?? null, traffic: 0, hasRoad: false }])),
+  }
+}
+
+/** 完全な Witness の先頭状態が F1 の init と観測項目のすべてで一致する（V3-A01-R1-M01）。 @param {TurnState} first */
+function validateInitial(first) {
+  const want = initialState()
+  if (observable(first) !== observable(want)) throw new Error(`状態0が F1 の初期状態と一致しません（${differences(first, want).join(", ")}）`)
+}
+
 /** @param {Record<string, any>[]} states @returns {TurnState[]} */
 function decodeAll(states) {
   const decoded = states.map(decodeState)
@@ -458,6 +575,7 @@ export function checkTurnWitness(name, states) {
   if (!check) throw new Error(`${name} は定義されていません`)
   if (states.length === 0) throw new Error("状態がありません")
   const decoded = decodeAll(states)
+  validateInitial(/** @type {TurnState} */ (decoded[0]))
   const transitions = classifyDecoded(decoded)
   if (!check({ states: decoded, transitions })) throw new Error(`${name} の事象が反例の状態遷移で確認できません`)
   return describeTurnTrace(states)

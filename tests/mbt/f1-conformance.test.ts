@@ -173,7 +173,7 @@ describe("Witness 反例", () => {
       })
 
     it("witnessAlternativePathTest: 固定版と経路もバイト列も違う合法な反例を受け入れる", () => {
-      // witness-alternates は以前の正式な再生成で Apalache が返した W-01（A1 2→1）・W-07（T2/A の撃破進入で WinnerA）。
+      // witness-alternates は以前の正式な再生成で Apalache が返した W-01（A0 3→6）・W-07（T2/A の撃破進入で WinnerA）。
       // 現在の固定版とは操作列も勝者も違うが、どちらも合法な反例として受け入れる。
       const alternates = readWitnessDir(root("tests/mbt/fixtures/witness-alternates"))
       expect(alternates.map((entry) => entry.name)).toEqual(["W-01", "W-07"])

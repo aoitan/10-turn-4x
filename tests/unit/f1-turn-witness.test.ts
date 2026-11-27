@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { checkTurnWitness, classifyTransitions, describeTurnTrace, TURN_WITNESS_NAMES } from "../../scripts/f1-turn-witness.mjs"
 
@@ -259,7 +261,9 @@ describe("f1-turn-witness: W-01 1歩止め領有", () => {
   it("負例: 手番終了後も到着マスが中立のまま", () => ng("W-01", edit(W01, 2, (s) => { s.tiles[1]!.owner = null })))
   it("負例: 1歩の後に攻撃した（止めていない）", () => ng("W-01", trace(mv("A1", 1), atk("A1", 5), END)))
   it("負例: 移動の時点で到着マスを領有した（V3-05 違反）", () => ng("W-01", edit(W01, 1, (s) => { s.tiles[1]!.owner = "A" })))
-  it("負例: 到着マスはもともと自領", () => ng("W-01", trace(mv("A1", 1), END, END, mv("A1", 2), END).slice(2)))
+  // 初期状態から始める（checkTurnWitness は状態0を F1 の init と照合する、V3-A01-R1-M01）。
+  // A1 は1歩の後に攻撃して止めておらず、1歩だけの A0 の到着マス2はもともと A の領有。
+  it("負例: 到着マスはもともと自領", () => ng("W-01", trace(mv("A1", 1), atk("A1", 4), mv("A0", 2), END)))
 })
 
 describe("f1-turn-witness: W-02 2歩通過非領有", () => {
@@ -289,7 +293,8 @@ describe("f1-turn-witness: W-04 1歩後の攻撃不発で1歩目に残留", () =
   it("負例: 1歩目なしで攻撃", () => ng("W-04", trace(mv("A1", 1), END, END, atk("A1", 5))))
   it("負例: 攻撃先の通行回数が増えた", () => ng("W-04", edit(W04, 2, (s) => { s.tiles[5]!.traffic = 1 })))
   it("負例: 攻撃側が出発元へ戻った", () => ng("W-04", edit(W04, 2, (s) => { s.units["A1"]!.pos = 2 })))
-  it("負例: 撃破して進入した", () => ng("W-04", trace(mv("A1", 1), atk("A1", 5), END, END, mv("A1", 2), atk("A1", 5)).slice(3)))
+  // 初期状態から始める（V3-A01-R1-M01）。T1 は1歩目なしで攻撃して B1 を HP2 にし、T2 に1歩後の攻撃で撃破・進入する。
+  it("負例: 撃破して進入した", () => ng("W-04", trace(atk("A1", 5), END, END, mv("A1", 1), atk("A1", 5))))
 })
 
 describe("f1-turn-witness: W-05 撃破進入と手番終了時の領有", () => {
@@ -411,4 +416,124 @@ describe("f1-turn-witness: 決着後の部隊項目の凍結（Sol Major 2）", 
   it("frozenStationedTest: 決着後に A1 の手番開始位置が4になった", () => ng("W-07", thaw((u) => { u.stationedAtTurnStart = 4 })))
   it("frozenStayClassifyTest: 決着後の差は W-07 以外の Witness の判定でも分類の時点で拒否する", () =>
     expect(() => classifyTransitions(itf(edit(W07, 9, (s) => { s.units["A1"]!.pos = 5 })))).toThrow())
+})
+
+// ---- V3-A01-R1-M01: 生 ITF の表現を正規化の前に厳格に検査し、完全な Witness の状態0を F1 の init と照合する ----
+type RawState = Record<string, any>
+type RawMap = { "#map": [unknown, any][] }
+const rawVar = (state: RawState, name: string) => state[`${PREFIX}${name}`]
+/** itf(states) の写しの状態 i を生のまま書き換える。 */
+function rawEdit(states: State[], i: number, fn: (raw: RawState) => void): RawState[] {
+  const raw = itf(states)
+  fn(raw[i] as RawState)
+  return raw
+}
+const rawNg = (name: string, raw: RawState[]) => expect(() => checkTurnWitness(name, raw)).toThrow()
+const unitRows = (raw: RawState) => (rawVar(raw, "units") as RawMap)["#map"]
+const tileRows = (raw: RawState) => (rawVar(raw, "tiles") as RawMap)["#map"]
+const tileRow = (raw: RawState, t: number) => tileRows(raw).find(([key]) => (key as { "#bigint": string })["#bigint"] === String(t)) as [unknown, any]
+
+describe("f1-turn-witness: 生 ITF の厳格デコード（V3-A01-R1-M01）", () => {
+  it("対照: 書き換え前の W-01 は受理する", () => expect(() => checkTurnWitness("W-01", itf(W01))).not.toThrow())
+
+  it("duplicateUnitKeyTest: units.#map に壊れた A0 行と正常な A0 行が同居する", () =>
+    rawNg("W-01", rawEdit(W01, 1, (raw) => { unitRows(raw).unshift(["A0", { hp: int(99) }]) })))
+
+  it("duplicateUnitKeySameRowTest: units.#map に同一内容の A0 行が2つある", () =>
+    rawNg("W-01", rawEdit(W01, 1, (raw) => { const rows = unitRows(raw); rows.push(structuredClone(rows.find(([id]) => id === "A0")!)) })))
+
+  it("duplicateTileKeyTest: tiles.#map に壊れた海マス7行と正常な7行が同居する", () =>
+    rawNg("W-01", rawEdit(W01, 1, (raw) => {
+      tileRows(raw).unshift([int(7), { owner: { tag: "Some", value: "A" }, traffic: int(5), hasRoad: true }])
+    })))
+
+  it("tileStringKeyTest: tiles.#map のキーが整数ではなく文字列 \"7\"", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { tileRow(raw, 7)[0] = "7" })))
+
+  it("unitNonStringKeyTest: units.#map のキーが文字列ではなく組 (\"A0\")", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { unitRows(raw).find(([id]) => id === "A0")![0] = { "#tup": ["A0"] } })))
+
+  it("unitIntKeyTest: units.#map のキーが整数", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { unitRows(raw).find(([id]) => id === "A0")![0] = int(0) })))
+
+  it("unknownOptionTagTest: 中立マス6の owner の None が未知のタグ", () => {
+    const raw = itf(W01)
+    for (const state of raw) tileRow(state, 6)[1].owner = { tag: "Nothing", value: UNIT_VALUE }
+    rawNg("W-01", raw)
+  })
+
+  it("optionExtraKeyTest: owner の Some に余分なキーがある", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { tileRow(raw, 2)[1].owner = { tag: "Some", value: "A", extra: true } })))
+
+  it.each([
+    ["指数表記 \"1e0\"", { "#bigint": "1e0" }],
+    ["小数 \"1.0\"", { "#bigint": "1.0" }],
+    ["空白つき \" 1\"", { "#bigint": " 1" }],
+    ["数値の直書き", 1],
+    ["#bigint の値が数値", { "#bigint": 1 }],
+    ["余分なキーつき", { "#bigint": "1", extra: "0" }],
+  ])("malformedIntTest: 状態0の turn が %s", (_label, value) =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { raw[`${PREFIX}turn`] = value })))
+
+  it("unsafeIntTest: #bigint が安全な整数の範囲外", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { raw[`${PREFIX}remainingSlots`] = { "#bigint": "9007199254740993" } })))
+
+  it("malformedSetTest: visitedThisTurn が #set ではなく配列", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { unitRows(raw).find(([id]) => id === "A0")![1].visitedThisTurn = [int(3)] })))
+
+  it("setExtraKeyTest: #set に余分なキーがある", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { unitRows(raw).find(([id]) => id === "A0")![1].visitedThisTurn = { "#set": [int(3)], extra: [] } })))
+
+  it("setDuplicateElementTest: visitedThisTurn の #set に同じ要素が2つある", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { unitRows(raw).find(([id]) => id === "A0")![1].visitedThisTurn = { "#set": [int(3), int(3)] } })))
+
+  it("setElementTypeTest: visitedThisTurn の要素が整数ではなく文字列", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { unitRows(raw).find(([id]) => id === "A0")![1].visitedThisTurn = { "#set": ["3"] } })))
+
+  it("unknownVariantTagTest: phase が未知のタグ", () =>
+    rawNg("W-01", rawEdit(W01, 0, (raw) => { raw[`${PREFIX}phase`] = tag("Setup") })))
+
+  it("Apalache の空の組 { tag: \"UNIT\" } と Quint の { \"#tup\": [] } をどちらも受理する", () => {
+    const raw: RawState[] = itf(W01)
+    for (const state of raw) {
+      for (const [, tile] of tileRows(state)) if (tile.owner.tag === "None") tile.owner = { tag: "None", value: { tag: "UNIT" } }
+      state[`${PREFIX}phase`] = { tag: "PlayerTurn", value: { tag: "UNIT" } }
+    }
+    raw[2]![`${PREFIX}phase`] = tag("PlayerTurn")
+    expect(() => checkTurnWitness("W-01", raw)).not.toThrow()
+  })
+})
+
+describe("f1-turn-witness: 完全な Witness の状態0は F1 の init（V3-A01-R1-M01）", () => {
+  it("wrongInitialSlotsTest: 状態0の残り枠を 2→1、最初の移動後を 1→0 にした", () =>
+    ng("W-01", edit(edit(W01, 0, (s) => { s.remainingSlots = 1 }), 1, (s) => { s.remainingSlots = 0 })))
+
+  it("wrongInitialHpTest: 全状態の B0 の HP を 4→2 にした（遷移は整合する）", () =>
+    ng("W-01", editFrom(W01, 0, (s) => { s.units["B0"]!.hp = 2 })))
+
+  it("wrongInitialOwnerTest: 全状態でマス6を初めから A の領有にした", () =>
+    ng("W-02", editFrom(W02, 0, (s) => { s.tiles[6]!.owner = s.tiles[6]!.owner ?? "A" })))
+
+  it("wrongInitialTrafficTest: 全状態でマス6の通行回数を1増やした", () =>
+    ng("W-01", editFrom(W01, 0, (s) => { s.tiles[6]!.traffic += 1 })))
+
+  it("wrongInitialTurnTest: 状態0から T2 の A 手番で始まる", () =>
+    ng("W-01", trace(END, END, mv("A1", 1), END).slice(2)))
+
+  it("部分列の分類（classifyTransitions）は初期状態を要求しない", () =>
+    expect(classifyTransitions(itf(trace(END, END, mv("A1", 1), END).slice(2))).map((t: { kind: string }) => t.kind)).toEqual(["move", "end"]))
+})
+
+describe("f1-turn-witness: 正規の Witness ITF はすべて受理する（V3-A01-R1-M01）", () => {
+  const dirs = ["tests/mbt/fixtures/witnesses", "tests/mbt/fixtures/witness-alternates", "artifacts/v3-witnesses"]
+  const files = dirs.filter((dir) => existsSync(dir)).flatMap((dir) =>
+    readdirSync(dir).filter((file) => file.endsWith(".itf.json")).sort().map((file) => [dir, file] as const))
+  it("固定8本と別経路2本がある", () => {
+    expect(files.filter(([dir]) => dir === "tests/mbt/fixtures/witnesses")).toHaveLength(8)
+    expect(files.filter(([dir]) => dir === "tests/mbt/fixtures/witness-alternates")).toHaveLength(2)
+  })
+  it.each(files)("%s/%s", (dir, file) => {
+    const states = JSON.parse(readFileSync(join(dir, file), "utf8")).states
+    expect(checkTurnWitness(file.replace(".itf.json", ""), states)).toContain("反例")
+  })
 })

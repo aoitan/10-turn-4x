@@ -68,7 +68,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
       after.board.graph.getTerrain(toTile) === "Land" ? patchTile(after, toTile, { owner: after.units[unitId].owner }) : after,
     ),
     witness: "W-01",
-    evidence: "state.tiles.6.owner",
+    evidence: "state.tiles.1.owner",
   },
   {
     id: "failedAttackReturnsHome",
@@ -79,14 +79,14 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
       return patchUnit(after, unitId, { pos: unit.stationedAtTurnStart })
     }),
     witness: "W-04",
-    evidence: "state.units.A1.pos",
+    evidence: "state.units.A0.pos",
   },
   {
     id: "revisitAllowed",
     label: "訪問済みマスを記録せず、往復移動を許す（V3-Q3 違反）",
     engine: afterStep((after, before, unitId) => patchUnit(after, unitId, { visitedThisTurn: before.units[unitId].visitedThisTurn })),
     witness: "W-01",
-    evidence: "state.units.A0.visitedThisTurn",
+    evidence: "state.units.A1.visitedThisTurn",
   },
   {
     id: "secondUnitKeepsSlot",
@@ -158,7 +158,7 @@ export const ENGINE_MUTATIONS: readonly EngineMutation[] = [
       defenderSurvived(after, before, target) ? patchUnit(after, unitId, { hp: before.units[unitId].hp }) : after,
     ),
     witness: "W-04",
-    evidence: "state.units.A1.hp",
+    evidence: "state.units.A0.hp",
   },
   {
     id: "timeUpOneTurnLate",
