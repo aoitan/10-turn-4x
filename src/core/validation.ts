@@ -1,109 +1,135 @@
-// 予約（プロット）の検証。F1 の isValidCommand / isValidPlot に、拒否の理由を加えたもの。
-// 味方・敵の位置などの動的な条件は見ない。枠の解決時に resolver の collectSlotIntents が判定する（D-02）。
+// 逐次ターンの行動の検証（v0.3）。formal/f1_turn_movement.qnt の canCommand / canStepMove / canMeleeAttack に、
+// 拒否の理由を加えたもの。状態は読むだけで書き換えない。
 import type { BoardPreset } from "./map-graph.ts"
 import type { RuleConfig } from "./ruleset.ts"
-import type { GameState, PlayerId, PlotRejectionReason, SlotCommand, TileId, UnitId, UnitState } from "./types.ts"
+import type {
+  BoardId,
+  CommandRejectionReason,
+  GameStatus,
+  Phase,
+  PlayerId,
+  TileId,
+  TileState,
+  TurnUnit,
+  UnitId,
+  VictoryReason,
+  Winner,
+} from "./types.ts"
 import { isFinished } from "./victory.ts"
 
-/** 規則の判定に使う盤面の設定。BoardPreset をそのまま渡せる。 */
-export type BoardSetup = Pick<BoardPreset, "graph" | "capitals" | "initialOwners" | "initialUnits">
-
-/** ゲーム中に変わらない前提（盤面と試作パラメータ）。 */
-export interface RuleContext {
-  readonly board: BoardSetup
+/** エンジンが扱う状態（formal の状態変数に、盤面・設定・イベント通し番号を加えたもの）。凍結して扱う。 */
+export interface EngineState {
+  readonly boardId: BoardId
+  /** 規則が参照する盤面（隣接グラフ・首都・初期配置）。ゲーム中は変わらない。 */
+  readonly board: BoardPreset
   readonly config: RuleConfig
-}
-
-/** エンジンが扱う状態。GameState（F1 の状態変数）に、不変の前提とイベントの通し番号を加える。 */
-export interface EngineState extends GameState {
-  readonly context: RuleContext
+  readonly turn: number
+  readonly activePlayer: PlayerId
+  readonly phase: Phase
+  readonly remainingSlots: number
+  readonly status: GameStatus
+  readonly winner: Winner
+  readonly victoryReason: VictoryReason
+  readonly units: Readonly<Record<UnitId, TurnUnit>>
+  readonly tiles: Readonly<Record<TileId, TileState>>
   /** 次に発行するイベントの seq。 */
   readonly nextSeq: number
 }
 
-export interface PlotRejection {
+export interface CommandRejection {
   readonly ok: false
-  readonly reason: PlotRejectionReason
+  readonly reason: CommandRejectionReason
   /** 開発者向けの事実の補足。画面の文言は reason から組み立てる。 */
   readonly detail?: string
 }
-export type PlotValidation = { readonly ok: true } | PlotRejection
+export type CommandValidation = { readonly ok: true } | CommandRejection
 
-const ACCEPTED: PlotValidation = Object.freeze({ ok: true })
-const reject = (reason: PlotRejectionReason, detail: string): PlotRejection => ({ ok: false, reason, detail })
+const ACCEPTED: CommandValidation = Object.freeze({ ok: true })
+const reject = (reason: CommandRejectionReason, detail: string): CommandRejection => ({ ok: false, reason, detail })
 
-/** 部隊表にない部隊IDは undefined。 */
-export function findUnit(units: Readonly<Record<UnitId, UnitState>>, unitId: UnitId): UnitState | undefined {
-  return Object.hasOwn(units, unitId) ? units[unitId] : undefined
-}
-
-export function isAlive(unit: UnitState): boolean {
+export function isAlive(unit: TurnUnit): boolean {
   return unit.hp > 0
 }
 
-/** 経路の形の不備。なければ null。部隊の位置は見ない。 */
-export function findPathRejection(
-  context: RuleContext,
-  start: TileId,
-  path: readonly TileId[],
-): Extract<
-  PlotRejectionReason,
-  "InvalidPathLength" | "InvalidTileId" | "NonAdjacentStep" | "ImpassableTerrain" | "RoundTripPath"
-> | null {
-  const { graph } = context.board
-  const { config } = context
-  if (path.length < 1 || path.length > config.maxMoveSteps) return "InvalidPathLength"
-  if (!path.every((tile) => graph.hasTile(tile))) return "InvalidTileId"
-  if (!path.every((tile, i) => graph.isAdjacent(i === 0 ? start : path[i - 1], tile))) return "NonAdjacentStep"
-  if (!path.every((tile) => graph.isPassable(tile, config))) return "ImpassableTerrain"
-  // #6: 出発元へ戻る経路は不可。2マスなら到着マスが出発元と同じ場合だけが当たる。
-  if (path.includes(start)) return "RoundTripPath"
+/** そのマスにいる生存部隊。いなければ undefined。 */
+export function unitAt(state: EngineState, tile: TileId): TurnUnit | undefined {
+  return Object.values(state.units).find((unit) => isAlive(unit) && unit.pos === tile)
+}
+
+function playingRejection(state: EngineState): CommandRejection | null {
+  if (isFinished(state)) return reject("GameFinished", `決着済み（${state.winner}）`)
+  if (state.phase !== "PlayerTurn") return reject("WrongPhase", `現在は ${state.phase}`)
   return null
 }
 
-/** F1 の isValidPath。 */
-export function isValidPath(context: RuleContext, start: TileId, path: readonly TileId[]): boolean {
-  return findPathRejection(context, start, path) === null
+/**
+ * 部隊に指示できるか（canCommand）。手番の勢力の生存部隊で、移動力が残り、
+ * 初めて行動するなら行動枠が残っている（V3-04・V3-Q1）。
+ */
+function commandRejection(state: EngineState, unitId: UnitId): CommandRejection | null {
+  const playing = playingRejection(state)
+  if (playing !== null) return playing
+  const unit = Object.hasOwn(state.units, unitId) ? state.units[unitId] : undefined
+  if (unit === undefined) return reject("NotOwnUnit", `部隊 ${unitId} は存在しない`)
+  if (unit.owner !== state.activePlayer) return reject("NotOwnUnit", `${unitId} は ${state.activePlayer} の部隊ではない`)
+  if (!isAlive(unit)) return reject("UnitDefeated", `${unitId} は消滅している`)
+  if (!unit.actedThisTurn && state.remainingSlots < 1) return reject("NoActionSlot", "行動枠が残っていない")
+  if (unit.mp < 1) {
+    // 攻撃すると移動力は0になる。歩いた歩数（訪問マス数 - 1）が移動力の上限に満たなければ攻撃で使い切った。
+    // 撃破して進入した場合も訪問に数えるため、1歩後に撃破した場合は NoMovementPoints になる。
+    const stepped = unit.visitedThisTurn.length - 1
+    return stepped < state.config.moveLimit
+      ? reject("AlreadyAttacked", `${unitId} はこの手番に攻撃済み`)
+      : reject("NoMovementPoints", `${unitId} の移動力が残っていない`)
+  }
+  return null
 }
 
-/** 1枠分のコマンドの検証（構造・所有・生存・経路）。 */
-export function validatePlotCommand(
-  state: Pick<EngineState, "units" | "context">,
-  player: PlayerId,
-  command: SlotCommand,
-): PlotValidation {
-  if (command.type === "NoCommand") return ACCEPTED
-  const { unitId, path } = command
-  const unit = findUnit(state.units, unitId)
-  if (unit === undefined || unit.owner !== player) return reject("NotOwnUnit", `${unitId} は ${player} の部隊ではない`)
-  if (!isAlive(unit)) return reject("UnitDead", `${unitId} は消滅している`)
-  const reason = findPathRejection(state.context, unit.pos, path)
-  if (reason !== null) return reject(reason, `${unitId} の経路 ${[unit.pos, ...path].join("→")}`)
+/** 1歩の移動（canStepMove）。隣接する通行可能・非占有で、この手番に訪問していないマス（V3-Q3）。 */
+export function validateStepMove(state: EngineState, unitId: UnitId, toTile: TileId): CommandValidation {
+  const commandIssue = commandRejection(state, unitId)
+  if (commandIssue !== null) return commandIssue
+  const { graph } = state.board
+  const unit = state.units[unitId]
+  if (!graph.hasTile(toTile)) return reject("InvalidTileId", `マス ${toTile} は盤面にない`)
+  if (!graph.isAdjacent(unit.pos, toTile)) return reject("NotAdjacent", `${unit.pos} と ${toTile} は隣接しない`)
+  if (!graph.isPassable(toTile, state.config)) return reject("ImpassableTerrain", `マス ${toTile} は通行できない`)
+  const occupant = unitAt(state, toTile)
+  if (occupant !== undefined) {
+    return occupant.owner === unit.owner
+      ? reject("FriendlyOccupied", `マス ${toTile} に味方 ${occupant.id} がいる`)
+      : reject("EnemyOccupied", `マス ${toTile} に敵 ${occupant.id} がいる`)
+  }
+  if (unit.visitedThisTurn.includes(toTile)) return reject("RevisitInSameTurn", `マス ${toTile} はこの手番に訪問済み`)
   return ACCEPTED
 }
 
-/** 片側の1ターン分の予約の検証。 */
-export function validateTurnPlot(
-  state: EngineState,
-  player: PlayerId,
-  commands: readonly SlotCommand[],
-): PlotValidation {
-  if (isFinished(state)) return reject("GameFinished", `決着済み（${state.winner}）`)
-  if (state.phase !== "Plotting") return reject("WrongPhase", `現在のフェーズは ${state.phase}`)
-  const { slotsPerTurn } = state.context.config
-  if (commands.length !== slotsPerTurn) {
-    return reject("WrongSlotCount", `枠数 ${slotsPerTurn} に対して ${commands.length} 件の予約`)
-  }
-  // P-02: 1部隊1ターン1コマンド。
-  const used = new Set<UnitId>()
-  for (const command of commands) {
-    if (command.type === "NoCommand") continue
-    if (used.has(command.unitId)) return reject("DuplicateUnitInTurn", `${command.unitId} を2回以上予約している`)
-    used.add(command.unitId)
-  }
-  for (const [index, command] of commands.entries()) {
-    const result = validatePlotCommand(state, player, command)
-    if (!result.ok) return reject(result.reason, `枠${index + 1}: ${result.detail}`)
-  }
+/** 近接攻撃（canMeleeAttack）。隣接マスに敵の生存部隊がいる。 */
+export function validateMeleeAttack(state: EngineState, unitId: UnitId, targetTile: TileId): CommandValidation {
+  const commandIssue = commandRejection(state, unitId)
+  if (commandIssue !== null) return commandIssue
+  const { graph } = state.board
+  const unit = state.units[unitId]
+  if (!graph.hasTile(targetTile)) return reject("InvalidTileId", `マス ${targetTile} は盤面にない`)
+  if (!graph.isAdjacent(unit.pos, targetTile)) return reject("NotAdjacent", `${unit.pos} と ${targetTile} は隣接しない`)
+  const occupant = unitAt(state, targetTile)
+  if (occupant === undefined) return reject("NoEnemyAtTarget", `マス ${targetTile} に敵がいない`)
+  if (occupant.owner === unit.owner) return reject("FriendlyOccupied", `マス ${targetTile} は味方 ${occupant.id}`)
   return ACCEPTED
+}
+
+export function validateEndPlayerTurn(state: EngineState): CommandValidation {
+  return playingRejection(state) ?? ACCEPTED
+}
+
+/** UI のハイライト用: 1歩で移動できるマス（昇順）。 */
+export function getAvailableMoves(state: EngineState, unitId: UnitId): readonly TileId[] {
+  if (commandRejection(state, unitId) !== null) return []
+  return state.board.graph.neighbors(state.units[unitId].pos).filter((t) => validateStepMove(state, unitId, t).ok)
+}
+
+/** UI のハイライト用: 近接攻撃できるマス（昇順）。 */
+export function getAvailableAttacks(state: EngineState, unitId: UnitId): readonly TileId[] {
+  if (commandRejection(state, unitId) !== null) return []
+  return state.board.graph.neighbors(state.units[unitId].pos).filter((t) => validateMeleeAttack(state, unitId, t).ok)
 }
