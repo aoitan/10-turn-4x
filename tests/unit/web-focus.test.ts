@@ -1,5 +1,5 @@
 // src/web/focus.ts の単体テスト（V3-T04-fix1 Luna Minor 2）。
-// Esc で選択解除と DOM フォーカス解放が起き、その後も window のキー操作が続くことを、フェイク DOM で確かめる。
+// Esc で選択解除と DOM フォーカス解放が起き、その後も document のキー操作が続くことを、フェイク DOM で確かめる。
 import { describe, expect, it } from "vitest"
 import { applyBoardKey, clickOrActivateTile, createAppState } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
