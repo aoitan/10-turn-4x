@@ -26,12 +26,14 @@
  */
 /** @typedef {{ name: string, value: string | undefined }} NamedValue */
 /** @typedef {{ path: string, sha256: string, params: NamedValue[] }} ModelInfo */
+/** @typedef {{ id: string, title: string, formula: string, apalache: string, tlcMain: string, tlcTenTurns: string, testOnlyScope: string }} PropertyRow */
 /**
  * @typedef {object} Report
  * @property {string} startedAt
  * @property {NamedValue[]} versions
  * @property {ModelInfo[]} models
  * @property {CheckResult[]} results
+ * @property {PropertyRow[]} [propertyMatrix]
  * @property {string[]} limits
  * @property {StepRow[]} [steps]
  * @property {string} [generator] レポートを出力したコマンド（省略時は run-quint-suite.mjs）
@@ -125,6 +127,22 @@ export function classifyResult(kind, exitCode, out) {
   return exitCode === 1 && evidence.violation.test(out) ? "violation" : "error"
 }
 
+/**
+ * tlc2.TLC を直接起動したときの終了コードと出力から結果を判定する。
+ * 終了コード 0 は成功、10〜14 は不変条件・時相・アクション性質の違反。
+ * @param {number | null} exitCode @param {string} out
+ * @returns {Outcome}
+ */
+export function classifyTlcDirectResult(exitCode, out) {
+  if (exitCode === 0) {
+    return /Model checking completed\. No error has been found/.test(out) ? "pass" : "error"
+  }
+  if (exitCode !== null && exitCode >= 10 && exitCode <= 14) {
+    return /(?:Invariant|Temporal property|Action property) \S+ (?:is|was) violated/.test(out) ? "violation" : "error"
+  }
+  return "error"
+}
+
 /** 1ターン = PlotTurn + S回のResolveSlot + EndTurn。 @param {number} turns @param {number} slots */
 export const requiredSteps = (turns, slots) => turns * (slots + 2)
 
@@ -176,8 +194,20 @@ function renderSteps(steps) {
   ]
 }
 
+/** @param {PropertyRow[]} rows */
+function renderPropertyMatrix(rows) {
+  return [
+    "## 性質ごとの到達・検証マトリクス（P-01〜P-12）",
+    "",
+    "| 性質ID | 対象ルール | 形式定義 | Apalache 2手 | TLC 2T主設定 | TLC 10T縮約 | 形式探索外（テストのみの範囲） |",
+    "|---|---|---|---|---|---|---|",
+    ...rows.map((r) => row([r.id, r.title, r.formula, r.apalache, r.tlcMain, r.tlcTenTurns, r.testOnlyScope])),
+    "",
+  ]
+}
+
 /** @param {Report} report */
-export function renderReport({ startedAt, versions, models, results, limits, steps, generator = "node scripts/run-quint-suite.mjs" }) {
+export function renderReport({ startedAt, versions, models, results, propertyMatrix, limits, steps, generator = "node scripts/run-quint-suite.mjs" }) {
   const okCount = results.filter((result) => result.ok).length
   const verdict = results.length > 0 && okCount === results.length ? "PASS" : "FAIL"
   return [
@@ -216,6 +246,7 @@ export function renderReport({ startedAt, versions, models, results, limits, ste
       ]),
     ),
     "",
+    ...(propertyMatrix ? renderPropertyMatrix(propertyMatrix) : []),
     ...(steps ? renderSteps(steps) : []),
     "## 実行コマンド",
     "",

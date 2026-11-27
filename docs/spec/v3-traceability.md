@@ -1,0 +1,89 @@
+# v0.3 仕様 ⇄ 形式検証 ⇄ 実装 逆引きインデックス
+
+このファイルは、「形式モデルで何が証明され、どの仕様に対応し、どこがまだテストのみ／未実装なのか」を1枚で逆引き・正引きするための索引です。
+
+- 仕様草案：[`docs/spec/game-design-v0.3-draft.md`](game-design-v0.3-draft.md)
+- 設計判断：[`docs/decisions/decision-log.md`](../decisions/decision-log.md)（§6 `V3-01`〜`V3-10`、`ADR-V3-M1-01`）
+- 未決事項：[`docs/decisions/open-questions.md`](../decisions/open-questions.md)（§5 `V3-Q1`〜`V3-Q4`）
+- 検証実測：[`docs/handoffs/reports/v3-verification.md`](../handoffs/reports/v3-verification.md)
+
+---
+
+## 1. 証明 → 仕様 逆引き表（`formal/f1_turn_movement.qnt`）
+
+| 証明ID | 定義箇所 | 対応仕様IDと日本語要約 | 空虚防止（Witness / 負例） | TS実装・テスト | 未検証範囲・前提の穴 |
+|---|---|---|---|---|---|
+| `invP01_NoStacking` | [f1_turn_movement.qnt:L455](../../formal/f1_turn_movement.qnt#L455) | **P-01 / R-CORE-02**: 1マスに生存部隊は高々1体（スタック禁止）。 | `cannotStackOnFriendTest` / `cannotMoveOntoEnemyTest` | [validation.ts:L97-L102](../../src/core/validation.ts#L97-L102), [core-t02c-property.test.ts](../../tests/unit/core-t02c-property.test.ts) | 3T以降の全4体、3×3・4×5盤面は TS/fast-check のみ |
+| `invP02_SlotAndMpBounds` | [f1_turn_movement.qnt:L460](../../formal/f1_turn_movement.qnt#L460) | **P-02 / V3-04 / V3-Q1**: 行動枠 `0..2`、MP `0..2`、手番外・消滅後は最小値（0/false/空）。 | `W-03`, `thawAfterFinishIsRejectedTest`, `switchUnitsTest` | [validation.ts:L69-L86](../../src/core/validation.ts#L69-L86), [core-t02c-rules.test.ts:L87](../../tests/unit/core-t02c-rules.test.ts#L87) | 行動済み数 `<= 2 - remainingSlots`（反撃死で行動済みが消えるため不等式）。可変枠設定は TS 伝播テストのみ |
+| `invP03_OwnerOnlyUpdatedAtTurnEnd` | [f1_turn_movement.qnt:L481](../../formal/f1_turn_movement.qnt#L481) | **P-03 / V3-05**: 移動・攻撃ステップでは領有不変。手番終了時のみ手番側の生存部隊が滞在する陸マスを領有。 | `W-01`, `W-02`, `W-05`, `stepCaptureOnMove`（Apalache/TLC負例） | [resolver.ts:L203-L222](../../src/core/resolver.ts#L203-L222), [core-t02c-rules.test.ts:L27](../../tests/unit/core-t02c-rules.test.ts#L27) | 10T縮約では写し依存分岐が無効（時相 `propTurnTransitions` で代替）。3T以降の全4体は TS/fast-check のみ |
+| `invP05_EmptyCapitalPassDoesNotWin` | [f1_turn_movement.qnt:L496](../../formal/f1_turn_movement.qnt#L496) | **P-05 / #5 / V3-05**: 進行中は敵に首都を領有されない。空の敵首都を1歩目で通過し抜けて終了しても決着・領有しない。 | `W-06`, `passCaptureIsRejectedTest` | [resolver.ts:L232-L260](../../src/core/resolver.ts#L232-L260), [core-t02c-rules.test.ts:L69](../../tests/unit/core-t02c-rules.test.ts#L69) | Apalache 2手では未到達（TLC 2T主設定で9手到達）。10T縮約では写し分岐無効（時相で間接保証） |
+| `invP06_NoRevisitWithinTurn` | [f1_turn_movement.qnt:L518](../../formal/f1_turn_movement.qnt#L518) | **P-06 / V3-Q3 / #6**: 同一手番内で訪問済みマスへ戻れない。訪問集合・移動済みフラグが実位置と整合。 | `stepRevisit`（Apalache/TLC負例）, `cannotRevisitTest` | [validation.ts:L103](../../src/core/validation.ts#L103), [core-t02c-rules.test.ts:L144](../../tests/unit/core-t02c-rules.test.ts#L144) | 正例ITFは禁止コマンドを出さないため、拒否分岐 `RevisitInSameTurn` の検出は TS単体・fast-check が担う |
+| `invP07_TrafficAndRoadConsistency` | [f1_turn_movement.qnt:L536](../../formal/f1_turn_movement.qnt#L536) | **P-07 / #7 / V3-Q2**: 通行回数の増分は実進入（移動・撃破進入）のみ +1、攻撃不発先は +0。`hasRoad == (traffic >= 2)`。 | `W-04`, `W-05`, `W-08`, `trafficWithoutEntryIsRejectedTest` | [resolver.ts:L122-L127](../../src/core/resolver.ts#L122-L127), [core-t02c-rules.test.ts:L112](../../tests/unit/core-t02c-rules.test.ts#L112) | 10T縮約は通行2で頭打ち（実数3以上は2T主設定と TS のみ）。道路効果（移動コスト軽減・補給）は M3 |
+| `invP10_SeaImpassableAndUnowned` | [f1_turn_movement.qnt:L546](../../formal/f1_turn_movement.qnt#L546) | **P-10 / V3-01 / #12**: 海（非陸マス）は非占有・中立・通行0・道路なし。 | `cannotMoveIntoSeaTest`, `seaIsImpassableTest` | [map-graph.ts](../../src/core/map-graph.ts), [core-t02c-ruleset-propagation.test.ts:L188](../../tests/unit/core-t02c-ruleset-propagation.test.ts#L188) | F1 は海進入不可固定。`seaPassable=true` 時の海非領有は TS設定伝播・property テストのみで検証 |
+| `invP11_FinishedIsFrozen` | [f1_turn_movement.qnt:L555](../../formal/f1_turn_movement.qnt#L555) | **P-11 / V3-07 / D-12**: 決着後は `GameOver`・枠0、観測8変数が決着時の写し `frozen` から不変。 | `W-07`, `stepThawFinished`（TLC負例）, `corruptStationedAfterFinishIsRejectedTest` | [validation.ts:L60](../../src/core/validation.ts#L60), [core-t02c-rules.test.ts:L256](../../tests/unit/core-t02c-rules.test.ts#L256) | Apalache 2手では未到達（TLC 2T/10T と MBT `stayFinished` の全299操作拒否で担保） |
+| `invWinnerMatchesCapitals` | [f1_turn_movement.qnt:L569](../../formal/f1_turn_movement.qnt#L569) | **P-12 / V3-07 / D-06 / D-12**: 決着は首都陥落（両首都で `Draw`）と最終ターン `TimeUp` のみ。`1 <= turn <= MAX_TURNS`。 | `drawWhenBothCapitalsFallTest`, `timeUpAfterTenTurnsTest` | [victory.ts:L19-L49](../../src/core/victory.ts#L19-L49), [core-t02c-rules.test.ts:L168](../../tests/unit/core-t02c-rules.test.ts#L168) | 10T時間切れは A0/B0 縮約のみ全探索。公平性つき活性（必ず終わること）と正式VP決着は M3 |
+| `invHpRange` | [f1_turn_movement.qnt:L582](../../formal/f1_turn_movement.qnt#L582) | **#8 / 構造整合**: 生存HPは `{2, 4}`、HP0と `pos == -1`（盤外）が一致、生存部隊は陸マスに居る。 | `counterKillsAttackerTest` | [resolver.ts:L47-L59](../../src/core/resolver.ts#L47-L59), [core-t02c-ruleset-propagation.test.ts:L30](../../tests/unit/core-t02c-ruleset-propagation.test.ts#L30) | 可変 HP / 攻撃力設定は TS 設定伝播テストで検証 |
+| `invTrafficNonNegative` | [f1_turn_movement.qnt:L589](../../formal/f1_turn_movement.qnt#L589) | **構造整合**: 全マスの通行回数は非負。 | `stepMoveTest`, `W-08` | [resolver.ts:L122-L127](../../src/core/resolver.ts#L122-L127) | — |
+| `invUnitStandsOnOwnLand` | [f1_turn_movement.qnt:L592](../../formal/f1_turn_movement.qnt#L592) | **V3-05 帰結**: 進行中に今手番で未移動の生存部隊は、自勢力の領有マスに立っている。 | `initialStateTest`, `stepStopCaptureTest` | [core-t02c-property.test.ts](../../tests/unit/core-t02c-property.test.ts) | 撃破進入も `hasMovedThisTurn=true` となるため進行中は整合 |
+| `propTurnTransitions` | [f1_turn_movement.qnt:L631](../../formal/f1_turn_movement.qnt#L631) | **時相遷移性質（要約非依存）**: 写し `lastAction` を使わず前後状態から、手番中領有不変・再訪禁止・終了時滞在領有・通行増分・決着後8変数凍結を検査。 | `stepCaptureOnMove`, `stepRevisit`, `stepThawFinished`（10T TLC負例3本） | [replay-runner.ts](../../tests/mbt/replay-runner.ts) | TLC 専用（Apalache 時相検査は実験的のため不使用）。`orKeep(allVars)` により同値 stutter を許す |
+
+---
+
+## 2. Witness 8本（`formal/witnesses/f1_turn_witnesses.qnt`）→ 仕様 逆引き表
+
+| Witness | 定義箇所 | 実証する仕様事象（空虚成功の防止） | 対応仕様ID | 独立JSチェッカー |
+|---|---|---|---|---|
+| `W-01` | [f1_turn_witnesses.qnt:L32](../../formal/witnesses/f1_turn_witnesses.qnt#L32) | 1歩移動で止め（mp=1）、手番終了で到着マス（もと非自領）を領有。 | `V3-05`, `P-03` | [f1-turn-witness.mjs:L484](../../scripts/f1-turn-witness.mjs#L484) |
+| `W-02` | [f1_turn_witnesses.qnt:L43](../../formal/witnesses/f1_turn_witnesses.qnt#L43) | 2歩移動で手番終了し、途中の中立マスは中立のまま（通行+1）、もと非自領の到着マスだけを領有。 | `V3-05`, `P-03` | [f1-turn-witness.mjs:L493](../../scripts/f1-turn-witness.mjs#L493) |
+| `W-03` | [f1_turn_witnesses.qnt:L60](../../formal/witnesses/f1_turn_witnesses.qnt#L60) | 1手番内に同勢力の別々2部隊が移動で位置変更（行動枠2）。 | `V3-04`, `V3-Q1`, `P-02` | [f1-turn-witness.mjs:L508](../../scripts/f1-turn-witness.mjs#L508) |
+| `W-04` | [f1_turn_witnesses.qnt:L69](../../formal/witnesses/f1_turn_witnesses.qnt#L69) | 1歩移動後の攻撃が不発になり1歩目マスに留まる（1歩目+1、攻撃先+0）。 | `V3-Q2`, `#2`, `#7`, `P-07` | [f1-turn-witness.mjs:L511](../../scripts/f1-turn-witness.mjs#L511) |
+| `W-05` | [f1_turn_witnesses.qnt:L88](../../formal/witnesses/f1_turn_witnesses.qnt#L88) | 近接攻撃で敵撃破→進入→手番終了で進入先を領有。 | `#2`, `V3-05`, `P-07` | [f1-turn-witness.mjs:L524](../../scripts/f1-turn-witness.mjs#L524) |
+| `W-06` | [f1_turn_witnesses.qnt:L100](../../formal/witnesses/f1_turn_witnesses.qnt#L100) | 空の敵首都を1歩目で通過、2歩目で別マスへ抜けて手番終了しても `Playing` 継続・首都非領有。 | `#5`, `V3-05`, `P-05` | [f1-turn-witness.mjs:L531](../../scripts/f1-turn-witness.mjs#L531) |
+| `W-07` | [f1_turn_witnesses.qnt:L133](../../formal/witnesses/f1_turn_witnesses.qnt#L133) | 敵首都に留まって手番終了→首都陥落で決着後、さらに1手進めても観測8変数が完全不変。 | `P-11`, `V3-05` | [f1-turn-witness.mjs:L543](../../scripts/f1-turn-witness.mjs#L543) |
+| `W-08` | [f1_turn_witnesses.qnt:L116](../../formal/witnesses/f1_turn_witnesses.qnt#L116) | 同一マスへの2回目進入で `traffic == 2` に達し `hasRoad == true`。 | `P-07`, `R-ROAD-01` | [f1-turn-witness.mjs:L557](../../scripts/f1-turn-witness.mjs#L557) |
+
+---
+
+## 3. v0.2 → v0.3 の番号体系のズレ注意
+
+[`docs/initial-implementation-plan.md`](../initial-implementation-plan.md) §5（v0.2 同時プロット版）と v0.3 で、**同じ番号でも中身が異なる項目** があります：
+
+- `P-05`: v0.2「補給接続遮断」 → v0.3「空の敵首都通過非陥落（旧 `#5`）」
+- `P-06`: v0.2「同ターン先着二重取得防止」 → v0.3「往復移動禁止（`V3-Q3` / `#6`）」
+- `P-07`: v0.2「先着と安定生産の二重計上防止」 → v0.3「通行回数増分・道路整合（`#7` / `V3-Q2`）」
+- `P-08` / `P-09`: v0.2「処理順非依存」「同着相打ち」 → v0.3 逐次制で前提解消（対称性は TS property テストで維持）
+- `P-04`（道路の勢力非依存・補給寄与）と v0.2 版 `P-05〜P-07`（補給・経済）は **M3（F2/F3）送り**。
+
+---
+
+## 4. 仕様ID → 証明・実装 正引き表（v0.3 スコープ）
+
+| 仕様ID | ルール概要 | M2-v0.3 状態 | 対応証明 / 実装 |
+|---|---|---|---|
+| `V3-01` | ヘクス（odd-r 6近傍）一本化、海・山進入不可 | 実装・検証済 | `f1_turn_types.qnt`, `invP10`, `src/core/map-graph.ts`（3盤面） |
+| `V3-02`, `V3-03` | 交互逐次ターン（A→B）、後手補正なし | 実装・検証済 | `EndPlayerTurn`, `src/core/resolver.ts:L232` |
+| `V3-04`, `V3-Q1` | 行動枠2、初回コマンド消費、別部隊切替後の2歩目可 | 実装・検証済 | `canCommand`, `invP02`, `W-03`, `switchUnitsTest` |
+| `V3-05`, `#5` | 1歩ずつ最大2歩、通過非領有、手番末滞在陸マス領有 | 実装・検証済 | `invP03`, `invP05`, `W-01`, `W-02`, `W-06` |
+| `V3-06`, `V3-Q4` | キーボード操作（矢印/WASD/QEZC/Enter/Space/Escフォーカス解放） | 実装・監査済 | `src/web/keyboard.ts`, `focus.ts`, `main.ts`（形式外） |
+| `V3-07`, `D-06` | 複数勝利条件の同時成立は `Draw` | 実装・検証済 | `decide`, `invWinnerMatchesCapitals`, `drawWhenBothCapitalsFallTest` |
+| `V3-Q2`, `#2`, `#7` | 先制ATK・反撃ATK・撃破時のみ進入・不発時1歩目残留（攻撃先+0） | 実装・検証済 | `attackResult`, `invP07`, `W-04`, `W-05` |
+| `V3-Q3`, `#6` | 同一手番内の往復・再訪禁止 | 実装・検証済 | `visitedThisTurn`, `invP06`, `stepRevisit`, `validation.ts:L103` |
+| `D-12`, `P-11` | 10T終了で `TimeUp`＋領土数表示、決着後操作ロック | 実装・検証済 | `f1_turn_ten_turns`, `invP11`, `W-07`, `stepThawFinished` |
+| `V3-08` | ターン開始時滞在 `stationedAtTurnStart` 記録（地形バフ本体はM3） | 記録のみ済 | `startUnit`, `restUnit`, `core-t02c-rules.test.ts:L201` |
+| `V3-09` | `hasMovedThisTurn` 記録（歩く前のみ建設はM3） | 記録のみ済 | `movedUnit`, `core-t02c-rules.test.ts:L230` |
+| `V3-10`, `P-04`, 補給・経済・VP | 徴兵満杯ボーナス・補給接続・道路効果・先着/安定生産・正式VP | **M3 送り** | 未実装（[v0.3-rule-check-plan.md §2](../v0.3-rule-check-plan.md#L47)） |
+
+---
+
+## 5. `/grill-me` 確認結果（2026-11-28 確定：全7問）
+
+モデル化で暗黙に埋めていたエッジケース7件について、オーナー確認を実施して以下で確定しました。
+
+1. **`V3-Q1` 行動枠の消費タイミング（確定）**：**その部隊の初回コマンド実行時点で即消費**（現行モデル・TS実装どおり）。計画書 §0 の「切替時点で消費」という表現は採らない。
+2. **攻撃後の残り移動力（確定）**：1歩移動後かどうか・撃破成功か不発かにかかわらず、**攻撃した時点で `mp = 0`**（同手番の追加移動・再攻撃不可）。
+3. **1歩目空の敵首都 → 2歩目攻撃不発（確定）**：1歩目で空の敵首都に入り、2歩目の近接攻撃が不発で首都マスに残留して手番終了した場合、**手番末の滞在マス領有により敵首都陥落・勝利**とする（意図通り）。
+4. **反撃死と消費済み行動枠（確定）**：攻撃側が反撃で消滅（HP0・盤外）しても、**消費した行動枠（1枠）は戻らない**（`invP02_SlotAndMpBounds` の不等式どおり）。
+5. **道路化の通行回数と撃破進入（確定）**：通常移動（`StepMove`）だけでなく、**近接攻撃の撃破進入（`MeleeAttack` 成功）でも `traffic +1`** する（＝「実際にそのマスへ進入した回数」）。
+6. **`stationedAtTurnStart` と M3 地形バフ（V3-08 向け確定＋M3実装注意）**：**自手番終了時に滞在していたマスを相手手番中も地形バフ基準に使う**方針で確定。
+   - **M3 設計時の注意**：現行 M2 モデル・TS実装の `stationedAtTurnStart` は `startUnit`（自手番開始時）でのみ更新され、`restUnit`（自手番終了時）では更新されずに移動前の位置のまま残る。そのため、M3 で「移動して森で手番を終えた部隊が、直後の相手手番の防衛時に森バフを得る」ようにするには、M3 実装時に `EndPlayerTurn` 側でも `stationedAtTurnStart` を更新するか、防衛側の地形バフ判定に `defender.pos`（相手手番中に防衛側は移動できないため終了時滞在マスと一致）を参照するよう整合を取ること。
+7. **`D-06`（同時勝利＝引き分け）の M3 拡張（確定）**：M3 で経済勝利・科学勝利等を追加した場合も、**同一判定タイミング内の複数条件成立は優先順を設けず一律 `Draw`（引き分け）** とする。

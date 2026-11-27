@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   classifyResult,
+  classifyTlcDirectResult,
   parseApalacheDepth,
   parseApalacheVersion,
   parseInstance,
@@ -131,6 +132,20 @@ describe("classifyResult", () => {
   })
 })
 
+describe("classifyTlcDirectResult", () => {
+  it("直接起動した tlc2.TLC の成功と違反を判定する", () => {
+    expect(classifyTlcDirectResult(0, "Model checking completed. No error has been found.")).toBe("pass")
+    expect(classifyTlcDirectResult(12, "Error: Invariant not_W01_step1StopCapture is violated.")).toBe("violation")
+    expect(classifyTlcDirectResult(12, "Error: Temporal property q_temporalProps was violated.")).toBe("violation")
+  })
+
+  it("終了コードと出力が合わない場合はエラーにする", () => {
+    expect(classifyTlcDirectResult(0, "Error: Invariant q_inv is violated.")).toBe("error")
+    expect(classifyTlcDirectResult(12, "Parsing or semantic analysis failed.")).toBe("error")
+    expect(classifyTlcDirectResult(150, "Error: Invariant q_inv is violated.")).toBe("error")
+  })
+})
+
 describe("renderReport", () => {
   const base = {
     startedAt: "2026-11-25T00:00:00.000Z",
@@ -173,6 +188,27 @@ describe("renderReport", () => {
     const v3 = renderReport({ ...base, generator: "node scripts/run-v3-quint-suite.mjs" })
     expect(v3).toContain("`node scripts/run-v3-quint-suite.mjs` の出力です。")
     expect(v3).not.toContain("run-quint-suite.mjs` の出力")
+  })
+
+  it("propertyMatrix を渡すと性質ごとの到達・検証マトリクスを出力し、省略時は出力しない", () => {
+    expect(renderReport(base)).not.toContain("## 性質ごとの到達・検証マトリクス（P-01〜P-12）")
+    const withMatrix = renderReport({
+      ...base,
+      propertyMatrix: [
+        {
+          id: "P-01",
+          title: "重なり禁止",
+          formula: "invP01_NoStacking",
+          apalache: "前提到達",
+          tlcMain: "前提到達",
+          tlcTenTurns: "前提到達",
+          testOnlyScope: "3T以降の全4体（TS単体・fast-check）",
+        },
+      ],
+    })
+    expect(withMatrix).toContain("## 性質ごとの到達・検証マトリクス（P-01〜P-12）")
+    expect(withMatrix).toContain("| 性質ID | 対象ルール | 形式定義 | Apalache 2手 | TLC 2T主設定 | TLC 10T縮約 | 形式探索外（テストのみの範囲） |")
+    expect(withMatrix).toContain("| P-01 | 重なり禁止 | invP01_NoStacking | 前提到達 | 前提到達 | 前提到達 | 3T以降の全4体（TS単体・fast-check） |")
   })
 })
 
