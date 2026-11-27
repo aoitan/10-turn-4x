@@ -203,8 +203,8 @@ function editFrom(states: State[], i: number, fn: (s: State) => void): State[] {
 // ---- 正例の状態列 ----
 // W-01: A1 が 2→1（中立）へ1歩で止まり、手番終了で1を領有。
 const W01 = trace(mv("A1", 1), END)
-// W-02: A は何もせず終了。B1 が 5→6、B0 が 4→1（中立）→5 と2歩で抜けて終了。
-const W02 = trace(END, mv("B1", 6), mv("B0", 1), mv("B0", 5), END)
+// W-02: A1 が 2→6 で止めて終了。B0 が 4→1（中立）→2（A領）と2歩で抜けて終了し、1は中立のまま、2だけが A→B。
+const W02 = trace(mv("A1", 6), END, mv("B0", 1), mv("B0", 2), END)
 // W-03: A1 が 2→1、A0 が 3→2、A1 が残り1MPで…は塞がるので、A0 が 2→6 で2部隊が動く（行動枠2）。
 const W03 = trace(mv("A1", 1), mv("A0", 2), mv("A0", 6))
 // W-04: A1 が 2→1 の後、5 の B1 を攻撃して撃破できず、1 に留まる。
@@ -266,7 +266,9 @@ describe("f1-turn-witness: W-02 2歩通過非領有", () => {
   it("正例", () => ok("W-02", W02))
   it("負例: 途中マスが領有された", () => ng("W-02", edit(W02, 5, (s) => { s.tiles[1]!.owner = "B" })))
   it("負例: 途中マスの通行回数が増えていない", () => ng("W-02", editFrom(W02, 3, (s) => { s.tiles[1]!.traffic = 0 })))
-  it("負例: 手番終了で到着マスが領有されない", () => ng("W-02", edit(W02, 5, (s) => { s.tiles[5]!.owner = null })))
+  it("負例: 手番終了で到着マスが領有されない", () => ng("W-02", edit(W02, 5, (s) => { s.tiles[2]!.owner = "A" })))
+  it("負例: 到着マスがもともと自領（2歩目で領有が変わっていない、Sol Minor 2）", () =>
+    ng("W-02", trace(END, mv("B1", 6), mv("B0", 1), mv("B0", 5), END)))
   it("負例: 1歩だけ", () => ng("W-02", trace(END, mv("B1", 6), mv("B0", 1), END)))
   it("負例: 2歩目が撃破進入（Apalache が Quint 述語の緩さで出した形）", () =>
     ng("W-02", trace(mv("A0", 6), atk("A1", 5), atk("A0", 5), END)))
@@ -323,4 +325,90 @@ describe("f1-turn-witness: W-08 道路化", () => {
   it("負例: 通行1回だけ", () => ng("W-08", W08.slice(0, 5)))
   it("負例: 通行2回でも道路フラグが立っていない", () => ng("W-08", edit(W08, 6, (s) => { s.tiles[2]!.hasRoad = false })))
   it("負例: 進入なしに通行回数だけ増えた", () => ng("W-08", edit(W08, 6, (s) => { s.units["A1"]!.pos = 6 })))
+})
+
+// ---- Sol Major 1: 生の状態だけで、行動枠・MP・訪問履歴・手番交替・ターン進行・撃破後の位置・キー集合を照合する ----
+describe("f1-turn-witness: 偽造遷移の拒否（Sol Major 1）", () => {
+  // 以下の偽造の元になる正しい状態列は受理する（偽造だけが拒否の理由であることの対照）。
+  it("対照: 偽造前の状態列は受理する", () => {
+    ok("W-03", W03)
+    ok("W-04", W04)
+    ok("W-05", W05)
+    ok("W-01", W01)
+    ok("W-08", W08)
+  })
+
+  it("remainingSlotsExhaustedTest: 残り枠0で未行動の部隊が移動した", () =>
+    ng("W-03", editFrom(W03, 1, (s) => { s.remainingSlots = 0 })))
+
+  it("remainingSlotsNotConsumedTest: 2部隊目の最初の行動で枠が減らない", () =>
+    ng("W-03", editFrom(W03, 2, (s) => { s.remainingSlots = 1 })))
+
+  it("mpZeroAttackTest: MP0 の部隊が攻撃した", () =>
+    ng("W-04", edit(W04, 1, (s) => { s.units["A1"]!.mp = 0 })))
+
+  it("revisitTest: 同じ手番で訪問済みのマスへ戻った（V3-Q3 / #6）", () =>
+    ng("W-03", trace(mv("A0", 6), mv("A1", 3), mv("A1", 2))))
+
+  it("thirdStepTest: MP を使い切った部隊が未訪問のマスへ3歩目を歩いた", () => {
+    // W-05 の後の T2/A: A1 は消滅、B1 は1。A0 が 3→2→5 で MP0 になった後、6 へ3歩目（MP は0のまま）。
+    const two = trace(mv("A1", 1), atk("A1", 5), END, atk("B1", 1), END, mv("A0", 2), mv("A0", 5))
+    ok("W-05", two)
+    const third = move(two.at(-1) as State, "A0", 6)
+    third.units["A0"]!.mp = 0
+    ng("W-05", [...two, third])
+  })
+
+  it("turnJumpTest: A 手番終了でターンが1→9へ飛んだ", () =>
+    ng("W-01", edit(W01, 2, (s) => { s.turn = 9 })))
+
+  it("activePlayerNotSwitchedTest: 手番終了で手番の勢力が交替しない", () =>
+    ng("W-01", edit(W01, 2, (s) => { s.activePlayer = "A" })))
+
+  it("activePlayerChangedInTurnTest: 手番の途中で手番の勢力が変わった", () =>
+    ng("W-03", editFrom(W03, 2, (s) => { s.activePlayer = "B" })))
+
+  it("deadUnitOnBoardTest: 撃破された部隊が盤上の位置に残った", () =>
+    ng("W-05", editFrom(W05, 4, (s) => { s.units["A1"]!.pos = 1 })))
+
+  it("tileKeyRemovedTest: 手番終了後のタイル表からマス6が消えた", () =>
+    ng("W-01", edit(W01, 2, (s) => { delete s.tiles[6] })))
+
+  it("tileKeyAddedTest: タイル表に盤面にないマスが増えた", () =>
+    ng("W-01", edit(W01, 1, (s) => { s.tiles[8] = { owner: null, traffic: 0, hasRoad: false } })))
+
+  it.each(["mp", "actedThisTurn", "hasMovedThisTurn", "visitedThisTurn", "stationedAtTurnStart"])(
+    "unitFieldMissingTest: 部隊の %s が欠けている", (fieldName) => {
+      const raw = itf(W01)
+      const units = raw[1]![`${PREFIX}units`] as { "#map": [string, Record<string, unknown>][] }
+      delete units["#map"].find(([id]) => id === "A1")![1][fieldName]
+      expect(() => checkTurnWitness("W-01", raw)).toThrow()
+    })
+
+  it("unitKeyRemovedTest: 部隊表から部隊が消えた", () =>
+    ng("W-01", edit(W01, 1, (s) => { delete s.units["B0"] })))
+
+  it("mpNotDecrementedTest: 移動で MP が減らない", () =>
+    ng("W-01", edit(W01, 1, (s) => { s.units["A1"]!.mp = 2 })))
+
+  it("visitedNotUpdatedTest: 移動で訪問済み集合が更新されない", () =>
+    ng("W-01", edit(W01, 1, (s) => { s.units["A1"]!.visitedThisTurn = [2] })))
+
+  it("mpNotResetTest: 手番終了で相手の部隊の MP が満タンにならない", () =>
+    ng("W-01", edit(W01, 2, (s) => { s.units["B0"]!.mp = 0 })))
+
+  it("stutterInTurnTest: 進行中に何も変わらないステップがある", () =>
+    ng("W-01", [W01[0] as State, ...W01]))
+})
+
+// ---- Sol Major 2: 決着後の「決着後」ステップは部隊の8項目を含む観測項目を一切変えない ----
+describe("f1-turn-witness: 決着後の部隊項目の凍結（Sol Major 2）", () => {
+  const thaw = (fn: (u: Unit) => void) => edit(W07, 9, (s) => fn(s.units["A1"] as Unit))
+  it("frozenMpTest: 決着後に A1 の MP が1になった", () => ng("W-07", thaw((u) => { u.mp = 1 })))
+  it("frozenActedTest: 決着後に A1 の行動済みフラグが立った", () => ng("W-07", thaw((u) => { u.actedThisTurn = true })))
+  it("frozenMovedTest: 決着後に A1 の移動済みフラグが立った", () => ng("W-07", thaw((u) => { u.hasMovedThisTurn = true })))
+  it("frozenVisitedTest: 決着後に A1 の訪問済み集合が {4} になった", () => ng("W-07", thaw((u) => { u.visitedThisTurn = [4] })))
+  it("frozenStationedTest: 決着後に A1 の手番開始位置が4になった", () => ng("W-07", thaw((u) => { u.stationedAtTurnStart = 4 })))
+  it("frozenStayClassifyTest: 決着後の差は W-07 以外の Witness の判定でも分類の時点で拒否する", () =>
+    expect(() => classifyTransitions(itf(edit(W07, 9, (s) => { s.units["A1"]!.pos = 5 })))).toThrow())
 })

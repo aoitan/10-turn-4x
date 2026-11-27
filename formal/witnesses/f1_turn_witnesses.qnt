@@ -38,7 +38,7 @@ module f1_turn_witness_defs {
     s.tiles.get(pre(s, id).pos).owner == Some(ender(s)),
   })
 
-  // W-02: 2歩移動して手番終了し、途中の中立マスは中立のまま（通行あり）、到着マスだけを領有した。
+  // W-02: 2歩移動して手番終了し、途中の中立マスは中立のまま（通行あり）、もとは自領でない到着マスを新たに領有した。
   // 2歩とも移動に限るため、撃破が起きていない（全部隊が生存）ことを求める（W-06 と同じ理由）。
   pure def w02(s: Scene): bool = endedTurn(s) and noneRemoved(s) and UNIT_IDS.exists(id => and {
     endedAlive(s, id),
@@ -51,6 +51,7 @@ module f1_turn_witness_defs {
       s.tiles.get(m).owner == None,
       s.tiles.get(m).traffic >= 1,
     }),
+    s.la.preTiles.get(pre(s, id).pos).owner != Some(ender(s)),
     s.tiles.get(pre(s, id).pos).owner == Some(ender(s)),
   })
 
@@ -160,9 +161,14 @@ module f1_turn_witnesses {
     init.then(stepMoveWith("A1", 1)).then(EndPlayerTurn).then(EndPlayerTurn)
       .then(stepMoveWith("A1", 2)).then(EndPlayerTurn).expect(not(w01(scene)))
 
+  // A1 が 2→6 で止めて終了。B0 が 4→1（中立）→2（A領）と抜けて終了すると、1は中立のまま、2が A→B になる。
   run w02Test =
+    init.then(stepMoveWith("A1", 6)).then(EndPlayerTurn).then(stepMoveWith("B0", 1)).then(stepMoveWith("B0", 2))
+      .then(EndPlayerTurn).expect(and { w02(scene), tiles.get(1).owner == None, tiles.get(2).owner == Some("B") })
+  // 負例: 到着マスがもともと自領（4→1→5。2歩目の到着で領有が変わっていない）。
+  run w02OwnArrivalNegativeTest =
     init.then(EndPlayerTurn).then(stepMoveWith("B1", 6)).then(stepMoveWith("B0", 1)).then(stepMoveWith("B0", 5))
-      .then(EndPlayerTurn).expect(w02(scene))
+      .then(EndPlayerTurn).expect(not(w02(scene)))
   // 負例: 途中マスがもともと自領（2歩でも中立マスを通っていない）。
   run w02OwnMidNegativeTest =
     init.then(stepMoveWith("A1", 1)).then(EndPlayerTurn).then(EndPlayerTurn)
@@ -227,7 +233,7 @@ module f1_turn_witnesses {
   run w07ThawNegativeTest =
     init.then(stepMoveWith("A1", 1)).then(EndPlayerTurn)
       .then(stepMoveWith("B1", 6)).then(stepMoveWith("B0", 5)).then(stepMoveWith("B0", 2)).then(EndPlayerTurn)
-      .then(stepMoveWith("A1", 4)).then(EndPlayerTurn).then(stayFinishedThawing).expect(not(w07))
+      .then(stepMoveWith("A1", 4)).then(EndPlayerTurn).then(stayFinishedThawingWith("A1")).expect(not(w07))
 
   run w08Test =
     init.then(stepMoveWith("A1", 6)).then(stepMoveWith("A0", 2)).then(EndPlayerTurn).then(EndPlayerTurn)

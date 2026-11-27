@@ -391,7 +391,8 @@ module f1_turn_machine {
     stepMoveCapturing(id, dst)
   }
 
-  // 訪問済みのマスへ戻れてしまう（V3-Q3 違反）。訪問記録も更新しない。
+  // 訪問済みのマスへ戻れてしまう（V3-Q3 違反）。再訪ガードだけを外し、訪問記録の更新は正規の移動と同じに保つ
+  // （最初の違反が実際の再訪で起きるようにし、ガードの欠落だけを切り分ける）。
   action stepMoveRevisiting(id: UnitId, dst: TileId): bool = all {
     status == Playing,
     phase == PlayerTurn,
@@ -400,7 +401,7 @@ module f1_turn_machine {
     isValidStep(BOARD.graph, units.get(id).pos, dst),
     not(isOccupied(units, dst)),
     applyInTurn(
-      units.set(id, { ...movedUnit(units.get(id), dst), visitedThisTurn: units.get(id).visitedThisTurn }),
+      units.set(id, movedUnit(units.get(id), dst)),
       enteredTileUpTo(tiles, dst, TRAFFIC_CAP),
       slotsAfter(units, remainingSlots, id),
       record(StepMoveAction, id, units.get(id).pos, dst, 0, 0, false, turn, activePlayer, remainingSlots, units, tiles),
@@ -413,8 +414,16 @@ module f1_turn_machine {
     stepMoveRevisiting(id, dst)
   }
 
-  // 決着後に通行回数が増えてしまう（P-11 違反）。
-  action stayFinishedThawing = stayFinishedWith(units, tiles.keys().mapBy(t => { ...tiles.get(t), traffic: tiles.get(t).traffic + 1 }))
+  // 決着後に生存部隊1体の MP だけが戻ってしまう（P-11 違反）。タイル（通行回数・領有）には触れず、決着後の凍結だけを破る。
+  action stayFinishedThawingWith(id: UnitId): bool = all {
+    units.get(id).isAlive(),
+    stayFinishedWith(units.set(id, { ...units.get(id), mp: MOVE_LIMIT }), tiles),
+  }
+
+  action stayFinishedThawing = {
+    nondet id = UNIT_IDS.oneOf()
+    stayFinishedThawingWith(id)
+  }
 
   action stepCaptureOnMove = any { StepMoveCapturing, MeleeAttack, EndPlayerTurn, stayFinished }
   action stepRevisit = any { StepMoveRevisiting, MeleeAttack, EndPlayerTurn, stayFinished }
@@ -907,17 +916,23 @@ module f1_turn_movement {
     not(invP03_OwnerOnlyUpdatedAtTurnEnd),
   })
 
-  run revisitIsRejectedTest = init.then(stepMoveWith("A1", 1)).then(stepMoveRevisiting("A1", 2)).expect(and {
-    posOf("A1") == 2,
-    not(invP06_NoRevisitWithinTurn),
-  })
+  // 負例の遷移は再訪ガードだけを外し、訪問記録の更新は保つ（初回の移動では P-06 を破らない）。
+  run revisitIsRejectedTest =
+    init.then(stepMoveRevisiting("A1", 1))
+      .expect(and { units.get("A1").visitedThisTurn == Set(2, 1), invP06_NoRevisitWithinTurn, allInvariants })
+      .then(stepMoveRevisiting("A1", 2))
+      .expect(and { posOf("A1") == 2, not(invP06_NoRevisitWithinTurn) })
 
   run thawAfterFinishIsRejectedTest =
     init.then(stepMoveWith("A1", 1)).then(EndPlayerTurn)
       .then(stepMoveWith("B1", 6)).then(stepMoveWith("B0", 5)).then(stepMoveWith("B0", 2)).then(EndPlayerTurn)
       .then(stepMoveWith("A1", 4)).then(EndPlayerTurn)
-      .then(stayFinishedThawing)
-      .expect(and { status == Finished, not(invP11_FinishedIsFrozen), not(invP03_OwnerOnlyUpdatedAtTurnEnd) })
+      .then(stayFinishedThawingWith("A1"))
+      // 決着後に1部隊の MP だけが変わる。タイルは変えないので P-03・P-07 は保たれ、P-11 だけで拒否する。
+      .expect(and {
+        status == Finished, units.get("A1").mp == MOVE_LIMIT, not(invP11_FinishedIsFrozen),
+        invP03_OwnerOnlyUpdatedAtTurnEnd, invP07_TrafficAndRoadConsistency,
+      })
 
   // 通行回数の偽装（進入なしに +1）は P-07 が拒否する。
   run trafficWithoutEntryIsRejectedTest =

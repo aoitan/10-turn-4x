@@ -55,7 +55,7 @@ function withMbt(id: string, steps: readonly ModelStep[], edit: (raw: Raw) => vo
 
 const W01_STEPS: readonly ModelStep[] = [
   { action: "init" },
-  { action: "StepMove", unit: "A1", to: 1 },
+  { action: "StepMove", unit: "A0", to: 6 },
   { action: "EndPlayerTurn" },
 ]
 
@@ -164,12 +164,12 @@ describe("--mbt 情報つきトレースの再生", () => {
   })
 
   it("mbtActionMismatchTest: actionTaken と状態の前後が食い違えばトレースの不備", () => {
-    const wrong = withMbt("W-01", [W01_STEPS[0], { action: "MeleeAttack", unit: "A1", target: 1 }, W01_STEPS[2]] as ModelStep[])
+    const wrong = withMbt("W-01", [W01_STEPS[0], { action: "MeleeAttack", unit: "A0", target: 6 }, W01_STEPS[2]] as ModelStep[])
     expect(() => replayItfTrace(wrong, { regressionDir: null })).toThrow(ItfReplayError)
   })
 
   it("mbtPickMismatchTest: nondetPicks の行き先が状態の前後と食い違えばトレースの不備", () => {
-    const wrong = withMbt("W-01", [W01_STEPS[0], { action: "StepMove", unit: "A1", to: 6 }, W01_STEPS[2]] as ModelStep[])
+    const wrong = withMbt("W-01", [W01_STEPS[0], { action: "StepMove", unit: "A0", to: 2 }, W01_STEPS[2]] as ModelStep[])
     expect(() => replayItfTrace(wrong, { regressionDir: null })).toThrow(ItfReplayError)
   })
 
@@ -199,7 +199,7 @@ describe("lastAction との突き合わせ", () => {
 
   it("summaryMismatchTest: 要約（移動元）が食い違えば不一致として報告する", () => {
     const forged = edited("W-01", (raw, p) => {
-      ;(raw.states[1] as Record<string, any>)[`${p}lastAction`].fromTile = big(3)
+      ;(raw.states[1] as Record<string, any>)[`${p}lastAction`].fromTile = big(2)
     })
     const mismatch = expectMismatch(forged)
     expect(mismatch.stepIndex).toBe(1)
@@ -211,12 +211,12 @@ describe("不一致の検出と保存", () => {
   it("stateMismatchTest: 期待状態のタイルを書き換えると、そのステップで差分を報告し、ITF と差分 JSON を保存する", () => {
     const forged = edited("W-01", (raw, p) => {
       const tiles = (raw.states[2] as Record<string, any>)[`${p}tiles`]["#map"] as any[][]
-      ;(tiles.find(([key]) => key["#bigint"] === "1") as any[])[1].traffic = big(2)
+      ;(tiles.find(([key]) => key["#bigint"] === "6") as any[])[1].traffic = big(2)
     })
     const result = replayItfTrace(forged, { regressionDir: dir })
     expect(result.ok).toBe(false)
     expect(result.mismatch).toMatchObject({ stepIndex: 2, step: { action: "EndPlayerTurn" }, error: null })
-    expect(result.mismatch?.differences.map((d) => d.path)).toEqual(["state.tiles.1.traffic"])
+    expect(result.mismatch?.differences.map((d) => d.path)).toEqual(["state.tiles.6.traffic"])
     expect(result.comparedSteps).toBe(2)
     const files = readdirSync(dir).sort()
     expect(files).toHaveLength(2)
@@ -224,7 +224,7 @@ describe("不一致の検出と保存", () => {
     expect(readFileSync(result.regression?.itfPath as string, "utf8")).toBe(forged.text)
     const diff = JSON.parse(readFileSync(result.regression?.diffPath as string, "utf8"))
     expect(diff).toMatchObject({ trace: "W-01", instance: "f1_turn_witnesses", boardId: "grid2x4_hex", stepIndex: 2 })
-    expect(diff.differences[0]).toMatchObject({ path: "state.tiles.1.traffic", expected: 2, actual: 1 })
+    expect(diff.differences[0]).toMatchObject({ path: "state.tiles.6.traffic", expected: 2, actual: 1 })
   })
 
   it("noSaveTest: regressionDir が null なら保存しない", () => {

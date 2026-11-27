@@ -11,6 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { checkTurnWitness, TURN_WITNESS_NAMES } from "../../scripts/f1-turn-witness.mjs"
 import { ENGINE_MUTATIONS } from "./helpers/engine-mutations.ts"
 import { loadItfTrace, replayItfTrace } from "./replay-runner.ts"
+import { readWitnessDir, witnessSetProblems } from "./witness-set.ts"
+import type { WitnessEntry } from "./witness-set.ts"
 import type { LoadedItfTrace, ReplayResult } from "./replay-runner.ts"
 
 const root = (path: string): string => fileURLToPath(new URL(`../../${path}`, import.meta.url))
@@ -153,10 +155,67 @@ describe("Witness 反例", () => {
     expect(fixtureFiles.map((file) => basename(file, ".itf.json"))).toEqual([...TURN_WITNESS_NAMES])
   })
 
-  it("witnessFixtureBytesTest: 生成版があれば、固定フィクスチャとバイト単位で一致する", () => {
-    for (const file of generatedFiles) {
-      expect(readFileSync(join(FIXTURES, basename(file))).equals(readFileSync(file)), basename(file)).toBe(true)
-    }
+  // Apalache は再生成のたびに別の合法な反例を返し得るため、生成版は固定フィクスチャとのバイト一致を求めない（Sol Major 3）。
+  // 生成版があればそれを、なければ固定フィクスチャを、8本の揃い・Witness の事象・TS コアとの全ステップ一致で受け入れる。
+  it("witnessSetAcceptanceTest: 固定フィクスチャと生成版（あれば）は、8本が揃い、事象が成立し、TS コアと全ステップ一致する", () => {
+    expect(witnessSetProblems(readWitnessDir(FIXTURES)), "固定").toEqual([])
+    if (generatedFiles.length > 0) expect(witnessSetProblems(readWitnessDir(GENERATED)), "生成").toEqual([])
+  })
+
+  describe("生成版の受入条件", () => {
+    const fixtures = (): WitnessEntry[] => readWitnessDir(FIXTURES)
+    const replace = (entries: WitnessEntry[], name: string, fn: (itf: any) => void): WitnessEntry[] =>
+      entries.map((entry) => {
+        if (entry.name !== name) return entry
+        const itf = JSON.parse(entry.text)
+        fn(itf)
+        return { name, text: JSON.stringify(itf) }
+      })
+
+    it("witnessAlternativePathTest: 固定版と経路もバイト列も違う合法な反例を受け入れる", () => {
+      // witness-alternates は以前の正式な再生成で Apalache が返した W-01（A1 2→1）・W-07（T2/A の撃破進入で WinnerA）。
+      // 現在の固定版とは操作列も勝者も違うが、どちらも合法な反例として受け入れる。
+      const alternates = readWitnessDir(root("tests/mbt/fixtures/witness-alternates"))
+      expect(alternates.map((entry) => entry.name)).toEqual(["W-01", "W-07"])
+      for (const alt of alternates) {
+        expect(alt.text, alt.name).not.toBe(fixtures().find((entry) => entry.name === alt.name)?.text)
+        const set = fixtures().map((entry) => (entry.name === alt.name ? alt : entry))
+        expect(witnessSetProblems(set), alt.name).toEqual([])
+      }
+    })
+
+    it("witnessMissingTest: 8本が揃っていなければ不合格", () => {
+      expect(witnessSetProblems(fixtures().filter((entry) => entry.name !== "W-08")).join("\n")).toContain("W-01〜W-08")
+    })
+
+    it("witnessExtraTest: 余分なファイルがあれば不合格", () => {
+      const extra = fixtures().find((entry) => entry.name === "W-01") as WitnessEntry
+      expect(witnessSetProblems([...fixtures(), { ...extra, name: "W-09" }]).join("\n")).toContain("W-01〜W-08")
+    })
+
+    it("witnessEventMissingTest: 事象の起きない反例（W-01 の中身を W-02 として置いた）は不合格", () => {
+      const w01 = fixtures().find((entry) => entry.name === "W-01") as WitnessEntry
+      const forged = replace(fixtures(), "W-02", (itf) => { itf.states = JSON.parse(w01.text).states })
+      expect(witnessSetProblems(forged).join("\n")).toContain("W-02")
+    })
+
+    it("witnessFrozenBrokenTest: 決着後に部隊の MP が変わった W-07 は不合格", () => {
+      const forged = replace(fixtures(), "W-07", (itf) => {
+        const units = itf.states.at(-1)["f1_turn_witnesses::f1_turn_machine::units"]["#map"] as [string, any][]
+        const a1 = units.find(([id]) => id === "A1") as [string, any]
+        a1[1].mp = { "#bigint": "1" }
+      })
+      expect(witnessSetProblems(forged).join("\n")).toContain("W-07")
+    })
+
+    it("witnessReplayMismatchTest: 状態差では分からない要約の写しの偽装（lastAction.preUnits）も TS コアとの照合で不合格", () => {
+      const forged = replace(fixtures(), "W-01", (itf) => {
+        const la = itf.states[1]["f1_turn_witnesses::f1_turn_machine::lastAction"]
+        const a1 = (la.preUnits["#map"] as [string, any][]).find(([id]) => id === "A1") as [string, any]
+        a1[1].mp = { "#bigint": "1" }
+      })
+      expect(witnessSetProblems(forged).join("\n")).toContain("W-01")
+    })
   })
 
   const all = [

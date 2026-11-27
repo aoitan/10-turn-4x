@@ -182,11 +182,11 @@ describe("decodeModelState", () => {
 
 describe("要約（lastAction）", () => {
   it("summaryStepTest: 1歩の移動の要約がエンジンのイベントから組み立てたものと一致する", () => {
-    // W-01 の状態1は A1 の 2→1 の1歩。
+    // W-01 の状態1は A0 の 3→6 の1歩。
     const before = initial()
-    const result = stepUnit(before, "A1", 1)
+    const result = stepUnit(before, "A0", 6)
     expect(decodeModelSummary(witnessState("W-01", 1))).toEqual(projectEngineSummary("StepMove", before, result.events))
-    expect(decodeModelSummary(witnessState("W-01", 1))).toMatchObject({ kind: "StepMoveAction", unit: "A1", fromTile: 2, toTile: 1 })
+    expect(decodeModelSummary(witnessState("W-01", 1))).toMatchObject({ kind: "StepMoveAction", unit: "A0", fromTile: 3, toTile: 6 })
   })
 
   it("summaryAttackTest: 攻撃の要約は攻撃前の位置・与えた/受けたダメージ・撃破を持つ", () => {

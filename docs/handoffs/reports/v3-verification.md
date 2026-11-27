@@ -2,7 +2,7 @@
 
 `node scripts/run-v3-quint-suite.mjs` の出力です。手で編集しません。
 
-- 開始日時: 2026-11-27T05:29:56.543Z
+- 開始日時: 2026-11-27T07:39:24.517Z
 - 総合結果: **PASS**（35/35）
 
 ## バージョン
@@ -13,7 +13,7 @@
 | Quint | 0.34.0 |
 | Java（.tools） | 21.0.13.1 |
 | Apalache | 0.62.4 (build 7954daf) |
-| TLC（Apalache同梱） | 表示値 2026.11.27.054504（実行ごとに変わる時刻形式のため、ビルド版の特定には使えない） |
+| TLC（Apalache同梱） | 表示値 2026.11.27.075717（実行ごとに変わる時刻形式のため、ビルド版の特定には使えない） |
 
 ## モデルの設定
 
@@ -27,12 +27,12 @@
   - 道路化の通行回数（ROAD_THRESHOLD）: 2
   - 部隊（UNIT_IDS）: Set("A0", "A1", "B0", "B1")
 - formal/f1_turn_types_tests.qnt（SHA-256: cdd3c51b77de52a2bd6f6af501f0c1da2e6b6e2056fd3c5b75d73e585975277c）
-- formal/f1_turn_movement.qnt（SHA-256: 15a0c6fb23aeb82e37a3a3f9eaabf450a0be4f61ab86d33134997f0154da1647）
+- formal/f1_turn_movement.qnt（SHA-256: 8c4ce34d211df36ffadec20a08901009d417fb771020338a33b3582b4be07ebe）
   - インスタンス f1_turn_movement: BOARD=BOARD_2X4_HEX、MAX_TURNS=2、PLOTTABLE=UNIT_IDS、TRACK_SNAPSHOT=true、TRAFFIC_CAP=NO_TRAFFIC_CAP
   - インスタンス f1_turn_ten_turns: BOARD=BOARD_2X4_HEX、MAX_TURNS=10、PLOTTABLE=Set("A0", "B0")、TRACK_SNAPSHOT=false、TRAFFIC_CAP=ROAD_THRESHOLD
   - TLC設定（formal/tlc-f1.json）: { "maxHeap": "-Xmx1G", "workers": "8" }
   - Apalacheのヒープ（JVM_ARGS）: -Xmx8G
-- formal/witnesses/f1_turn_witnesses.qnt（SHA-256: 0d8a859f5bcac66a0910bb2ed4412a9e15348ddd7e46e9606b92c9fd31ce0de5）
+- formal/witnesses/f1_turn_witnesses.qnt（SHA-256: ebff27e665979623c380b3229c5bf688a841804b4f59c8750edd824e17a5264c）
   - インスタンス f1_turn_witnesses: BOARD=BOARD_2X4_HEX、MAX_TURNS=2、PLOTTABLE=UNIT_IDS、TRACK_SNAPSHOT=true、TRAFFIC_CAP=NO_TRAFFIC_CAP
 
 ## 検査結果
@@ -41,41 +41,41 @@
 
 | ID | モデル | 種類 | 対象 | 期待 | 結果 | 判定 | 終了コード | 全体(ms) | ツール(ms) | 指定max-steps | 検査した最大ステップ | TLC generated | TLC distinct | TLC深さ | TLC残り | テスト | 補足 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| smoke-typecheck | formal/toolchain-smoke.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 180 | — | — | — | — | — | — | — | — | — |
-| smoke-apalache | formal/toolchain-smoke.qnt | apalache | bounded | 成功 | 成功 | OK | 0 | 3773 | 3102 | 8 | 8 | — | — | — | — | — | — |
-| smoke-tlc | formal/toolchain-smoke.qnt | tlc | bounded | 成功 | 成功 | OK | 0 | 3362 | 266 | — | — | 5 | 4 | 4 | 0 | — | — |
-| poc-typecheck | formal/poc_minimal.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 373 | — | — | — | — | — | — | — | — | — |
-| poc-test | formal/poc_minimal.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 413 | — | — | — | — | — | — | — | 8成功/0失敗 | — |
-| poc-run-mbt | formal/poc_minimal.qnt | run | ITF生成（--mbt） | 成功 | 成功 | OK | 0 | 360 | 13 | 5 | 5 | — | — | — | — | — | ITF 6状態、全状態にmbt情報あり |
-| poc-apalache-stacking | formal/poc_minimal.qnt | apalache | invNoStacking | 成功 | 成功 | OK | 0 | 4638 | 3784 | 5 | 5 | — | — | — | — | — | — |
-| poc-tlc-stacking | formal/poc_minimal.qnt | tlc | invNoStacking | 成功 | 成功 | OK | 0 | 3665 | 271 | — | — | 57 | 23 | 3 | 0 | — | — |
-| poc-apalache-witness | formal/poc_minimal.qnt | apalache | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 4407 | 3512 | 5 | 1 | — | — | — | — | — | 反例ITF 2状態、最終状態で競合あり |
-| poc-tlc-witness | formal/poc_minimal.qnt | tlc | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 3696 | 269 | — | — | 8 | 8 | 2 | 6 | — | 反例発見時点で打ち切り（状態数は途中の値） |
+| smoke-typecheck | formal/toolchain-smoke.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 186 | — | — | — | — | — | — | — | — | — |
+| smoke-apalache | formal/toolchain-smoke.qnt | apalache | bounded | 成功 | 成功 | OK | 0 | 3861 | 3187 | 8 | 8 | — | — | — | — | — | — |
+| smoke-tlc | formal/toolchain-smoke.qnt | tlc | bounded | 成功 | 成功 | OK | 0 | 3375 | 286 | — | — | 5 | 4 | 4 | 0 | — | — |
+| poc-typecheck | formal/poc_minimal.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 364 | — | — | — | — | — | — | — | — | — |
+| poc-test | formal/poc_minimal.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 414 | — | — | — | — | — | — | — | 8成功/0失敗 | — |
+| poc-run-mbt | formal/poc_minimal.qnt | run | ITF生成（--mbt） | 成功 | 成功 | OK | 0 | 364 | 13 | 5 | 5 | — | — | — | — | — | ITF 6状態、全状態にmbt情報あり |
+| poc-apalache-stacking | formal/poc_minimal.qnt | apalache | invNoStacking | 成功 | 成功 | OK | 0 | 4804 | 3921 | 5 | 5 | — | — | — | — | — | — |
+| poc-tlc-stacking | formal/poc_minimal.qnt | tlc | invNoStacking | 成功 | 成功 | OK | 0 | 3700 | 289 | — | — | 57 | 23 | 3 | 0 | — | — |
+| poc-apalache-witness | formal/poc_minimal.qnt | apalache | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 4418 | 3498 | 5 | 1 | — | — | — | — | — | 反例ITF 2状態、最終状態で競合あり |
+| poc-tlc-witness | formal/poc_minimal.qnt | tlc | witnessNoConflictYet | 違反 | 違反 | OK | 1 | 3713 | 284 | — | — | 8 | 8 | 2 | 6 | — | 反例発見時点で打ち切り（状態数は途中の値） |
 | v3-types-typecheck | formal/f1_turn_types.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 357 | — | — | — | — | — | — | — | — | — |
-| v3-types-test | formal/f1_turn_types_tests.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 598 | — | — | — | — | — | — | — | 15成功/0失敗 | — |
-| v3-move-typecheck | formal/f1_turn_movement.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 1096 | — | — | — | — | — | — | — | — | — |
-| v3-move-test | formal/f1_turn_movement.qnt（f1_turn_movement） | test | runテスト | 成功 | 成功 | OK | 0 | 2569 | — | — | — | — | — | — | — | 32成功/0失敗 | — |
-| v3-move-test-ten-turns | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | test | runテスト（D-12・縮約） | 成功 | 成功 | OK | 0 | 1485 | — | — | — | — | — | — | — | 9成功/0失敗 | — |
-| v3-witness-typecheck | formal/witnesses/f1_turn_witnesses.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 1283 | — | — | — | — | — | — | — | — | — |
-| v3-witness-test | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | test | runテスト（述語の正例・負例） | 成功 | 成功 | OK | 0 | 2833 | — | — | — | — | — | — | — | 22成功/0失敗 | — |
-| v3-run-mbt | formal/f1_turn_movement.qnt（f1_turn_movement） | run | ITF生成（--mbt）と独立チェッカーでの遷移分類 | 成功 | 成功 | OK | 0 | 1182 | 95 | 24 | 24 | — | — | — | — | — | ITF 25状態、全状態にmbt情報あり、独立チェッカーで24遷移を分類、ITF 25状態、全状態にmbt情報あり、独立チェッカーで24遷移を分類、ITF 25状態、全状態にmbt情報あり、独立チェッカーで24遷移を分類 |
-| v3-apalache-main | formal/f1_turn_movement.qnt（f1_turn_movement） | apalache | invP01_NoStacking、invP02_SlotAndMpBounds、invP03_OwnerOnlyUpdatedAtTurnEnd、invP05_EmptyCapitalPassDoesNotWin、invP06_NoRevisitWithinTurn、invP07_TrafficAndRoadConsistency、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invWinnerMatchesCapitals、invHpRange、invTrafficNonNegative、invUnitStandsOnOwnLand | 成功 | 成功 | OK | 0 | 628151 | 626053 | 5 | 5 | — | — | — | — | — | — |
-| v3-tlc-main | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP01_NoStacking、invP02_SlotAndMpBounds、invP03_OwnerOnlyUpdatedAtTurnEnd、invP05_EmptyCapitalPassDoesNotWin、invP06_NoRevisitWithinTurn、invP07_TrafficAndRoadConsistency、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invWinnerMatchesCapitals、invHpRange、invTrafficNonNegative、invUnitStandsOnOwnLand、時相 propTurnTransitions | 成功 | 成功 | OK | 0 | 97924 | 92817 | — | — | 2378185 | 1492893 | 22 | 0 | — | — |
-| v3-tlc-ten-turns | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | invP01_NoStacking、invP02_SlotAndMpBounds、invP03_OwnerOnlyUpdatedAtTurnEnd、invP05_EmptyCapitalPassDoesNotWin、invP06_NoRevisitWithinTurn、invP07_TrafficAndRoadConsistency、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invWinnerMatchesCapitals、invHpRange、invTrafficNonNegative、invUnitStandsOnOwnLand、時相 propTurnTransitions（Option A+B） | 成功 | 成功 | OK | 0 | 114370 | 109165 | — | — | 3741345 | 1571209 | 44 | 0 | — | — |
-| v3-tlc-neg-capture-p03 | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP03_OwnerOnlyUpdatedAtTurnEnd（stepCaptureOnMove） | 違反 | 違反 | OK | 1 | 5435 | 359 | — | — | 2 | 2 | 2 | 0 | — | 反例あり |
-| v3-tlc-neg-revisit-p06 | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP06_NoRevisitWithinTurn（stepRevisit） | 違反 | 違反 | OK | 1 | 5227 | 329 | — | — | 2 | 2 | 2 | 0 | — | 反例あり |
-| v3-tlc-neg-thaw-p11 | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP11_FinishedIsFrozen（stepThawFinished） | 違反 | 違反 | OK | 1 | 5535 | 600 | — | — | 3879 | 3129 | 9 | 2171 | — | 反例発見時点で打ち切り（状態数は途中の値） |
-| v3-tlc-neg-capture-ten | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | 時相 propTurnTransitions（stepCaptureOnMove） | 違反 | 違反 | OK | 1 | 5330 | 382 | — | — | 2 | 2 | 2 | 0 | — | 反例あり |
-| v3-tlc-neg-revisit-ten | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | 時相 propTurnTransitions（stepRevisit） | 違反 | 違反 | OK | 1 | 5375 | 394 | — | — | 10 | 10 | 5 | 1 | — | 反例発見時点で打ち切り（状態数は途中の値） |
-| v3-tlc-neg-thaw-ten | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | 時相 propTurnTransitions（stepThawFinished） | 違反 | 違反 | OK | 1 | 5624 | 629 | — | — | 1508 | 1129 | 13 | 444 | — | 反例発見時点で打ち切り（状態数は途中の値） |
-| v3-witness-W-01 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W01_step1StopCapture | 違反 | 違反 | OK | 1 | 13404 | 10302 | 3 | 2 | — | — | — | — | — | 反例3状態、T1 Playing/NoWinner、移動 A1 2→1 / 手番終了(A) |
-| v3-witness-W-02 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W02_twoStepPassNonCapture | 違反 | 違反 | OK | 1 | 18373 | 15252 | 5 | 4 | — | — | — | — | — | 反例5状態、T1 Playing/NoWinner、移動 A1 2→1 / 移動 A0 3→6 / 移動 A0 6→2 / 手番終了(A) |
-| v3-witness-W-03 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W03_twoUnitsSameTurn | 違反 | 違反 | OK | 1 | 12691 | 9517 | 3 | 2 | — | — | — | — | — | 反例3状態、T1 Playing/NoWinner、移動 A0 3→6 / 移動 A1 2→3 |
-| v3-witness-W-04 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W04_step1ThenAttackFailStaysOnMid | 違反 | 違反 | OK | 1 | 13351 | 10110 | 3 | 2 | — | — | — | — | — | 反例3状態、T1 Playing/NoWinner、移動 A0 3→6 / 攻撃 A0@6→5（不発） |
-| v3-witness-W-05 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W05_attackKillAdvance | 違反 | 違反 | OK | 1 | 21173 | 17987 | 5 | 4 | — | — | — | — | — | 反例5状態、T2 Playing/NoWinner、攻撃 A1@2→5（不発） / 手番終了(A) / 攻撃 B1@5→2（撃破・進入） / 手番終了(B) |
-| v3-witness-W-06 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W06_emptyCapitalPassNonWin | 違反 | 違反 | OK | 1 | 408994 | 405912 | 9 | 9 | — | — | — | — | — | 反例10状態、T2 Playing/NoWinner、移動 A1 2→1 / 手番終了(A) / 移動 B1 5→2 / 移動 B0 4→5 / 移動 B0 5→6 / 手番終了(B) / 移動 A1 1→4 / 移動 A1 4→5 / 手番終了(A) |
-| v3-witness-W-07 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W07_capitalFallFrozen | 違反 | 違反 | OK | 1 | 97176 | 94184 | 8 | 7 | — | — | — | — | — | 反例8状態、T2 Finished/WinnerA、移動 A1 2→1 / 攻撃 A1@1→4（不発） / 手番終了(A) / 手番終了(B) / 攻撃 A1@1→4（撃破・進入） / 手番終了(A) / 決着後(A) |
-| v3-witness-W-08 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W08_roadBuilt | 違反 | 違反 | OK | 1 | 17039 | 14059 | 6 | 4 | — | — | — | — | — | 反例5状態、T1 Playing/NoWinner、移動 A0 3→6 / 移動 A1 2→3 / 移動 A0 6→2 / 移動 A1 3→6 |
+| v3-types-test | formal/f1_turn_types_tests.qnt | test | runテスト | 成功 | 成功 | OK | 0 | 597 | — | — | — | — | — | — | — | 15成功/0失敗 | — |
+| v3-move-typecheck | formal/f1_turn_movement.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 1088 | — | — | — | — | — | — | — | — | — |
+| v3-move-test | formal/f1_turn_movement.qnt（f1_turn_movement） | test | runテスト | 成功 | 成功 | OK | 0 | 2586 | — | — | — | — | — | — | — | 32成功/0失敗 | — |
+| v3-move-test-ten-turns | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | test | runテスト（D-12・縮約） | 成功 | 成功 | OK | 0 | 1515 | — | — | — | — | — | — | — | 9成功/0失敗 | — |
+| v3-witness-typecheck | formal/witnesses/f1_turn_witnesses.qnt | typecheck | 型・effect | 成功 | 成功 | OK | 0 | 1325 | — | — | — | — | — | — | — | — | — |
+| v3-witness-test | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | test | runテスト（述語の正例・負例） | 成功 | 成功 | OK | 0 | 2992 | — | — | — | — | — | — | — | 23成功/0失敗 | — |
+| v3-run-mbt | formal/f1_turn_movement.qnt（f1_turn_movement） | run | ITF生成（--mbt）と独立チェッカーでの遷移分類 | 成功 | 成功 | OK | 0 | 1196 | 96 | 24 | 24 | — | — | — | — | — | ITF 25状態、全状態にmbt情報あり、独立チェッカーで24遷移を分類、ITF 25状態、全状態にmbt情報あり、独立チェッカーで24遷移を分類、ITF 25状態、全状態にmbt情報あり、独立チェッカーで24遷移を分類 |
+| v3-apalache-main | formal/f1_turn_movement.qnt（f1_turn_movement） | apalache | invP01_NoStacking、invP02_SlotAndMpBounds、invP03_OwnerOnlyUpdatedAtTurnEnd、invP05_EmptyCapitalPassDoesNotWin、invP06_NoRevisitWithinTurn、invP07_TrafficAndRoadConsistency、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invWinnerMatchesCapitals、invHpRange、invTrafficNonNegative、invUnitStandsOnOwnLand | 成功 | 成功 | OK | 0 | 758160 | 756101 | 5 | 5 | — | — | — | — | — | — |
+| v3-tlc-main | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP01_NoStacking、invP02_SlotAndMpBounds、invP03_OwnerOnlyUpdatedAtTurnEnd、invP05_EmptyCapitalPassDoesNotWin、invP06_NoRevisitWithinTurn、invP07_TrafficAndRoadConsistency、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invWinnerMatchesCapitals、invHpRange、invTrafficNonNegative、invUnitStandsOnOwnLand、時相 propTurnTransitions | 成功 | 成功 | OK | 0 | 116512 | 111360 | — | — | 2378185 | 1492893 | 22 | 0 | — | — |
+| v3-tlc-ten-turns | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | invP01_NoStacking、invP02_SlotAndMpBounds、invP03_OwnerOnlyUpdatedAtTurnEnd、invP05_EmptyCapitalPassDoesNotWin、invP06_NoRevisitWithinTurn、invP07_TrafficAndRoadConsistency、invP10_SeaImpassableAndUnowned、invP11_FinishedIsFrozen、invWinnerMatchesCapitals、invHpRange、invTrafficNonNegative、invUnitStandsOnOwnLand、時相 propTurnTransitions（Option A+B） | 成功 | 成功 | OK | 0 | 128141 | 122544 | — | — | 3741345 | 1571209 | 44 | 0 | — | — |
+| v3-tlc-neg-capture-p03 | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP03_OwnerOnlyUpdatedAtTurnEnd（stepCaptureOnMove） | 違反 | 違反 | OK | 1 | 5720 | 414 | — | — | 2 | 2 | 2 | 0 | — | 反例あり |
+| v3-tlc-neg-revisit-p06 | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP06_NoRevisitWithinTurn（stepRevisit） | 違反 | 違反 | OK | 1 | 5556 | 428 | — | — | 35 | 35 | 6 | 14 | — | 反例発見時点で打ち切り（状態数は途中の値） |
+| v3-tlc-neg-thaw-p11 | formal/f1_turn_movement.qnt（f1_turn_movement） | tlc | invP11_FinishedIsFrozen（stepThawFinished） | 違反 | 違反 | OK | 1 | 6142 | 822 | — | — | 3856 | 3132 | 9 | 2173 | — | 反例発見時点で打ち切り（状態数は途中の値） |
+| v3-tlc-neg-capture-ten | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | 時相 propTurnTransitions（stepCaptureOnMove） | 違反 | 違反 | OK | 1 | 5591 | 423 | — | — | 2 | 2 | 2 | 0 | — | 反例あり |
+| v3-tlc-neg-revisit-ten | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | 時相 propTurnTransitions（stepRevisit） | 違反 | 違反 | OK | 1 | 5750 | 421 | — | — | 10 | 10 | 5 | 1 | — | 反例発見時点で打ち切り（状態数は途中の値） |
+| v3-tlc-neg-thaw-ten | formal/f1_turn_movement.qnt（f1_turn_ten_turns） | tlc | 時相 propTurnTransitions（stepThawFinished） | 違反 | 違反 | OK | 1 | 5970 | 789 | — | — | 1143 | 877 | 13 | 351 | — | 反例発見時点で打ち切り（状態数は途中の値） |
+| v3-witness-W-01 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W01_step1StopCapture | 違反 | 違反 | OK | 1 | 14459 | 11239 | 3 | 2 | — | — | — | — | — | 反例3状態、T1 Playing/NoWinner、移動 A0 3→6 / 手番終了(A) |
+| v3-witness-W-02 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W02_twoStepPassNonCapture | 違反 | 違反 | OK | 1 | 44088 | 40782 | 5 | 5 | — | — | — | — | — | 反例6状態、T2 Playing/NoWinner、移動 A1 2→1 / 手番終了(A) / 移動 B1 5→6 / 移動 B1 6→2 / 手番終了(B) |
+| v3-witness-W-03 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W03_twoUnitsSameTurn | 違反 | 違反 | OK | 1 | 14269 | 10512 | 3 | 2 | — | — | — | — | — | 反例3状態、T1 Playing/NoWinner、移動 A0 3→6 / 移動 A1 2→1 |
+| v3-witness-W-04 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W04_step1ThenAttackFailStaysOnMid | 違反 | 違反 | OK | 1 | 14695 | 10805 | 3 | 2 | — | — | — | — | — | 反例3状態、T1 Playing/NoWinner、移動 A1 2→6 / 攻撃 A1@6→5（不発） |
+| v3-witness-W-05 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W05_attackKillAdvance | 違反 | 違反 | OK | 1 | 20393 | 16646 | 5 | 4 | — | — | — | — | — | 反例5状態、T2 Playing/NoWinner、攻撃 A1@2→5（不発） / 手番終了(A) / 攻撃 B1@5→2（撃破・進入） / 手番終了(B) |
+| v3-witness-W-06 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W06_emptyCapitalPassNonWin | 違反 | 違反 | OK | 1 | 404226 | 400258 | 9 | 9 | — | — | — | — | — | 反例10状態、T2 Playing/NoWinner、移動 A1 2→1 / 手番終了(A) / 移動 B1 5→2 / 移動 B0 4→5 / 移動 B0 5→6 / 手番終了(B) / 移動 A1 1→4 / 移動 A1 4→5 / 手番終了(A) |
+| v3-witness-W-07 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W07_capitalFallFrozen | 違反 | 違反 | OK | 1 | 87406 | 84437 | 8 | 7 | — | — | — | — | — | 反例8状態、T1 Finished/WinnerB、移動 A0 3→6 / 移動 A1 2→1 / 手番終了(A) / 移動 B1 5→2 / 移動 B1 2→3 / 手番終了(B) / 決着後(B) |
+| v3-witness-W-08 | formal/witnesses/f1_turn_witnesses.qnt（f1_turn_witnesses） | apalache | not_W08_roadBuilt | 違反 | 違反 | OK | 1 | 17543 | 14453 | 6 | 4 | — | — | — | — | — | 反例5状態、T1 Playing/NoWinner、移動 A0 3→6 / 移動 A1 2→3 / 移動 A0 6→2 / 移動 A1 3→6 |
 
 ## 実行コマンド
 
@@ -121,9 +121,9 @@
 - Apalache の主設定の有界検査は --max-steps=5（A手番の最大5ステップを完走。6ステップ目以降は不変条件84個の検査が1ステップ数十分かかるため、TLC に任せる）。2ターン全域（最大20ステップ＋決着後1）は TLC 全探索で網羅する。
 - f1_turn_ten_turns は ADR-V3-M1-01（Option A+B）の縮約: 操作できる部隊を絞り、TRACK_SNAPSHOT=false（lastAction に遷移前の写しと操作の詳細を残さない）、TRAFFIC_CAP=ROAD_THRESHOLD（通行回数を2で頭打ち）。写しを使う不変条件の部分（P-03 の領有差分、P-05 の通過判定、P-06 の訪問差分、P-07 の増分）はこの設定では検査せず、要約を使わない時相 propTurnTransitions で領有・通行（頭打ち込み）・往復禁止・決着後凍結を調べる。
 - TRAFFIC_CAP=2 の頭打ちは、道路化判定（traffic >= 2）・移動・戦闘・領有・時間切れに影響しない。通行回数の実数（3以上）の網羅は主設定（頭打ちなし・2ターン）だけで行う。
-- propTurnTransitions は TLC だけで検査する（Apalache の時相検査は実験的で、対話の確認を求めるため使わない）。TLC 負例6本は、壊れた step（移動時の領有・往復・決着後の変化）を不変条件または時相性質が拒否することを確かめる。
+- propTurnTransitions は TLC だけで検査する（Apalache の時相検査は実験的で、対話の確認を求めるため使わない）。TLC 負例6本は、壊れた step（移動時の領有・再訪ガードだけを外した往復・決着後に1部隊の MP だけが戻る）を不変条件または時相性質が拒否することを確かめる。
 - TLCは --max-steps を使わず、反例ITFも出力しない。反例ITFはApalacheで生成する。quintはTLCに -deadlock を渡すため、デッドロックは検査していない。違反を見つけた検査は反例発見時点で止まる。
-- Witness の ITF は scripts/f1-turn-witness.mjs が、lastAction・frozen・postFinishSteps を使わずに連続する状態の部隊位置・HP・領有・通行回数・道路フラグの差から確かめる。盤面は BOARD_2X4_HEX に固定。
+- Witness の ITF は scripts/f1-turn-witness.mjs が、lastAction・frozen・postFinishSteps を使わずに確かめる。各状態の部隊8項目・タイル3項目とキー集合を欠けなく読み、連続する状態は規則どおりに作れる次の状態（移動・攻撃・手番終了・決着後の無変化）との完全一致で1操作に分類する（行動枠・MP・訪問履歴・手番の交替・ターン進行・撃破後の位置を含む）。盤面は BOARD_2X4_HEX、ターン上限は2に固定。
 - Apalacheは既定の符号化だけを使う。
 - F1（v0.3）に含まないもの: 収入、生産、補給、道路の効果、施設、徴兵、研究、地形バフ（V3-08 は stationedAtTurnStart の記録だけ）、VP、AI、霧、長距離攻撃、海の解禁。
 - 盤面は 2×4 odd-r ヘクスのみ。3ターン目以降の全部隊の展開と、ほかの盤面は未検証（V3-T02 以降の TS エンジンと fast-check で補う）。
