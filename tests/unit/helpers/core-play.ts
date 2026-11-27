@@ -97,8 +97,11 @@ export function stateViolations(s: EngineState): string[] {
     }
   }
 
-  // P-10: 海・山は（seaPassable でない限り）領有されず通行もされない。
+  // P-10: 海・山は常に領有されない（seaPassable でも海は中立）。通行不可マスは通行回数・道路も 0/false。
   for (const tile of Object.values(s.tiles)) {
+    if (tile.terrain !== "Land" && tile.owner !== null) {
+      out.push(`P-10 非陸マス ${tile.id}（${tile.terrain}）が領有されている`)
+    }
     if (!board.graph.isPassable(tile.id, config)) {
       if (tile.owner !== null || tile.traffic !== 0 || tile.hasRoad) out.push(`P-10 通行不可マス ${tile.id} に状態がある`)
     }
@@ -143,15 +146,21 @@ export function transitionViolations(step: Step): string[] {
   for (const t of ids) if (trafficDelta(t) < 0) out.push(`通行回数が減った: ${t}`)
 
   if (command.kind === "end") {
-    // P-03: 領有が変わるのは、手番の勢力の生存部隊が滞在するマスだけ。しかもその勢力のものになる。
-    const stations = new Set(
-      UNIT_IDS.map((id) => before.units[id]).filter((u) => u.hp > 0 && u.owner === before.activePlayer).map((u) => u.pos),
-    )
+    // P-03: 領有が変わるのは、手番の勢力の生存部隊が滞在する陸マスだけ。しかもその勢力のものになる（海・山は中立のまま）。
+    const allStations = UNIT_IDS.map((id) => before.units[id])
+      .filter((u) => u.hp > 0 && u.owner === before.activePlayer)
+      .map((u) => u.pos)
+    const stations = new Set(allStations.filter((pos) => before.board.graph.getTerrain(pos) === "Land"))
     for (const t of ownerChanged) {
       if (!stations.has(t) || after.tiles[t].owner !== before.activePlayer) out.push(`P-03 滞在していないマス ${t} の領有が変わった`)
     }
     for (const t of stations) {
-      if (after.tiles[t].owner !== before.activePlayer) out.push(`P-03 滞在マス ${t} が領有されていない`)
+      if (after.tiles[t].owner !== before.activePlayer) out.push(`P-03 滞在陸マス ${t} が領有されていない`)
+    }
+    for (const t of allStations) {
+      if (before.board.graph.getTerrain(t) !== "Land" && after.tiles[t].owner !== null) {
+        out.push(`P-10 海・山マス ${t} が領有された`)
+      }
     }
     for (const t of ids) if (trafficDelta(t) !== 0) out.push("手番終了で通行回数が変わった")
     if (after.status === "Playing") {

@@ -4,7 +4,7 @@
 - ブランチ: `main`（push はしていない）
 - 担当: T02a = Claude Code Sonnet 5.5（`7a835d2`）、T02b = Claude Code Opus 5.5（`d1fed16`）、T02c = Claude Code Sonnet 5.5（本コミット）
 - 結果: **完了**。次の3つがすべて終了コード0。
-  - `npx vitest run tests/unit/core-*.test.ts tests/unit/f1-turn-witness.test.ts tests/unit/quint-output.test.ts` → 10ファイル・**203テスト PASS**（`it.todo` 1件）
+  - `npx vitest run tests/unit/core-*.test.ts tests/unit/f1-turn-witness.test.ts tests/unit/quint-output.test.ts` → 10ファイル・**204テスト PASS**（`todo` 0件）
   - 一時 tsconfig（`src/core` と上記テスト・使用ヘルパーだけを対象、`strict`）での `tsc --noEmit` → エラー0（確認後に一時ファイルは削除）
   - `npm run quint:check` → 違反なし
 - 触っていないもの: `formal/**`、`scripts/**`、`src/web/**`、`tests/mbt/**`、`tests/unit/p08-boundary.test.ts`、`src/core/**`（T02c では変更なし）。
@@ -22,7 +22,7 @@ T02b 時点で v0.2 の同時プロット用コアテスト（`core-engine` / `c
 
 ## 2. T02c で追加したテスト
 
-### `tests/unit/core-t02c-ruleset-propagation.test.ts`（22 + todo 1）
+### `tests/unit/core-t02c-ruleset-propagation.test.ts`（23）
 - `initialHp`：全部隊に反映／HP=攻撃力で1撃撃破／HP6で3回当てないと倒れない
 - `attackPower`：1（1ダメージ同士）／4（先制撃破・反撃なし）／反撃で攻撃側が倒れる
 - `slotsPerTurn`：初期・手番開始に反映／1（2部隊目は `NoActionSlot`、行動済みは続行可）／3
@@ -65,6 +65,6 @@ fast-check で「盤面3種 × `RuleConfig` 変更（`seaPassable` 含む） × 
 
 ## 3. 残課題・申し送り
 
-1. **`seaPassable = true` の海の領有（要判断）**：現行の `captureStations`（`src/core/resolver.ts`）は `isPassable` を使うため、海に滞在して手番を終えると海マスが領有される（確認済み）。設計の W-10 / P-10 は「海は通行しても中立のまま」。形式モデルは海進入を扱わないので TLC では検出されない。既定（`seaPassable = false`）では起きない。`it.todo` を残した。直す場合は領有判定を地形が `Land` のマスに限り、todo を実テストにする。
+1. **`seaPassable = true` の海の領有（解消済み）**：T02c で `captureStations`（`src/core/resolver.ts`）が `isPassable` を使っていたため `seaPassable = true` の海マスが手番末に領有される不備を検出し、`getTerrain(unit.pos) === "Land"` へ修正・`it.todo` を実テスト（Red → Green）へ昇格し、`tests/unit/helpers/core-play.ts` の P-03/P-10 チェックも「非陸マスは常に中立」へ強化した（204/204 PASS）。
 2. `tests/unit/helpers/core-fixtures.ts`・`formal-source.ts`・`traffic-reach.ts` は v0.2 のヘルパーで、旧型を参照している。`tests/mbt/state-projection.test.ts` と `p08-boundary.test.ts` が使っているため V3-T03 まで残した。リポジトリ全体の `tsc` はこれらで失敗する。
 3. T04（Web）が使う想定の入口は `engine.ts` の `stepUnit` / `attackUnit` / `endPlayerTurn` / `applyCommand` / `getAvailableMoves` / `getAvailableAttacks`。拒否理由は `COMMAND_REJECTION_REASONS`（14種）。

@@ -199,13 +199,13 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
 
 // ---- 手番終了 ----
 
-/** 手番の勢力の生存部隊が滞在する通行可能マスを、その勢力の領有にする（captured、V3-05）。 */
+/** 手番の勢力の生存部隊が滞在する陸マスを、その勢力の領有にする（captured、V3-05。海・山は領有不可）。 */
 function captureStations(state: EngineState, player: PlayerId, log: EventLog): TileTable {
   const tiles: Record<TileId, TileState> = { ...state.tiles }
   for (const id of UNIT_IDS) {
     const unit = state.units[id]
     if (unit.owner !== player || !isAlive(unit)) continue
-    if (!state.board.graph.isPassable(unit.pos, state.config)) continue
+    if (state.board.graph.getTerrain(unit.pos) !== "Land") continue
     const prev = tiles[unit.pos]
     if (prev.owner === player) continue
     log.push({

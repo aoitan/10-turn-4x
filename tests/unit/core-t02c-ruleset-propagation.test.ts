@@ -197,9 +197,15 @@ describe("seaPassable", () => {
     expect(s.units.A0.pos).toBe(7)
     expect(s.tiles[7]).toMatchObject({ terrain: "Sea", traffic: 1 })
   })
-  // 設計（W-10 / P-10）は「海は通行しても中立のまま」。現行の captureStations は isPassable を使うため、
-  // seaPassable = true の海は手番末に領有される。実装の判断を T02 の差し戻しで決めるまで todo にしておく。
-  it.todo("seaPassable = true でも、海に滞在して手番を終えた海マスは領有されない（W-10）")
+  // 設計（W-10 / P-10 / v0.3 §2）: 海は通行可能設定でも中立のまま領有しない。
+  it("seaPassable = true でも、海に滞在して手番を終えた海マスは領有されない（W-10）", () => {
+    const s0 = initial({ seaPassable: true })
+    const moved = ok(stepUnit(s0, "A0", 7))
+    const ended = endPlayerTurn(moved)
+    expect(ended.ok).toBe(true)
+    expect(ended.state.tiles[7]).toMatchObject({ terrain: "Sea", owner: null, traffic: 1 })
+    expect(eventsOfKind(ended.events, "TilesCapturedAtTurnEnd").some((e) => e.tileId === 7)).toBe(false)
+  })
   it("seaPassable = true でも山は通行できない（3×3 の山 0）", () => {
     const s = createInitialState("grid3x3_hex", createRuleConfig({ seaPassable: true }))
     expect(s.board.graph.isPassable(0, s.config)).toBe(false)
