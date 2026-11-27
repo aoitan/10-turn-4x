@@ -96,3 +96,9 @@ M2 ルール確認版のプレイ評価およびオーナー回答に基づき�
 - `#1`（正面すれ違い・同一辺逆向き通行の同時競合）、`#3`（空く予定のマスへの追従分類）、`#4`（枠開始時の途中マス敵による事前失効）
 - `D-11`（競合勝者の第三部隊による押し戻し）、`D-13`（同枠内第2戦闘の残HP引き継ぎ）
 - `A01-05`（勝者のない `HeadOn` 時の `ConflictResolved.targetTile` 非対称問題そのものが消滅）
+
+### v0.3 F1（V3-T01）検証基準の設計判断（ADR）
+
+| ID | 論点 | 決定内容 |
+|---|---|---|
+| **ADR-V3-M1-01** | `f1_turn_ten_turns`（10T時間切れ `D-12`）の TLC 状態空間の縮約と上限設定 | 主設定 `f1_turn_movement`（`BOARD_2X4_HEX`・`MAX_TURNS=2`・`PLOTTABLE=UNIT_IDS`）は **完全仕様のまま**（`TRACK_SNAPSHOT=true`・`TRAFFIC_CAP=NO_TRAFFIC_CAP`（頭打ちなし））で TLC 全探索する（V3-T01 実測：1,492,893 distinct states、深さ22、キュー残り0、約73秒）。10T縮約 `f1_turn_ten_turns`（`MAX_TURNS=10`）は **Option A+B** を適用する：<br>**A. `TRACK_SNAPSHOT=false`**：`lastAction` には操作の種別と手番の勢力だけを残し、遷移前の写し（`preUnits`・`preTiles` 等）と操作の詳細は固定値にする。写しを使う不変条件の部分（P-03 の領有差分、P-05 の通過判定、P-06 の訪問差分、P-07 の増分）はこの設定では検査せず、`lastAction` を使わない時相性質 `propTurnTransitions`（手番中の領有不変・手番終了時の滞在マス領有・通行回数の増分・往復禁止・決着後の全観測項目凍結）で遷移の正しさを検査する。<br>**B. `TRAFFIC_CAP=ROAD_THRESHOLD`（=2）**：通行回数を2で頭打ちにする。規則が通行回数を参照するのは道路化判定 `traffic >= 2` だけで、移動・戦闘・領有・勝敗・`D-12` に影響しない厳密な抽象化（`propTurnTransitions` の通行回数の比較も同じ頭打ちを適用）。通行回数3以上の実数の網羅は主設定だけで行う。<br>**PLOTTABLE**：指示書どおりまず `Set("A0", "B0")` で計測し、1,571,209 distinct states、深さ44、キュー残り0、約79秒（`-Xmx1G`・`workers=8`、10分以内）で完走したため、`Set("A0")` への絞り込みは**不要**と判断した。<br>Option A+B 適用前（`TRACK_SNAPSHOT=true`・頭打ちなし・`PLOTTABLE=Set("A0","B0")`）は約3分で 4,526,856 distinct states・キュー残り約168万と増え続けていたため打ち切った。<br>空虚でないことの確認：縮約設定でも、壊れた step（移動時の領有 `stepCaptureOnMove`・往復 `stepRevisit`・決着後の変化 `stepThawFinished`）を `propTurnTransitions` が反例として拒否することを TLC 負例で確かめる（`docs/handoffs/reports/v3-verification.md`）。 |

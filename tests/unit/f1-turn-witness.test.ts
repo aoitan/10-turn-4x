@@ -1,0 +1,326 @@
+import { describe, expect, it } from "vitest"
+import { checkTurnWitness, classifyTransitions, describeTurnTrace, TURN_WITNESS_NAMES } from "../../scripts/f1-turn-witness.mjs"
+
+// v0.3（逐次ターン）の Witness チェッカーの単体テスト。
+// テスト内の小さな組み立て器で ITF 形式の状態列を作り、正例（事象が起きる）と負例（よく似ているが起きない）を対にする。
+// 組み立て器は lastAction も書くが、チェッカーはそれを読まないこと（偽の lastAction で通らないこと）も確かめる。
+
+type Owner = string | null
+type Unit = {
+  owner: string
+  pos: number
+  hp: number
+  mp: number
+  actedThisTurn: boolean
+  hasMovedThisTurn: boolean
+  visitedThisTurn: number[]
+  stationedAtTurnStart: number
+}
+type Tile = { owner: Owner; traffic: number; hasRoad: boolean }
+type State = {
+  turn: number
+  activePlayer: string
+  phase: string
+  remainingSlots: number
+  status: string
+  winner: string
+  units: Record<string, Unit>
+  tiles: Record<number, Tile>
+  lastAction: { kind: string; unit: string; fromTile: number; toTile: number; killed: boolean }
+  postFinishSteps: number
+}
+
+const OFF = -1
+const CAPITALS: Record<string, number> = { A: 3, B: 4 }
+const SEA = new Set([0, 7])
+
+const clone = (s: State): State => structuredClone(s)
+const alive = (u: Unit) => u.hp > 0
+
+function initial(): State {
+  const place: Record<string, number> = { A0: 3, A1: 2, B0: 4, B1: 5 }
+  const owners: Owner[] = [null, null, "A", "A", "B", "B", null, null]
+  const units = Object.fromEntries(Object.entries(place).map(([id, pos]) => {
+    const own = id[0] as string
+    const active = own === "A"
+    return [id, {
+      owner: own, pos, hp: 4, mp: active ? 2 : 0, actedThisTurn: false, hasMovedThisTurn: false,
+      visitedThisTurn: active ? [pos] : [], stationedAtTurnStart: pos,
+    }]
+  }))
+  return {
+    turn: 1, activePlayer: "A", phase: "PlayerTurn", remainingSlots: 2, status: "Playing", winner: "NoWinner",
+    units, tiles: Object.fromEntries(owners.map((owner, t) => [t, { owner, traffic: 0, hasRoad: false }])),
+    lastAction: { kind: "NoAction", unit: "", fromTile: OFF, toTile: OFF, killed: false }, postFinishSteps: 0,
+  }
+}
+
+function enter(s: State, t: number) {
+  const tile = s.tiles[t] as Tile
+  tile.traffic += 1
+  tile.hasRoad = tile.traffic >= 2
+}
+
+function act(s: State, id: string) {
+  const u = s.units[id] as Unit
+  if (!u.actedThisTurn) s.remainingSlots -= 1
+  u.actedThisTurn = true
+}
+
+function move(prev: State, id: string, to: number): State {
+  const s = clone(prev)
+  const u = s.units[id] as Unit
+  const from = u.pos
+  act(s, id)
+  u.pos = to
+  u.mp -= 1
+  u.hasMovedThisTurn = true
+  u.visitedThisTurn = [...u.visitedThisTurn, to]
+  enter(s, to)
+  s.lastAction = { kind: "StepMoveAction", unit: id, fromTile: from, toTile: to, killed: false }
+  return s
+}
+
+const dead = (u: Unit): Unit => ({
+  ...u, pos: OFF, hp: 0, mp: 0, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [], stationedAtTurnStart: OFF,
+})
+
+function attack(prev: State, id: string, target: number): State {
+  const s = clone(prev)
+  const u = s.units[id] as Unit
+  const [did] = Object.entries(s.units).find(([, d]) => alive(d) && d.pos === target) ?? []
+  const d = s.units[did as string] as Unit
+  const from = u.pos
+  act(s, id)
+  d.hp -= 2
+  let killed = false
+  if (d.hp <= 0) {
+    s.units[did as string] = dead(d)
+    killed = true
+    u.pos = target
+    u.mp = 0
+    u.hasMovedThisTurn = true
+    u.visitedThisTurn = [...u.visitedThisTurn, target]
+    enter(s, target)
+  } else {
+    u.hp -= 2
+    u.mp = 0
+    if (u.hp <= 0) s.units[id] = dead(u)
+  }
+  s.lastAction = { kind: "MeleeAttackAction", unit: id, fromTile: from, toTile: target, killed }
+  return s
+}
+
+function end(prev: State, maxTurns = 2): State {
+  const s = clone(prev)
+  const p = s.activePlayer
+  for (const u of Object.values(s.units)) if (alive(u) && u.owner === p && !SEA.has(u.pos)) (s.tiles[u.pos] as Tile).owner = p
+  const aFell = s.tiles[CAPITALS["A"] as number]?.owner === "B"
+  const bFell = s.tiles[CAPITALS["B"] as number]?.owner === "A"
+  const decided = aFell && bFell ? "Draw" : bFell ? "WinnerA" : aFell ? "WinnerB" : "NoWinner"
+  const rest = (u: Unit) => (alive(u) ? Object.assign(u, { mp: 0, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [] }) : u)
+  const start = (u: Unit) => (alive(u)
+    ? Object.assign(u, { mp: 2, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [u.pos], stationedAtTurnStart: u.pos })
+    : u)
+  s.lastAction = { kind: "EndPlayerTurnAction", unit: "", fromTile: OFF, toTile: OFF, killed: false }
+  if (decided !== "NoWinner" || (p === "B" && s.turn >= maxTurns)) {
+    Object.values(s.units).forEach(rest)
+    return { ...s, status: "Finished", phase: "GameOver", remainingSlots: 0, winner: decided === "NoWinner" ? "TimeUp" : decided }
+  }
+  const next = p === "A" ? "B" : "A"
+  for (const u of Object.values(s.units)) (u.owner === next ? start : rest)(u)
+  return { ...s, activePlayer: next, remainingSlots: 2, turn: p === "B" ? s.turn + 1 : s.turn }
+}
+
+function stay(prev: State): State {
+  const s = clone(prev)
+  s.lastAction = { kind: "StayFinishedAction", unit: "", fromTile: OFF, toTile: OFF, killed: false }
+  s.postFinishSteps = 1
+  return s
+}
+
+type Op = (s: State) => State
+const mv = (id: string, to: number): Op => (s) => move(s, id, to)
+const atk = (id: string, to: number): Op => (s) => attack(s, id, to)
+const END: Op = (s) => end(s)
+const STAY: Op = stay
+const trace = (...ops: Op[]): State[] => ops.reduce<State[]>((acc, op) => [...acc, op(acc.at(-1) as State)], [initial()])
+
+// ---- ITF への符号化 ----
+const int = (value: number) => ({ "#bigint": String(value) })
+const UNIT_VALUE = { "#tup": [] }
+const tag = (name: string) => ({ tag: name, value: UNIT_VALUE })
+const owner = (value: Owner) => (value === null ? tag("None") : { tag: "Some", value })
+const PREFIX = "f1_turn_witnesses::f1_turn_machine::"
+
+function encodeUnit(u: Unit) {
+  return {
+    owner: u.owner, pos: int(u.pos), hp: int(u.hp), mp: int(u.mp), actedThisTurn: u.actedThisTurn,
+    hasMovedThisTurn: u.hasMovedThisTurn, visitedThisTurn: { "#set": u.visitedThisTurn.map(int) },
+    stationedAtTurnStart: int(u.stationedAtTurnStart),
+  }
+}
+
+function encode(s: State) {
+  return {
+    [`${PREFIX}turn`]: int(s.turn),
+    [`${PREFIX}activePlayer`]: s.activePlayer,
+    [`${PREFIX}phase`]: tag(s.phase),
+    [`${PREFIX}remainingSlots`]: int(s.remainingSlots),
+    [`${PREFIX}status`]: tag(s.status),
+    [`${PREFIX}winner`]: tag(s.winner),
+    // ITF の map は並びが状態ごとに違い得るので、逆順にして順序に依存しないことも確かめる。
+    [`${PREFIX}units`]: { "#map": Object.entries(s.units).reverse().map(([id, u]) => [id, encodeUnit(u)]) },
+    [`${PREFIX}tiles`]: {
+      "#map": Object.entries(s.tiles).map(([t, tile]) => [int(Number(t)), { owner: owner(tile.owner), traffic: int(tile.traffic), hasRoad: tile.hasRoad }]),
+    },
+    [`${PREFIX}lastAction`]: {
+      kind: tag(s.lastAction.kind), player: s.activePlayer, unit: s.lastAction.unit, fromTile: int(s.lastAction.fromTile),
+      toTile: int(s.lastAction.toTile), killed: s.lastAction.killed,
+    },
+    [`${PREFIX}postFinishSteps`]: int(s.postFinishSteps),
+    [`${PREFIX}frozen`]: { "#set": [] },
+  }
+}
+
+const itf = (states: State[]) => states.map(encode)
+const ok = (name: string, states: State[]) => expect(() => checkTurnWitness(name, itf(states))).not.toThrow()
+const ng = (name: string, states: State[]) => expect(() => checkTurnWitness(name, itf(states))).toThrow()
+
+/** 状態 i を書き換えた写し（後続の状態は変えない）。 */
+function edit(states: State[], i: number, fn: (s: State) => void): State[] {
+  const copy = states.map(clone)
+  fn(copy[i] as State)
+  return copy
+}
+/** 状態 i 以降をすべて書き換えた写し。 */
+function editFrom(states: State[], i: number, fn: (s: State) => void): State[] {
+  const copy = states.map(clone)
+  copy.slice(i).forEach(fn)
+  return copy
+}
+
+// ---- 正例の状態列 ----
+// W-01: A1 が 2→1（中立）へ1歩で止まり、手番終了で1を領有。
+const W01 = trace(mv("A1", 1), END)
+// W-02: A は何もせず終了。B1 が 5→6、B0 が 4→1（中立）→5 と2歩で抜けて終了。
+const W02 = trace(END, mv("B1", 6), mv("B0", 1), mv("B0", 5), END)
+// W-03: A1 が 2→1、A0 が 3→2、A1 が残り1MPで…は塞がるので、A0 が 2→6 で2部隊が動く（行動枠2）。
+const W03 = trace(mv("A1", 1), mv("A0", 2), mv("A0", 6))
+// W-04: A1 が 2→1 の後、5 の B1 を攻撃して撃破できず、1 に留まる。
+const W04 = trace(mv("A1", 1), atk("A1", 5))
+// W-05: A1 の攻撃で B1 が HP2。B の手番で B1 が 1 の A1（HP2）を撃破して進入し、手番終了で1を領有。
+const W05 = trace(mv("A1", 1), atk("A1", 5), END, atk("B1", 1), END)
+// W-06: B0 が首都4を空ける。A1 が 1→4（空の敵首都）→5 と抜けて終了しても決着しない。
+const W06 = trace(mv("A1", 1), END, mv("B1", 6), mv("B0", 5), mv("B0", 2), END, mv("A1", 4), mv("A1", 5), END)
+// W-07: B0 が首都4を空け、A1 が4で止まって手番終了し WinnerA。さらに1ステップ進めても変わらない。
+const W07 = trace(mv("A1", 1), END, mv("B1", 6), mv("B0", 5), mv("B0", 2), END, mv("A1", 4), END, STAY)
+// W-08: A1 が 2→6、A0 が 3→2（2の通行1）。T1のBは何もしない。T2 で A0 が 2→3、A1 が 6→2（2の通行2で道路）。
+const W08 = trace(mv("A1", 6), mv("A0", 2), END, END, mv("A0", 3), mv("A1", 2))
+
+describe("f1-turn-witness: 状態遷移の分類", () => {
+  it("連続する状態の差から、移動・攻撃・手番終了・決着後を分類する（lastAction を読まない）", () => {
+    const kinds = classifyTransitions(itf(W07)).map((t: { kind: string }) => t.kind)
+    expect(kinds).toEqual(["move", "end", "move", "move", "move", "end", "move", "end", "stay"])
+    expect(classifyTransitions(itf(W04)).map((t: { kind: string }) => t.kind)).toEqual(["move", "attack"])
+  })
+
+  it("lastAction が攻撃を主張していても、盤面が変わらなければ攻撃と分類しない", () => {
+    const forged = edit(W01, 1, (s) => { s.units = clone(W01[0] as State).units; s.remainingSlots = 2 })
+    forged[1]!.lastAction = { kind: "MeleeAttackAction", unit: "A1", fromTile: 2, toTile: 1, killed: true }
+    expect(() => classifyTransitions(itf(forged))).toThrow()
+  })
+
+  it("2体が同時に動く、隣接しないマスへ飛ぶなど、1ステップとして説明できない差は例外にする", () => {
+    const twoMoved = edit(W03, 1, (s) => { s.units["A0"]!.pos = 6 })
+    expect(() => classifyTransitions(itf(twoMoved))).toThrow()
+    // A1 は動かさず、A0 が隣接しない 3→1 へ飛んだことにする（1の通行回数は1のまま）。
+    const jump = edit(W01, 1, (s) => { s.units["A1"] = clone(W01[0] as State).units["A1"] as Unit; s.units["A0"]!.pos = 1 })
+    expect(() => classifyTransitions(itf(jump))).toThrow()
+  })
+
+  it("必須 Witness 8本の名前を公開する", () => {
+    expect(TURN_WITNESS_NAMES).toEqual(["W-01", "W-02", "W-03", "W-04", "W-05", "W-06", "W-07", "W-08"])
+  })
+
+  it("未定義の Witness 名は例外にする", () => {
+    expect(() => checkTurnWitness("W-99", itf(W01))).toThrow()
+  })
+
+  it("状態列を1行で説明する", () => {
+    expect(describeTurnTrace(itf(W04))).toContain("反例3状態")
+    expect(describeTurnTrace(itf(W04))).toContain("攻撃")
+  })
+})
+
+describe("f1-turn-witness: W-01 1歩止め領有", () => {
+  it("正例", () => ok("W-01", W01))
+  it("負例: 手番終了がない", () => ng("W-01", W01.slice(0, 2)))
+  it("負例: 手番終了後も到着マスが中立のまま", () => ng("W-01", edit(W01, 2, (s) => { s.tiles[1]!.owner = null })))
+  it("負例: 1歩の後に攻撃した（止めていない）", () => ng("W-01", trace(mv("A1", 1), atk("A1", 5), END)))
+  it("負例: 移動の時点で到着マスを領有した（V3-05 違反）", () => ng("W-01", edit(W01, 1, (s) => { s.tiles[1]!.owner = "A" })))
+  it("負例: 到着マスはもともと自領", () => ng("W-01", trace(mv("A1", 1), END, END, mv("A1", 2), END).slice(2)))
+})
+
+describe("f1-turn-witness: W-02 2歩通過非領有", () => {
+  it("正例", () => ok("W-02", W02))
+  it("負例: 途中マスが領有された", () => ng("W-02", edit(W02, 5, (s) => { s.tiles[1]!.owner = "B" })))
+  it("負例: 途中マスの通行回数が増えていない", () => ng("W-02", editFrom(W02, 3, (s) => { s.tiles[1]!.traffic = 0 })))
+  it("負例: 手番終了で到着マスが領有されない", () => ng("W-02", edit(W02, 5, (s) => { s.tiles[5]!.owner = null })))
+  it("負例: 1歩だけ", () => ng("W-02", trace(END, mv("B1", 6), mv("B0", 1), END)))
+  it("負例: 2歩目が撃破進入（Apalache が Quint 述語の緩さで出した形）", () =>
+    ng("W-02", trace(mv("A0", 6), atk("A1", 5), atk("A0", 5), END)))
+})
+
+describe("f1-turn-witness: W-03 1手番で2部隊", () => {
+  it("正例", () => ok("W-03", W03))
+  it("正例: 1歩後に別部隊へ切り替え、残り1MPで元の部隊が2歩目を歩く（V3-Q1）", () =>
+    ok("W-03", trace(mv("A0", 6), mv("A1", 1), mv("A0", 2))))
+  it("負例: 1部隊だけが2歩", () => ng("W-03", trace(mv("A1", 1), END, END, mv("A1", 2), mv("A1", 6))))
+  it("負例: 2部隊が別々の手番に動いた", () => ng("W-03", trace(mv("A1", 1), END, mv("B1", 6))))
+  it("負例: 2部隊目の位置の変化が撃破進入", () =>
+    ng("W-03", trace(atk("A1", 5), END, END, atk("A1", 5), mv("A0", 6))))
+})
+
+describe("f1-turn-witness: W-04 1歩後の攻撃不発で1歩目に残留", () => {
+  it("正例", () => ok("W-04", W04))
+  it("負例: 1歩目なしで攻撃", () => ng("W-04", trace(mv("A1", 1), END, END, atk("A1", 5))))
+  it("負例: 攻撃先の通行回数が増えた", () => ng("W-04", edit(W04, 2, (s) => { s.tiles[5]!.traffic = 1 })))
+  it("負例: 攻撃側が出発元へ戻った", () => ng("W-04", edit(W04, 2, (s) => { s.units["A1"]!.pos = 2 })))
+  it("負例: 撃破して進入した", () => ng("W-04", trace(mv("A1", 1), atk("A1", 5), END, END, mv("A1", 2), atk("A1", 5)).slice(3)))
+})
+
+describe("f1-turn-witness: W-05 撃破進入と手番終了時の領有", () => {
+  it("正例", () => ok("W-05", W05))
+  it("負例: 撃破していない（防御側が生存）", () => ng("W-05", W04))
+  it("負例: 撃破進入の後に手番終了がない", () => ng("W-05", W05.slice(0, 5)))
+  it("負例: 進入先の通行回数が増えていない", () => ng("W-05", editFrom(W05, 4, (s) => { s.tiles[1]!.traffic = 1 })))
+  it("負例: 手番終了で進入先が領有されない", () => ng("W-05", edit(W05, 5, (s) => { s.tiles[1]!.owner = "A" })))
+})
+
+describe("f1-turn-witness: W-06 空の敵首都の通過は陥落しない", () => {
+  it("正例", () => ok("W-06", W06))
+  it("負例: 首都で止まった（W-07 の形）", () => ng("W-06", W07))
+  it("負例: 首都を通過した後、2歩目が撃破進入（Apalache が Quint 述語の緩さで出した形）", () =>
+    ng("W-06", trace(mv("A1", 1), END, mv("B1", 2), mv("B0", 5), atk("B0", 1), END, mv("A1", 4), atk("A1", 5), END)))
+  it("負例: 手番終了後に決着した", () => ng("W-06", edit(W06, 9, (s) => { s.status = "Finished"; s.winner = "WinnerA" })))
+  it("負例: 通過した首都が領有された", () => ng("W-06", edit(W06, 9, (s) => { s.tiles[4]!.owner = "A" })))
+  it("負例: 手番終了がない", () => ng("W-06", W06.slice(0, 9)))
+})
+
+describe("f1-turn-witness: W-07 首都陥落後の凍結", () => {
+  it("正例", () => ok("W-07", W07))
+  it("負例: 決着後のステップがない", () => ng("W-07", W07.slice(0, 9)))
+  it("負例: 決着後にタイルの通行回数が変わった", () => ng("W-07", edit(W07, 9, (s) => { s.tiles[5]!.traffic += 1 })))
+  it("負例: 決着後に部隊の位置が変わった", () => ng("W-07", edit(W07, 9, (s) => { s.units["A1"]!.pos = 5 })))
+  it("負例: 決着後に手番・残り枠が変わった", () => ng("W-07", edit(W07, 9, (s) => { s.activePlayer = "B" })))
+  it("負例: 時間切れの決着", () => ng("W-07", trace(END, END, END, END, STAY)))
+  it("負例: 勝者の部隊が敵首都にいない", () => ng("W-07", editFrom(W07, 8, (s) => { s.units["A1"]!.pos = 1 })))
+})
+
+describe("f1-turn-witness: W-08 道路化", () => {
+  it("正例", () => ok("W-08", W08))
+  it("負例: 通行1回だけ", () => ng("W-08", W08.slice(0, 5)))
+  it("負例: 通行2回でも道路フラグが立っていない", () => ng("W-08", edit(W08, 6, (s) => { s.tiles[2]!.hasRoad = false })))
+  it("負例: 進入なしに通行回数だけ増えた", () => ng("W-08", edit(W08, 6, (s) => { s.units["A1"]!.pos = 6 })))
+})

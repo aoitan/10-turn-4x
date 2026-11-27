@@ -34,6 +34,7 @@
  * @property {CheckResult[]} results
  * @property {string[]} limits
  * @property {StepRow[]} [steps]
+ * @property {string} [generator] レポートを出力したコマンド（省略時は run-quint-suite.mjs）
  */
 /** @typedef {{ id: string, backend: string, turns: number, slots: number, maxSteps: number | undefined }} StepRow */
 
@@ -176,13 +177,13 @@ function renderSteps(steps) {
 }
 
 /** @param {Report} report */
-export function renderReport({ startedAt, versions, models, results, limits, steps }) {
+export function renderReport({ startedAt, versions, models, results, limits, steps, generator = "node scripts/run-quint-suite.mjs" }) {
   const okCount = results.filter((result) => result.ok).length
   const verdict = results.length > 0 && okCount === results.length ? "PASS" : "FAIL"
   return [
     "# 形式検証レポート（自動生成）",
     "",
-    "`node scripts/run-quint-suite.mjs` の出力です。手で編集しません。",
+    `\`${generator}\` の出力です。手で編集しません。`,
     "",
     `- 開始日時: ${startedAt}`,
     `- 総合結果: **${verdict}**（${okCount}/${results.length}）`,

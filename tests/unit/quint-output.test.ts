@@ -167,6 +167,13 @@ describe("renderReport", () => {
   it("表を壊す縦棒をエスケープする", () => {
     expect(renderReport(base)).toContain("a\\|b")
   })
+
+  it("出力したコマンドを見出しに書く（省略時は v0.2 のスイート）", () => {
+    expect(renderReport(base)).toContain("`node scripts/run-quint-suite.mjs` の出力です。")
+    const v3 = renderReport({ ...base, generator: "node scripts/run-v3-quint-suite.mjs" })
+    expect(v3).toContain("`node scripts/run-v3-quint-suite.mjs` の出力です。")
+    expect(v3).not.toContain("run-quint-suite.mjs` の出力")
+  })
 })
 
 describe("ターン数とステップ数の対応", () => {
