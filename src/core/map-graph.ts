@@ -1,4 +1,4 @@
-// 座標に依存しない隣接グラフと、固定盤面プリセット（計画書 §3.2 判断2、§3.3）。
+// 座標に依存しない隣接グラフと、固定盤面プリセット（v0.3 はヘクス一本化）。
 // エンジンのロジックは neighbors / isAdjacent / getTerrain / isPassable だけを使う。
 // layoutMeta は UI の描画位置のためのメタデータで、ロジックは参照しない。
 import type { RuleConfig } from "./ruleset.ts"
@@ -108,22 +108,6 @@ function assertGridSpec(spec: GridSpec): void {
   }
 }
 
-/** 行×列の正方形4近傍グラフ。タイルID = row * cols + col。 */
-export function buildSquare4Grid(spec: GridSpec): MapGraph {
-  assertGridSpec(spec)
-  const edges: [TileId, TileId][] = []
-  const layout: LayoutCoord[] = []
-  for (let row = 0; row < spec.rows; row++) {
-    for (let col = 0; col < spec.cols; col++) {
-      const id = row * spec.cols + col
-      if (col + 1 < spec.cols) edges.push([id, id + 1])
-      if (row + 1 < spec.rows) edges.push([id, id + spec.cols])
-      layout.push({ x: col, y: row, kind: "square4", col, row })
-    }
-  }
-  return createGraph(spec.terrain, edges, layout)
-}
-
 /** 行×列のヘクス6近傍グラフ（オフセット座標、pointy-top）。タイルID = row * cols + col。 */
 export function buildHexGrid(spec: HexGridSpec): MapGraph {
   if (spec.offset !== "odd-r" && spec.offset !== "even-r") {
@@ -157,14 +141,14 @@ export function buildHexGrid(spec: HexGridSpec): MapGraph {
   return createGraph(spec.terrain, edges, layout)
 }
 
-/** 辺を明示した任意の隣接グラフ（一列や十字など）。 */
+/** 辺を明示した任意の隣接グラフ（テスト用）。layoutMeta の kind は常に hex。 */
 export function buildCustomGraph(spec: CustomGraphSpec): MapGraph {
   if (spec.layout !== undefined && spec.layout.length !== spec.terrain.length) {
     throw new RangeError(`layout の長さ ${spec.layout.length} が地形配列の長さ ${spec.terrain.length} と一致しない`)
   }
   const layout: LayoutCoord[] = spec.terrain.map((_, id) => {
     const { col, row } = spec.layout?.[id] ?? { col: id, row: 0 }
-    return { x: col, y: row, kind: "square4", col, row }
+    return { x: col, y: row, kind: "hex", col, row }
   })
   return createGraph(spec.terrain, spec.edges, layout)
 }
@@ -211,102 +195,54 @@ function preset(p: BoardPreset): BoardPreset {
   return Object.freeze(p)
 }
 
-// 7マスの一列: 海 A 陸 陸 陸 B 海（formal LINE7）。
-const LINEAR7 = preset({
-  boardId: "linear7",
-  label: "7マスの一列",
-  graph: buildCustomGraph({
-    terrain: [S, L, L, L, L, L, S],
-    edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6]],
-  }),
-  capitals: { A: 1, B: 5 },
-  initialOwners: ownersFrom(7, { A: [1, 2], B: [4, 5] }),
-  initialUnits: { A0: 1, A1: 2, B0: 5, B1: 4 },
-  mirrorMap: reflection(7),
-})
-
-// 2×4: 上段 海 陸 A領 A首都 / 下段 B首都 B領 陸 海（formal BOARD_2X4）。
-const TERRAIN_2X4: readonly Terrain[] = [S, L, L, L, L, L, L, S]
-const SETUP_2X4 = {
-  capitals: { A: 3, B: 4 },
-  initialOwners: ownersFrom(8, { A: [2, 3], B: [4, 5] }),
-  initialUnits: { A0: 3, A1: 2, B0: 4, B1: 5 },
-} as const
-
-const GRID2X4_SQUARE4 = preset({
-  boardId: "grid2x4_square4",
-  label: "2×4 正方形4近傍",
-  graph: buildSquare4Grid({ rows: 2, cols: 4, terrain: TERRAIN_2X4 }),
-  ...SETUP_2X4,
-  capitals: { ...SETUP_2X4.capitals },
-  initialUnits: { ...SETUP_2X4.initialUnits },
-  mirrorMap: reflection(8),
-})
-
+// 2×4: 行0 海 陸 A領 A首都 / 行1 B首都 B領 陸 海（formal BOARD_2X4_HEX）。
 // odd-r の2行ヘクスは180度回転で自分に重なるので、点対称の写像がそのまま使える。
 const GRID2X4_HEX = preset({
   boardId: "grid2x4_hex",
   label: "2×4 ヘクス6近傍",
-  graph: buildHexGrid({ rows: 2, cols: 4, terrain: TERRAIN_2X4, offset: "odd-r" }),
-  ...SETUP_2X4,
-  capitals: { ...SETUP_2X4.capitals },
-  initialUnits: { ...SETUP_2X4.initialUnits },
+  graph: buildHexGrid({ rows: 2, cols: 4, terrain: [S, L, L, L, L, L, L, S], offset: "odd-r" }),
+  capitals: { A: 3, B: 4 },
+  initialOwners: ownersFrom(8, { A: [2, 3], B: [4, 5] }),
+  initialUnits: { A0: 3, A1: 2, B0: 4, B1: 5 },
   mirrorMap: reflection(8),
 })
 
 // 3×3: 山 海 A首都 / 陸 陸 陸 / B首都 海 山。
-// 初期部隊は首都とその隣の自国領（A: 2と5、B: 6と3）。A領は 2・5、B領は 3・6。
-const TERRAIN_3X3: readonly Terrain[] = [M, S, L, L, L, L, L, S, M]
-const SETUP_3X3 = {
-  capitals: { A: 2, B: 6 },
-  initialOwners: ownersFrom(9, { A: [2, 5], B: [3, 6] }),
-  initialUnits: { A0: 2, A1: 5, B0: 6, B1: 3 },
-} as const
-
-const GRID3X3_SQUARE4 = preset({
-  boardId: "grid3x3_square4",
-  label: "3×3 正方形4近傍",
-  graph: buildSquare4Grid({ rows: 3, cols: 3, terrain: TERRAIN_3X3 }),
-  ...SETUP_3X3,
-  capitals: { ...SETUP_3X3.capitals },
-  initialUnits: { ...SETUP_3X3.initialUnits },
-  mirrorMap: reflection(9),
-})
-
-// 3行のヘクスは奇数行（または偶数行）だけがずれるので180度回転では重ならず、
-// 首都2と6の隣接数が違う（odd-r: 3と2）。勢力を入れ替える対称写像は存在しない。
+// 3行のヘクスは180度回転では重ならず、首都2と6の隣接数が違うので対称写像は存在しない。
 const GRID3X3_HEX = preset({
   boardId: "grid3x3_hex",
   label: "3×3 ヘクス6近傍",
-  graph: buildHexGrid({ rows: 3, cols: 3, terrain: TERRAIN_3X3, offset: "odd-r" }),
-  ...SETUP_3X3,
-  capitals: { ...SETUP_3X3.capitals },
-  initialUnits: { ...SETUP_3X3.initialUnits },
+  graph: buildHexGrid({ rows: 3, cols: 3, terrain: [M, S, L, L, L, L, L, S, M], offset: "odd-r" }),
+  capitals: { A: 2, B: 6 },
+  initialOwners: ownersFrom(9, { A: [2, 5], B: [3, 6] }),
+  initialUnits: { A0: 2, A1: 5, B0: 6, B1: 3 },
   mirrorMap: null,
 })
 
-// 5マスの十字（formal CROSS）。単体テスト専用。中心0がBの首都で、途中マスだけの交差（#5）を作れる。
-const CROSS5 = preset({
-  boardId: "cross5",
-  label: "5マスの十字（テスト用）",
-  graph: buildCustomGraph({
-    terrain: [L, L, L, L, L],
-    edges: [[0, 1], [0, 2], [0, 3], [0, 4]],
-    layout: [{ col: 1, row: 1 }, { col: 0, row: 1 }, { col: 1, row: 0 }, { col: 2, row: 1 }, { col: 1, row: 2 }],
+// 4×5: 海2・山2を点対称に置いた20マス。両首都（5と14）の間に山6・13を挟み、複数ルートで進軍できる。
+//   行0:  L L L L S      (0-4)
+//   行1:   L M L L L     (5-9)   5=A首都
+//   行2:  L L L M L      (10-14) 14=B首都
+//   行3:   S L L L L     (15-19)
+const GRID4X5_HEX = preset({
+  boardId: "grid4x5_hex",
+  label: "4×5 ヘクス6近傍",
+  graph: buildHexGrid({
+    rows: 4,
+    cols: 5,
+    terrain: [L, L, L, L, S, L, M, L, L, L, L, L, L, M, L, S, L, L, L, L],
+    offset: "odd-r",
   }),
-  capitals: { A: 1, B: 0 },
-  initialOwners: ownersFrom(5, { A: [1], B: [0, 4] }),
-  initialUnits: { A0: 1, A1: 2, B0: 0, B1: 4 },
-  mirrorMap: null,
+  capitals: { A: 5, B: 14 },
+  initialOwners: ownersFrom(20, { A: [0, 5, 10], B: [9, 14, 19] }),
+  initialUnits: { A0: 5, A1: 10, B0: 14, B1: 9 },
+  mirrorMap: reflection(20),
 })
 
 export const BOARD_PRESETS: Readonly<Record<BoardId, BoardPreset>> = Object.freeze({
-  linear7: LINEAR7,
-  grid2x4_square4: GRID2X4_SQUARE4,
   grid2x4_hex: GRID2X4_HEX,
-  grid3x3_square4: GRID3X3_SQUARE4,
   grid3x3_hex: GRID3X3_HEX,
-  cross5: CROSS5,
+  grid4x5_hex: GRID4X5_HEX,
 })
 
 export function getBoardPreset(boardId: BoardId): BoardPreset {
