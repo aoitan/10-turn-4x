@@ -1,73 +1,63 @@
-// replay-runner.ts の単体テスト。遷移の特定、決着後の扱い、不一致の検出と保存を確かめる。
+// replay-runner.ts の単体テスト（v0.3 逐次ターン）。
+// 操作の逆算、--mbt 情報との突き合わせ、決着後の扱い、不一致の検出と保存を確かめる。
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { parseInstance } from "../../scripts/quint-output.mjs"
-import { GameFinishedError } from "../../src/core/victory.ts"
-import { parseItfTrace } from "./itf-parser.ts"
+import type { EngineState } from "../../src/core/engine.ts"
 import {
   CORE_ENGINE,
   DEFAULT_REGRESSION_DIR,
   F1_INSTANCES,
-  inferAction,
+  inferStep,
   ItfReplayError,
   loadItfTrace,
   parseItfText,
   replayItfTrace,
   saveRegressionArtifact,
 } from "./replay-runner.ts"
-import type { EngineAdapter, LoadedItfTrace, ReplayMismatch } from "./replay-runner.ts"
-import { decodeModelState, decodeModelSummary } from "./state-projection.ts"
+import type { EngineAdapter, LoadedItfTrace, ModelStep, ReplayMismatch } from "./replay-runner.ts"
+import type { CanonicalState, CanonicalUnit } from "./state-projection.ts"
 
-type Raw = { vars: string[]; states: Record<string, any>[]; "#meta"?: object }
+type Raw = { vars: string[]; states: Record<string, any>[] }
 
-const fixturePath = (id: string): string =>
-  fileURLToPath(new URL(`./fixtures/witnesses/${id}.itf.json`, import.meta.url))
+const fixturePath = (id: string): string => fileURLToPath(new URL(`./fixtures/witnesses/${id}.itf.json`, import.meta.url))
 const readRaw = (id: string): Raw => JSON.parse(readFileSync(fixturePath(id), "utf8"))
-const prefixOf = (raw: Raw): string => raw.vars[0].replace(/[^:]+$/, "")
+const prefixOf = (raw: Raw): string => (raw.vars[0] as string).replace(/[^:]+$/, "")
 const load = (id: string): LoadedItfTrace => loadItfTrace(fixturePath(id))
-const fromRaw = (raw: Raw, name = "edited"): LoadedItfTrace => parseItfText(name, JSON.stringify(raw))
 function edited(id: string, edit: (raw: Raw, prefix: string) => void): LoadedItfTrace {
   const raw = readRaw(id)
   edit(raw, prefixOf(raw))
-  return fromRaw(raw, id)
+  return parseItfText(id, JSON.stringify(raw))
 }
 
 const NONE = { tag: "None", value: { "#tup": [] } }
 const some = (value: unknown) => ({ tag: "Some", value })
-const noPicks = { a1: NONE, a2: NONE, b1: NONE, b2: NONE }
+const big = (n: number) => ({ "#bigint": String(n) })
 
 /** Witness に、シミュレータの --mbt と同じ形の情報を足す。 */
-function withMbt(id: string, actions: readonly string[], edit: (raw: Raw) => void = () => {}): LoadedItfTrace {
-  return edited(id, (raw, prefix) => {
+function withMbt(id: string, steps: readonly ModelStep[], edit: (raw: Raw) => void = () => {}): LoadedItfTrace {
+  return edited(id, (raw) => {
     raw.states.forEach((state, i) => {
-      const plots = new Map<string, unknown[]>(state[`${prefix}plots`]["#map"])
-      const [a, b] = [plots.get("A") as unknown[], plots.get("B") as unknown[]]
-      state["mbt::actionTaken"] = actions[i]
-      state["mbt::nondetPicks"] =
-        actions[i] === "PlotTurn" ? { a1: some(a[0]), a2: some(a[1]), b1: some(b[0]), b2: some(b[1]) } : noPicks
+      const step = steps[i] as ModelStep
+      state["mbt::actionTaken"] = step.action
+      state["mbt::nondetPicks"] = {
+        id: "unit" in step ? some(step.unit) : NONE,
+        dst: step.action === "StepMove" ? some(big(step.to)) : NONE,
+        target: step.action === "MeleeAttack" ? some(big(step.target)) : NONE,
+      }
     })
+    raw.vars = [...raw.vars, "mbt::actionTaken", "mbt::nondetPicks"]
     edit(raw)
   })
 }
 
-const W01B_ACTIONS = ["init", "PlotTurn", "ResolveSlot"]
-const W11_ACTIONS = [
-  "init", "PlotTurn", "ResolveSlot", "ResolveSlot", "EndTurn", "PlotTurn", "ResolveSlot", "ResolveSlot", "stayFinished",
+const W01_STEPS: readonly ModelStep[] = [
+  { action: "init" },
+  { action: "StepMove", unit: "A1", to: 1 },
+  { action: "EndPlayerTurn" },
 ]
-
-/** 呼ばれた操作の名前を記録するエンジン。 */
-function recording(calls: string[]): EngineAdapter {
-  return {
-    createInitialState: (...args) => (calls.push("createInitialState"), CORE_ENGINE.createInitialState(...args)),
-    submitTurnPlots: (...args) => (calls.push("submitTurnPlots"), CORE_ENGINE.submitTurnPlots(...args)),
-    submitPlotsUnchecked: (...args) => (calls.push("submitPlotsUnchecked"), CORE_ENGINE.submitPlotsUnchecked(...args)),
-    resolveNextSlot: (...args) => (calls.push("resolveNextSlot"), CORE_ENGINE.resolveNextSlot(...args)),
-    endTurn: (...args) => (calls.push("endTurn"), CORE_ENGINE.endTurn(...args)),
-  }
-}
 
 let dir: string
 beforeEach(() => {
@@ -77,7 +67,6 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** 不一致になることを確かめ、その内容を返す。 */
 function expectMismatch(loaded: LoadedItfTrace, engine: EngineAdapter = CORE_ENGINE): ReplayMismatch {
   const result = replayItfTrace(loaded, { engine, regressionDir: dir })
   expect(result.ok).toBe(false)
@@ -86,396 +75,209 @@ function expectMismatch(loaded: LoadedItfTrace, engine: EngineAdapter = CORE_ENG
 }
 
 describe("F1 インスタンスの判別", () => {
-  it("instanceMatchesFormalTest: 盤面とターン上限が、Quintソースの f1_machine の引数と一致する", () => {
-    const boards: Record<string, string> = { LINE7: "linear7", BOARD_2X4: "grid2x4_square4" }
-    const sources = ["f1_slot_movement.qnt", "witnesses/f1_witnesses.qnt"].map((path) =>
+  it("instanceMatchesFormalTest: 盤面とターン上限が、Quintソースの f1_turn_machine の引数と一致する", () => {
+    const boards: Record<string, string> = { BOARD_2X4_HEX: "grid2x4_hex" }
+    const sources = ["f1_turn_movement.qnt", "witnesses/f1_turn_witnesses.qnt"].map((path) =>
       readFileSync(new URL(`../../formal/${path}`, import.meta.url), "utf8"),
     )
-    const formal = sources.flatMap((source) =>
-      [...source.matchAll(/^module (\w+)/gm)].flatMap(([, module]) => {
-        const found = parseInstance(source, module)
-        return found === undefined ? [] : [[module, { boardId: boards[found.board], maxTurns: found.maxTurns }]]
-      }),
+    const formal = Object.fromEntries(
+      sources.flatMap((source) =>
+        source.split(/^module /m).flatMap((body) => {
+          const module = body.match(/^(\w+)/)?.[1]
+          const found = body.match(/f1_turn_machine\(\s*BOARD = (\w+), MAX_TURNS = (\d+)/)
+          return module === undefined || found === null ? [] : [[module, { boardId: boards[found[1] as string], maxTurns: Number(found[2]) }]]
+        }),
+      ),
     )
-    expect(F1_INSTANCES).toEqual(Object.fromEntries(formal))
-    expect(formal).toHaveLength(5)
+    for (const [module, instance] of Object.entries(F1_INSTANCES)) expect(formal[module], module).toEqual(instance)
+    expect(Object.keys(F1_INSTANCES).sort()).toEqual(["f1_turn_movement", "f1_turn_witnesses"])
   })
 
-  it.each([
-    ["W-01b", "f1_witnesses", "linear7"],
-    ["W-D13", "f1_witnesses_2x4", "grid2x4_square4"],
-  ])("detectInstanceTest: %s は変数の接頭辞から %s（%s）と判別する", (id, instance, boardId) => {
-    const result = replayItfTrace(load(id), { regressionDir: null })
-    expect(result).toMatchObject({ ok: true, instance, boardId, source: "apalache" })
-  })
-
-  it("unknownInstanceTest: 知らないモジュールは、推測せずに拒否する。instance の指定で再生できる", () => {
-    const renamed = parseItfText("renamed", JSON.stringify(readRaw("W-01b")).replaceAll("f1_witnesses::", "other::"))
+  it("instanceFromPrefixTest: 変数の接頭辞で判別し、知らない接頭辞は拒否する（指定すれば通る）", () => {
+    expect(replayItfTrace(load("W-01"), { regressionDir: null })).toMatchObject({ ok: true, instance: "f1_turn_witnesses", boardId: "grid2x4_hex", maxTurns: 2 })
+    const renamed = parseItfText("renamed", readFileSync(fixturePath("W-01"), "utf8").replaceAll("f1_turn_witnesses::", "other::"))
     expect(() => replayItfTrace(renamed, { regressionDir: null })).toThrow(ItfReplayError)
-    expect(replayItfTrace(renamed, { regressionDir: null, instance: "f1_witnesses" }).ok).toBe(true)
+    expect(replayItfTrace(renamed, { regressionDir: null, instance: "f1_turn_witnesses" }).ok).toBe(true)
   })
 
-  it("wrongInstanceTest: 盤面を取り違えれば、初期状態で不一致になる", () => {
-    const result = replayItfTrace(load("W-01b"), { regressionDir: null, instance: "f1_board_2x4" })
-    expect(result.mismatch?.stepIndex).toBe(0)
-  })
-})
-
-describe("Apalache 反例（mbt 情報なし）の再生", () => {
-  it("inferActionsTest: W-11 の全遷移を、状態の前後から特定する", () => {
-    const calls: string[] = []
-    const result = replayItfTrace(load("W-11"), { engine: recording(calls), regressionDir: null })
-    expect(result.ok).toBe(true)
-    expect(result.steps.map((step) => step.action)).toEqual(W11_ACTIONS)
-    expect(result).toMatchObject({ totalSteps: 9, comparedSteps: 9, source: "apalache" })
-  })
-
-  it("witnessUsesUncheckedTest: 予約は plots から submitPlotsUnchecked で入れる", () => {
-    const calls: string[] = []
-    replayItfTrace(load("W-01b"), { engine: recording(calls), regressionDir: null })
-    expect(calls.filter((call) => call !== "submitTurnPlots")).toEqual([
-      "createInitialState",
-      "submitPlotsUnchecked",
-      "resolveNextSlot",
-    ])
-  })
-
-  it("witnessPlotsAreValidTest: PlotTurn の予約は検証も受け付ける。モデルだけが受け付けた予約は不一致になる", () => {
-    // T01 の破壊テスト M02（P-02 の検査を外したモデル）の反例と同じ形。同じ部隊を2枠に予約する。
-    const trace = edited("W-01b", (raw, p) => {
-      const a = raw.states[1][`${p}plots`]["#map"][0][1]
-      a[1] = a[0]
-      raw.states.length = 2
-    })
-    const mismatch = expectMismatch(trace)
-    expect(mismatch).toMatchObject({ stepIndex: 1, action: "PlotTurn" })
-    expect(mismatch.error).toContain("DuplicateUnitInTurn")
-  })
-
-  it("noExclusionTest: 比較から除いた失効の一覧を持たない（除外の仕組みがない）", () => {
-    expect(replayItfTrace(load("W-03"), { regressionDir: null })).not.toHaveProperty("excludedDummySkips")
-  })
-
-  it.each<[string, number, number, string]>([
-    ["PlotTurn を飛ばした遷移", 0, 2, "W-01a"],
-    ["枠を飛ばした遷移", 1, 3, "W-01a"],
-    ["ターンが戻る遷移", 4, 0, "W-11"],
-    ["ターン終了を飛ばした遷移", 3, 5, "W-11"],
-  ])("impossibleTransitionTest: %sは特定できず、例外にする", (_label, from, to, id) => {
-    const { states } = parseItfTrace(readRaw(id))
-    expect(() =>
-      inferAction(decodeModelState(states[from]), decodeModelState(states[to]), decodeModelSummary(states[to])),
-    ).toThrow(ItfReplayError)
-  })
-
-  it("inferLastCommandsTest: 枠の命令が直前の予約と食い違えば、ResolveSlot と特定しない", () => {
-    const { states } = parseItfTrace(readRaw("W-01a"))
-    const summary = decodeModelSummary(states[2])
-    const broken = { ...summary, lastCommands: { ...summary.lastCommands, A: { type: "NoCommand" as const } } }
-    expect(() => inferAction(decodeModelState(states[1]), decodeModelState(states[2]), broken)).toThrow(ItfReplayError)
-  })
-})
-
-describe("--mbt トレースの再生", () => {
-  it("mbtReplayTest: actionTaken と nondetPicks から再生し、予約は検証つきの submitTurnPlots で入れる", () => {
-    const calls: string[] = []
-    const result = replayItfTrace(withMbt("W-01b", W01B_ACTIONS), { engine: recording(calls), regressionDir: null })
-    expect(result).toMatchObject({ ok: true, source: "mbt", totalSteps: 3, comparedSteps: 3 })
-    expect(calls).toEqual(["createInitialState", "submitTurnPlots", "resolveNextSlot"])
-  })
-
-  it("mbtPicksAreUsedTest: 予約は plots ではなく nondetPicks から作り、食い違えば不一致になる", () => {
-    const trace = withMbt("W-01b", W01B_ACTIONS, (raw) => {
-      raw.states[1]["mbt::nondetPicks"].a1 = some({ tag: "NoCommand", value: { "#tup": [] } })
-    })
-    const mismatch = expectMismatch(trace)
-    expect(mismatch).toMatchObject({ stepIndex: 1, action: "PlotTurn" })
-    expect(mismatch.differences.map((d) => d.path)).toContain("state.plots.A[0].type")
-  })
-
-  it.each<[string, (raw: Raw) => void]>([
-    ["nondetPicks の欠落", (raw) => (raw.states[1]["mbt::nondetPicks"] = noPicks)],
-    ["未知の actionTaken", (raw) => (raw.states[1]["mbt::actionTaken"] = "Teleport")],
-    ["状態の前後と食い違う actionTaken", (raw) => (raw.states[2]["mbt::actionTaken"] = "EndTurn")],
-    ["init で始まらない", (raw) => (raw.states[0]["mbt::actionTaken"] = "EndTurn")],
-    ["途中の init", (raw) => (raw.states[1]["mbt::actionTaken"] = "init")],
-    [
-      "mbt 情報が一部の状態にだけある",
-      (raw) => {
-        delete raw.states[2]["mbt::actionTaken"]
-        delete raw.states[2]["mbt::nondetPicks"]
-      },
-    ],
-  ])("malformedMbtTest: %sは、エンジンの不一致と混ぜずに例外にする", (_label, edit) => {
-    expect(() => replayItfTrace(withMbt("W-01b", W01B_ACTIONS, edit), { regressionDir: dir })).toThrow(ItfReplayError)
-    expect(readdirSync(dir)).toEqual([])
-  })
-
-  it("rejectedPlotTest: エンジンが予約を拒否したら、拒否の理由つきの不一致になる", () => {
-    const engine: EngineAdapter = {
-      ...CORE_ENGINE,
-      submitTurnPlots: () => ({ ok: false, rejections: [{ player: "A", reason: "UnitDead" }] }),
-    }
-    const mismatch = expectMismatch(withMbt("W-01b", W01B_ACTIONS), engine)
-    expect(mismatch).toMatchObject({ stepIndex: 1, action: "PlotTurn" })
-    expect(mismatch.error).toContain("UnitDead")
-  })
-})
-
-describe("不一致の検出", () => {
-  it("initialMismatchTest: 初期状態の食い違いをステップ0で検出する", () => {
-    const trace = edited("W-01b", (raw, p) => (raw.states[0][`${p}units`]["#map"][0][1].hp = { "#bigint": "3" }))
-    expect(expectMismatch(trace)).toMatchObject({
-      stepIndex: 0,
-      action: "init",
-      differences: [{ path: "state.units.A0.hp", expected: 3, actual: 4 }],
-    })
-  })
-
-  it.each<[string, (state: Record<string, any>, p: string) => void, string]>([
-    ["turn", (s, p) => (s[`${p}turn`] = { "#bigint": "2" }), "state.turn"],
-    ["winner", (s, p) => (s[`${p}winner`] = { tag: "Draw", value: { tag: "UNIT" } }), "state.winner"],
-    ["hasRoad", (s, p) => (s[`${p}tiles`]["#map"][3][1].hasRoad = true), "state.tiles.3.hasRoad"],
-    ["traffic", (s, p) => (s[`${p}tiles`]["#map"][3][1].traffic = { "#bigint": "9" }), "state.tiles.3.traffic"],
-    ["actedThisTurn", (s, p) => (s[`${p}actedThisTurn`] = { "#set": ["A1"] }), "state.actedThisTurn[1]"],
-    ["meleeCount", (s, p) => (s[`${p}lastStepEvents`].meleeCount = { "#bigint": "1" }), "summary.meleeCount"],
-    ["sameDestConflicts", (s, p) => (s[`${p}lastStepEvents`].sameDestConflicts = { "#set": [] }), "summary.sameDestConflicts[0]"],
-    ["lastPreSlotTraffic", (s, p) => (s[`${p}lastStepEvents`].lastPreSlotTraffic["#map"][3][1] = { "#bigint": "7" }), "summary.lastPreSlotTraffic.3"],
-    [
-      "実在する部隊の失効",
-      (s, p) =>
-        (s[`${p}lastStepEvents`].skippedCommands = {
-          "#set": [{ unit: "A0", reason: { tag: "UnitDead", value: { tag: "UNIT" } } }],
-        }),
-      "summary.skippedCommands[0]",
-    ],
-    [
-      "None の混入（NoCommand のない枠）",
-      (s, p) =>
-        (s[`${p}lastStepEvents`].skippedCommands = {
-          "#set": [{ unit: "None", reason: { tag: "InvalidPath", value: { tag: "UNIT" } } }],
-        }),
-      "summary.skippedCommands[0]",
-    ],
-  ])("fieldMismatchTest: %s の食い違いを、そのステップで検出する", (_label, edit, path) => {
-    const mismatch = expectMismatch(edited("W-01b", (raw, p) => edit(raw.states[2], p)))
-    expect(mismatch).toMatchObject({ stepIndex: 2, action: "ResolveSlot" })
-    expect(mismatch.differences.map((d) => d.path)).toContain(path)
-  })
-
-  it("stopAtFirstMismatchTest: 最初の不一致で止め、一致したステップ数を返す", () => {
-    const trace = edited("W-11", (raw, p) => (raw.states[4][`${p}tiles`]["#map"][3][1].traffic = { "#bigint": "9" }))
-    const result = replayItfTrace(trace, { regressionDir: null })
-    expect(result).toMatchObject({ ok: false, comparedSteps: 4, totalSteps: 9 })
-    expect(result.mismatch).toMatchObject({ stepIndex: 4, action: "EndTurn" })
-  })
-
-  it("engineExceptionTest: エンジンの例外も、期待状態つきの不一致として扱う", () => {
-    const engine: EngineAdapter = {
-      ...CORE_ENGINE,
-      resolveNextSlot: () => {
-        throw new Error("壊れた解決")
-      },
-    }
-    const mismatch = expectMismatch(load("W-01b"), engine)
-    expect(mismatch).toMatchObject({ stepIndex: 2, action: "ResolveSlot", actual: null })
-    expect(mismatch.error).toContain("壊れた解決")
-    expect(mismatch.expected.state.phase).toBe("ResolvingSlot")
-  })
-
-  it("unprojectableStateTest: 射影できない状態（未知の項目）も不一致として扱う", () => {
-    const engine: EngineAdapter = {
-      ...CORE_ENGINE,
-      resolveNextSlot: (state) => {
-        const step = CORE_ENGINE.resolveNextSlot(state)
-        return { ...step, state: { ...step.state, treasury: 1 } as typeof step.state }
-      },
-    }
-    expect(expectMismatch(load("W-01b"), engine).error).toContain("treasury")
-  })
-
-  it("missingSummaryTest: 枠の解決で SlotResolved が出なければ不一致になる", () => {
-    const engine: EngineAdapter = {
-      ...CORE_ENGINE,
-      resolveNextSlot: (state) => ({ ...CORE_ENGINE.resolveNextSlot(state), events: [] }),
-    }
-    expect(expectMismatch(load("W-01b"), engine).differences).toContainEqual({ path: "summary.slot", expected: 1, actual: 0 })
-  })
-})
-
-describe("stayFinished（決着後の操作の拒否と状態不変）", () => {
-  const trace = () => load("W-11")
-
-  it("stayFinishedCallsTest: 提出の拒否と、枠の解決・ターン終了の例外を確かめる", () => {
-    const calls: string[] = []
-    const result = replayItfTrace(trace(), { engine: recording(calls), regressionDir: null })
-    expect(result.ok).toBe(true)
-    expect(calls.slice(-4)).toEqual(["submitTurnPlots", "submitPlotsUnchecked", "resolveNextSlot", "endTurn"])
-  })
-
-  const finished = (state: { status: string }): boolean => state.status === "Finished"
-  it.each<[string, Partial<EngineAdapter>, string]>([
-    [
-      "提出を受け付ける",
-      { submitTurnPlots: (s, p) => (finished(s) ? { ok: true, state: s, events: [] } : CORE_ENGINE.submitTurnPlots(s, p)) },
-      "submitTurnPlots",
-    ],
-    [
-      "拒否の理由が違う",
-      {
-        submitTurnPlots: (s, p) =>
-          finished(s)
-            ? { ok: false, rejections: [{ player: "A", reason: "WrongPhase" }, { player: "B", reason: "GameFinished" }] }
-            : CORE_ENGINE.submitTurnPlots(s, p),
-      },
-      "submitTurnPlots",
-    ],
-    [
-      "片方の勢力だけ拒否する",
-      {
-        submitTurnPlots: (s, p) =>
-          finished(s) ? { ok: false, rejections: [{ player: "A", reason: "GameFinished" }] } : CORE_ENGINE.submitTurnPlots(s, p),
-      },
-      "submitTurnPlots",
-    ],
-    [
-      "検証なしの提出を受け付ける",
-      { submitPlotsUnchecked: (s, p) => (finished(s) ? { state: s, events: [] } : CORE_ENGINE.submitPlotsUnchecked(s, p)) },
-      "submitPlotsUnchecked",
-    ],
-    [
-      "枠の解決が例外にならない",
-      { resolveNextSlot: (s) => (finished(s) ? { state: s, events: [] } : CORE_ENGINE.resolveNextSlot(s)) },
-      "resolveNextSlot",
-    ],
-    [
-      "ターン終了の例外の種類が違う",
-      {
-        endTurn: (s) => {
-          if (finished(s)) throw new RangeError("別の理由")
-          return CORE_ENGINE.endTurn(s)
-        },
-      },
-      "endTurn",
-    ],
-  ])("stayFinishedViolationTest: %sエンジンを検出する", (_label, override, operation) => {
-    const mismatch = expectMismatch(trace(), { ...CORE_ENGINE, ...override })
-    expect(mismatch).toMatchObject({ stepIndex: 8, action: "stayFinished" })
-    expect(mismatch.error).toContain(operation)
-  })
-
-  it("stayFinishedInPlaceMutationTest: 例外を投げながら状態を書き換えるエンジンを検出する", () => {
-    const engine: EngineAdapter = {
-      ...CORE_ENGINE,
-      endTurn: (state) => {
-        if (!finished(state)) return CORE_ENGINE.endTurn(state)
-        Object.assign(state, { turn: state.turn + 1 })
-        throw new GameFinishedError(state)
-      },
-    }
-    const mismatch = expectMismatch(trace(), engine)
-    expect(mismatch).toMatchObject({ stepIndex: 8, action: "stayFinished" })
-    expect(mismatch.differences).toContainEqual({ path: "state.turn", expected: 2, actual: 3 })
-  })
-})
-
-describe("回帰ITFの保存", () => {
-  const broken = (edit: (raw: Raw) => void = () => {}, name = "W-01b") =>
-    ({
-      ...edited("W-01b", (raw, p) => {
-        raw.states[2][`${p}turn`] = { "#bigint": "2" }
-        edit(raw)
-      }),
-      name,
-    }) satisfies LoadedItfTrace
-
-  it("defaultDirTest: 既定の保存先は tests/regressions/itf", () => {
+  it("defaultRegressionDirTest: 既定の保存先は tests/regressions/itf", () => {
     expect(DEFAULT_REGRESSION_DIR).toBe(fileURLToPath(new URL("../regressions/itf", import.meta.url)))
   })
+})
 
-  it("saveTest: 元のITFをバイト単位で、差分JSONを期待・実際の両方つきで書き出す", () => {
-    const trace = broken()
-    const result = replayItfTrace(trace, { regressionDir: dir })
-    const { itfPath, diffPath } = result.regression ?? { itfPath: "", diffPath: "" }
-    expect(readdirSync(dir).sort()).toEqual([diffPath, itfPath].map((path) => path.slice(dir.length + 1)).sort())
-    expect(readFileSync(itfPath, "utf8")).toBe(trace.text)
-    const diff = JSON.parse(readFileSync(diffPath, "utf8"))
-    expect(diff).toMatchObject({
-      trace: "W-01b",
-      source: "apalache",
-      instance: "f1_witnesses",
-      boardId: "linear7",
-      maxTurns: 3,
-      stepIndex: 2,
-      action: "ResolveSlot",
-      differences: [{ path: "state.turn", expected: 2, actual: 1 }],
-      error: null,
+describe("inferStep: 前後の状態から操作を逆算する", () => {
+  const statesOf = (id: string): CanonicalState[] => replayItfTrace(load(id), { regressionDir: null }).steps.map((s) => s.state)
+  const inferAll = (id: string): ModelStep[] => {
+    const states = statesOf(id)
+    return states.slice(1).map((after, i) => inferStep(states[i] as CanonicalState, after, i + 1))
+  }
+
+  it("inferMoveAndEndTest: 移動と手番終了", () => {
+    expect(inferAll("W-01")).toEqual(W01_STEPS.slice(1))
+  })
+
+  it("inferAttackTest: 不発の攻撃（反撃を受けて留まる）と、撃破・進入の攻撃", () => {
+    expect(inferAll("W-05")).toEqual([
+      { action: "MeleeAttack", unit: "A1", target: 5 },
+      { action: "EndPlayerTurn" },
+      { action: "MeleeAttack", unit: "B1", target: 2 },
+      { action: "EndPlayerTurn" },
+    ])
+  })
+
+  it("inferFinishTest: 決着する手番終了と、決着後の停止", () => {
+    expect(inferAll("W-07").slice(-2)).toEqual([{ action: "EndPlayerTurn" }, { action: "stayFinished" }])
+  })
+
+  it("inferAmbiguousTest: 1操作で説明できない差は、トレースの不備として拒否する", () => {
+    const [s0, s1] = statesOf("W-03") as [CanonicalState, CanonicalState]
+    const patch = (state: CanonicalState, edits: Record<string, Partial<CanonicalUnit>>): CanonicalState => ({
+      ...state,
+      units: Object.fromEntries(Object.entries(state.units).map(([id, unit]) => [id, { ...unit, ...edits[id] }])),
     })
-    expect(diff.expected.state.turn).toBe(2)
-    expect(diff.actual.state.turn).toBe(1)
-    expect(diff.actual.summary.sameDestConflicts).toEqual(["A1", "B0"])
-    expect(diff.itfFile).toBe(itfPath.slice(dir.length + 1))
+    const twoMoved = patch(s1, { A1: { pos: 1 } })
+    expect(() => inferStep(s0, twoMoved, 1)).toThrow(ItfReplayError)
+    expect(() => inferStep(s0, s0, 1)).toThrow(ItfReplayError)
+    const twoHurt = patch(s1, { B0: { hp: 2 }, B1: { hp: 2 } })
+    expect(() => inferStep(s0, twoHurt, 1)).toThrow(ItfReplayError)
+  })
+})
+
+describe("Witness（mbt 情報なし）の再生", () => {
+  it.each(["W-01", "W-02", "W-03", "W-04", "W-05", "W-06", "W-07", "W-08"])("witnessReplayTest: %s の全ステップが一致する", (id) => {
+    const result = replayItfTrace(load(id), { regressionDir: dir })
+    expect(result.mismatch).toBeUndefined()
+    expect(result).toMatchObject({ ok: true, source: "apalache" })
+    expect(result.comparedSteps).toBe(result.totalSteps)
   })
 
-  it("savedTraceReplaysTest: 保存したITFを読み直すと、同じステップで同じ不一致になる", () => {
-    const first = replayItfTrace(broken(), { regressionDir: dir })
-    const again = replayItfTrace(loadItfTrace(first.regression?.itfPath ?? ""), { regressionDir: null })
-    expect(again.mismatch?.stepIndex).toBe(2)
-    expect(again.mismatch?.differences).toEqual(first.mismatch?.differences)
+  it("witnessStepsTest: 逆算した操作が再生結果に残る", () => {
+    expect(replayItfTrace(load("W-01"), { regressionDir: null }).steps.map((s) => s.step)).toEqual(W01_STEPS)
+  })
+})
+
+describe("--mbt 情報つきトレースの再生", () => {
+  it("mbtReplayTest: actionTaken と nondetPicks から操作を決めて再生する", () => {
+    const result = replayItfTrace(withMbt("W-01", W01_STEPS), { regressionDir: null })
+    expect(result).toMatchObject({ ok: true, source: "mbt" })
+    expect(result.steps.map((s) => s.step)).toEqual(W01_STEPS)
   })
 
-  it("saveNameTest: 生成日時だけ違う同じトレースは同じ名前、中身が違えば別の名前になる", () => {
-    const path = (trace: LoadedItfTrace) => replayItfTrace(trace, { regressionDir: dir }).regression?.itfPath
-    const first = path(broken())
-    expect(path(broken((raw) => (raw["#meta"] = { timestamp: 1 })))).toBe(first)
-    const other = path(broken((raw) => (raw.states[2][`${prefixOf(raw)}slot`] = { "#bigint": "1" })))
-    expect(other).not.toBe(first)
+  it("mbtActionMismatchTest: actionTaken と状態の前後が食い違えばトレースの不備", () => {
+    const wrong = withMbt("W-01", [W01_STEPS[0], { action: "MeleeAttack", unit: "A1", target: 1 }, W01_STEPS[2]] as ModelStep[])
+    expect(() => replayItfTrace(wrong, { regressionDir: null })).toThrow(ItfReplayError)
   })
 
-  it("saveNameSafeTest: トレース名にパス区切りがあっても、保存先の外へ書かない", () => {
-    const result = replayItfTrace(broken(() => {}, "../../evil/trace 0"), { regressionDir: dir })
-    expect(result.regression?.itfPath.startsWith(join(dir, ""))).toBe(true)
-    expect(readdirSync(dir)).toHaveLength(2)
+  it("mbtPickMismatchTest: nondetPicks の行き先が状態の前後と食い違えばトレースの不備", () => {
+    const wrong = withMbt("W-01", [W01_STEPS[0], { action: "StepMove", unit: "A1", to: 6 }, W01_STEPS[2]] as ModelStep[])
+    expect(() => replayItfTrace(wrong, { regressionDir: null })).toThrow(ItfReplayError)
   })
 
-  it("saveCreatesDirTest: 保存先がなければ作る", () => {
-    const nested = join(dir, "a", "b")
-    expect(replayItfTrace(broken(), { regressionDir: nested }).ok).toBe(false)
-    expect(readdirSync(nested)).toHaveLength(2)
+  it("mbtMissingPickTest: 操作に要る nondetPicks がなければトレースの不備", () => {
+    const missing = withMbt("W-01", W01_STEPS, (raw) => {
+      ;(raw.states[1] as Record<string, any>)["mbt::nondetPicks"].dst = NONE
+    })
+    expect(() => replayItfTrace(missing, { regressionDir: null })).toThrow(ItfReplayError)
   })
 
-  it("saveEngineExceptionTest: エンジンの例外でも保存し、実状態は null、例外の内容を残す", () => {
+  it("mbtPartialTest: mbt 情報が一部の状態にしかなければトレースの不備", () => {
+    const partial = withMbt("W-01", W01_STEPS, (raw) => {
+      delete (raw.states[2] as Record<string, any>)["mbt::actionTaken"]
+      delete (raw.states[2] as Record<string, any>)["mbt::nondetPicks"]
+    })
+    expect(() => replayItfTrace(partial, { regressionDir: null })).toThrow(ItfReplayError)
+  })
+})
+
+describe("lastAction との突き合わせ", () => {
+  it("forgedPreTest: 遷移前の写しが1つ前の状態と食い違えばトレースの不備", () => {
+    const forged = edited("W-01", (raw, p) => {
+      ;(raw.states[1] as Record<string, any>)[`${p}lastAction`].preRemainingSlots = big(1)
+    })
+    expect(() => replayItfTrace(forged, { regressionDir: null })).toThrow(ItfReplayError)
+  })
+
+  it("summaryMismatchTest: 要約（移動元）が食い違えば不一致として報告する", () => {
+    const forged = edited("W-01", (raw, p) => {
+      ;(raw.states[1] as Record<string, any>)[`${p}lastAction`].fromTile = big(3)
+    })
+    const mismatch = expectMismatch(forged)
+    expect(mismatch.stepIndex).toBe(1)
+    expect(mismatch.differences.map((d) => d.path)).toEqual(["summary.fromTile"])
+  })
+})
+
+describe("不一致の検出と保存", () => {
+  it("stateMismatchTest: 期待状態のタイルを書き換えると、そのステップで差分を報告し、ITF と差分 JSON を保存する", () => {
+    const forged = edited("W-01", (raw, p) => {
+      const tiles = (raw.states[2] as Record<string, any>)[`${p}tiles`]["#map"] as any[][]
+      ;(tiles.find(([key]) => key["#bigint"] === "1") as any[])[1].traffic = big(2)
+    })
+    const result = replayItfTrace(forged, { regressionDir: dir })
+    expect(result.ok).toBe(false)
+    expect(result.mismatch).toMatchObject({ stepIndex: 2, step: { action: "EndPlayerTurn" }, error: null })
+    expect(result.mismatch?.differences.map((d) => d.path)).toEqual(["state.tiles.1.traffic"])
+    expect(result.comparedSteps).toBe(2)
+    const files = readdirSync(dir).sort()
+    expect(files).toHaveLength(2)
+    expect(result.regression?.itfPath).toBe(join(dir, files.find((f) => f.endsWith(".itf.json")) as string))
+    expect(readFileSync(result.regression?.itfPath as string, "utf8")).toBe(forged.text)
+    const diff = JSON.parse(readFileSync(result.regression?.diffPath as string, "utf8"))
+    expect(diff).toMatchObject({ trace: "W-01", instance: "f1_turn_witnesses", boardId: "grid2x4_hex", stepIndex: 2 })
+    expect(diff.differences[0]).toMatchObject({ path: "state.tiles.1.traffic", expected: 2, actual: 1 })
+  })
+
+  it("noSaveTest: regressionDir が null なら保存しない", () => {
+    const forged = edited("W-01", (raw, p) => {
+      ;(raw.states[2] as Record<string, any>)[`${p}turn`] = big(2)
+    })
+    const result = replayItfTrace(forged, { regressionDir: null })
+    expect(result.ok).toBe(false)
+    expect(result.regression).toBeUndefined()
+  })
+
+  it("saveWithoutMismatchTest: 一致した結果は保存できない", () => {
+    const loaded = load("W-01")
+    expect(() => saveRegressionArtifact({ dir, loaded, result: replayItfTrace(loaded, { regressionDir: null }) })).toThrow(ItfReplayError)
+    expect(existsSync(join(dir, "x"))).toBe(false)
+  })
+
+  it("engineRejectionTest: モデルが行った操作をエンジンが拒否すれば、理由つきの不一致", () => {
     const engine: EngineAdapter = {
       ...CORE_ENGINE,
-      resolveNextSlot: () => {
-        throw new Error("壊れた解決")
+      stepUnit: (state) => ({ ok: false, state, reason: "NotAdjacent", events: [] }),
+    }
+    const mismatch = expectMismatch(load("W-01"), engine)
+    expect(mismatch.stepIndex).toBe(1)
+    expect(mismatch.error).toContain("NotAdjacent")
+  })
+
+  it("engineExceptionTest: エンジンの例外は不一致として報告する", () => {
+    const engine: EngineAdapter = {
+      ...CORE_ENGINE,
+      endPlayerTurn: () => {
+        throw new RangeError("壊れた")
       },
     }
-    const { regression } = replayItfTrace(load("W-01b"), { engine, regressionDir: dir })
-    const diff = JSON.parse(readFileSync(regression?.diffPath ?? "", "utf8"))
-    expect(diff.actual).toBeNull()
-    expect(diff.error).toContain("壊れた解決")
+    expect(expectMismatch(load("W-01"), engine).error).toContain("RangeError: 壊れた")
   })
 
-  it("noSaveTest: 一致したとき、または保存先が null のときは何も書かない", () => {
-    const unused = join(dir, "unused")
-    expect(replayItfTrace(load("W-01b"), { regressionDir: unused }).regression).toBeUndefined()
-    expect(existsSync(unused)).toBe(false)
-    expect(replayItfTrace(broken(), { regressionDir: null }).regression).toBeUndefined()
+  it("acceptAfterFinishTest: 決着後の操作を受け付けるエンジンは、決着後の停止のステップで不一致", () => {
+    const engine: EngineAdapter = {
+      ...CORE_ENGINE,
+      endPlayerTurn: (state: EngineState) =>
+        state.status === "Finished" ? { ok: true, state, events: [] } : CORE_ENGINE.endPlayerTurn(state),
+    }
+    const mismatch = expectMismatch(load("W-07"), engine)
+    expect(mismatch.step).toEqual({ action: "stayFinished" })
+    expect(mismatch.error).toContain("GameFinished")
   })
 
-  it("saveHelperTest: saveRegressionArtifact は単独でも使え、JSONにならない値（NaN・undefined）も読める形で残す", () => {
-    const result = replayItfTrace(broken(), { regressionDir: null })
-    if (result.mismatch === undefined) throw new Error("不一致がありません")
-    const differences = [{ path: "state.units.A0.hp", expected: 4, actual: Number.NaN }, { path: "x", expected: 1, actual: undefined }]
-    const saved = saveRegressionArtifact({
-      dir,
-      loaded: broken(),
-      result: { ...result, mismatch: { ...result.mismatch, differences } },
-    })
-    expect(JSON.parse(readFileSync(saved.diffPath, "utf8")).differences).toEqual([
-      { path: "state.units.A0.hp", expected: 4, actual: "<NaN>" },
-      { path: "x", expected: 1, actual: "<undefined>" },
-    ])
+  it("wrongBoardTest: エンジンの盤面IDがインスタンスと食い違えば不一致", () => {
+    const engine: EngineAdapter = {
+      ...CORE_ENGINE,
+      createInitialState: (boardId, config) => ({ ...CORE_ENGINE.createInitialState(boardId, config), boardId: "grid3x3_hex" }),
+    }
+    expect(expectMismatch(load("W-01"), engine).error).toContain("grid3x3_hex")
   })
 })

@@ -1,21 +1,26 @@
-// F1 の形式モデルと TSエンジンの照合（受け入れ条件2〜5）。
-// - シミュレータの --mbt トレース（npm test の pretest が固定シードで生成する）
-// - Apalache の Witness 反例12本（固定フィクスチャと、あれば artifacts/witnesses）
-// - 保存済みの回帰ITF
+// v0.3（逐次ターン）F1 の形式モデル formal/f1_turn_movement.qnt と TSエンジンの照合。
+// - シミュレータの --mbt トレース（固定シード 20261127 の50本。npm test の pretest / npm run mbt:traces が生成する）
+// - npm run mbt:fresh（F1_FRESH=1）のときだけ、毎回変わるシードの50本
+// - Apalache の Witness 反例8本（固定フィクスチャと、あれば artifacts/v3-witnesses の生成版）
 // - 故意に壊したエンジンの検出と、回帰ITF・差分JSONの保存
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { checkWitness } from "../../scripts/f1-witness.mjs"
+import { checkTurnWitness, TURN_WITNESS_NAMES } from "../../scripts/f1-turn-witness.mjs"
 import { ENGINE_MUTATIONS } from "./helpers/engine-mutations.ts"
-import { DEFAULT_REGRESSION_DIR, loadItfTrace, parseItfText, replayItfTrace } from "./replay-runner.ts"
-import type { F1InstanceName, LoadedItfTrace, ReplayMismatch, ReplayResult } from "./replay-runner.ts"
+import { loadItfTrace, replayItfTrace } from "./replay-runner.ts"
+import type { LoadedItfTrace, ReplayResult } from "./replay-runner.ts"
 
 const root = (path: string): string => fileURLToPath(new URL(`../../${path}`, import.meta.url))
 const itfFiles = (dir: string): string[] =>
   existsSync(dir) ? readdirSync(dir).filter((file) => file.endsWith(".itf.json")).sort().map((file) => join(dir, file)) : []
+const rawStates = (file: string): Record<string, any>[] => JSON.parse(readFileSync(file, "utf8")).states
+
+const PINNED_SEED = 20261127
+const TRACE_COUNT = 50
+const MAX_STEPS = 24
 
 /** 再生して、一致しなければ差分と保存先を示して失敗する。 */
 function expectConformance(result: ReplayResult): void {
@@ -23,320 +28,185 @@ function expectConformance(result: ReplayResult): void {
   const report =
     mismatch === undefined
       ? "一致"
-      : `${result.instance}/${result.name} ステップ${mismatch.stepIndex}（${mismatch.action}）: ` +
+      : `${result.instance}/${result.name} ステップ${mismatch.stepIndex}（${JSON.stringify(mismatch.step)}）: ` +
         `${mismatch.error ?? JSON.stringify(mismatch.differences)} 保存先: ${regression?.diffPath ?? "なし"}`
   expect(report).toBe("一致")
   expect(result.comparedSteps).toBe(result.totalSteps)
 }
 
-/** 全トレースで起きた事象の数（枠の数。道路・決着はトレースの数）。 */
-function countEvents(results: readonly ReplayResult[]): Record<string, number> {
-  const counts: Record<string, number> = {}
-  const add = (key: string, amount: number | boolean): void => {
-    counts[key] = (counts[key] ?? 0) + Number(amount)
-  }
-  for (const { steps } of results) {
-    for (const { action, summary } of steps) {
-      add(action, 1)
-      add("sameDestination", summary.sameDestConflicts.length > 0)
-      add("headOn", summary.headOnConflicts.length > 0)
-      add("mutualKill", summary.mutualKills.length > 0)
-      add("melee", summary.meleeCount > 0)
-      add("dependentSucceeded", summary.dependentMovesSucceeded.length > 0)
-      add("dependentFailedToMelee", summary.dependentMovesFailedToMelee.length > 0)
-      add("d11", summary.d11BlockedCount > 0)
-      add("d13", summary.d13SecondCombatOccurred)
-      add("twoStepEntry", summary.settledMoves.some((move) => move.path.length === 2))
-      for (const { reason } of summary.skippedCommands) add(`skip:${reason}`, 1)
+/** 同じ部隊の1歩目と2歩目の間に、同じ手番の別の部隊が行動した（切替後の2歩目）。 */
+function hasSwitchThenSecondStep(result: ReplayResult): boolean {
+  let actions: string[] = []
+  for (const { step } of result.steps) {
+    if (step.action === "EndPlayerTurn" || step.action === "init" || step.action === "stayFinished") {
+      actions = []
+      continue
     }
-    const last = steps[steps.length - 1]
-    add("roadBuilt", last !== undefined && Object.values(last.state.tiles).some((tile) => tile.hasRoad))
-    add("unitDefeated", last !== undefined && Object.values(last.state.units).some((unit) => unit.hp === 0))
-    add("capitalFall", last !== undefined && ["WinnerA", "WinnerB", "Draw"].includes(last.state.winner))
-    add("timeUp", last?.state.winner === "TimeUp")
+    if (step.action === "StepMove") {
+      const last = actions.lastIndexOf(step.unit)
+      if (last >= 0 && actions.slice(last + 1).some((unit) => unit !== step.unit)) return true
+    }
+    actions.push(step.unit)
   }
-  return counts
+  return false
 }
 
-const missingEvents = (counts: Record<string, number>, required: readonly string[]): string[] =>
-  required.filter((key) => !(counts[key] > 0))
+/** 空の敵首都へ1歩で進入し、その時点では決着も領有の変化も起きていない。 */
+function hasEmptyCapitalEntry(result: ReplayResult): boolean {
+  const capitals: Record<string, string> = { A: "4", B: "3" }
+  return result.steps.some(({ step, state }, i) => {
+    const prev = result.steps[i - 1]?.state
+    if (step.action !== "StepMove" || prev === undefined) return false
+    const capital = capitals[prev.activePlayer] as string
+    return String(step.to) === capital && state.status === "Playing" && state.tiles[capital]?.owner === prev.tiles[capital]?.owner
+  })
+}
+
+/**
+ * トレースで起きた主要事象。Witness の事象は scripts/f1-turn-witness.mjs の判定（状態差だけを使う）で数える。
+ * W-06（空首都を通過して別のマスへ抜け、手番終了しても決着しない）の完全な形は、2ターン・24ステップのランダム実行では
+ * ほぼ起きない（固定シードとシード1〜5の各50本で0本）。固定シードでは「空の敵首都へ進入しても決着しない」を求め、
+ * 完全な形は固定 Witness W-06 の照合で確かめる。
+ */
+const EVENT_LABELS: Readonly<Record<string, string>> = {
+  "W-01": "1歩止め領有",
+  "W-02": "2歩通過非領有",
+  "W-03": "同一手番2部隊",
+  "W-04": "1歩後攻撃不発残留",
+  "W-05": "撃破進入",
+  capitalEnteredNoWin: "空首都通過非陥落（空の敵首都へ進入しても決着しない）",
+  "W-07": "首都陥落（決着後の停止つき）",
+  "W-08": "道路化",
+  switchSecondStep: "切替後2歩目",
+}
+
+function eventsOf(file: string, result: ReplayResult): string[] {
+  const states = rawStates(file)
+  const witnesses = TURN_WITNESS_NAMES.filter((name) => {
+    try {
+      checkTurnWitness(name, states)
+      return true
+    } catch {
+      return false
+    }
+  })
+  const actions = [...new Set(result.steps.map(({ step }) => step.action))]
+  const extra = [
+    ...(hasSwitchThenSecondStep(result) ? ["switchSecondStep"] : []),
+    ...(hasEmptyCapitalEntry(result) ? ["capitalEnteredNoWin"] : []),
+  ]
+  const last = result.steps.at(-1)?.state
+  const timeUp = last?.winner === "TimeUp" ? ["timeUp"] : []
+  return [...witnesses, ...extra, ...actions, ...timeUp]
+}
 
 interface TraceSet {
   readonly label: string
   readonly dir: string
-  readonly instance: F1InstanceName
-  readonly minTraces: number
-  readonly states: number
+  readonly seed?: number
 }
 
-const LINEAR7 = { instance: "f1_slot_movement", minTraces: 50, states: 13 } as const
-const BOARD_2X4 = { instance: "f1_board_2x4", minTraces: 20, states: 10 } as const
-const PINNED_LINEAR7: TraceSet = { label: "linear7", dir: root("artifacts/f1-traces"), ...LINEAR7 }
-const PINNED_2X4: TraceSet = { label: "2x4", dir: root("artifacts/f1-2x4-traces"), ...BOARD_2X4 }
-// npm run mbt:fresh のときだけ、毎回変わるシードのトレースも照合する。
+const PINNED: TraceSet = { label: "固定シード", dir: root("artifacts/v3-traces"), seed: PINNED_SEED }
 const FRESH_SETS: readonly TraceSet[] =
-  process.env["F1_FRESH"] === "1"
-    ? [
-        { label: "linear7（新規シード）", dir: root("artifacts/f1-fresh-traces"), ...LINEAR7 },
-        { label: "2x4（新規シード）", dir: root("artifacts/f1-2x4-fresh-traces"), ...BOARD_2X4 },
-      ]
-    : []
+  process.env["F1_FRESH"] === "1" ? [{ label: "新規シード", dir: root("artifacts/v3-fresh-traces") }] : []
 
-describe.each([PINNED_LINEAR7, PINNED_2X4, ...FRESH_SETS])("F1 の --mbt トレース: $label", (set) => {
+describe.each([PINNED, ...FRESH_SETS])("F1 の --mbt トレース: $label", (set) => {
   const files = itfFiles(set.dir)
 
-  it("traceSetTest: 必要な本数があり、重複がなく、すべて --mbt の上限ステップまで届いている", () => {
-    expect(files.length).toBeGreaterThanOrEqual(set.minTraces)
-    const contents = files.map((file) => JSON.stringify(JSON.parse(readFileSync(file, "utf8")).states))
-    expect(new Set(contents).size).toBe(files.length)
-    for (const file of files) expect(loadItfTrace(file).trace.states, file).toHaveLength(set.states)
+  // quint run は同じ状態列を2回出すことがある（固定シードでは50本中49本が相異なる）。空振りを防ぐため1割未満に抑える。
+  it("traceSetTest: 50本あり、重複は1割未満で、すべて --max-steps=24 まで届き、seed.json が設定を記録している", () => {
+    expect(files).toHaveLength(TRACE_COUNT)
+    const contents = files.map((file) => JSON.stringify(rawStates(file)))
+    expect(new Set(contents).size).toBeGreaterThan(TRACE_COUNT * 0.9)
+    for (const file of files) expect(rawStates(file), file).toHaveLength(MAX_STEPS + 1)
+    const seed = JSON.parse(readFileSync(join(set.dir, "seed.json"), "utf8"))
+    expect(seed).toMatchObject({ model: "formal/f1_turn_movement.qnt", main: "f1_turn_movement", maxSteps: MAX_STEPS, traces: TRACE_COUNT })
+    if (set.seed !== undefined) expect(seed.seed).toBe(set.seed)
   })
 
   it.each(files.map((file) => [basename(file), file]))("mbtConformanceTest: %s の全ステップが一致", (_name, file) => {
     const result = replayItfTrace(loadItfTrace(file))
     expectConformance(result)
-    expect(result).toMatchObject({ source: "mbt", instance: set.instance })
+    expect(result).toMatchObject({ source: "mbt", instance: "f1_turn_movement", boardId: "grid2x4_hex" })
   })
 })
 
 describe("固定シードのトレースで起きた事象（空振りの防止）", () => {
-  const countsOf = (set: TraceSet) =>
-    countEvents(itfFiles(set.dir).map((file) => replayItfTrace(loadItfTrace(file), { regressionDir: null })))
-
-  it("coverageLinear7Test: 一列で、同着・すれ違い・相打ち・近接・#3・2マス進入・道路化・首都陥落・時間切れ・失効が起きている", () => {
-    const required = [
-      "PlotTurn", "ResolveSlot", "EndTurn", "stayFinished",
-      "sameDestination", "headOn", "mutualKill", "melee", "dependentSucceeded", "twoStepEntry",
-      "roadBuilt", "unitDefeated", "capitalFall", "timeUp",
-      "skip:FriendAtDestination", "skip:EnemyOnWaypoint", "skip:UnitDead",
-    ]
-    expect(missingEvents(countsOf(PINNED_LINEAR7), required)).toEqual([])
-  })
-
-  it("coverage2x4Test: 2×4で、一列では起きない#3の失敗とD-13も起きている", () => {
-    const required = [
-      "PlotTurn", "ResolveSlot", "EndTurn", "stayFinished",
-      "sameDestination", "headOn", "melee", "dependentSucceeded", "dependentFailedToMelee", "d13", "twoStepEntry",
-      "roadBuilt", "unitDefeated", "capitalFall", "timeUp",
-    ]
-    expect(missingEvents(countsOf(PINNED_2X4), required)).toEqual([])
+  it("coverageTest: 4操作と主要事象（1歩止め領有・2歩通過非領有・同一手番2部隊・切替後2歩目・1歩後攻撃不発残留・撃破進入・空首都進入非陥落・首都陥落・道路化・時間切れ）が起きている", () => {
+    const counts: Record<string, number> = {}
+    for (const file of itfFiles(PINNED.dir)) {
+      for (const event of eventsOf(file, replayItfTrace(loadItfTrace(file), { regressionDir: null }))) counts[event] = (counts[event] ?? 0) + 1
+    }
+    const required = ["StepMove", "MeleeAttack", "EndPlayerTurn", "stayFinished", "timeUp", ...Object.keys(EVENT_LABELS)]
+    const missing = required.filter((key) => !((counts[key] ?? 0) > 0)).map((key) => EVENT_LABELS[key] ?? key)
+    expect(missing, JSON.stringify(counts)).toEqual([])
   })
 })
 
-const WITNESS_IDS = [
-  "W-01a", "W-01b", "W-01c", "W-02", "W-03", "W-08", "W-08s", "W-08h", "W-09", "W-11", "W-D11", "W-D13",
-] as const
-const FIXTURE_DIR = root("tests/mbt/fixtures/witnesses")
-const ARTIFACT_WITNESS_DIR = root("artifacts/witnesses")
-const witnessPath = (dir: string, id: string): string => join(dir, `${id}.itf.json`)
+describe("Witness 反例", () => {
+  const FIXTURES = root("tests/mbt/fixtures/witnesses")
+  const GENERATED = root("artifacts/v3-witnesses")
+  const fixtureFiles = itfFiles(FIXTURES)
+  const generatedFiles = itfFiles(GENERATED)
 
-// 失効の要約は「失効した予約」の記録なので、どの枠でも、予約された実在の部隊に限られる。
-function expectRealSkips(path: string): void {
-  const { steps } = replayItfTrace(loadItfTrace(path), { regressionDir: null })
-  for (const { index, summary } of steps) {
-    const commanded = Object.values(summary.lastCommands).flatMap((command) => (command.type === "Move" ? [command.unit] : []))
-    const unexpected = summary.skippedCommands.filter((skip) => !commanded.includes(skip.unit))
-    expect(unexpected, `${basename(path)} ステップ${index}`).toEqual([])
-  }
-}
-
-type Skip = readonly [unit: string, reason: string]
-/** A01-02 の負例。かつて除外していた None / NotOwnUnit・InvalidPath も、許さない。 */
-const FORGED_SKIPS: readonly (readonly [string, readonly Skip[]])[] = [
-  ["ダミー None / NotOwnUnit", [["None", "NotOwnUnit"]]],
-  ["ダミー None / InvalidPath", [["None", "InvalidPath"]]],
-  ["未許可の理由 None / UnitDead", [["None", "UnitDead"]]],
-  ["未知の理由 None / UnknownReason", [["None", "UnknownReason"]]],
-  ["実在する部隊 A1 / InvalidPath", [["A1", "InvalidPath"]]],
-  ["別の未知ID Ghost / InvalidPath", [["Ghost", "InvalidPath"]]],
-  ["NoCommand 数を超える None 3件", [["None", "NotOwnUnit"], ["None", "InvalidPath"], ["None", "UnitDead"]]],
-]
-
-/** 各反例の枠の解決を1つずつ選び、失効を足して、そのステップの失効の違いとして検出されることを確かめる。 */
-function expectForgedSkipsDetected(paths: readonly string[], forged: readonly Skip[]): void {
-  let checked = 0
-  for (const path of paths) {
-    const text = readFileSync(path, "utf8")
-    for (const index of JSON.parse(text).states.keys()) {
-      const raw = JSON.parse(text)
-      const state = raw.states[index]
-      const events = state[Object.keys(state).find((name) => name.endsWith("::lastStepEvents")) as string]
-      if (events.slot["#bigint"] === "0") continue
-      events.skippedCommands["#set"].push(
-        ...forged.map(([unit, reason]) => ({ unit, reason: { tag: reason, value: { "#tup": [] } } })),
-      )
-      const name = `${basename(path)} ステップ${index}`
-      const { ok, mismatch } = replayItfTrace(parseItfText(basename(path), JSON.stringify(raw)), { regressionDir: null })
-      expect(ok, name).toBe(false)
-      expect(mismatch?.stepIndex, name).toBe(index)
-      expect(mismatch?.differences.every((difference) => difference.path.startsWith("summary.skippedCommands")), name).toBe(true)
-      expect(mismatch?.differences.length, name).toBeGreaterThan(0)
-      checked += 1
-    }
-  }
-  expect(checked).toBeGreaterThanOrEqual(paths.length)
-}
-
-describe("Apalache の Witness 反例12本", () => {
-  it("witnessSetTest: フィクスチャは必須の12本ちょうど", () => {
-    expect(itfFiles(FIXTURE_DIR).map((file) => basename(file))).toEqual(WITNESS_IDS.map((id) => `${id}.itf.json`).sort())
+  it("witnessFixtureSetTest: 固定フィクスチャは W-01〜W-08 の8本だけ", () => {
+    expect(fixtureFiles.map((file) => basename(file, ".itf.json"))).toEqual([...TURN_WITNESS_NAMES])
   })
 
-  it.each(WITNESS_IDS)("witnessConformanceTest: %s の全ステップが一致", (id) => {
-    const result = replayItfTrace(loadItfTrace(witnessPath(FIXTURE_DIR, id)))
+  it("witnessFixtureBytesTest: 生成版があれば、固定フィクスチャとバイト単位で一致する", () => {
+    for (const file of generatedFiles) {
+      expect(readFileSync(join(FIXTURES, basename(file))).equals(readFileSync(file)), basename(file)).toBe(true)
+    }
+  })
+
+  const all = [
+    ...fixtureFiles.map((file) => [`固定 ${basename(file)}`, file] as const),
+    ...generatedFiles.map((file) => [`生成 ${basename(file)}`, file] as const),
+  ]
+  it.each(all)("witnessConformanceTest: %s の全ステップが一致し、Witness の事象が状態差から確認できる", (_label, file) => {
+    const result = replayItfTrace(loadItfTrace(file))
     expectConformance(result)
-    const on2x4 = id === "W-01c" || id === "W-D13"
-    expect(result).toMatchObject({ source: "apalache", boardId: on2x4 ? "grid2x4_square4" : "linear7" })
-  })
-
-  it.each(WITNESS_IDS)("witnessEventTest: %s の最終状態で、名前どおりの事象が起きている", (id) => {
-    const { states } = JSON.parse(readFileSync(witnessPath(FIXTURE_DIR, id), "utf8"))
-    expect(() => checkWitness(id, states)).not.toThrow()
-  })
-
-  it.each(WITNESS_IDS)("witnessSkipTest: %s の失効は、その枠で予約された実在の部隊だけ（A01-02）", (id) => {
-    expectRealSkips(witnessPath(FIXTURE_DIR, id))
-  })
-
-  it.each(FORGED_SKIPS)("forgedSkipTest: 固定反例に、実際には起きていない失効（%s）を足すと、どの枠でも不一致になる", (_label, forged) => {
-    expectForgedSkipsDetected(WITNESS_IDS.map((id) => witnessPath(FIXTURE_DIR, id)), forged)
-  })
-
-  it("forgedMovedTest: W-01b の補助変数を W-02 らしく書き換えると、再生は一致しても W-02 の事象検査が落ちる（A01-01）", () => {
-    const raw = JSON.parse(readFileSync(witnessPath(FIXTURE_DIR, "W-01b"), "utf8"))
-    const last = raw.states.at(-1)
-    const key = Object.keys(last).find((name) => name.endsWith("::movedThisTurn")) as string
-    last[key] = { "#set": ["A0", "A1"] }
-    // 補助変数は再生照合の対象外なので、独立した事象検査で落とす。
-    expect(replayItfTrace(parseItfText("W-02", JSON.stringify(raw)), { regressionDir: null }).ok).toBe(true)
-    expect(() => checkWitness("W-02", raw.states)).toThrow("W-02")
-  })
-
-  it("witnessCoverageTest: 12本を合わせて、D-11・D-13・#3の失敗・相打ち・首都陥落・決着後の停止が起きている", () => {
-    const results = WITNESS_IDS.map((id) => replayItfTrace(loadItfTrace(witnessPath(FIXTURE_DIR, id)), { regressionDir: null }))
-    const required = ["sameDestination", "headOn", "mutualKill", "dependentFailedToMelee", "d11", "d13", "capitalFall", "stayFinished"]
-    expect(missingEvents(countEvents(results), required)).toEqual([])
-  })
-
-  describe.skipIf(!existsSync(ARTIFACT_WITNESS_DIR))("手元の artifacts/witnesses", () => {
-    /** 生成日時を含む #meta を除いた中身。 */
-    const contentOf = (path: string) => {
-      const { vars, states } = JSON.parse(readFileSync(path, "utf8"))
-      return { vars, states }
-    }
-
-    it("artifactSetTest: 12本がすべてそろっている", () => {
-      expect(itfFiles(ARTIFACT_WITNESS_DIR).map((file) => basename(file))).toEqual(WITNESS_IDS.map((id) => `${id}.itf.json`).sort())
-    })
-
-    it.each(WITNESS_IDS)("artifactWitnessTest: %s の全ステップが一致", (id) => {
-      expectConformance(replayItfTrace(loadItfTrace(witnessPath(ARTIFACT_WITNESS_DIR, id))))
-    })
-
-    it.each(WITNESS_IDS)("artifactSkipTest: %s の失効は、その枠で予約された実在の部隊だけ（A01-02）", (id) => {
-      expectRealSkips(witnessPath(ARTIFACT_WITNESS_DIR, id))
-    })
-
-    it.each(FORGED_SKIPS)("artifactForgedSkipTest: 生成した反例に、実際には起きていない失効（%s）を足すと、どの枠でも不一致になる", (_label, forged) => {
-      expectForgedSkipsDetected(WITNESS_IDS.map((id) => witnessPath(ARTIFACT_WITNESS_DIR, id)), forged)
-    })
-
-    // Apalache の反例は実行ごとに変わるため内容の完全一致ではなく、事象の妥当性と全ステップ再生一致を検証する。
-    it.each(WITNESS_IDS)("artifactWitnessEventTest: %s の最終状態で、名前どおりの事象が起きている", (id) => {
-      const { states } = JSON.parse(readFileSync(witnessPath(ARTIFACT_WITNESS_DIR, id), "utf8"))
-      expect(() => checkWitness(id, states)).not.toThrow()
-    })
+    expect(result).toMatchObject({ source: "apalache", instance: "f1_turn_witnesses", boardId: "grid2x4_hex" })
+    expect(checkTurnWitness(basename(file, ".itf.json"), rawStates(file))).toContain("反例")
   })
 })
 
-// 収集時の一覧。このファイルのテスト自身が保存した不一致を、同じ実行では読まない。
-const savedRegressions = itfFiles(DEFAULT_REGRESSION_DIR)
-
-describe("保存済みの回帰ITF（tests/regressions/itf）", () => {
-  it("regressionDirTest: 保存先がリポジトリにある", () => {
-    expect(existsSync(join(DEFAULT_REGRESSION_DIR, ".gitkeep"))).toBe(true)
-  })
-
-  it.each(savedRegressions.map((file) => [basename(file), file]))("regressionReplayTest: %s の全ステップが一致", (_name, file) => {
-    expectConformance(replayItfTrace(loadItfTrace(file), { regressionDir: null }))
-  })
-})
-
-describe("故意に壊したエンジンの検出（テスト偽陰性の防止）", () => {
-  let tempDir: string
-  let corpus: readonly LoadedItfTrace[]
-  let regressionDirBefore: readonly string[]
-
+describe("故意に壊したエンジンの検出（偽陰性の防止）", () => {
+  let dir: string
   beforeAll(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "f1-mutation-"))
-    corpus = [
-      ...WITNESS_IDS.map((id) => witnessPath(FIXTURE_DIR, id)),
-      ...itfFiles(PINNED_LINEAR7.dir),
-      ...itfFiles(PINNED_2X4.dir),
-    ].map(loadItfTrace)
-    regressionDirBefore = readdirSync(DEFAULT_REGRESSION_DIR)
+    dir = mkdtempSync(join(tmpdir(), "itf-mutation-"))
   })
-
   afterAll(() => {
-    rmSync(tempDir, { recursive: true, force: true })
-    expect(readdirSync(DEFAULT_REGRESSION_DIR)).toEqual(regressionDirBefore)
+    rmSync(dir, { recursive: true, force: true })
   })
 
-  const evidenceOf = (mismatch: ReplayMismatch): string =>
-    [mismatch.error ?? "", ...mismatch.differences.map((difference) => difference.path)].join("\n")
+  const witness = (id: string): LoadedItfTrace => loadItfTrace(root(`tests/mbt/fixtures/witnesses/${id}.itf.json`))
+  const evidenceOf = (result: ReplayResult): string =>
+    [result.mismatch?.error ?? "", ...(result.mismatch?.differences.map((d) => d.path) ?? [])].join(" ")
 
-  it("controlTest: 壊していないエンジンでは、同じトレース群から1件も検出しない", () => {
-    const failed = corpus.filter((trace) => !replayItfTrace(trace, { regressionDir: null }).ok)
-    expect(failed.map((trace) => trace.name)).toEqual([])
-    expect(corpus.length).toBeGreaterThanOrEqual(82)
+  it("mutationCountTest: ミュータントは10種以上で、ID が重複しない", () => {
+    expect(ENGINE_MUTATIONS.length).toBeGreaterThanOrEqual(10)
+    expect(new Set(ENGINE_MUTATIONS.map((m) => m.id)).size).toBe(ENGINE_MUTATIONS.length)
   })
 
-  it("mutationIdsTest: ミューテーションの名前が重複していない", () => {
-    expect(new Set(ENGINE_MUTATIONS.map((mutation) => mutation.id)).size).toBe(ENGINE_MUTATIONS.length)
-  })
-
-  it.each(ENGINE_MUTATIONS.map((mutation) => [mutation.id, mutation.label, mutation] as const))(
-    "mutationTest: %s（%s）を検出し、回帰ITFと差分JSONを保存する",
-    (id, _label, { engine, witness, action, evidence }) => {
-      const dir = join(tempDir, id)
-      const results = corpus.map((trace) => replayItfTrace(trace, { engine, regressionDir: dir }))
-      const detected = results.filter((result) => !result.ok)
-      expect(detected.length).toBeGreaterThan(0)
-
-      // 壊した操作で、壊した場所の違いとして検出している（別の理由で落ちたのではない）。
-      const onTarget = detected.filter(
-        ({ mismatch }) => mismatch !== undefined && mismatch.action === action && evidenceOf(mismatch).includes(evidence),
-      )
-      expect(onTarget.length).toBeGreaterThan(0)
-      if (witness !== undefined) {
-        const found = results.find((result) => result.source === "apalache" && result.name === witness[0])
-        expect(found?.mismatch).toMatchObject({ stepIndex: witness[1], action })
-        expect(evidenceOf(found?.mismatch as ReplayMismatch)).toContain(evidence)
-      }
-
-      // 検出した全件の元ITFと差分JSONが残り、保存したITFだけから同じ不一致を再現できる。
-      expect(readdirSync(dir)).toHaveLength(detected.length * 2)
-      for (const result of detected) {
-        const { itfPath, diffPath } = result.regression ?? { itfPath: "", diffPath: "" }
-        const diff = JSON.parse(readFileSync(diffPath, "utf8"))
-        expect(diff).toMatchObject({ trace: result.name, stepIndex: result.mismatch?.stepIndex, action: result.mismatch?.action })
-        expect(diff.differences.length > 0 || diff.error !== null).toBe(true)
-        const saved = loadItfTrace(itfPath)
-        expect(replayItfTrace(saved, { engine, regressionDir: null }).mismatch?.stepIndex).toBe(result.mismatch?.stepIndex)
-        expectConformance(replayItfTrace(saved, { regressionDir: null }))
-      }
-    },
-  )
-
-  it("defaultDirSaveTest: 保存先を省くと tests/regressions/itf に書き出す（後始末して残さない）", () => {
-    const { engine } = ENGINE_MUTATIONS[0]
-    const { regression } = replayItfTrace(loadItfTrace(witnessPath(FIXTURE_DIR, "W-03")), { engine })
-    try {
-      expect(regression).toBeDefined()
-      const added = readdirSync(DEFAULT_REGRESSION_DIR).filter((file) => !regressionDirBefore.includes(file)).sort()
-      expect(added).toEqual([regression?.diffPath, regression?.itfPath].map((path) => basename(path ?? "")).sort())
-    } finally {
-      for (const path of [regression?.itfPath, regression?.diffPath]) if (path !== undefined) rmSync(path, { force: true })
+  it("coreEngineTest: 壊していないエンジンは、ミュータントの検出に使う Witness で一致する", () => {
+    for (const id of new Set(ENGINE_MUTATIONS.flatMap((m) => (m.witness === undefined ? [] : [m.witness])))) {
+      expectConformance(replayItfTrace(witness(id), { regressionDir: null }))
     }
+  })
+
+  it.each(ENGINE_MUTATIONS.map((m) => [m.id, m] as const))("mutationDetectedTest: %s を検出し、回帰ITFと差分JSONを保存する", (_id, mutation) => {
+    const sub = join(dir, mutation.id)
+    const candidates =
+      mutation.witness !== undefined ? [witness(mutation.witness)] : itfFiles(PINNED.dir).map((file) => loadItfTrace(file))
+    const detected = candidates
+      .map((loaded) => replayItfTrace(loaded, { engine: mutation.engine, regressionDir: sub }))
+      .find((result) => !result.ok)
+    expect(detected, `${mutation.label} を検出できません`).toBeDefined()
+    const result = detected as ReplayResult
+    expect(evidenceOf(result)).toContain(mutation.evidence)
+    const { itfPath, diffPath } = result.regression ?? { itfPath: "", diffPath: "" }
+    expect(existsSync(itfPath) && existsSync(diffPath)).toBe(true)
+    expect(JSON.parse(readFileSync(diffPath, "utf8"))).toMatchObject({ trace: result.name, stepIndex: result.mismatch?.stepIndex })
   })
 })

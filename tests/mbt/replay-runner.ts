@@ -1,62 +1,48 @@
-// F1 の ITF トレースを TSエンジンで再生し、毎ステップの状態と枠の要約を完全一致で比べる。
+// v0.3（逐次ターン）F1 の ITF トレースを TSエンジンで1ステップずつ再生し、毎ステップの状態と要約を完全一致で比べる。
 //
-// - `--mbt` トレース: mbt::actionTaken と mbt::nondetPicks から操作を決める。
-// - Apalache の反例（mbt 情報なし）: 前後の状態から遷移を特定し、予約は plots から取る。
-//   予約は検証なしで入れ、検証も受け付けることを別に確かめる。
+// - `--mbt` トレース: mbt::actionTaken と mbt::nondetPicks から操作を決める。前後の状態から逆算した操作とも突き合わせる。
+// - Apalache の Witness 反例（mbt 情報なし）: 連続する状態の部隊の位置・HP・手番・決着から操作
+//   （stepUnit / attackUnit / endPlayerTurn / 決着後の停止）を逆算する。
 //
-// トレースの不備（ItfReplayError）と、エンジンとの不一致（ReplayResult.mismatch）は区別する。
-// エンジンの例外・予約の拒否・射影できない状態は、エンジンとの不一致として扱う。
+// トレースの不備（ItfReplayError: 逆算できない、mbt 情報と食い違う、lastAction の写しが前の状態と違う）と、
+// エンジンとの不一致（ReplayResult.mismatch: 値の差、操作の拒否、例外、射影できない状態）は区別する。
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import {
-  createInitialState,
-  endTurn,
-  resolveNextSlot,
-  submitPlotsUnchecked,
-  submitTurnPlots,
-} from "../../src/core/engine.ts"
-import type { EngineState, EngineStep, PlotSubmission } from "../../src/core/engine.ts"
+import { attackUnit, createInitialState, endPlayerTurn, stepUnit } from "../../src/core/engine.ts"
+import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import type { GameEvent } from "../../src/core/events.ts"
 import { createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
-import { PLAYER_IDS } from "../../src/core/types.ts"
-import type { BoardId, PlayerTurnPlot, SlotCommand, TurnPlot, UnitId } from "../../src/core/types.ts"
-import { GameFinishedError } from "../../src/core/victory.ts"
-import { localVariables, parseItfTrace } from "./itf-parser.ts"
-import type { ItfState, ItfTrace, MbtInfo } from "./itf-parser.ts"
+import { UNIT_IDS } from "../../src/core/types.ts"
+import type { BoardId, TileId, UnitId } from "../../src/core/types.ts"
+import { asInt, asStr, localVariables, parseItfTrace } from "./itf-parser.ts"
+import type { ItfState, ItfTrace, ItfValue, MbtInfo } from "./itf-parser.ts"
 import {
-  decodeModelCommand,
+  decodeModelPre,
   decodeModelState,
   decodeModelSummary,
   diffCanonical,
   ProjectionError,
-  projectEngineStateToModel,
-  projectSlotSummary,
+  projectEngineState,
+  projectEngineSummary,
 } from "./state-projection.ts"
-import type {
-  CanonicalCommand,
-  CanonicalDifference,
-  CanonicalModelState,
-  CanonicalSlotSummary,
-} from "./state-projection.ts"
+import type { CanonicalDifference, CanonicalState, CanonicalSummary, ModelAction } from "./state-projection.ts"
 
 /** 再生に使うエンジンの操作。ミューテーションテストでは、ここを壊した版に差し替える。 */
 export interface EngineAdapter {
   readonly createInitialState: (boardId: BoardId, config: RuleConfig) => EngineState
-  readonly submitTurnPlots: (state: EngineState, plots: TurnPlot) => PlotSubmission
-  readonly submitPlotsUnchecked: (state: EngineState, plots: TurnPlot) => EngineStep
-  readonly resolveNextSlot: (state: EngineState) => EngineStep
-  readonly endTurn: (state: EngineState) => EngineStep
+  readonly stepUnit: (state: EngineState, unitId: UnitId, toTile: TileId) => CommandResult
+  readonly attackUnit: (state: EngineState, unitId: UnitId, targetTile: TileId) => CommandResult
+  readonly endPlayerTurn: (state: EngineState) => CommandResult
 }
 
 export const CORE_ENGINE: EngineAdapter = {
-  createInitialState,
-  submitTurnPlots,
-  submitPlotsUnchecked,
-  resolveNextSlot,
-  endTurn,
+  createInitialState: (boardId, config) => createInitialState(boardId, config),
+  stepUnit,
+  attackUnit,
+  endPlayerTurn,
 }
 
 export interface F1Instance {
@@ -64,19 +50,20 @@ export interface F1Instance {
   readonly maxTurns: number
 }
 
-/** formal/ の f1_machine のインスタンス。値はソースと一致することをテストで確かめる。 */
+/** formal/ の f1_turn_machine のインスタンス。値はソースと一致することをテストで確かめる。 */
 export const F1_INSTANCES = {
-  f1_board_2x4: { boardId: "grid2x4_square4", maxTurns: 2 },
-  f1_ten_turns: { boardId: "linear7", maxTurns: 10 },
-  f1_slot_movement: { boardId: "linear7", maxTurns: 3 },
-  f1_witnesses: { boardId: "linear7", maxTurns: 3 },
-  f1_witnesses_2x4: { boardId: "grid2x4_square4", maxTurns: 2 },
+  f1_turn_movement: { boardId: "grid2x4_hex", maxTurns: 2 },
+  f1_turn_witnesses: { boardId: "grid2x4_hex", maxTurns: 2 },
 } as const satisfies Readonly<Record<string, F1Instance>>
 export type F1InstanceName = keyof typeof F1_INSTANCES
 
-export const F1_ACTIONS = ["init", "PlotTurn", "ResolveSlot", "EndTurn", "stayFinished"] as const
-export type F1Action = (typeof F1_ACTIONS)[number]
-type Transition = Exclude<F1Action, "init">
+/** モデルの1ステップ（エンジンの1操作）。 */
+export type ModelStep =
+  | { readonly action: "init" }
+  | { readonly action: "StepMove"; readonly unit: string; readonly to: number }
+  | { readonly action: "MeleeAttack"; readonly unit: string; readonly target: number }
+  | { readonly action: "EndPlayerTurn" }
+  | { readonly action: "stayFinished" }
 
 /** トレース自体の不備。エンジンとの不一致ではない。 */
 export class ItfReplayError extends Error {
@@ -103,23 +90,23 @@ export function loadItfTrace(path: string): LoadedItfTrace {
 // ---- 結果 ----
 
 export interface Observation {
-  readonly state: CanonicalModelState
-  readonly summary: CanonicalSlotSummary
+  readonly state: CanonicalState
+  readonly summary: CanonicalSummary
 }
 
 export interface ReplayStep extends Observation {
   readonly index: number
-  readonly action: F1Action
+  readonly step: ModelStep
 }
 
 export interface ReplayMismatch {
   readonly stepIndex: number
-  readonly action: F1Action
+  readonly step: ModelStep
   readonly expected: Observation
   /** エンジンの例外などで観測できなかったときは null。 */
   readonly actual: Observation | null
   readonly differences: readonly CanonicalDifference[]
-  /** 値の違い以外の理由（例外、予約の拒否、決着後の操作の受け付けなど）。 */
+  /** 値の違い以外の理由（例外、操作の拒否、決着後の操作の受け付けなど）。 */
   readonly error: string | null
 }
 
@@ -138,7 +125,6 @@ export interface ReplayResult {
   readonly totalSteps: number
   /** 一致を確かめたステップ数（初期状態を含む）。 */
   readonly comparedSteps: number
-  /** 一致したステップ。 */
   readonly steps: readonly ReplayStep[]
   readonly mismatch?: ReplayMismatch
   readonly regression?: RegressionPaths
@@ -152,59 +138,91 @@ export interface ReplayOptions {
   readonly regressionDir?: string | null
 }
 
-// ---- 遷移の特定 ----
+// ---- 操作の逆算 ----
 
-/** 前後の状態から遷移を特定する。どれにも当たらなければ例外。 */
-export function inferAction(
-  before: CanonicalModelState,
-  after: CanonicalModelState,
-  summary: CanonicalSlotSummary,
-): Transition {
-  if (before.status === "Finished") return "stayFinished"
-  if (before.phase === "Plotting" && after.phase === "ResolvingSlot" && after.slot === 1) return "PlotTurn"
-  if (before.phase === "ResolvingSlot" && summary.slot === before.slot) {
-    const reserved = Object.fromEntries(
-      Object.entries(before.plots).map(([player, commands]) => [player, commands[before.slot - 1]]),
-    )
-    if (diffCanonical(reserved, summary.lastCommands).length === 0) return "ResolveSlot"
+const alive = (state: CanonicalState, id: string): boolean => (state.units[id]?.hp ?? 0) > 0
+
+/**
+ * 連続する2状態の差から、モデルの1ステップを逆算する。lastAction は使わない。
+ * - 決着後: stayFinished
+ * - 手番・ターンが変わったか、決着した: EndPlayerTurn
+ * - HPが変わった部隊がない: 位置が変わった1部隊の StepMove
+ * - HPが減った敵がちょうど1体: その敵のいたマスへの MeleeAttack（攻撃側は位置かHPが変わった手番側の1部隊）
+ */
+export function inferStep(before: CanonicalState, after: CanonicalState, index: number): ModelStep {
+  const where = `状態${index - 1}→${index}`
+  if (before.status === "Finished") return { action: "stayFinished" }
+  const turnEnded = after.status === "Finished" || after.activePlayer !== before.activePlayer || after.turn !== before.turn
+  if (turnEnded) return { action: "EndPlayerTurn" }
+
+  const player = before.activePlayer
+  const ids = Object.keys(before.units)
+  const moved = ids.filter((id) => after.units[id]?.pos !== before.units[id]?.pos)
+  const hurt = ids.filter((id) => after.units[id]?.hp !== before.units[id]?.hp)
+  if (hurt.length === 0) {
+    if (moved.length !== 1) throw new ItfReplayError(`${where}: 位置が変わった部隊が ${moved.length} 体で、移動として説明できません`)
+    const unit = moved[0] as string
+    if (before.units[unit]?.owner !== player || !alive(before, unit)) {
+      throw new ItfReplayError(`${where}: 手番の勢力の生存部隊でない ${unit} が動きました`)
+    }
+    return { action: "StepMove", unit, to: after.units[unit]?.pos as number }
   }
-  if (before.phase === "EndingTurn" && (after.phase === "Plotting" || after.phase === "GameOver")) return "EndTurn"
-  throw new ItfReplayError(
-    `遷移を特定できません: ターン${before.turn} ${before.phase} 枠${before.slot} → ` +
-      `ターン${after.turn} ${after.phase} 枠${after.slot}（要約の枠 ${summary.slot}）`,
-  )
+  const defenders = hurt.filter((id) => before.units[id]?.owner !== player)
+  if (defenders.length !== 1) throw new ItfReplayError(`${where}: HPが変わった敵が ${defenders.length} 体で、攻撃として説明できません`)
+  const defender = defenders[0] as string
+  const attackers = [...new Set([...moved, ...hurt])].filter((id) => id !== defender)
+  if (attackers.length !== 1) throw new ItfReplayError(`${where}: 攻撃側を1体に決められません: ${attackers.join(", ")}`)
+  const unit = attackers[0] as string
+  if (before.units[unit]?.owner !== player || !alive(before, unit) || !alive(before, defender)) {
+    throw new ItfReplayError(`${where}: 攻撃側 ${unit} と防御側 ${defender} の組み合わせが攻撃として説明できません`)
+  }
+  return { action: "MeleeAttack", unit, target: before.units[defender]?.pos as number }
 }
 
-function resolveAction(index: number, mbt: MbtInfo | undefined, inferred: F1Action): F1Action {
-  if (mbt === undefined) return inferred
-  if (mbt.actionTaken !== inferred) {
-    throw new ItfReplayError(`ステップ${index}: actionTaken は ${mbt.actionTaken} だが、状態の前後は ${inferred}`)
-  }
-  return inferred
-}
-
-// ---- 予約の組み立て ----
-
-/** 部隊IDは検査せずに渡す。実在しない部隊の扱いはエンジンの責任。 */
-const toEngineCommand = (command: CanonicalCommand): SlotCommand =>
-  command.type === "NoCommand" ? command : { type: "Move", unitId: command.unit as UnitId, path: command.path }
-
-function plotsFromPicks(index: number, mbt: MbtInfo): TurnPlot {
-  const pick = (name: string): SlotCommand => {
+function stepFromMbt(index: number, mbt: MbtInfo): ModelStep {
+  const pick = (name: string): ItfValue => {
     const value = mbt.nondetPicks.get(name)
     if (value === undefined) throw new ItfReplayError(`ステップ${index}: nondetPicks に ${name} がありません`)
-    return toEngineCommand(decodeModelCommand(value))
+    return value
   }
-  return { A: [pick("a1"), pick("a2")], B: [pick("b1"), pick("b2")] }
+  const tile = (name: string): number => Number(asInt(pick(name)))
+  switch (mbt.actionTaken) {
+    case "init":
+    case "EndPlayerTurn":
+    case "stayFinished":
+      return { action: mbt.actionTaken }
+    case "StepMove":
+      return { action: "StepMove", unit: asStr(pick("id")), to: tile("dst") }
+    case "MeleeAttack":
+      return { action: "MeleeAttack", unit: asStr(pick("id")), target: tile("target") }
+    default:
+      throw new ItfReplayError(`ステップ${index}: 知らない actionTaken です: ${mbt.actionTaken}`)
+  }
 }
 
-function plotsFromState(index: number, after: CanonicalModelState): TurnPlot {
-  const commandsOf = (player: string): PlayerTurnPlot => {
-    const commands = after.plots[player]
-    if (commands === undefined) throw new ItfReplayError(`ステップ${index}: plots に ${player} がありません`)
-    return commands.map(toEngineCommand)
+function resolveStep(index: number, mbt: MbtInfo | undefined, inferred: ModelStep): ModelStep {
+  if (mbt === undefined) return inferred
+  const taken = stepFromMbt(index, mbt)
+  if (diffCanonical(taken, inferred).length > 0) {
+    throw new ItfReplayError(`ステップ${index}: mbt の操作 ${JSON.stringify(taken)} が、状態の前後 ${JSON.stringify(inferred)} と一致しません`)
   }
-  return { A: commandsOf("A"), B: commandsOf("B") }
+  return taken
+}
+
+/** lastAction の遷移前の写しが、1つ前の状態（初期状態なら自分自身）と一致することを確かめる。 */
+function checkPreSnapshot(index: number, modelStep: ItfState, previous: CanonicalState): void {
+  const pre = decodeModelPre(modelStep)
+  const expected = {
+    turn: previous.turn,
+    activePlayer: previous.activePlayer,
+    remainingSlots: previous.remainingSlots,
+    units: previous.units,
+    tiles: previous.tiles,
+  }
+  const differences = diffCanonical(expected, pre)
+  if (differences.length > 0) {
+    throw new ItfReplayError(`ステップ${index}: lastAction の遷移前の写しが1つ前の状態と違います: ${JSON.stringify(differences)}`)
+  }
 }
 
 // ---- 1ステップの実行 ----
@@ -212,54 +230,48 @@ function plotsFromState(index: number, after: CanonicalModelState): TurnPlot {
 /** エンジンが期待どおりに動かなかったことを表す。ReplayMismatch.error になる。 */
 class EngineDivergence extends Error {}
 
-const NO_EVENTS: readonly GameEvent[] = []
-
-function submitValidated(engine: EngineAdapter, state: EngineState, plots: TurnPlot): EngineStep {
-  const submitted = engine.submitTurnPlots(state, plots)
-  if (submitted.ok) return submitted
-  throw new EngineDivergence(`submitTurnPlots が予約を拒否した: ${JSON.stringify(submitted.rejections)}`)
+interface Performed {
+  readonly state: EngineState
+  readonly events: readonly GameEvent[]
 }
 
-/**
- * Apalache の反例の予約は検証なしで入れる。ただし F1 の PlotTurn は有効な予約だけを出すので、
- * エンジンの検証も同じ予約を受け付けなければならない（P-02 などの予約の規則を照合から漏らさない）。
- */
-function submitFromWitness(engine: EngineAdapter, state: EngineState, plots: TurnPlot): EngineStep {
-  const step = engine.submitPlotsUnchecked(state, plots)
-  submitValidated(engine, state, plots)
-  return step
+function accepted(operation: string, result: CommandResult): Performed {
+  if (result.ok) return result
+  throw new EngineDivergence(`${operation} が拒否された: ${result.reason}${result.detail === undefined ? "" : `（${result.detail}）`}`)
 }
 
-/** 決着後はどの操作も拒否され、状態が変わらない（P-11）。 */
-function stayFinished(engine: EngineAdapter, state: EngineState): EngineStep {
-  const noCommands = (): PlayerTurnPlot =>
-    Array.from({ length: state.context.config.slotsPerTurn }, () => ({ type: "NoCommand" }))
-  const plots: TurnPlot = { A: noCommands(), B: noCommands() }
+/** 決着後は、どの部隊・どのマスへの操作も手番終了も GameFinished で拒否され、状態が変わらない（P-11）。 */
+function stayFinished(engine: EngineAdapter, state: EngineState): Performed {
+  const tiles = state.board.graph.tileIds
+  const attempts: [string, () => CommandResult][] = [["endPlayerTurn", () => engine.endPlayerTurn(state)]]
+  for (const unit of UNIT_IDS) {
+    for (const tile of tiles) {
+      attempts.push([`stepUnit(${unit}, ${tile})`, () => engine.stepUnit(state, unit, tile)])
+      attempts.push([`attackUnit(${unit}, ${tile})`, () => engine.attackUnit(state, unit, tile)])
+    }
+  }
+  for (const [operation, run] of attempts) {
+    const result = run()
+    if (result.ok) throw new EngineDivergence(`決着後の ${operation} が受け付けられた（GameFinished で拒否されるはず）`)
+    if (result.reason !== "GameFinished") throw new EngineDivergence(`決着後の ${operation} の拒否理由が GameFinished でない: ${result.reason}`)
+    if (result.state !== state || result.events.length > 0) throw new EngineDivergence(`決着後の ${operation} が状態かイベントを変えた`)
+  }
+  return { state, events: [] }
+}
 
-  const submitted = engine.submitTurnPlots(state, plots)
-  if (submitted.ok) throw new EngineDivergence("決着後の submitTurnPlots が受け付けられた")
-  const reasons = submitted.rejections.map(({ player, reason }) => `${player}:${reason}`).sort()
-  if (diffCanonical(PLAYER_IDS.map((player) => `${player}:GameFinished`), reasons).length > 0) {
-    throw new EngineDivergence(`決着後の submitTurnPlots の拒否理由が GameFinished でない: ${reasons.join(", ")}`)
+function perform(engine: EngineAdapter, current: EngineState, step: ModelStep): Performed {
+  switch (step.action) {
+    case "init":
+      throw new EngineDivergence("初期状態は最初のステップだけ")
+    case "StepMove":
+      return accepted(`stepUnit(${step.unit}, ${step.to})`, engine.stepUnit(current, step.unit as UnitId, step.to))
+    case "MeleeAttack":
+      return accepted(`attackUnit(${step.unit}, ${step.target})`, engine.attackUnit(current, step.unit as UnitId, step.target))
+    case "EndPlayerTurn":
+      return accepted("endPlayerTurn", engine.endPlayerTurn(current))
+    case "stayFinished":
+      return stayFinished(engine, current)
   }
-  const refused: readonly (readonly [string, () => unknown])[] = [
-    ["submitPlotsUnchecked", () => engine.submitPlotsUnchecked(state, plots)],
-    ["resolveNextSlot", () => engine.resolveNextSlot(state)],
-    ["endTurn", () => engine.endTurn(state)],
-  ]
-  for (const [operation, run] of refused) {
-    let thrown: unknown
-    try {
-      run()
-    } catch (error) {
-      thrown = error
-    }
-    if (!(thrown instanceof GameFinishedError)) {
-      throw new EngineDivergence(`決着後の ${operation} が GameFinishedError にならない: ${String(thrown)}`)
-    }
-  }
-  // 渡した状態そのものを返し、書き換えられていればモデルとの比較で検出する。
-  return { state, events: NO_EVENTS }
 }
 
 function describeError(error: unknown): string {
@@ -273,7 +285,7 @@ function describeError(error: unknown): string {
 // ---- 再生 ----
 
 function detectInstance(trace: ItfTrace): F1InstanceName {
-  const { module } = localVariables(trace.states[0])
+  const { module } = localVariables(trace.states[0] as ItfState)
   if (!Object.hasOwn(F1_INSTANCES, module)) throw new ItfReplayError(`知らない F1 のモジュールです: ${module || "（接頭辞なし）"}`)
   return module as F1InstanceName
 }
@@ -296,47 +308,43 @@ export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = 
 
   const steps: ReplayStep[] = []
   let mismatch: ReplayMismatch | undefined
-  let before: CanonicalModelState | undefined
+  let before: CanonicalState | undefined
   let current: EngineState | undefined
 
   for (const [index, modelStep] of states.entries()) {
-    const { mbt } = modelStep
-    const expected: Observation = { state: decodeModelState(modelStep), summary: decodeModelSummary(modelStep) }
-    const inferred = before === undefined ? "init" : inferAction(before, expected.state, expected.summary)
-    const action = resolveAction(index, mbt, inferred)
-    const plots =
-      action !== "PlotTurn"
-        ? undefined
-        : mbt === undefined
-          ? plotsFromState(index, expected.state)
-          : plotsFromPicks(index, mbt)
-
-    const perform = (): EngineStep => {
-      if (current === undefined) return { state: engine.createInitialState(boardId, config), events: NO_EVENTS }
-      if (plots !== undefined) {
-        return mbt === undefined ? submitFromWitness(engine, current, plots) : submitValidated(engine, current, plots)
-      }
-      if (action === "ResolveSlot") return engine.resolveNextSlot(current)
-      if (action === "EndTurn") return engine.endTurn(current)
-      return stayFinished(engine, current)
-    }
+    const expectedState = decodeModelState(modelStep)
+    checkPreSnapshot(index, modelStep, before ?? expectedState)
+    const expected: Observation = { state: expectedState, summary: decodeModelSummary(modelStep) }
+    const inferred: ModelStep = before === undefined ? { action: "init" } : inferStep(before, expectedState, index)
+    const step = resolveStep(index, modelStep.mbt, inferred)
 
     let actual: Observation | null = null
     let error: string | null = null
     try {
-      const step = perform()
-      actual = { state: projectEngineStateToModel(step.state), summary: projectSlotSummary(step.events, step.state) }
-      current = step.state
+      let performed: Performed
+      if (current === undefined) {
+        performed = { state: engine.createInitialState(boardId, config), events: [] }
+        if (performed.state.boardId !== boardId) {
+          throw new EngineDivergence(`初期状態の盤面 ${performed.state.boardId} がインスタンスの ${boardId} と違う`)
+        }
+      } else {
+        performed = perform(engine, current, step)
+      }
+      actual = {
+        state: projectEngineState(performed.state),
+        summary: projectEngineSummary(step.action as ModelAction, current, performed.events),
+      }
+      current = performed.state
     } catch (thrown) {
       error = describeError(thrown)
     }
     const differences = actual === null ? [] : diffCanonical(expected, actual)
     if (error !== null || differences.length > 0) {
-      mismatch = { stepIndex: index, action, expected, actual, differences, error }
+      mismatch = { stepIndex: index, step, expected, actual, differences, error }
       break
     }
-    steps.push({ index, action, ...expected })
-    before = expected.state
+    steps.push({ index, step, ...expected })
+    before = expectedState
   }
 
   const result: ReplayResult = {

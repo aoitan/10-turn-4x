@@ -1,276 +1,214 @@
-// state-projection.ts の単体テスト。射影が差異を隠さないこと、モデル側の読み取りが空振りしないことを確かめる。
-import { readFileSync, readdirSync } from "node:fs"
+// state-projection.ts の単体テスト（v0.3 逐次ターン）。
+// 射影が観測項目を1つも落とさないこと（ダミー除外ゼロ）、知らない項目を黙って捨てないこと、
+// モデル側の読み取りが空振りしないことを確かめる。
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { createInitialState, resolveNextSlot, submitPlotsUnchecked } from "../../src/core/engine.ts"
-import type { EngineState } from "../../src/core/engine.ts"
-import { eventsOfKind } from "../../src/core/events.ts"
-import type { GameEvent } from "../../src/core/events.ts"
+import { attackUnit, createInitialState, endPlayerTurn, stepUnit } from "../../src/core/engine.ts"
+import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import { createRuleConfig } from "../../src/core/ruleset.ts"
 import type { UnitId } from "../../src/core/types.ts"
-import { go, NO, plan, slot1 } from "../unit/helpers/core-fixtures.ts"
 import { parseItfTrace } from "./itf-parser.ts"
-import type { ItfState, ItfTrace } from "./itf-parser.ts"
+import type { ItfState } from "./itf-parser.ts"
 import {
+  decodeModelPre,
   decodeModelState,
   decodeModelSummary,
   diffCanonical,
+  ENGINE_ONLY_KEYS,
+  MODEL_AUXILIARY_KEYS,
   MODEL_STATE_KEYS,
   ProjectionError,
-  projectEngineStateToModel,
-  projectSlotSummary,
+  projectEngineState,
+  projectEngineSummary,
+  TILE_FIELDS,
+  UNIT_FIELDS,
 } from "./state-projection.ts"
 
-const FIXTURES = new URL("./fixtures/witnesses/", import.meta.url)
-const rawWitness = (id: string) => JSON.parse(readFileSync(new URL(`${id}.itf.json`, FIXTURES), "utf8"))
-const witness = (id: string): ItfTrace => parseItfTrace(rawWitness(id))
-const WITNESS_IDS = readdirSync(FIXTURES).map((file) => file.replace(".itf.json", ""))
+type Raw = { vars: string[]; states: Record<string, any>[] }
+const rawWitness = (id: string): Raw =>
+  JSON.parse(readFileSync(new URL(`./fixtures/witnesses/${id}.itf.json`, import.meta.url), "utf8"))
+const prefixOf = (raw: Raw): string => (raw.vars[0] as string).replace(/[^:]+$/, "")
 
-const initial = (): EngineState => createInitialState("linear7", createRuleConfig({ maxTurns: 3 }))
+/** 生のITF状態を書き換えてから1状態だけ読む。 */
+function edited(id: string, index: number, edit: (state: Record<string, any>, prefix: string) => void): ItfState {
+  const raw = rawWitness(id)
+  const state = raw.states[index] as Record<string, any>
+  edit(state, prefixOf(raw))
+  const vars = Object.keys(state).filter((key) => key !== "#meta")
+  return parseItfTrace({ vars, states: [state] }).states[0] as ItfState
+}
+const witnessState = (id: string, index: number): ItfState => edited(id, index, () => {})
+
+const config = createRuleConfig({ maxTurns: 2 })
+const initial = (): EngineState => createInitialState("grid2x4_hex", config)
+const ok = (result: CommandResult): EngineState => {
+  if (!result.ok) throw new Error(`拒否された: ${result.reason}`)
+  return result.state
+}
 const withUnit = (state: EngineState, id: UnitId, patch: object): EngineState => ({
   ...state,
   units: { ...state.units, [id]: { ...state.units[id], ...patch } },
 })
+const withTile = (state: EngineState, id: number, patch: object): EngineState => ({
+  ...state,
+  tiles: { ...state.tiles, [id]: { ...state.tiles[id], ...patch } },
+})
 
-/** 生のITF状態を書き換えてから読む。 */
-function edited(id: string, index: number, edit: (state: Record<string, any>, prefix: string) => void): ItfState {
-  const raw = rawWitness(id)
-  const prefix = raw.vars[0].replace(/[^:]+$/, "")
-  edit(raw.states[index], prefix)
-  raw.vars = Object.keys(raw.states[index]).filter((key) => key !== "#meta")
-  return parseItfTrace({ vars: raw.vars, states: [raw.states[index]] }).states[0]
-}
-
-describe("projectEngineStateToModel", () => {
-  it("projectInitialTest: 一列の初期状態を、手で書いた正規化表現へ写す", () => {
+describe("projectEngineState", () => {
+  it("projectInitialTest: 2×4ヘクスの初期状態を、手で書いた正規化表現へ写す", () => {
     const none = { owner: null, traffic: 0, hasRoad: false }
     const a = { ...none, owner: "A" }
     const b = { ...none, owner: "B" }
-    expect(projectEngineStateToModel(initial())).toEqual({
+    const active = (pos: number) => ({
+      owner: "A", pos, hp: 4, mp: 2, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [pos], stationedAtTurnStart: pos,
+    })
+    const resting = (pos: number) => ({
+      owner: "B", pos, hp: 4, mp: 0, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [], stationedAtTurnStart: pos,
+    })
+    expect(projectEngineState(initial())).toEqual({
       turn: 1,
-      phase: "Plotting",
-      slot: 0,
+      activePlayer: "A",
+      phase: "PlayerTurn",
+      remainingSlots: 2,
       status: "Playing",
       winner: "NoWinner",
-      units: {
-        A0: { owner: "A", pos: 1, hp: 4 },
-        A1: { owner: "A", pos: 2, hp: 4 },
-        B0: { owner: "B", pos: 5, hp: 4 },
-        B1: { owner: "B", pos: 4, hp: 4 },
-      },
-      tiles: { 0: none, 1: a, 2: a, 3: none, 4: b, 5: b, 6: none },
-      plots: { A: [{ type: "NoCommand" }, { type: "NoCommand" }], B: [{ type: "NoCommand" }, { type: "NoCommand" }] },
-      actedThisTurn: [],
+      units: { A0: active(3), A1: active(2), B0: resting(4), B1: resting(5) },
+      tiles: { 0: none, 1: none, 2: a, 3: a, 4: b, 5: b, 6: none, 7: none },
     })
   })
 
-  it("projectKeysTest: 射影は9項目ちょうどで、落とすのは context と nextSeq だけ", () => {
-    const state = initial()
-    expect(Object.keys(projectEngineStateToModel(state)).sort()).toEqual([...MODEL_STATE_KEYS].sort())
-    expect(MODEL_STATE_KEYS).toHaveLength(9)
-    expect(Object.keys(state).filter((key) => !MODEL_STATE_KEYS.some((k) => k === key)).sort()).toEqual([
-      "context",
-      "nextSeq",
-    ])
-    expect(projectEngineStateToModel({ ...state, nextSeq: 99 })).toEqual(projectEngineStateToModel(state))
+  it("initialMatchesModelTest: エンジンの初期状態が、Witness 反例の初期状態と完全に一致する", () => {
+    for (const id of ["W-01", "W-07"]) {
+      expect(diffCanonical(decodeModelState(witnessState(id, 0)), projectEngineState(initial()))).toEqual([])
+    }
   })
 
-  it("projectPlotsTest: 予約を枠の順のまま写し、解決済みの枠は NoCommand になる", () => {
-    const plotted = submitPlotsUnchecked(initial(), plan([go("A1", [3]), go("A0", [2])], [NO, go("B1", [3, 2])])).state
-    expect(projectEngineStateToModel(plotted).plots).toEqual({
-      A: [{ type: "Move", unit: "A1", path: [3] }, { type: "Move", unit: "A0", path: [2] }],
-      B: [{ type: "NoCommand" }, { type: "Move", unit: "B1", path: [3, 2] }],
+  it("engineKeysTest: EngineState の項目は、モデルの8変数とエンジン専用の項目でちょうど覆われる", () => {
+    expect([...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS].sort()).toEqual(Object.keys(initial()).sort())
+    expect([...UNIT_FIELDS, "id"].sort()).toEqual(Object.keys(initial().units.A0).sort())
+    expect([...TILE_FIELDS, "id", "terrain"].sort()).toEqual(Object.keys(initial().tiles[0] as object).sort())
+  })
+
+  it("unknownEngineKeyTest: EngineState・部隊・タイルに知らない項目があれば、黙って捨てずに例外にする", () => {
+    expect(() => projectEngineState({ ...initial(), extra: 1 } as EngineState)).toThrow(ProjectionError)
+    expect(() => projectEngineState(withUnit(initial(), "A0", { extra: 1 }))).toThrow(ProjectionError)
+    expect(() => projectEngineState(withTile(initial(), 2, { extra: 1 }))).toThrow(ProjectionError)
+  })
+
+  it("engineConsistencyTest: 部隊ID・タイルID・地形・勝敗理由の食い違いは射影できない", () => {
+    expect(() => projectEngineState(withUnit(initial(), "A0", { id: "A1" }))).toThrow(ProjectionError)
+    expect(() => projectEngineState(withUnit(initial(), "A0", { owner: "B" }))).toThrow(ProjectionError)
+    expect(() => projectEngineState(withTile(initial(), 2, { id: 3 }))).toThrow(ProjectionError)
+    expect(() => projectEngineState(withTile(initial(), 0, { terrain: "Land" }))).toThrow(ProjectionError)
+    expect(() => projectEngineState({ ...initial(), victoryReason: "TimeUp" })).toThrow(ProjectionError)
+    const { A0: _removed, ...threeUnits } = initial().units
+    expect(() => projectEngineState({ ...initial(), units: threeUnits } as unknown as EngineState)).toThrow(ProjectionError)
+  })
+
+  // 観測項目を1つずつ変え、どれも差分に現れることを確かめる（比較から外した項目がない）。
+  const unitPatches: Record<(typeof UNIT_FIELDS)[number], object> = {
+    owner: { owner: "B" },
+    pos: { pos: 1 },
+    hp: { hp: 2 },
+    mp: { mp: 1 },
+    actedThisTurn: { actedThisTurn: true },
+    hasMovedThisTurn: { hasMovedThisTurn: true },
+    visitedThisTurn: { visitedThisTurn: [3, 6] },
+    stationedAtTurnStart: { stationedAtTurnStart: 6 },
+  }
+  it.each(Object.entries(unitPatches))("unitFieldDiffTest: 部隊の %s の違いを差分に出す", (key, patch) => {
+    // owner を変えた部隊はエンジン側では射影できない（ID と勢力の食い違い）ので、モデル側を書き換えて比べる。
+    const expected =
+      key === "owner"
+        ? decodeModelState(edited("W-01", 0, (s, p) => (s[`${p}units`]["#map"].find((e: any[]) => e[0] === "A0")[1].owner = "B")))
+        : projectEngineState(withUnit(initial(), "A0", patch))
+    expect(diffCanonical(expected, projectEngineState(initial())).map((d) => d.path)).toEqual([`units.A0.${key}`])
+  })
+
+  const tilePatches: Record<(typeof TILE_FIELDS)[number], object> = {
+    owner: { owner: "B" },
+    traffic: { traffic: 1 },
+    hasRoad: { hasRoad: true },
+  }
+  it.each(Object.entries(tilePatches))("tileFieldDiffTest: タイルの %s の違いを差分に出す", (key, patch) => {
+    const diff = diffCanonical(projectEngineState(initial()), projectEngineState(withTile(initial(), 6, patch)))
+    expect(diff.map((d) => d.path)).toEqual([`tiles.6.${key}`])
+  })
+
+  const topPatches: Record<string, Partial<EngineState>> = {
+    turn: { turn: 2 },
+    activePlayer: { activePlayer: "B" },
+    remainingSlots: { remainingSlots: 1 },
+  }
+  it.each(Object.entries(topPatches))("topFieldDiffTest: %s の違いを差分に出す", (key, patch) => {
+    const diff = diffCanonical(projectEngineState(initial()), projectEngineState({ ...initial(), ...patch }))
+    expect(diff.map((d) => d.path)).toEqual([key])
+  })
+
+  it("visitedSetTest: visitedThisTurn は順序を問わないが、重複は隠さない", () => {
+    const base = withUnit(initial(), "A0", { visitedThisTurn: [3, 6] })
+    expect(diffCanonical(projectEngineState(base), projectEngineState(withUnit(initial(), "A0", { visitedThisTurn: [6, 3] })))).toEqual([])
+    expect(diffCanonical(projectEngineState(base), projectEngineState(withUnit(initial(), "A0", { visitedThisTurn: [3, 6, 6] })))).not.toEqual([])
+  })
+})
+
+describe("decodeModelState", () => {
+  it("modelKeysTest: 比べない変数は lastAction・frozen・postFinishSteps の3つだけ", () => {
+    expect([...MODEL_AUXILIARY_KEYS].sort()).toEqual(["frozen", "lastAction", "postFinishSteps"])
+    const raw = rawWitness("W-01")
+    const locals = raw.vars.map((name) => name.split("::").at(-1)).sort()
+    expect(locals).toEqual([...MODEL_STATE_KEYS, ...MODEL_AUXILIARY_KEYS].sort())
+  })
+
+  it("unknownModelVariableTest: 知らない変数があれば例外にする", () => {
+    expect(() => decodeModelState(edited("W-01", 0, (s, p) => (s[`${p}extra`] = true)))).toThrow(ProjectionError)
+  })
+
+  it("missingModelVariableTest: 状態変数が欠けていれば例外にする", () => {
+    expect(() => decodeModelState(edited("W-01", 0, (s, p) => delete s[`${p}remainingSlots`]))).toThrow(ProjectionError)
+  })
+
+  it("unknownModelFieldTest: 部隊・タイルに知らない項目があれば例外にする", () => {
+    expect(() => decodeModelState(edited("W-01", 0, (s, p) => (s[`${p}units`]["#map"][0][1].extra = true)))).toThrow(ProjectionError)
+    expect(() => decodeModelState(edited("W-01", 0, (s, p) => (s[`${p}tiles`]["#map"][0][1].extra = true)))).toThrow(ProjectionError)
+  })
+
+  it("modelOwnerTest: 領有 None / Some を null / 勢力に写す", () => {
+    const state = decodeModelState(witnessState("W-01", 0))
+    expect(state.tiles["1"]?.owner).toBeNull()
+    expect(state.tiles["3"]?.owner).toBe("A")
+  })
+})
+
+describe("要約（lastAction）", () => {
+  it("summaryStepTest: 1歩の移動の要約がエンジンのイベントから組み立てたものと一致する", () => {
+    // W-01 の状態1は A1 の 2→1 の1歩。
+    const before = initial()
+    const result = stepUnit(before, "A1", 1)
+    expect(decodeModelSummary(witnessState("W-01", 1))).toEqual(projectEngineSummary("StepMove", before, result.events))
+    expect(decodeModelSummary(witnessState("W-01", 1))).toMatchObject({ kind: "StepMoveAction", unit: "A1", fromTile: 2, toTile: 1 })
+  })
+
+  it("summaryAttackTest: 攻撃の要約は攻撃前の位置・与えた/受けたダメージ・撃破を持つ", () => {
+    const before = ok(stepUnit(initial(), "A1", 1))
+    const result = attackUnit(before, "A1", 5)
+    expect(projectEngineSummary("MeleeAttack", before, result.events)).toEqual({
+      kind: "MeleeAttackAction", player: "A", unit: "A1", fromTile: 1, toTile: 5, dealt: 2, taken: 2, killed: false,
     })
-    const resolved = projectEngineStateToModel(resolveNextSlot(plotted).state)
-    expect(resolved.plots.A).toEqual([{ type: "NoCommand" }, { type: "Move", unit: "A0", path: [2] }])
-    expect(resolved.actedThisTurn).toEqual(["A1"])
   })
 
-  it("noRoundingDeadUnitTest: 消滅した部隊の位置やHPが崩れていても、-1 や 0 に整えない", () => {
-    expect(projectEngineStateToModel(withUnit(initial(), "A0", { hp: 0 })).units.A0).toEqual({ owner: "A", pos: 1, hp: 0 })
-    expect(projectEngineStateToModel(withUnit(initial(), "A0", { hp: -2, pos: -1 })).units.A0.hp).toBe(-2)
+  it("summaryEndTest: 手番終了・決着後・初期は部隊なしの要約になる", () => {
+    const blank = { unit: "-", fromTile: -1, toTile: -1, dealt: 0, taken: 0, killed: false }
+    const before = initial()
+    expect(projectEngineSummary("EndPlayerTurn", before, endPlayerTurn(before).events)).toEqual({ kind: "EndPlayerTurnAction", player: "A", ...blank })
+    expect(projectEngineSummary("stayFinished", before, [])).toEqual({ kind: "StayFinishedAction", player: "A", ...blank })
+    expect(projectEngineSummary("init", undefined, [])).toEqual({ kind: "NoAction", player: "A", ...blank })
+    expect(decodeModelSummary(witnessState("W-01", 0))).toEqual({ kind: "NoAction", player: "A", ...blank })
   })
 
-  it("noRoundingActedTest: 行動済みは並べ替えるだけで、重複を取り除かない", () => {
-    const state: EngineState = { ...initial(), actedThisTurn: ["B1", "A0", "B1"] }
-    expect(projectEngineStateToModel(state).actedThisTurn).toEqual(["A0", "B1", "B1"])
-  })
-
-  it("noSilentDropUnitsTest: 部隊やマスが増減していれば、射影にもそのまま現れる", () => {
-    const { A0, A1, B0 } = initial().units
-    const missing = { ...initial(), units: { A0, A1, B0 } } as unknown as EngineState
-    expect(Object.keys(projectEngineStateToModel(missing).units)).toEqual(["A0", "A1", "B0"])
-    const extra: EngineState = { ...initial(), tiles: { ...initial().tiles, 7: { owner: null, traffic: 0, hasRoad: false } } }
-    expect(projectEngineStateToModel(extra).tiles[7]).toEqual({ owner: null, traffic: 0, hasRoad: false })
-  })
-
-  it.each<[string, (state: EngineState) => object]>([
-    ["状態", (s) => ({ ...s, treasury: 1 })],
-    ["部隊", (s) => withUnit(s, "A0", { morale: 1 })],
-    ["部隊のIDと表のキーの食い違い", (s) => withUnit(s, "A0", { id: "A1" })],
-    ["マス", (s) => ({ ...s, tiles: { ...s.tiles, 1: { ...s.tiles[1], harvested: true } } })],
-    ["予約", (s) => ({ ...s, plots: { ...s.plots, A: [{ type: "Move", unitId: "A0", path: [2], fast: true }, NO] } })],
-    ["予約の種類", (s) => ({ ...s, plots: { ...s.plots, A: [{ type: "Build" }, NO] } })],
-    ["状態の欠落", ({ winner: _winner, ...rest }) => rest],
-  ])("unknownFieldTest: 比較対象にない項目（%s）を黙って落とさず、例外にする", (_label, break_) => {
-    expect(() => projectEngineStateToModel(break_(initial()) as EngineState)).toThrow(ProjectionError)
-  })
-})
-
-describe("projectSlotSummary", () => {
-  const plotted = () => submitPlotsUnchecked(initial(), slot1(go("A1", [3]), go("B1", [3]))).state
-
-  it("summaryProjectionTest: SlotResolved の要約を、解決前の写しも含めて全項目写す", () => {
-    const before = plotted()
-    const { state, events } = resolveNextSlot(before)
-    const summary = projectSlotSummary(events, state)
-    expect(summary).toMatchObject({
-      slot: 1,
-      lastCommands: { A: { type: "Move", unit: "A1", path: [3] }, B: { type: "Move", unit: "B1", path: [3] } },
-      skippedCommands: [],
-      sameDestConflicts: ["A1", "B1"],
-      headOnConflicts: [],
-      mutualKills: [],
-      meleeCount: 0,
-      dependentMovesSucceeded: [],
-      dependentMovesFailedToMelee: [],
-      d11BlockedCount: 0,
-      d13SecondCombatOccurred: false,
-      settledMoves: [],
-      lastPreSlotActed: [],
-    })
-    expect(summary.lastPreSlotUnits).toEqual(projectEngineStateToModel(before).units)
-    expect(summary.lastPreSlotTraffic[3]).toBe(0)
-    expect(summary.lastPreSlotOwners[1]).toBe("A")
-    const [resolved] = eventsOfKind(events, "SlotResolved")
-    expect(Object.keys(summary).sort()).toEqual(Object.keys(resolved.summary).sort())
-  })
-
-  it("summarySettledMovesTest: 進入した移動と失効を写す", () => {
-    const step = resolveNextSlot(submitPlotsUnchecked(initial(), slot1(go("A1", [3]), go("B0", [4]))).state)
-    const summary = projectSlotSummary(step.events, step.state)
-    expect(summary.settledMoves).toEqual([{ unit: "A1", owner: "A", start: 2, path: [3], dst: 3 }])
-    expect(summary.skippedCommands).toEqual([{ unit: "B0", reason: "FriendAtDestination" }])
-  })
-
-  it("emptySummaryTest: 枠の解決でないステップは、F1 の emptyEvents と同じ slot 0 の要約になる", () => {
-    const summary = projectSlotSummary([], initial())
-    expect(summary.slot).toBe(0)
-    expect(summary.lastPreSlotUnits).toEqual(projectEngineStateToModel(initial()).units)
-    expect(summary.lastCommands).toEqual({ A: { type: "NoCommand" }, B: { type: "NoCommand" } })
-  })
-
-  it("duplicateSummaryTest: 1ステップに SlotResolved が2つあれば例外にする", () => {
-    const { state, events } = resolveNextSlot(plotted())
-    expect(() => projectSlotSummary([...events, ...events], state)).toThrow(ProjectionError)
-  })
-
-  it.each<[string, object]>([
-    ["未知の項目", { morale: 1 }],
-    ["集合の重複", { mutualKills: ["A0", "A0"] }],
-  ])("summaryNoRoundingTest: 要約の%sを黙って落とさない", (label, patch) => {
-    const { state, events } = resolveNextSlot(plotted())
-    const broken = events.map((event) =>
-      event.kind === "SlotResolved" ? { ...event, summary: { ...event.summary, ...patch } } : event,
-    ) as GameEvent[]
-    if (label === "未知の項目") expect(() => projectSlotSummary(broken, state)).toThrow(ProjectionError)
-    else expect(projectSlotSummary(broken, state).mutualKills).toEqual(["A0", "A0"])
-  })
-})
-
-describe("decodeModelState・decodeModelSummary", () => {
-  it.each(WITNESS_IDS)("decodeInitialTest: %s の初期状態は、エンジンの初期状態の射影と一致する", (id) => {
-    const { states, vars } = witness(id)
-    const board = vars[0].startsWith("f1_witnesses_2x4::") ? "grid2x4_square4" : "linear7"
-    const engine = createInitialState(board)
-    expect(decodeModelState(states[0])).toEqual(projectEngineStateToModel(engine))
-    expect(decodeModelSummary(states[0])).toEqual(projectSlotSummary([], engine))
-  })
-
-  it("decodeW03Test: W-03 の最終状態を、手で書いた値と照らす", () => {
-    const model = decodeModelState(witness("W-03").states[3])
-    expect(model).toMatchObject({ turn: 1, phase: "EndingTurn", slot: 0, status: "Playing", winner: "NoWinner" })
-    expect(model.units).toEqual({
-      A0: { owner: "A", pos: 1, hp: 4 },
-      A1: { owner: "A", pos: 4, hp: 2 },
-      B0: { owner: "B", pos: 5, hp: 4 },
-      B1: { owner: "B", pos: -1, hp: 0 },
-    })
-    expect(model.tiles[3]).toEqual({ owner: null, traffic: 1, hasRoad: false })
-    expect(model.tiles[4]).toEqual({ owner: "A", traffic: 1, hasRoad: false })
-    expect(model.actedThisTurn).toEqual(["A1", "B0", "B1"])
-  })
-
-  it("decodeUnknownVariableTest: 知らない状態変数があれば、比較から漏らさず例外にする", () => {
-    const state = edited("W-03", 3, (raw, prefix) => (raw[`${prefix}treasury`] = { "#bigint": "1" }))
-    expect(() => decodeModelState(state)).toThrow(ProjectionError)
-  })
-
-  it("decodeMissingVariableTest: 状態変数が足りなければ例外にする", () => {
-    const state = edited("W-03", 3, (raw, prefix) => delete raw[`${prefix}winner`])
-    expect(() => decodeModelState(state)).toThrow(ProjectionError)
-  })
-
-  it.each<[string, (raw: Record<string, any>, prefix: string) => void]>([
-    ["部隊の未知の項目", (raw, p) => (raw[`${p}units`]["#map"][0][1].morale = { "#bigint": "1" })],
-    ["集合の重複", (raw, p) => (raw[`${p}actedThisTurn`] = { "#set": ["A0", "A0"] })],
-    ["安全でない整数", (raw, p) => (raw[`${p}turn`] = { "#bigint": "9007199254740993" })],
-  ])("decodeRejectTest: %sは例外にする", (_label, edit) => {
-    expect(() => decodeModelState(edited("W-03", 3, edit))).toThrow()
-  })
-})
-
-describe("失効の要約は、どのトレースからも1件も除かない（A01-02）", () => {
-  const skips = (...list: [string, string][]) => ({
-    "#set": list.map(([unit, reason]) => ({ unit, reason: { tag: reason, value: { tag: "UNIT" } } })),
-  })
-  const decodedSkips = (id: string, index: number, value: object) =>
-    decodeModelSummary(edited(id, index, (raw, p) => (raw[`${p}lastStepEvents`].skippedCommands = value))).skippedCommands
-
-  it("realSkipKeptTest: 実在する部隊の失効は残す", () => {
-    expect(decodeModelSummary(witness("W-01a").states[2]).skippedCommands).toEqual([{ unit: "B0", reason: "FriendAtDestination" }])
-  })
-
-  it("witnessNoDummyTest: 固定反例12本の失効は、実在する部隊だけ", () => {
-    const units = WITNESS_IDS.flatMap((id) =>
-      witness(id).states.flatMap((state) => decodeModelSummary(state).skippedCommands.map((skip) => skip.unit)))
-    expect(units.length).toBeGreaterThan(0)
-    expect(units.filter((unit) => !["A0", "A1", "B0", "B1"].includes(unit))).toEqual([])
-  })
-
-  it.each([
-    ["None", "NotOwnUnit"], ["None", "InvalidPath"], ["None", "UnitDead"], ["None", "UnknownReason"],
-    ["A1", "InvalidPath"], ["Ghost", "InvalidPath"], ["", "NotOwnUnit"],
-  ])("skipKeptTest: Apalache の反例の NoCommand がある枠でも、%j / %s を除かない", (unit, reason) => {
-    expect(decodedSkips("W-03", 2, skips([unit, reason]))).toEqual([{ unit, reason }])
-  })
-
-  it("manySkipsKeptTest: 複数の失効をすべて残す", () => {
-    const list: [string, string][] = [["None", "NotOwnUnit"], ["None", "InvalidPath"], ["A0", "UnitDead"]]
-    expect(decodedSkips("W-03", 2, skips(...list))).toHaveLength(3)
-  })
-})
-
-describe("diffCanonical", () => {
-  it("diffEqualTest: 同じ値なら空", () => {
-    expect(diffCanonical({ a: [1, null, { b: "x" }] }, { a: [1, null, { b: "x" }] })).toEqual([])
-  })
-
-  it("diffPathTest: 違いの場所と両方の値を、すべて挙げる", () => {
-    expect(
-      diffCanonical({ units: { A0: { hp: 4, pos: 1 } }, acted: ["A0"] }, { units: { A0: { hp: 2, pos: 3 } }, acted: [] }),
-    ).toEqual([
-      { path: "units.A0.hp", expected: 4, actual: 2 },
-      { path: "units.A0.pos", expected: 1, actual: 3 },
-      { path: "acted[0]", expected: "A0", actual: "<なし>" },
-    ])
-  })
-
-  it("diffTypeTest: 型の違い・余分な項目・null と欠落・NaN を区別する", () => {
-    expect(diffCanonical({ a: 1 }, { a: "1" })).toEqual([{ path: "a", expected: 1, actual: "1" }])
-    expect(diffCanonical({}, { a: null })).toEqual([{ path: "a", expected: "<なし>", actual: null }])
-    expect(diffCanonical({ a: null }, {})).toHaveLength(1)
-    expect(diffCanonical({ a: [] }, { a: {} })).toHaveLength(1)
-    expect(diffCanonical({ a: Number.NaN }, { a: Number.NaN })).toEqual([])
-    expect(diffCanonical({ a: 0 }, { a: Number.NaN })).toHaveLength(1)
+  it("preSnapshotTest: lastAction の遷移前の写しは、1つ前の状態と一致する", () => {
+    const pre = decodeModelPre(witnessState("W-01", 1))
+    const prev = decodeModelState(witnessState("W-01", 0))
+    expect(pre).toEqual({ turn: prev.turn, activePlayer: prev.activePlayer, remainingSlots: prev.remainingSlots, units: prev.units, tiles: prev.tiles })
   })
 })

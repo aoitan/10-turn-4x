@@ -1,26 +1,23 @@
-// F1 の --mbt ITFトレースを生成する。
-//   node scripts/generate-f1-traces.mjs          固定シード（npm test の pretest）
-//   node scripts/generate-f1-traces.mjs --fresh  固定シードに加えて、毎回変わるシード（npm run mbt:fresh）
+// v0.3（逐次ターン）F1 の --mbt ITFトレースを生成する。
+//   node scripts/generate-f1-traces.mjs          固定シード（npm test の pretest）→ artifacts/v3-traces
+//   node scripts/generate-f1-traces.mjs --fresh  固定シードに加えて、毎回変わるシード → artifacts/v3-fresh-traces
 // --fresh のシードは F1_SEED で指定でき、出力先の seed.json に残る。
-import { spawn } from "node:child_process"
+// quint run は1回あたり数秒で終わるので、直列に1本ずつ実行する。
+import { spawnSync } from "node:child_process"
 import { randomInt } from "node:crypto"
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
-const MODEL = "formal/f1_slot_movement.qnt"
-const PINNED_SEED = 20261125
+export const MODEL = "formal/f1_turn_movement.qnt"
+export const MAIN = "f1_turn_movement"
+export const PINNED_SEED = 20261127
+export const MAX_STEPS = 24
+export const TRACES = 50
 const MAX_SAMPLES = 1000
 
-/** @typedef {{ main: string, dir: string, seed: number, maxSteps: number, traces: number }} Job */
-
-// 一列は3ターン=12ステップ。2×4は2ターン=8ステップに、決着後の停止を見る1ステップを足す。
-/** @param {number} seed @param {string} suffix @returns {Job[]} */
-const jobsFor = (seed, suffix) => [
-  { main: "f1_slot_movement", dir: `artifacts/f1${suffix}-traces`, seed, maxSteps: 12, traces: 50 },
-  { main: "f1_board_2x4", dir: `artifacts/f1-2x4${suffix}-traces`, seed, maxSteps: 9, traces: 20 },
-]
+/** @typedef {{ dir: string, seed: number }} Job */
 
 function freshSeed() {
   const text = process.env["F1_SEED"]
@@ -30,32 +27,27 @@ function freshSeed() {
   return seed
 }
 
-/** 古いトレースを残さないよう、出力先を空にしてから生成する。 @param {Job} job @returns {Promise<void>} */
-function generate({ main, dir, seed, maxSteps, traces }) {
+/** 古いトレースを残さないよう、出力先を空にしてから生成する。 @param {Job} job */
+function generate({ dir, seed }) {
   const out = join(ROOT, dir)
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
   const args = [
-    "run", MODEL, `--main=${main}`, "--mbt", `--seed=${seed}`, `--max-samples=${MAX_SAMPLES}`, `--max-steps=${maxSteps}`,
-    `--n-traces=${traces}`, `--out-itf=${dir}/trace_{seq}.itf.json`, "--verbosity=1",
+    "run", MODEL, `--main=${MAIN}`, "--mbt", `--seed=${seed}`, `--max-samples=${MAX_SAMPLES}`, `--max-steps=${MAX_STEPS}`,
+    `--n-traces=${TRACES}`, `--out-itf=${dir}/trace_{seq}.itf.json`, "--verbosity=1",
   ]
-  return new Promise((resolve, reject) => {
-    const child = spawn(join(ROOT, "scripts/quint"), args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] })
-    let output = ""
-    child.stdout.on("data", (chunk) => (output += chunk))
-    child.stderr.on("data", (chunk) => (output += chunk))
-    child.on("error", reject)
-    child.on("close", (code) => {
-      const count = readdirSync(out).filter((file) => file.endsWith(".itf.json")).length
-      if (code !== 0) return reject(new Error(`${main}: quint run が終了コード ${code}\n${output}`))
-      if (count !== traces) return reject(new Error(`${main}: ${traces}本のはずが ${count}本でした\n${output}`))
-      writeFileSync(join(out, "seed.json"), `${JSON.stringify({ main, seed, maxSamples: MAX_SAMPLES, maxSteps, traces })}\n`)
-      console.log(`${dir}: ${main} ${count}本（seed=${seed}、max-steps=${maxSteps}）`)
-      resolve()
-    })
-  })
+  const child = spawnSync(join(ROOT, "scripts/quint"), args, { cwd: ROOT, encoding: "utf8" })
+  const output = `${child.stdout ?? ""}${child.stderr ?? ""}`
+  if (child.error) throw child.error
+  if (child.status !== 0) throw new Error(`${MAIN}: quint run が終了コード ${child.status}\n${output}`)
+  const count = readdirSync(out).filter((file) => file.endsWith(".itf.json")).length
+  if (count !== TRACES) throw new Error(`${MAIN}: ${TRACES}本のはずが ${count}本でした\n${output}`)
+  const meta = { model: MODEL, main: MAIN, seed, maxSamples: MAX_SAMPLES, maxSteps: MAX_STEPS, traces: TRACES }
+  writeFileSync(join(out, "seed.json"), `${JSON.stringify(meta)}\n`)
+  console.log(`${dir}: ${MAIN} ${count}本（seed=${seed}、max-steps=${MAX_STEPS}）`)
 }
 
-const jobs = jobsFor(PINNED_SEED, "")
-if (process.argv.includes("--fresh")) jobs.push(...jobsFor(freshSeed(), "-fresh"))
-await Promise.all(jobs.map(generate))
+/** @type {Job[]} */
+const jobs = [{ dir: "artifacts/v3-traces", seed: PINNED_SEED }]
+if (process.argv.includes("--fresh")) jobs.push({ dir: "artifacts/v3-fresh-traces", seed: freshSeed() })
+for (const job of jobs) generate(job)

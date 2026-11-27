@@ -150,7 +150,7 @@ export function asIntMap(value: ItfValue): ReadonlyMap<bigint, ItfValue> {
 }
 
 export type LocalVariables = {
-  /** 先頭のモジュール名（例: f1_witnesses_2x4）。接頭辞がなければ空文字。 */
+  /** 先頭のモジュール名（例: f1_turn_witnesses）。接頭辞がなければ空文字。 */
   readonly module: string
   readonly values: ReadonlyMap<string, ItfValue>
 }

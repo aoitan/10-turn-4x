@@ -21,7 +21,7 @@ describe("asList・asIntMap", () => {
 })
 
 describe("localVariables: 接頭辞に依存しない変数名の解決（T01 §9 #7）", () => {
-  it.each(["f1_slot_movement", "f1_witnesses_2x4"])("localNameTest: %s の接頭辞を外して末尾の名前で引ける", (main) => {
+  it.each(["f1_turn_movement", "f1_turn_witnesses"])("localNameTest: %s の接頭辞を外して末尾の名前で引ける", (main) => {
     const found = localVariables(traceOf({ [`${main}::f1_machine::turn`]: { "#bigint": "3" } }))
     expect(found.module).toBe(main)
     expect(found.values.get("turn")).toEqual({ kind: "int", value: 3n })

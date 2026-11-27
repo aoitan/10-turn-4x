@@ -61,6 +61,16 @@ describe("ランダム合法プレイの不変条件", () => {
     )
   })
 
+  it("回帰: 1歩後の攻撃で反撃を受けて消滅した部隊は、hasMoved が false に戻っても V3-09 違反にしない（V3-T03 で発見）", () => {
+    // fast-check の反例（seed -490528384）。B1 が 5→2 と動いてから 1 の A0 を攻撃し、反撃で消滅する。
+    const config = { initialHp: 3, attackPower: 2, slotsPerTurn: 2, moveLimit: 2, maxTurns: 1, roadThreshold: 1, seaPassable: false }
+    const initial = createInitialState("grid2x4_hex", createRuleConfig(config))
+    const steps = playRandom(initial, [932, 0, 0, 617, 0, 259, 178, 0])
+    const died = steps.find((s) => s.command.kind === "attack" && s.command.unitId === "B1")
+    expect(died?.result.state.units.B1.hp).toBe(0)
+    for (const step of steps) expect(transitionViolations(step), JSON.stringify(step.command)).toEqual([])
+  })
+
   it("合法手は必ず受理される（getAvailable* と validate の整合）", () => {
     fc.assert(
       fc.property(gameArb, ({ boardId, config, choices }) => {

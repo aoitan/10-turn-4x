@@ -205,7 +205,8 @@ export function transitionViolations(step: Step): string[] {
       // P-07: 撃破しなければ進入せず、通行回数は変わらない。
       if (changedTraffic.length !== 0) out.push("P-07 撃破失敗なのに通行回数が変わった")
       if (attackerNow.hp > 0 && attackerNow.pos !== actor.pos) out.push("P-07 撃破失敗なのに移動した")
-      if (attackerNow.hasMovedThisTurn !== actor.hasMovedThisTurn) out.push("V3-09 撃破失敗で hasMoved が変わった")
+      // 反撃で消滅した部隊は removed で全項目を最小値にそろえる（formal removed）ので、生き残ったときだけ比べる。
+      if (attackerNow.hp > 0 && attackerNow.hasMovedThisTurn !== actor.hasMovedThisTurn) out.push("V3-09 撃破失敗で hasMoved が変わった")
     }
     if (attackerNow.hp > 0 && attackerNow.mp !== 0) out.push("攻撃後の mp が 0 でない")
   }
