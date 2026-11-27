@@ -19,8 +19,19 @@ v0.2 のコード（`formal/core_types.qnt`、`formal/f1_slot_movement.qnt`、`f
 - 新規作成：`scripts/f1-turn-witness.mjs`（Quint 式を使わず生 ITF の連続状態遷移から直接判定する独立 JS チェッカー）
 - 新規作成：`tests/unit/f1-turn-witness.test.ts`（`f1-turn-witness.mjs` の正例＋負例単体テスト）
 - 更新：`package.json`（`formal:typecheck:v3`, `formal:test:v3`, `formal:simulate:v3` を追加し `quint:check` に連結）
-- 更新：`scripts/run-quint-suite.mjs`（`smoke` + `poc` + v0.3 `f1_turn_*` 全検査を直列実行し、`docs/handoffs/reports/latest-verification.md` を更新するよう切り替え。`--invariants` / Witness / 換算表 / 制約欄を v0.3 に適合させること）
+- 新規作成：`scripts/run-v3-quint-suite.mjs`（`smoke` + `poc` + v0.3 `f1_turn_*` 全検査を直列実行し、`docs/handoffs/reports/v3-verification.md` を出力する。`V3-T01`・`V3-T02` の間も `tests/unit/p08-boundary.test.ts` がグリーンを維持するため、`scripts/run-quint-suite.mjs` と `docs/handoffs/reports/latest-verification.md` は `V3-T03` での切替時まで維持する）
+- 追記：`docs/decisions/decision-log.md` の §6 末尾に `ADR-V3-M1-01`（`f1_turn_ten_turns` の縮約・上限設定根拠）を追記する（既存の `ADR-M1-01`〜`03` 行は変更しない）
 - ※ `formal/f1_slot_movement.qnt` 等 v0.2 の既存 `.qnt` ファイルや `src/**`、`tests/mbt/**`、`tests/unit/p08-boundary.test.ts` は変更しないこと。
+
+---
+
+## 追加決定（`f1_turn_ten_turns` の TLC 状態空間対策：Option A+B）
+
+1. 主設定 `f1_turn_movement`（`BOARD = BOARD_2X4_HEX, MAX_TURNS = 2, PLOTTABLE = UNIT_IDS`）は**完全仕様のまま**（`TRACK_SNAPSHOT = true`、通行回数上限なし）TLC 全探索する（実測 1,492,893 distinct / 約 73 秒）。
+2. `f1_turn_ten_turns`（`MAX_TURNS = 10`）は以下のパラメータ化により状態空間を現実的サイズ（-Xmx1G・10分以内目安）に抑え、`D-12`（10T時間切れ＋決着後ロック）を網羅検証する：
+   - `TRACK_SNAPSHOT = false`（遷移前写しを `lastAction` に保持しない。遷移正しさは `propTurnTransitions` で検証維持）
+   - `TRAFFIC_CAP = ROAD_THRESHOLD`（`= 2` で頭打ち。道路化判定 `traffic >= 2`・移動・戦闘・領有・D-12 に影響しない厳密抽象化）
+   - まず `PLOTTABLE = Set("A0", "B0")` で計測し、それでも 10分超になる場合のみ `PLOTTABLE = Set("A0")` へ絞る（結果を `ADR-V3-M1-01` に明記すること）。
 
 ---
 
@@ -100,7 +111,7 @@ v0.2 のコード（`formal/core_types.qnt`、`formal/f1_slot_movement.qnt`、`f
 
 ## 検証・完了要件（厳守）
 
-1. **Apalache と TLC は絶対に並列実行せず直列実行すること**（`node scripts/run-quint-suite.mjs` も必ず直列）。
-2. **`f1_turn_movement`（`MAX_TURNS = 2`）および `f1_turn_ten_turns`（`MAX_TURNS = 10`）の TLC 全探索状態数・所要時間を計測**し、もし `-Xmx1G` で状態爆発または 20分超が起きそうな場合は直ちに報告して止めること（目安が収まればそのまま全探索完了させる）。
-3. `npm run typecheck && npm run quint:check && npm test && node scripts/run-quint-suite.mjs` がすべて終了コード 0 でパスすること（既存 v0.2 テストも壊さず全件パス）。
+1. **Apalache と TLC は絶対に並列実行せず直列実行すること**（`node scripts/run-v3-quint-suite.mjs` も必ず直列。また進捗監視のために bash の `until`/`while` ループを回さず、コマンドを素直にブロッキング実行すること）。
+2. **`f1_turn_movement`（`MAX_TURNS = 2`）および `f1_turn_ten_turns`（`MAX_TURNS = 10`・上記 Option A+B 適用）の TLC 全探索状態数・所要時間を計測**し、もし `-Xmx1G` で状態爆発または 10分超が起きそうな場合は `PLOTTABLE = Set("A0")` まで絞る（それでも超過する場合は止めて報告すること）。
+3. `npm run typecheck && npm run quint:check && npm test && node scripts/run-v3-quint-suite.mjs` がすべて終了コード 0 でパスし、`docs/handoffs/reports/v3-verification.md` が生成・SHA-256 一致していること（既存 v0.2 テストも壊さず全件パス、`docs/handoffs/reports/latest-verification.md` は `V3-T03` まで維持）。
 4. `docs/handoffs/tasks/V3-T01-report.md` を作成し、日本語コミットメッセージ（バッククォート禁止・追加テスト列挙）で `main` にコミットして終了すること。
