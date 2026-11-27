@@ -16,6 +16,8 @@ import {
   toggleUncheckedMode,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
+import { handleBoardKeyFocus, isBoardFocus } from "./focus.ts"
+import { parseBoardKey } from "./keyboard.ts"
 import {
   EMPTY_MEMO,
   KEY_GUIDE,
@@ -49,12 +51,12 @@ const deselectButton = element<HTMLButtonElement>("deselect")
 let app: AppState = createAppState()
 let memo: WorkMemo = EMPTY_MEMO
 
-function setApp(next: AppState): void {
-  const focusedTile = document.activeElement?.closest?.("[data-tile-id]") !== null
+function setApp(next: AppState, restoreFocus = true): void {
+  const focusedTile = isBoardFocus(document.activeElement as HTMLElement | null)
   app = next
   render()
-  // 盤面を描き直すとフォーカスが外れるので、カーソルのマスへ戻す。
-  if (focusedTile) boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus()
+  // 盤面を描き直すとフォーカスが外れるので、カーソルのマスへ戻す。Esc で手放したときは戻さない。
+  if (restoreFocus && focusedTile) boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus()
 }
 
 function renderLog(): void {
@@ -105,8 +107,13 @@ export function handleKeyDown(event: KeyboardEvent): void {
   const result = applyBoardKey(app, event.key, target)
   if (!result.handled) return
   event.preventDefault()
-  setApp(result.state)
-  boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus({ preventScroll: true })
+  const action = parseBoardKey(event.key)
+  const active = document.activeElement as HTMLElement | null
+  // フォーカスの扱いは handleBoardKeyFocus に一本化する（再描画後の復元は setApp 側では行わない）。
+  setApp(result.state, false)
+  handleBoardKeyFocus(action, active, () =>
+    boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus({ preventScroll: true }),
+  )
 }
 document.addEventListener("keydown", handleKeyDown)
 

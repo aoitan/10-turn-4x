@@ -38,8 +38,8 @@ const OUT_OF_SCOPE: readonly [string, RegExp][] = [
 ]
 
 describe("src/web の境界", () => {
-  it("webFilesExistTest: 想定する5ファイルがあり、旧 plot-input.ts は廃止済み", () => {
-    expect([...files].sort()).toEqual(["board.ts", "controller.ts", "keyboard.ts", "main.ts", "messages.ts"])
+  it("webFilesExistTest: 想定する6ファイルがあり、旧 plot-input.ts は廃止済み", () => {
+    expect([...files].sort()).toEqual(["board.ts", "controller.ts", "focus.ts", "keyboard.ts", "main.ts", "messages.ts"])
     expect(existsSync(new URL("plot-input.ts", WEB_DIR))).toBe(false)
   })
 
