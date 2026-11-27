@@ -118,3 +118,9 @@ M2 ルール確認版（v0.3、`v0.3-m2-approved`）のプレイ確認承認を�
 | **M3-05** | `EndPlayerTurn` 解決順序 | ①領有確定＋先着ボーナス → ②両勢力の補給接続再計算 → ③首都陥落判定（決着時はここで終了、生産・回復を行わない） → ④安定生産（`!harvestedThisTurn` の自国陸マス） → ⑤接続自国領での自動回復 → ⑥領土・経済勝利判定（同時達成は `Draw`） → ⑦B手番かつ `turn >= maxTurns` なら正式VP決着（VP → 接続領土数 → 所持資金 → `Draw`） → ⑧未決着なら手番交代（B手番後は `turn += 1` かつ `harvestedThisTurn` リセット）。 |
 | **M3-06** | 7×7 ヘクス盤面の対称性 | odd-r 7行（奇数行）では180度点対称がグラフ自己同型にならないため、`grid7x7_hex` は **上下鏡映対称 `(r, c) -> (6 - r, c)`** で設計し、内海・半島・山4マス・A/B初期配置を厳密同型にする。 |
 | **M3-07** | M3 品質ゲート | 形式モデル（`F2` / `F3` / `F0`）→ TS コア → MBT/fast-check → Web UI → Codex 独立監査（`M3-A01`: Sol + Luna + 統合）で `APPROVE`（Blocker 0, Major 0）まで完走する。 |
+
+### M3 形式検証バックエンド分担・Witness 生成の設計判断（ADR）
+
+| ID | 論点 | 決定内容 |
+|---|---|---|
+| **ADR-M3-01** | `F2` / `F3` / `F0` の Apalache OOM・SMT 爆発対策および Witness ITF 生成方式 | `F2` の初期実行で `reach.exclude(Set(cap)).powerset()` の Z3/SMT 展開と 4GB ヒープ不足により Apalache が 352 秒で `OutOfMemoryError` となり、8 ステップ BFS Witness も Z3 で 25 分以上停滞した一方、TLC 全探索は `f2_road_supply_land`（28秒 / 240,322 distinct）・`f2_road_supply_sea`（7分16秒 / 3,035,673 distinct）・負例3件（各4.8秒）を完走した。この実測に基づき以下を決定する：<br>1. **P-05 のバックエンド別不変条件分離（同語反復禁止の維持）**：**TLC 全探索**では `.powerset()` カット条件を含む `invP05_SupplyMatchesClosure` を全到達状態で網羅検査する。**Apalache 有界クロスチェック**（`--max-steps=2`、`JVM_ARGS=-Xmx8G`）では `.powerset()` を含まない距離 witness 方式の独立述語 `invP05_SupplyClosureNoPowerset`（`reach ⊆ pass`・`cap ∈ pass <=> cap ∈ reach`・隣接漏れなし・距離 `0..N` の最短距離写像により孤立成分不在を証明）を検査する。<br>2. **Witness 反例 ITF 生成方式**：`scripts/run-v3-quint-suite.mjs` と同様に、Apalache による TLA+ 変換 → `tlc2.TLC -dumpTrace json` による最短反例トレース生成 → 厳格 ITF（ADR-015）変換（`scripts/tlc-trace-to-itf.mjs` 等）→ 独立厳格 JS チェッカー（`scripts/itf-strict.mjs` 使用）による検証を採用する（`F0` はさらに TS コア MBT で全ステップ照合）。<br>3. **直列・プロセス衛生**：Apalache（port 8822）と TLC は同時起動せず、実行前に残留 java プロセスを整理する。 |

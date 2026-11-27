@@ -60,7 +60,10 @@
   - `W3-06`: 10ターン到達時まで首都陥落も経済勝利も起きず、正式 VP 計算（またはタイブレーク）で `Finished`（`VpVictory` または `Draw`）になるトレース（`P-12` Witness）。
 - `scripts/f3-economy-witness.mjs`（`scripts/itf-strict.mjs` 使用、厳格生状態デコード＋初期状態チェック＋補助変数非依存の収入/回復/勝敗遷移検査）と `tests/unit/f3-economy-witness.test.ts`（正例 6 本＋偽造否定テスト群）を TDD で実装すること。
 
-### 3. 検証・ステップ換算表記録・コミット
+### 3. 検証・ステップ換算表記録・コミット（`ADR-M3-01` 準拠）
+- **重要追記（`ADR-M3-01`）**:
+  - `Apalache` 有界クロスチェック（`--max-steps=2`、`JVM_ARGS=-Xmx8G`）では `.powerset()` を含まない距離 witness / 非同語反復述語を用い、5分以内での完走を確認すること。
+  - `W3-01`〜`W3-06` の ITF 生成は、`ADR-M3-01` に従い **Apalache TLA+ 変換 → `tlc2.TLC -dumpTrace json` → 厳格 ITF 変換 → `scripts/f3-economy-witness.mjs`（`scripts/itf-strict.mjs` 使用）による独立検証** 方式で生成・確認すること（ポート 8822 で Apalache と TLC を同時起動しない）。
 - `package.json` の `quint:check` に F3 の型検査・`run` テスト・シミュレーションを組み込む。
 - `--max-steps` とゲームターン数・状態数・所要時間の対応表（`f3_economy_main`, `f3_economy_ten_turns`, `W3-01..W3-06`, 負例 TLC 3 件）を `docs/handoffs/tasks/M3-T01b-report.md` に記録すること。
 - `npm run typecheck && npm run quint:check && npm test` をすべて exit 0 で通し、日本語コミット（バッククォート禁止、追加テスト列挙）で `main` にコミットすること。
