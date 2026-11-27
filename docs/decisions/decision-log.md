@@ -102,3 +102,19 @@ M2 ルール確認版のプレイ評価およびオーナー回答に基づき�
 | ID | 論点 | 決定内容 |
 |---|---|---|
 | **ADR-V3-M1-01** | `f1_turn_ten_turns`（10T時間切れ `D-12`）の TLC 状態空間の縮約と上限設定 | 主設定 `f1_turn_movement`（`BOARD_2X4_HEX`・`MAX_TURNS=2`・`PLOTTABLE=UNIT_IDS`）は **完全仕様のまま**（`TRACK_SNAPSHOT=true`・`TRAFFIC_CAP=NO_TRAFFIC_CAP`（頭打ちなし））で TLC 全探索する（V3-T01 実測：1,492,893 distinct states、深さ22、キュー残り0、約73秒）。10T縮約 `f1_turn_ten_turns`（`MAX_TURNS=10`）は **Option A+B** を適用する：<br>**A. `TRACK_SNAPSHOT=false`**：`lastAction` には操作の種別と手番の勢力だけを残し、遷移前の写し（`preUnits`・`preTiles` 等）と操作の詳細は固定値にする。写しを使う不変条件の部分（P-03 の領有差分、P-05 の通過判定、P-06 の訪問差分、P-07 の増分）はこの設定では検査せず、`lastAction` を使わない時相性質 `propTurnTransitions`（手番中の領有不変・手番終了時の滞在マス領有・通行回数の増分・往復禁止・決着後の全観測項目凍結）で遷移の正しさを検査する。<br>**B. `TRAFFIC_CAP=ROAD_THRESHOLD`（=2）**：通行回数を2で頭打ちにする。規則が通行回数を参照するのは道路化判定 `traffic >= 2` だけで、移動・戦闘・領有・勝敗・`D-12` に影響しない厳密な抽象化（`propTurnTransitions` の通行回数の比較も同じ頭打ちを適用）。通行回数3以上の実数の網羅は主設定だけで行う。<br>**PLOTTABLE**：指示書どおりまず `Set("A0", "B0")` で計測し、1,571,209 distinct states、深さ44、キュー残り0、約79秒（`-Xmx1G`・`workers=8`、10分以内）で完走したため、`Set("A0")` への絞り込みは**不要**と判断した。<br>Option A+B 適用前（`TRACK_SNAPSHOT=true`・頭打ちなし・`PLOTTABLE=Set("A0","B0")`）は約3分で 4,526,856 distinct states・キュー残り約168万と増え続けていたため打ち切った。<br>空虚でないことの確認：縮約設定でも、壊れた step（移動時の領有 `stepCaptureOnMove`・往復 `stepRevisit`・決着後の変化 `stepThawFinished`）を `propTurnTransitions` が反例として拒否することを TLC 負例で確かめる（`docs/handoffs/reports/v3-verification.md`）。 |
+
+---
+
+## 7. M3 移行決定事項（2026-11-28 / 補給・経済・VP・7×7ヘクス）
+
+M2 ルール確認版（v0.3、`v0.3-m2-approved`）のプレイ確認承認を受け、M3（補給・経済・自動回復・経済勝利・10T正式VP決着・7×7ヘクス試作盤面）の範囲と仕様を以下に確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M3-01** | M3 スコープ | 補給接続・飛び地・中立道路/航路による接続と敵遮断/再接続、先着ボーナス＋安定生産（二重収穫防止）、接続自国領での手番末自動回復、領土・経済の即時勝利、10T到達時の正式VP決着（タイブレーク含む）、7×7ヘクス試作盤面を対象とする。M4+（施設建設・徴兵・追加研究・技術伝播・地形バフ効果・クリティカル・長距離攻撃・霧・AI・BGM/SE）は含めない。 |
+| **M3-02** | 先着ボーナスと二重収穫防止（v0.3 交互ターン整合） | `EndPlayerTurn` の滞在マス領有確定（`captureStations`）と同時に、新規領有かつ `!harvestedThisTurn` の陸マスへ先着ボーナス（`+1`）を付与し `harvestedThisTurn = true` とする。`harvestedThisTurn` は **1ターン全体（A・B 共通）** で維持し、同ターン中に奪取されても再収穫およびターン末安定生産をともに `0` とする（B の手番終了で次ターンへ進む際に全タイル `false` にリセット）。 |
+| **M3-03** | 自動回復・行動枠・試作パラメータ | 接続された自国領（`pos ∈ connectedTiles[activePlayer]`）で手番を終えた生存部隊は手番末に `healAmount`（既定 `+1`、上限 `initialHp`）回復する。飛び地・海では回復しない。行動枠は初期2部隊構成に合わせて `slotsPerTurn = 2` を維持（初期3枠化・所持金ボーナスは M4）。全数値は `RuleConfig` へ外出しする（2倍整数スケール：`initialTreasury: 0`, `connectedIncome: 2`, `enclaveIncome: 1`, `firstArrivalIncome: 1`, `healAmount: 1`, `economicVictoryTiles: 8`, `economicVictoryTreasury: 36`, `vpPerConnectedTile: 4`, `vpPerEnclaveTile: 2`, `vpPerTreasury: 1`, `vpPerDefeat: 4`）。 |
+| **M3-04** | 補給接続定義（`C-01` / `I-03`） | 勢力 `p` の供給通過可能マスは `!hasEnemyUnit(t, p) && (owner === p || (owner === null && hasRoad))`。`connectedTiles[p]` は `capitals[p]` から通過可能マスのみで到達できる `owner === p` のマス集合とし、初期状態および毎操作後に純粋再計算する。 |
+| **M3-05** | `EndPlayerTurn` 解決順序 | ①領有確定＋先着ボーナス → ②両勢力の補給接続再計算 → ③首都陥落判定（決着時はここで終了、生産・回復を行わない） → ④安定生産（`!harvestedThisTurn` の自国陸マス） → ⑤接続自国領での自動回復 → ⑥領土・経済勝利判定（同時達成は `Draw`） → ⑦B手番かつ `turn >= maxTurns` なら正式VP決着（VP → 接続領土数 → 所持資金 → `Draw`） → ⑧未決着なら手番交代（B手番後は `turn += 1` かつ `harvestedThisTurn` リセット）。 |
+| **M3-06** | 7×7 ヘクス盤面の対称性 | odd-r 7行（奇数行）では180度点対称がグラフ自己同型にならないため、`grid7x7_hex` は **上下鏡映対称 `(r, c) -> (6 - r, c)`** で設計し、内海・半島・山4マス・A/B初期配置を厳密同型にする。 |
+| **M3-07** | M3 品質ゲート | 形式モデル（`F2` / `F3` / `F0`）→ TS コア → MBT/fast-check → Web UI → Codex 独立監査（`M3-A01`: Sol + Luna + 統合）で `APPROVE`（Blocker 0, Major 0）まで完走する。 |
