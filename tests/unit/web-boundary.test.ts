@@ -1,6 +1,6 @@
-// src/web の依存境界と M2 の範囲を、ソースの走査で確かめる（T04 厳守ルール1・2）。
-// src/core から src/web への依存ゼロは core-purity.test.ts が見ている。
-import { readdirSync, readFileSync } from "node:fs"
+// src/web の依存境界と M2-v0.3 の範囲を、ソースの走査で確かめる（V3-T04）。
+// src/core から src/web への依存ゼロは core-purity.test.ts も見ている。
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
 const WEB_DIR = new URL("../../src/web/", import.meta.url)
@@ -33,14 +33,14 @@ const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["施設・徴兵・研究・技術伝播", /\bfacility\b|\bconscript|\bresearch\b|techSpread/i],
   ["VP", /\bvictoryPoints?\b|\bVP\b/],
   ["先着・安定生産", /firstArrival|stableProduction|firstComeBonus/i],
+  ["収入・生産・長距離・クリティカル", /\bincome\b|\bproduction\b|longRange|critical/i],
   ["AI", /\bAiPlayer\b|\bcomputerPlayer\b|\bminimax\b/i],
 ]
 
 describe("src/web の境界", () => {
-  it("webFilesExistTest: 想定する5ファイルがある", () => {
-    expect([...files].sort()).toEqual(
-      ["board.ts", "controller.ts", "main.ts", "messages.ts", "plot-input.ts"].sort(),
-    )
+  it("webFilesExistTest: 想定する5ファイルがあり、旧 plot-input.ts は廃止済み", () => {
+    expect([...files].sort()).toEqual(["board.ts", "controller.ts", "keyboard.ts", "main.ts", "messages.ts"])
+    expect(existsSync(new URL("plot-input.ts", WEB_DIR))).toBe(false)
   })
 
   for (const file of PURE_FILES) {
@@ -55,8 +55,7 @@ describe("src/web の境界", () => {
     it(`coreImportTest: ${file} は src/core の公開 API だけを import し、テストや形式モデルは import しない`, () => {
       const imports = [...read(file).matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1] ?? "")
       for (const path of imports) {
-        const isRelative = path.startsWith(".")
-        expect(isRelative, `${file} が外部パッケージ ${path} を import している`).toBe(true)
+        expect(path.startsWith("."), `${file} が外部パッケージ ${path} を import している`).toBe(true)
         expect(path).not.toMatch(/tests\/|formal\/|scripts\//)
         if (path.includes("core/")) expect(path).toMatch(/^\.\.\/core\/[a-z-]+\.ts$/)
       }
@@ -68,6 +67,10 @@ describe("src/web の境界", () => {
       expect(hits).toEqual([])
     })
   }
+
+  it("squareRemovedTest: 正方形セルの描画コードは残っていない", () => {
+    expect(read("board.ts")).not.toMatch(/square4|shape:\s*"square"|<rect x=/)
+  })
 
   it("coreIndependenceTest: src/core のどのファイルも src/web を import しない", () => {
     const coreDir = new URL("../../src/core/", import.meta.url)

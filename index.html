@@ -28,15 +28,12 @@
       button { font: inherit; padding: 4px 10px; border: 1px solid #78716c; border-radius: 6px; background: #fff; cursor: pointer; }
       button:disabled { opacity: 0.45; cursor: not-allowed; }
       button[aria-pressed="true"] { background: #fef3c7; border-color: #f59e0b; border-width: 2px; }
-      .slot { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed var(--line); }
-      .slot-a .slot-name::before { content: "● "; color: var(--a); }
-      .slot-b .slot-name::before { content: "◆ "; color: var(--b); }
-      .slot-name { font-weight: bold; }
-      .slot-buttons { display: flex; gap: 4px; }
       .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
       #hint { min-height: 1.5em; font-size: 13px; color: #44403c; }
-      #rejections { margin: 8px 0 0; padding: 0; list-style: none; color: #7f1d1d; font-size: 13px; }
-      #rejections li { background: #fee2e2; border: 1px solid var(--b); border-radius: 6px; padding: 4px 8px; margin-top: 4px; }
+      #rejection { margin: 4px 0; min-height: 1.5em; color: #7f1d1d; font-size: 13px; }
+      #rejection:not(:empty) { background: #fee2e2; border: 1px solid var(--b); border-radius: 6px; padding: 4px 8px; }
+      h3 { font-size: 13px; margin: 12px 0 4px; }
+      g[data-tile-id]:focus { outline: none; }
       #log { margin: 0; padding: 0; list-style: none; max-height: 280px; overflow-y: auto; font-size: 13px; }
       #log li { padding: 2px 0; border-bottom: 1px solid #f5f5f4; }
       #log .meta { display: inline-block; min-width: 7em; color: #57534e; font-weight: bold; }
@@ -72,19 +69,20 @@
         </section>
       </div>
       <div>
-        <section aria-labelledby="plots-title">
-          <h2 id="plots-title">予約（両軍2枠）</h2>
-          <p class="note">「選ぶ」で枠を選び、盤面の自軍部隊 → 1歩目 →（2歩目）の順にクリックする。部隊のいるマスを先にクリックしても、空き枠が選ばれる。</p>
-          <div id="plots"></div>
+        <section aria-labelledby="turn-title">
+          <h2 id="turn-title">手番操作・選択部隊・アクション</h2>
+          <p><strong id="turn-label"></strong></p>
+          <p id="selection" role="status" aria-live="polite" class="note"></p>
           <p id="hint" role="status" aria-live="polite"></p>
-          <label><input type="checkbox" id="relaxed" /> 不正入力モード（海・山・往復・非隣接・同じ部隊の重複・相手の部隊をそのまま入力し、確定時のエンジンの拒否理由を確認する）</label>
+          <p id="rejection" role="alert"></p>
           <div class="actions">
-            <button id="confirm" type="button">予約確定</button>
-            <button id="resolve-1" type="button">第1枠を解決</button>
-            <button id="resolve-2" type="button">第2枠を解決</button>
-            <button id="end-turn" type="button">ターン終了</button>
+            <button id="end-turn" type="button">手番終了</button>
+            <button id="deselect" type="button">選択解除 (Esc)</button>
           </div>
-          <ul id="rejections" role="alert" aria-label="拒否理由"></ul>
+          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、14種の拒否理由の文言を確認する）</label>
+          <h3>キー操作ガイド</h3>
+          <ul id="key-guide" class="legend"></ul>
+          <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は、移動力が残る限り続けて動ける（1歩止めは Esc または同じ部隊を再クリック）。</p>
         </section>
       </div>
     </main>

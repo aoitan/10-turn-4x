@@ -1,14 +1,15 @@
 // 盤面を SVG の文字列にする（仮アート：色＋形/記号）。DOM に触れないので、単体テストで内容を確かめられる。
-// 描画位置は MapGraph.layoutMeta だけから決める。エンジンのロジックは参照しない。
-// 文字は凡例と記号が中心。イベントや拒否理由の文言は messages.ts にある。
+// 描画位置は MapGraph.layoutMeta だけから決める（pointy-top ヘクス）。エンジンのロジックは参照しない。
+import { getAvailableAttacks, getAvailableMoves } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
 import type { MapGraph } from "../core/map-graph.ts"
-import type { PlayerId, TileId, TurnPlot, UnitId } from "../core/types.ts"
-import { PLAYER_IDS, UNIT_IDS } from "../core/types.ts"
-import { reachableTiles } from "./plot-input.ts"
-import type { PlotInput, ReachableTiles } from "./plot-input.ts"
+import type { PlayerId, TileId, UnitId } from "../core/types.ts"
+import { PLAYER_IDS } from "../core/types.ts"
+import { unitAt } from "../core/validation.ts"
+import type { AppState } from "./controller.ts"
+import { KEY_GUIDE } from "./messages.ts"
 
-/** 1マスぶんの間隔（SVG 座標）。 */
+/** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 110
 const MARGIN = 20
 
@@ -22,7 +23,9 @@ const COLOR = {
   mountain: "#d6d3d1",
   neutralStroke: "#78716c",
   select: "#f59e0b",
-  reach: "#15803d",
+  move: "#15803d",
+  attack: "#ea580c",
+  cursor: "#111827",
   text: "#1c1917",
 } as const
 
@@ -30,9 +33,8 @@ export interface TileShape {
   readonly id: TileId
   readonly cx: number
   readonly cy: number
-  readonly shape: "square" | "hex"
-  /** 内接円の半径。 */
-  readonly inradius: number
+  /** 外接円の半径。 */
+  readonly radius: number
   readonly halfWidth: number
   readonly halfHeight: number
 }
@@ -54,17 +56,19 @@ export function computeBoardLayout(graph: MapGraph): BoardLayout {
   })
   const minX = Math.min(...raw.map(({ meta }) => meta.x))
   const minY = Math.min(...raw.map(({ meta }) => meta.y))
-  const squareHalf = CELL * 0.46
-  const hexRadius = (CELL / Math.sqrt(3)) * 0.96
-  const hexInradius = (hexRadius * Math.sqrt(3)) / 2
+  const radius = (CELL / Math.sqrt(3)) * 0.96
+  const inradius = (radius * Math.sqrt(3)) / 2
   const margin = MARGIN + CELL * 0.1
-  const tiles = raw.map(({ id, meta }): TileShape => {
-    const cx = margin + (meta.x - minX) * CELL + (meta.kind === "hex" ? hexInradius : squareHalf)
-    const cy = margin + (meta.y - minY) * CELL + (meta.kind === "hex" ? hexRadius : squareHalf)
-    return meta.kind === "hex"
-      ? { id, cx, cy, shape: "hex", inradius: hexInradius, halfWidth: hexInradius, halfHeight: hexRadius }
-      : { id, cx, cy, shape: "square", inradius: squareHalf, halfWidth: squareHalf, halfHeight: squareHalf }
-  })
+  const tiles = raw.map(
+    ({ id, meta }): TileShape => ({
+      id,
+      cx: margin + (meta.x - minX) * CELL + inradius,
+      cy: margin + (meta.y - minY) * CELL + radius,
+      radius,
+      halfWidth: inradius,
+      halfHeight: radius,
+    }),
+  )
   const width = Math.max(...tiles.map((tile) => tile.cx + tile.halfWidth)) + margin
   const height = Math.max(...tiles.map((tile) => tile.cy + tile.halfHeight)) + margin
   return { width, height, cell: CELL, tiles }
@@ -72,28 +76,30 @@ export function computeBoardLayout(graph: MapGraph): BoardLayout {
 
 export interface BoardView {
   readonly game: EngineState
-  /** 矢印で描く予約。プロット中は入力中の下書き、確定後はエンジンが持つ残りの枠。 */
-  readonly plots: TurnPlot
-  readonly selectedUnit: UnitId | null
-  readonly reach: ReachableTiles
+  readonly selectedUnitId: UnitId | null
+  readonly cursorTile: TileId
+  /** 選択部隊が1歩で動けるマス。 */
+  readonly moves: readonly TileId[]
+  /** 選択部隊が攻撃できるマス。 */
+  readonly attacks: readonly TileId[]
 }
 
-export function buildBoardView(game: EngineState, input: PlotInput): BoardView {
-  const plotting = game.status === "Playing" && game.phase === "Plotting"
-  const plots = plotting ? input.draft : game.plots
-  const selected = plotting ? input.selectedUnit : null
-  let reach: ReachableTiles = { step1: [], step2: [] }
-  if (selected !== null && input.active !== null) {
-    const command = input.draft[input.active.player][input.active.slot - 1]
-    const path = command?.type === "Move" && command.unitId === selected ? command.path : []
-    reach = reachableTiles(game, selected, path)
+export function buildBoardView(app: AppState): BoardView {
+  const { game, selectedUnitId } = app
+  const selecting = selectedUnitId !== null && game.status === "Playing"
+  return {
+    game,
+    selectedUnitId: selecting ? selectedUnitId : null,
+    cursorTile: app.cursorTile,
+    moves: selecting ? getAvailableMoves(game, selectedUnitId) : [],
+    attacks: selecting ? getAvailableAttacks(game, selectedUnitId) : [],
   }
-  return { game, plots, selectedUnit: selected, reach }
 }
 
 const fmt = (n: number): string => (Math.round(n * 10) / 10).toString()
 
-function hexPoints(cx: number, cy: number, radius: number): string {
+/** pointy-top の正六角形の頂点列（真上から時計回り）。 */
+export function buildHexPolygonPoints(cx: number, cy: number, radius: number): string {
   return Array.from({ length: 6 }, (_, k) => {
     const angle = (Math.PI / 180) * (60 * k - 90)
     return `${fmt(cx + radius * Math.cos(angle))},${fmt(cy + radius * Math.sin(angle))}`
@@ -113,91 +119,96 @@ function text(x: number, y: number, size: number, content: string, style: TextSt
   return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${size}" text-anchor="middle" fill="${style.fill ?? COLOR.text}"${weight}>${content}</text>`
 }
 
+function ring(shape: TileShape, inset: number, stroke: string, width: number, dash = ""): string {
+  const extra = dash === "" ? "" : ` stroke-dasharray="${dash}"`
+  return `<polygon points="${buildHexPolygonPoints(shape.cx, shape.cy, shape.radius - inset)}" fill="none" stroke="${stroke}" stroke-width="${width}"${extra}/>`
+}
+
 function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<TileId, PlayerId>): string {
   const { game } = view
-  const { graph } = game.context.board
+  const { graph } = game.board
   const { id, cx, cy } = shape
   const terrain = graph.getTerrain(id)
   const tile = game.tiles[id]
   const capital = capitalOf.get(id)
   const owner = tile?.owner ?? null
   const isLand = terrain === "Land"
-  const selected = view.selectedUnit !== null && game.units[view.selectedUnit].pos === id
-  const reach = view.reach.step1.includes(id) ? 1 : view.reach.step2.includes(id) ? 2 : 0
+  const playing = game.status === "Playing"
+  const selectedUnit = view.selectedUnitId === null ? undefined : game.units[view.selectedUnitId]
+  const selected = selectedUnit !== undefined && selectedUnit.pos === id
+  const canMove = view.moves.includes(id)
+  const canAttack = view.attacks.includes(id)
+  const isCursor = view.cursorTile === id
+  const unit = unitAt(game, id)
+  const traffic = tile?.traffic ?? 0
+  const hasRoad = tile?.hasRoad === true
+  // 手番終了時の領有予定: 手番の勢力の部隊が滞在する、自領でない陸マス（V3-02）。
+  const planned = playing && isLand && unit !== undefined && unit.owner === game.activePlayer && owner !== game.activePlayer
 
   const fill = owner === "A" ? COLOR.ownerFillA : owner === "B" ? COLOR.ownerFillB : TERRAIN_FILL[terrain]
   const stroke = owner === "A" ? COLOR.A : owner === "B" ? COLOR.B : COLOR.neutralStroke
   const strokeWidth = owner === null ? 1.5 : 4
   const dash = owner === "B" ? ' stroke-dasharray="9 5"' : ""
-  const body =
-    shape.shape === "hex"
-      ? `<polygon points="${hexPoints(cx, cy, shape.halfHeight)}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`
-      : `<rect x="${fmt(cx - shape.halfWidth)}" y="${fmt(cy - shape.halfHeight)}" width="${fmt(shape.halfWidth * 2)}" height="${fmt(shape.halfHeight * 2)}" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`
-
-  const parts: string[] = [body]
-  if (reach > 0) {
-    // 1歩は実線、2歩は点線の緑の枠。色だけに頼らず「1歩」「2歩」の文字も添える。
-    const ringDash = reach === 2 ? ' stroke-dasharray="3 4"' : ""
-    parts.push(
-      shape.shape === "hex"
-        ? `<polygon points="${hexPoints(cx, cy, shape.halfHeight - 6)}" fill="none" stroke="${COLOR.reach}" stroke-width="3"${ringDash}/>`
-        : `<rect x="${fmt(cx - shape.halfWidth + 5)}" y="${fmt(cy - shape.halfHeight + 5)}" width="${fmt(shape.halfWidth * 2 - 10)}" height="${fmt(shape.halfHeight * 2 - 10)}" rx="4" fill="none" stroke="${COLOR.reach}" stroke-width="3"${ringDash}/>`,
-    )
-    parts.push(text(cx + 24, cy - 24, 12, `${reach}歩`, { bold: true, fill: COLOR.reach }))
-  }
-  if (selected) {
-    parts.push(
-      shape.shape === "hex"
-        ? `<polygon points="${hexPoints(cx, cy, shape.halfHeight + 2)}" fill="none" stroke="${COLOR.select}" stroke-width="6"/>`
-        : `<rect x="${fmt(cx - shape.halfWidth - 2)}" y="${fmt(cy - shape.halfHeight - 2)}" width="${fmt(shape.halfWidth * 2 + 4)}" height="${fmt(shape.halfHeight * 2 + 4)}" rx="7" fill="none" stroke="${COLOR.select}" stroke-width="6"/>`,
-    )
+  const parts: string[] = [
+    `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
+  ]
+  // 道路は太線の縁取りでも示す（色に頼らない）。
+  if (hasRoad) parts.push(ring(shape, 9, COLOR.text, 3, "2 3"))
+  if (canMove) parts.push(ring(shape, 6, COLOR.move, 3.5), text(cx + 26, cy - 22, 13, "歩", { bold: true, fill: COLOR.move }))
+  if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 26, cy - 22, 13, "攻", { bold: true, fill: COLOR.attack }))
+  if (selected) parts.push(ring(shape, -2, COLOR.select, 6))
+  if (isCursor) {
+    parts.push(ring(shape, 0, COLOR.cursor, 3), ring(shape, 5, "#ffffff", 2), text(cx - 30, cy - 22, 11, "カーソル", { bold: true }))
   }
 
   // 1行目: マス番号と地形名（記号と文字の両方）。
   const symbol = capital !== undefined ? "★" : terrain === "Sea" ? "〜" : terrain === "Mountain" ? "▲" : ""
-  const terrainName = capital !== undefined ? `首都${capital}` : TERRAIN_NAME[terrain]
+  const terrainName =
+    capital !== undefined ? `★首都${capital}` : terrain === "Mountain" ? "▲山" : TERRAIN_NAME[terrain]
   parts.push(text(cx, cy - 31, 12, `#${id} ${terrainName}`, { bold: true }))
-  if (symbol !== "") parts.push(text(cx, cy - 8, 24, symbol))
+  if (terrain === "Sea") parts.push(text(cx, cy - 8, 20, symbol))
   if (isLand) {
-    // 2行目: 領有ラベルと通行回数。
+    // 2行目: 領有ラベル・通行回数・道。
     const ownerLabel = owner === null ? "・" : `[${owner}]`
-    const traffic = tile === undefined ? 0 : tile.traffic
-    const road = tile?.hasRoad === true ? " 道" : ""
-    parts.push(text(cx, cy + 6, 13, `${ownerLabel} 通${traffic}${road}`))
-    if (tile?.hasRoad === true) {
-      parts.push(
-        `<line x1="${fmt(cx - 30)}" y1="${fmt(cy + 12)}" x2="${fmt(cx + 30)}" y2="${fmt(cy + 12)}" stroke="${COLOR.text}" stroke-width="5" stroke-linecap="round"/>`,
-      )
-    }
+    parts.push(text(cx, cy - 8, 13, `${ownerLabel} 通:${traffic}${hasRoad ? " 道" : ""}`))
+    if (planned) parts.push(text(cx, cy + 6, 11, `終領→${game.activePlayer}`, { bold: true, fill: COLOR[game.activePlayer] }))
   }
 
-  // 部隊。A は青の丸、B は赤の菱形。
-  const unitId = UNIT_IDS.find((u) => game.units[u].hp > 0 && game.units[u].pos === id)
-  if (unitId !== undefined) {
-    const unit = game.units[unitId]
-    const uy = cy + 28
+  if (unit !== undefined) {
     const isA = unit.owner === "A"
     const color = isA ? COLOR.A : COLOR.B
-    const marker = isA
-      ? `<circle data-unit="${unitId}" cx="${fmt(cx - 40)}" cy="${fmt(uy - 4)}" r="6" fill="${color}"/>`
-      : `<polygon data-unit="${unitId}" points="${fmt(cx - 40)},${fmt(uy - 11)} ${fmt(cx - 33)},${fmt(uy - 4)} ${fmt(cx - 40)},${fmt(uy + 3)} ${fmt(cx - 47)},${fmt(uy - 4)}" fill="${color}"/>`
-    parts.push(marker)
-    parts.push(text(cx + 4, uy, 13, `${isA ? "●" : "◆"}${unitId} HP${unit.hp}`, { bold: true, fill: color }))
+    const mark = isA ? "●" : "◆"
+    const ux = cx - 38
+    const uy = cy + 20
+    parts.push(
+      isA
+        ? `<circle data-unit="${unit.id}" cx="${fmt(ux)}" cy="${fmt(uy)}" r="6" fill="${color}"/>`
+        : `<polygon data-unit="${unit.id}" points="${fmt(ux)},${fmt(uy - 8)} ${fmt(ux + 7)},${fmt(uy)} ${fmt(ux)},${fmt(uy + 8)} ${fmt(ux - 7)},${fmt(uy)}" fill="${color}"/>`,
+    )
+    parts.push(text(cx + 4, uy + 4, 12, `${mark}${unit.id} HP:${unit.hp} 移:${unit.mp}`, { bold: true, fill: color }))
+    if (playing && unit.owner === game.activePlayer) {
+      parts.push(text(cx, uy + 20, 11, unit.actedThisTurn ? "行動済" : "未行動", { fill: color }))
+    }
   }
 
   const aria = [
     `マス${id}`,
     capital !== undefined ? `${capital}の首都` : TERRAIN_NAME[terrain],
     owner === null ? "領有なし" : `勢力${owner}の領有`,
-    ...(isLand ? [`通行${tile?.traffic ?? 0}回`, ...(tile?.hasRoad === true ? ["道路"] : [])] : []),
-    ...(unitId !== undefined ? [`${unitId}がいる`] : []),
+    ...(isLand ? [`通行${traffic}回`, ...(hasRoad ? ["道路"] : [])] : []),
+    ...(unit !== undefined ? [`${unit.id}がいる（HP${unit.hp}、移動力${unit.mp}）`] : []),
+    ...(canMove ? ["1歩で移動できる"] : []),
+    ...(canAttack ? ["攻撃できる"] : []),
+    ...(isCursor ? ["カーソル位置"] : []),
   ].join("、")
   const attrs = [
-    `data-tile="${id}"`,
+    `data-tile-id="${id}"`,
     `data-owner="${owner ?? "none"}"`,
-    ...(tile?.hasRoad === true ? ['data-road="true"'] : []),
+    ...(hasRoad ? ['data-road="true"'] : []),
     ...(selected ? ['data-selected="true"'] : []),
-    ...(reach > 0 ? [`data-reach="${reach}"`] : []),
+    ...(canMove ? ['data-move="true"'] : []),
+    ...(canAttack ? ['data-attack="true"'] : []),
+    ...(isCursor ? ['data-cursor="true"'] : []),
     'role="button"',
     'tabindex="0"',
     `aria-label="${aria}"`,
@@ -206,73 +217,28 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
   return `<g ${attrs.join(" ")}>${parts.join("")}</g>`
 }
 
-/** 予約経路の線の位置をずらす向き（A は左、B は右）。 */
-const PLOT_OFFSET: Readonly<Record<PlayerId, number>> = { A: -7, B: 7 }
-
-function renderPlot(
-  player: PlayerId,
-  slot: number,
-  unitId: UnitId,
-  path: readonly TileId[],
-  view: BoardView,
-  centers: ReadonlyMap<TileId, TileShape>,
-): string {
-  const unit = view.game.units[unitId]
-  if (unit.hp <= 0) return ""
-  const route = [unit.pos, ...path].map((tile) => centers.get(tile))
-  if (route.some((shape) => shape === undefined)) return ""
-  const shapes = route as TileShape[]
-  // 線の位置を、進行方向に垂直な向きへずらす。A と B が同じ経路でも重ならない。
-  const offset = PLOT_OFFSET[player]
-  const moved = shapes.map((shape, i) => {
-    const from = shapes[Math.max(0, i - 1)]
-    const to = shapes[Math.min(shapes.length - 1, i + 1)]
-    const dx = to.cx - from.cx
-    const dy = to.cy - from.cy
-    const length = Math.hypot(dx, dy) || 1
-    return { x: shape.cx + (-dy / length) * offset, y: shape.cy + (dx / length) * offset }
-  })
-  const color = COLOR[player]
-  const dash = player === "B" ? ' stroke-dasharray="8 5"' : ""
-  const points = moved.map((p) => `${fmt(p.x)},${fmt(p.y)}`).join(" ")
-  const first = moved[0]
-  const second = moved[1]
-  // 枠番号は、出発元のすぐ先に置く。A は円、B は四角。
-  const lx = first.x + (second.x - first.x) * 0.38
-  const ly = first.y + (second.y - first.y) * 0.38
-  const badge =
-    player === "A"
-      ? `<circle cx="${fmt(lx)}" cy="${fmt(ly)}" r="10" fill="#ffffff" stroke="${color}" stroke-width="2.5"/>`
-      : `<rect x="${fmt(lx - 10)}" y="${fmt(ly - 10)}" width="20" height="20" fill="#ffffff" stroke="${color}" stroke-width="2.5"/>`
-  const label = `<text x="${fmt(lx)}" y="${fmt(ly + 5)}" font-size="14" font-weight="bold" text-anchor="middle" fill="${color}">${slot}</text>`
+/** 盤面全体の SVG。クリックは data-tile-id を持つ要素で受ける。 */
+export function renderBoardSvg(view: BoardView): string {
+  const { game } = view
+  const layout = computeBoardLayout(game.board.graph)
+  const capitalOf = new Map<TileId, PlayerId>(PLAYER_IDS.map((player) => [game.board.capitals[player], player]))
+  const tiles = layout.tiles.map((shape) => renderTile(shape, view, capitalOf)).join("")
   return (
-    `<g data-plot="${player}-${slot}">` +
-    `<polyline points="${points}" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"${dash} marker-end="url(#arrow-${player})"/>` +
-    `${badge}${label}</g>`
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" ` +
+    `role="group" aria-label="盤面" font-family="system-ui, sans-serif">${tiles}</svg>`
   )
 }
 
-function renderDefs(): string {
-  const marker = (player: PlayerId): string =>
-    `<marker id="arrow-${player}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${COLOR[player]}"/></marker>`
-  return `<defs>${PLAYER_IDS.map(marker).join("")}</defs>`
-}
-
-/** 盤面全体の SVG。クリックは data-tile を持つ要素で受ける。 */
-export function renderBoardSvg(view: BoardView): string {
-  const { game } = view
-  const layout = computeBoardLayout(game.context.board.graph)
-  const centers = new Map(layout.tiles.map((shape) => [shape.id, shape]))
-  const capitalOf = new Map<TileId, PlayerId>(PLAYER_IDS.map((player) => [game.context.board.capitals[player], player]))
-  const tiles = layout.tiles.map((shape) => renderTile(shape, view, capitalOf)).join("")
-  const plots = PLAYER_IDS.flatMap((player) =>
-    view.plots[player].map((command, index) =>
-      command.type === "Move" ? renderPlot(player, index + 1, command.unitId, command.path, view, centers) : "",
-    ),
-  ).join("")
+/** 選択中の部隊と手番の要約（盤面外のパネル用）。 */
+export function describeSelection(game: EngineState, selected: UnitId | null): string {
+  if (selected === null) return "選択中の部隊: なし"
+  const unit = game.units[selected]
+  const moves = getAvailableMoves(game, selected)
+  const attacks = getAvailableAttacks(game, selected)
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" ` +
-    `role="group" aria-label="盤面" font-family="system-ui, sans-serif">${renderDefs()}${tiles}${plots}</svg>`
+    `選択中: ${unit.id}（マス${unit.pos}、HP:${unit.hp}、移動力:${unit.mp}、${unit.actedThisTurn ? "行動済" : "未行動"}）` +
+    ` 移動先:${moves.length === 0 ? "なし" : moves.map((t) => `#${t}`).join(" ")}` +
+    ` 攻撃先:${attacks.length === 0 ? "なし" : attacks.map((t) => `#${t}`).join(" ")}`
   )
 }
 
@@ -283,26 +249,30 @@ export interface LegendEntry {
 
 /** 色＋形/記号の対応表。色が見分けにくくても、記号と文字で読めるようにする。 */
 export const LEGEND_ENTRIES: readonly LegendEntry[] = [
-  { symbol: "〜", label: "海（進入できない）" },
-  { symbol: "▲", label: "山（進入できない）" },
-  { symbol: "★", label: "首都（陥落すると決着）" },
+  { symbol: "海 〜", label: "海（進入できない）" },
+  { symbol: "▲山", label: "山（進入できない）" },
+  { symbol: "★首都A / ★首都B", label: "首都（領有されると決着）" },
   { symbol: "[A]", label: "勢力Aの領有（青、実線の枠）" },
   { symbol: "[B]", label: "勢力Bの領有（赤、破線の枠）" },
-  { symbol: "・", label: "領有なし（開拓すると領有）" },
-  { symbol: "通N", label: "通行回数（N回通った）" },
-  { symbol: "道", label: "道路（通行回数が2回に達した）" },
-  { symbol: "●A0 HP4", label: "勢力Aの部隊（青の丸）" },
-  { symbol: "◆B0 HP4", label: "勢力Bの部隊（赤の菱形）" },
-  { symbol: "1", label: "予約経路の矢印と枠番号（Aは実線と丸、Bは破線と四角）" },
-  { symbol: "1歩／2歩", label: "選択中の部隊が予約できるマス（緑の枠）" },
+  { symbol: "・", label: "領有なし（手番終了時に自軍部隊が滞在していれば領有）" },
+  { symbol: "終領→A", label: "手番終了で領有される予定（自軍部隊が滞在中の非自領マス）" },
+  { symbol: "通:N", label: "通行回数（N回通った）" },
+  { symbol: "道", label: "道路（通行回数が2回に達した。太い点線の縁取り）" },
+  { symbol: "●A0 HP:4 移:2", label: "勢力Aの部隊（青の円）。HPと残り移動力、行動済／未行動" },
+  { symbol: "◆B0 HP:4 移:0", label: "勢力Bの部隊（赤の菱形）" },
+  { symbol: "歩", label: "選択中の部隊が1歩で動けるマス（緑の枠）" },
+  { symbol: "攻", label: "選択中の部隊が攻撃できるマス（橙の太枠）" },
+  { symbol: "カーソル", label: "キーボードカーソル（黒と白の二重枠）。選択中の部隊は黄の太枠" },
 ]
 
 const escapeHtml = (value: string): string =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
+const row = (symbol: string, label: string): string =>
+  `<li><span class="legend-symbol">${escapeHtml(symbol)}</span><span>${escapeHtml(label)}</span></li>`
+
 export function renderLegendHtml(): string {
-  const rows = LEGEND_ENTRIES.map(
-    (entry) => `<li><span class="legend-symbol">${escapeHtml(entry.symbol)}</span><span>${escapeHtml(entry.label)}</span></li>`,
-  ).join("")
-  return `<ul class="legend">${rows}</ul>`
+  const marks = LEGEND_ENTRIES.map((entry) => row(entry.symbol, entry.label)).join("")
+  const keys = KEY_GUIDE.map((entry) => row(entry.keys, entry.action)).join("")
+  return `<ul class="legend">${marks}</ul><h3>キー操作</h3><ul class="legend">${keys}</ul>`
 }

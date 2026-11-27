@@ -1,33 +1,32 @@
-// ブラウザの画面。DOM の取得とイベントの配線だけを行い、規則と状態遷移は controller.ts / plot-input.ts に任せる。
+// ブラウザの画面。DOM の取得とイベントの配線だけを行い、規則と状態遷移は controller.ts / keyboard.ts に任せる。
 // 文言は messages.ts、盤面の SVG は board.ts にある。
 import { getBoardPreset } from "../core/map-graph.ts"
 import type { TileId } from "../core/types.ts"
-import { PLAYER_IDS } from "../core/types.ts"
-import { buildBoardView, renderBoardSvg, renderLegendHtml } from "./board.ts"
+import { buildBoardView, describeSelection, renderBoardSvg, renderLegendHtml } from "./board.ts"
 import {
   SELECTABLE_BOARDS,
+  applyBoardKey,
   availableActions,
-  confirmPlots,
-  createApp,
-  finishTurn,
-  resolveSlotStep,
+  clickOrActivateTile,
+  createAppState,
+  deselectUnit,
+  endCurrentTurn,
   restartGame,
   selectBoard,
-  withInput,
+  toggleUncheckedMode,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
 import {
   EMPTY_MEMO,
+  KEY_GUIDE,
   MEMO_FIELDS,
   formatGameStatusSummary,
   formatInputHint,
   formatLogLabel,
   formatMemoMarkdown,
-  formatSlotCommand,
-  formatSlotLabel,
+  formatPlayerTurnLabel,
 } from "./messages.ts"
 import type { WorkMemo } from "./messages.ts"
-import { clearSlot, clickTile, selectSlot, setRelaxed, setWait } from "./plot-input.ts"
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id)
@@ -37,63 +36,25 @@ function element<T extends HTMLElement>(id: string): T {
 
 const boardSelect = element<HTMLSelectElement>("board-select")
 const statusEl = element("status")
+const turnLabelEl = element("turn-label")
 const boardEl = element("board")
-const plotsEl = element("plots")
+const selectionEl = element("selection")
 const hintEl = element("hint")
-const rejectionsEl = element("rejections")
+const rejectionEl = element("rejection")
 const logEl = element("log")
-const relaxedEl = element<HTMLInputElement>("relaxed")
-const confirmButton = element<HTMLButtonElement>("confirm")
-const resolveButtons = [element<HTMLButtonElement>("resolve-1"), element<HTMLButtonElement>("resolve-2")]
+const uncheckedEl = element<HTMLInputElement>("unchecked")
 const endTurnButton = element<HTMLButtonElement>("end-turn")
+const deselectButton = element<HTMLButtonElement>("deselect")
 
-let app: AppState = createApp()
+let app: AppState = createAppState()
 let memo: WorkMemo = EMPTY_MEMO
 
 function setApp(next: AppState): void {
+  const focusedTile = document.activeElement?.closest?.("[data-tile-id]") !== null
   app = next
   render()
-}
-
-function renderPlots(): void {
-  const { game, input } = app
-  const editable = availableActions(app).editPlots
-  const source = editable ? input.draft : game.plots
-  plotsEl.replaceChildren()
-  for (const player of PLAYER_IDS) {
-    for (const [index, command] of source[player].entries()) {
-      const slot = index + 1
-      const row = document.createElement("div")
-      row.className = `slot slot-${player.toLowerCase()}`
-      const name = document.createElement("span")
-      name.className = "slot-name"
-      name.textContent = formatSlotLabel(player, slot)
-      const start = command.type === "Move" ? game.units[command.unitId]?.pos : undefined
-      const detail = document.createElement("span")
-      detail.textContent = formatSlotCommand(command, start)
-      const buttons = document.createElement("span")
-      buttons.className = "slot-buttons"
-      if (editable) {
-        const active = input.active?.player === player && input.active.slot === slot
-        buttons.append(
-          button("選ぶ", () => setApp(withInput(app, selectSlot(app.input, player, slot))), active),
-          button("待機", () => setApp(withInput(app, setWait(app.input, player, slot)))),
-          button("クリア", () => setApp(withInput(app, clearSlot(app.input, player, slot)))),
-        )
-      }
-      row.append(name, detail, buttons)
-      plotsEl.append(row)
-    }
-  }
-}
-
-function button(label: string, onClick: () => void, pressed?: boolean): HTMLButtonElement {
-  const el = document.createElement("button")
-  el.type = "button"
-  el.textContent = label
-  if (pressed !== undefined) el.setAttribute("aria-pressed", String(pressed))
-  el.addEventListener("click", onClick)
-  return el
+  // 盤面を描き直すとフォーカスが外れるので、カーソルのマスへ戻す。
+  if (focusedTile) boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus()
 }
 
 function renderLog(): void {
@@ -104,7 +65,7 @@ function renderLog(): void {
     item.className = entry.tone
     const meta = document.createElement("span")
     meta.className = "meta"
-    meta.textContent = formatLogLabel(entry.turn, entry.slot)
+    meta.textContent = formatLogLabel(entry.turn, entry.player)
     item.append(meta, document.createTextNode(` ${entry.text}`))
     logEl.append(item)
   }
@@ -114,43 +75,40 @@ function renderLog(): void {
 function render(): void {
   const actions = availableActions(app)
   statusEl.textContent = formatGameStatusSummary(app.game)
+  turnLabelEl.textContent = app.game.status === "Playing" ? formatPlayerTurnLabel(app.game.turn, app.game.activePlayer) : "決着済み"
   boardSelect.value = app.boardId
-  boardEl.innerHTML = renderBoardSvg(buildBoardView(app.game, app.input))
-  renderPlots()
-  hintEl.textContent = app.input.hint === null ? "" : formatInputHint(app.input.hint)
-  relaxedEl.checked = app.input.relaxed
-  rejectionsEl.replaceChildren(
-    ...app.rejections.map((text) => {
-      const item = document.createElement("li")
-      item.textContent = text
-      return item
-    }),
-  )
-  confirmButton.disabled = !actions.confirmPlots
-  resolveButtons.forEach((el, index) => {
-    el.disabled = !(actions.resolveSlot && app.game.slot === index + 1)
-  })
+  boardEl.innerHTML = renderBoardSvg(buildBoardView(app))
+  selectionEl.textContent = describeSelection(app.game, app.selectedUnitId)
+  hintEl.textContent = app.hint === null ? "" : formatInputHint(app.hint)
+  rejectionEl.textContent = app.lastRejection ?? ""
+  uncheckedEl.checked = app.uncheckedMode
   endTurnButton.disabled = !actions.endTurn
+  deselectButton.disabled = !actions.deselect
   renderLog()
 }
 
 function tileOf(target: EventTarget | null): TileId | null {
   if (!(target instanceof Element)) return null
-  const raw = target.closest("[data-tile]")?.getAttribute("data-tile")
+  const raw = target.closest("[data-tile-id]")?.getAttribute("data-tile-id")
   return raw === null || raw === undefined ? null : Number(raw)
 }
 
-function handleTile(tile: TileId | null): void {
-  if (tile === null) return
-  setApp(withInput(app, clickTile(app.input, app.game, tile)))
-}
-
-boardEl.addEventListener("click", (event) => handleTile(tileOf(event.target)))
-boardEl.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" && event.key !== " ") return
-  event.preventDefault()
-  handleTile(tileOf(event.target))
+boardEl.addEventListener("click", (event) => {
+  const tile = tileOf(event.target)
+  if (tile !== null) setApp(clickOrActivateTile(app, tile))
 })
+
+/** キー入力のハンドラ。解釈と状態遷移は applyBoardKey に任せ、ここは DOM の値を渡すだけ。 */
+export function handleKeyDown(event: KeyboardEvent): void {
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const target = event.target instanceof Element ? event.target.tagName : undefined
+  const result = applyBoardKey(app, event.key, target)
+  if (!result.handled) return
+  event.preventDefault()
+  setApp(result.state)
+  boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus({ preventScroll: true })
+}
+document.addEventListener("keydown", handleKeyDown)
 
 for (const boardId of SELECTABLE_BOARDS) {
   const option = document.createElement("option")
@@ -163,12 +121,14 @@ boardSelect.addEventListener("change", () => {
   if (boardId !== undefined) setApp(selectBoard(app, boardId))
 })
 element("restart").addEventListener("click", () => setApp(restartGame(app)))
-relaxedEl.addEventListener("change", () => setApp(withInput(app, setRelaxed(app.input, relaxedEl.checked))))
-confirmButton.addEventListener("click", () => setApp(confirmPlots(app)))
-resolveButtons.forEach((el) => el.addEventListener("click", () => setApp(resolveSlotStep(app))))
-endTurnButton.addEventListener("click", () => setApp(finishTurn(app)))
+uncheckedEl.addEventListener("change", () => setApp(toggleUncheckedMode(app)))
+endTurnButton.addEventListener("click", () => setApp(endCurrentTurn(app)))
+deselectButton.addEventListener("click", () => setApp(deselectUnit(app)))
 
 element("legend").innerHTML = renderLegendHtml()
+element("key-guide").innerHTML = KEY_GUIDE.map(
+  (row) => `<li><span class="legend-symbol">${row.keys}</span><span>${row.action}</span></li>`,
+).join("")
 
 // 作業後メモ。盤面を替えても消さない。入力欄は作り直さない（入力中のフォーカスを保つ）。
 const memoFields = element("memo-fields")
