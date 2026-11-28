@@ -48,6 +48,11 @@
 | `formal/f3_economy_turn.qnt` | `P-06`（1T内同一マス再収穫0）、`P-07`（`incomeLedger` 台帳と `treasury` 増分一致）、`P-11`（決着後凍結）、`P-12`（10T決着＋`weakFair` 時相 `eventually(status == Finished)`）＋回復・経済勝利・D-06負例 | `W3-01` 同T奪還先着0、`W3-02` 先着＋未収穫安定生産、`W3-03` 接続回復 vs 飛地無回復、`W3-04` 経済勝利、`W3-05` 同時経済勝利 `Draw`、`W3-06` 10T VP決着 |
 | `formal/f0_mvp_integrated.qnt` | `P-01`〜`P-12` 統合＋`EndPlayerTurn` 8段階順序（`F1`+`F2`+`F3` の 2×4 ヘクス統合） | `W0-01`〜`W0-08`（主要移動・道路接続・遮断・先着/安定・回復・経済勝利・首都陥落・10T VP） |
 
+### 3.1 補足（`M3-A01` 監査対応）
+
+- **`W2-03` の範囲（`S06`）**: 飛び地の再接続は、「元の遮断マス自体の奪還」と「別ルートの新規領有による再接続」の双方を合法な再接続として包含する。前者は `w03ReclaimBlockerTest`、後者は `w03Test` で確認する。
+- **引き分け理由の対応（`S05`）**: F3 縮約モデルは `winner = Draw` 時に到達経路（`EconomicVictory` / `VpVictory`）を理由として保持する。統合モデル F0 は `DrawResult`、TS 実装・画面は `Draw` を返す。F3 ITF を TS と直接照合するときは対応表（`docs/glossary.md` 決着節）で読み替える。
+
 ---
 
 ## 4. タスク構成と担当モデル
