@@ -13,6 +13,8 @@ import {
   clickOrActivateTile,
   createAppState,
   deselectUnit,
+  describeTileDetail,
+  setCursorTile,
   buildFacilityForSelection,
   endCurrentTurn,
   restartGame,
@@ -22,7 +24,8 @@ import {
   triggerRecruit,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
-import { focusedTileIdOf, handleBoardKeyFocus, isBoardFocus } from "./focus.ts"
+import { cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
+import type { FocusTargetId } from "./focus.ts"
 import { parseBoardKey } from "./keyboard.ts"
 import {
   EMPTY_MEMO,
@@ -49,6 +52,7 @@ const statusEl = element("status")
 const turnLabelEl = element("turn-label")
 const boardEl = element("board")
 const economyHudEl = element("economy-hud")
+const tileDetailEl = element("tile-detail")
 const selectionEl = element("selection")
 const hintEl = element("hint")
 const rejectionEl = element("rejection")
@@ -90,6 +94,26 @@ function renderLog(): void {
   if (wasAtBottom) logEl.scrollTop = logEl.scrollHeight
 }
 
+/** ボタンの操作後、そのボタンが無効になったらフォーカスを BODY へ落とさず、次の操作先へ移す。 */
+function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next: () => AppState): void {
+  const hadFocus = document.activeElement === button
+  setApp(next(), false)
+  if (!hadFocus || (!button.disabled && document.activeElement === button)) return
+  const buttons: Readonly<Record<string, HTMLButtonElement>> = {
+    "build-economic": buildButtons.Economic,
+    "build-science": buildButtons.Science,
+    "build-defense": buildButtons.Defense,
+    recruit: recruitButton,
+    deselect: deselectButton,
+    "end-turn": endTurnButton,
+    restart: element<HTMLButtonElement>("restart"),
+  }
+  const tileEl = boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)
+  const target = pickFocusFallback(origin, (id) => buttons[id]?.disabled === false, tileEl !== null)
+  if (target === "tile") tileEl?.focus({ preventScroll: true })
+  else buttons[target]?.focus()
+}
+
 function render(): void {
   const actions = availableActions(app)
   statusEl.textContent = formatGameStatusSummary(app.game)
@@ -112,7 +136,23 @@ function render(): void {
   recruitButton.textContent = formatRecruitButtonLabel(app.game.config.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
   recruitButton.disabled = !actions.canRecruit
   recruitButton.setAttribute("aria-pressed", String(app.recruiting))
+  renderTileDetail()
   renderLog()
+}
+
+function renderTileDetail(): void {
+  const detail = describeTileDetail(app.game, app.cursorTile)
+  const title = document.createElement("h3")
+  title.textContent = `カーソルのマス: ${detail.title}`
+  const list = document.createElement("dl")
+  for (const { label, value } of detail.rows) {
+    const dt = document.createElement("dt")
+    dt.textContent = label
+    const dd = document.createElement("dd")
+    dd.textContent = value
+    list.append(dt, dd)
+  }
+  tileDetailEl.replaceChildren(title, list)
 }
 
 function tileOf(target: EventTarget | null): TileId | null {
@@ -121,9 +161,28 @@ function tileOf(target: EventTarget | null): TileId | null {
   return raw === null || raw === undefined ? null : Number(raw)
 }
 
+// クリック由来のフォーカスでは、focusin での再描画がクリックの対象要素を差し替えてしまうので同期しない。
+let pointerDriven = false
+boardEl.addEventListener("pointerdown", () => {
+  pointerDriven = true
+})
 boardEl.addEventListener("click", (event) => {
+  pointerDriven = false
   const tile = tileOf(event.target)
   if (tile !== null) setApp(clickOrActivateTile(app, tile))
+})
+boardEl.addEventListener("pointercancel", () => {
+  pointerDriven = false
+})
+
+// Tab などでマスにフォーカスが移ったら、カーソルをそのマスへ合わせる（Enter / Space の対象とずれないように）。
+boardEl.addEventListener("focusin", (event) => {
+  const tile = cursorTileForFocusIn(event.target instanceof Element ? event.target : null, app.cursorTile, pointerDriven)
+  if (tile === null) return
+  app = setCursorTile(app, tile)
+  render()
+  // 再描画でフォーカス中の要素が差し替わるので、同じマスの新しい要素へ DOM フォーカスを戻す。
+  boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus({ preventScroll: true })
 })
 
 /** キー入力のハンドラ。解釈と状態遷移は applyBoardKey に任せ、ここは DOM の値を渡すだけ。 */
@@ -157,12 +216,15 @@ boardSelect.addEventListener("change", () => {
 element("restart").addEventListener("click", () => setApp(restartGame(app)))
 uncheckedEl.addEventListener("change", () => setApp(toggleUncheckedMode(app)))
 seaPassableEl.addEventListener("change", () => setApp(toggleSeaPassable(app), false))
+const BUILD_FOCUS_ID = { Economic: "build-economic", Science: "build-science", Defense: "build-defense" } as const
 for (const facility of FACILITY_TYPES) {
-  buildButtons[facility].addEventListener("click", () => setApp(buildFacilityForSelection(app, facility), false))
+  buildButtons[facility].addEventListener("click", () =>
+    runButtonAction(BUILD_FOCUS_ID[facility], buildButtons[facility], () => buildFacilityForSelection(app, facility)),
+  )
 }
-recruitButton.addEventListener("click", () => setApp(triggerRecruit(app), false))
-endTurnButton.addEventListener("click", () => setApp(endCurrentTurn(app)))
-deselectButton.addEventListener("click", () => setApp(deselectUnit(app)))
+recruitButton.addEventListener("click", () => runButtonAction("recruit", recruitButton, () => triggerRecruit(app)))
+endTurnButton.addEventListener("click", () => runButtonAction("end-turn", endTurnButton, () => endCurrentTurn(app)))
+deselectButton.addEventListener("click", () => runButtonAction("deselect", deselectButton, () => deselectUnit(app)))
 
 element("legend").innerHTML = renderLegendHtml()
 element("key-guide").innerHTML = KEY_GUIDE.map(

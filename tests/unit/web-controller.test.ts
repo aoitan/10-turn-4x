@@ -8,6 +8,8 @@ import { FACILITY_TYPES } from "../../src/core/types.ts"
 import type { UnitId } from "../../src/core/types.ts"
 import { computeVpBreakdown } from "../../src/core/victory.ts"
 import {
+  describeTileDetail,
+  setCursorTile,
   SELECTABLE_BOARDS,
   buildEconomyHud,
   applyBoardKey,
@@ -717,3 +719,68 @@ describe("buildEconomyHud の M4a 項目", () => {
     expect(hud.rows.A.rngSeed).toBe(DEFAULT_RULE_CONFIG.rngSeed)
   })
 })
+
+describe("カーソル同期と詳細表示（M4a-T04-fix1b）", () => {
+  const detailOf = (game: Parameters<typeof describeTileDetail>[0], id: number): string =>
+    describeTileDetail(game, id).rows.map((r) => `${r.label}:${r.value}`).join("\n")
+
+  it("setCursorTileTest: カーソルを指定マスへ合わせ、同じマスや盤面外のマスは状態を変えない", () => {
+    const app = createAppState("grid7x7_hex")
+    const moved = setCursorTile(app, 10)
+    expect(moved.cursorTile).toBe(10)
+    expect(moved.game).toBe(app.game)
+    expect(setCursorTile(moved, 10)).toBe(moved)
+    expect(setCursorTile(app, 999)).toBe(app)
+  })
+
+  it("focusedEnterTest: フォーカス（カーソル同期）したマスに Enter / Space が作用する", () => {
+    const app = createAppState("grid7x7_hex")
+    const start = app.game.units.A0.pos
+    const away = setCursorTile({ ...app, cursorTile: start === 10 ? 11 : 10 }, start)
+    expect(applyBoardKey(away, "Enter", "BODY").state.selectedUnitId).toBe("A0")
+    expect(applyBoardKey(away, " ", "BODY").state.selectedUnitId).toBe("A0")
+  })
+
+  it("tileDetailBasicTest: 首都マスの地形・所有者・補給・通行・収穫・施設・部隊を日本語で出す", () => {
+    const game = createAppState("grid7x7_hex").game
+    const pos = game.units.A0.pos
+    const text = detailOf(game, pos)
+    expect(describeTileDetail(game, pos).title).toBe(`マス#${pos}`)
+    expect(text).toContain("所有者:勢力A")
+    expect(text).toContain("補給状態:本国接続")
+    expect(text).toContain("通行:")
+    expect(text).toContain("収穫:")
+    expect(text).toContain("施設:なし")
+    expect(text).toContain("部隊:A0（勢力A、HP4、移動力")
+    expect(text).toContain("未行動")
+  })
+
+  it("tileDetailVariantsTest: 海・山・未支配・飛び地・施設・遺跡・道路・徴兵直後を区別する", () => {
+    const app = createAppState("grid7x7_hex")
+    const { graph } = app.game.board
+    const sea = graph.tileIds.find((id) => graph.getTerrain(id) === "Sea")!
+    const mountain = graph.tileIds.find((id) => graph.getTerrain(id) === "Mountain")!
+    expect(detailOf(app.game, sea)).toContain("地形:海")
+    expect(detailOf(app.game, sea)).not.toContain("補給状態")
+    expect(detailOf(app.game, mountain)).toContain("地形:山")
+    const free = graph.tileIds.find((id) => graph.getTerrain(id) === "Land" && app.game.tiles[id]!.owner === null && unitAtNone(app, id))!
+    const tiles = { ...app.game.tiles }
+    tiles[free] = { ...tiles[free]!, feature: "Ruins", ruinsExplored: true, hasRoad: true, traffic: 3, harvestedThisTurn: true, facilities: ["Economic", "Defense"] }
+    const game = { ...app.game, tiles }
+    const text = detailOf(game, free)
+    expect(text).toContain("補給状態:未支配")
+    expect(text).toContain("所有者:領有なし")
+    expect(text).toContain("通行:3回・道路あり")
+    expect(text).toContain("今ターン収穫済み")
+    expect(text).toContain("施設:経済施設・防衛施設")
+    expect(text).toContain("遺跡:探索済み")
+    const enclaveTiles = { ...tiles, [free]: { ...tiles[free]!, owner: "A" as const } }
+    expect(detailOf({ ...game, tiles: enclaveTiles }, free)).toContain("補給状態:飛び地")
+    const units = { ...game.units, A1: { ...game.units.A1, pos: free, newlyRecruited: true, hp: 2, mp: 0 } }
+    expect(detailOf({ ...game, units }, free)).toContain("部隊:A1（勢力A、HP2、移動力0、今ターン徴兵（行動できない））")
+  })
+})
+
+function unitAtNone(app: ReturnType<typeof createAppState>, id: number): boolean {
+  return Object.values(app.game.units).every((u) => u.pos !== id)
+}

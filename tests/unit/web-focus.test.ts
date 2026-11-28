@@ -1,10 +1,10 @@
 // src/web/focus.ts の単体テスト（V3-T04-fix1 Luna Minor 2）。
 // Esc で選択解除と DOM フォーカス解放が起き、その後も document のキー操作が続くことを、フェイク DOM で確かめる。
 import { describe, expect, it } from "vitest"
-import { applyBoardKey, clickOrActivateTile, createAppState, endCurrentTurn, selectBoard } from "../../src/web/controller.ts"
+import { applyBoardKey, clickOrActivateTile, createAppState, endCurrentTurn, selectBoard, setCursorTile } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
-import { handleBoardKeyFocus, isBoardFocus } from "../../src/web/focus.ts"
-import type { FocusHost } from "../../src/web/focus.ts"
+import { cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "../../src/web/focus.ts"
+import type { FocusHost, FocusTargetId } from "../../src/web/focus.ts"
 import { parseBoardKey } from "../../src/web/keyboard.ts"
 
 /** document.activeElement を模したフェイク。盤面タイルなら closest が一致する。 */
@@ -122,5 +122,159 @@ describe("7×7 盤面でのフォーカス解放（M3-T04）", () => {
     expect(state.game.status).toBe("Finished")
     expect(() => press(dom, state, "Escape")).not.toThrow()
     expect(press(dom, state, "Enter").selectedUnitId).toBeNull()
+  })
+})
+
+/** main.ts の focusin / keydown / render の流れを模した、再描画でタイル要素が差し替わるフェイク DOM。 */
+function fakeBoard(initial: AppState) {
+  interface El extends FocusHost { tile: number; gen: number; getAttribute(n: string): string | null }
+  const dom = {
+    app: initial,
+    gen: 0,
+    active: null as El | null,
+    els: new Map<number, El>(),
+    renders: 0,
+    pointerDriven: false,
+    render() {
+      dom.renders += 1
+      dom.gen += 1
+      const old = dom.active
+      dom.els = new Map(
+        dom.app.game.board.graph.tileIds.map((tile) => {
+          const el: El = {
+            tile,
+            gen: dom.gen,
+            getAttribute: (n) => (n === "data-tile-id" ? String(tile) : null),
+            closest: (sel) => (sel === "[data-tile-id]" ? el : null),
+            blur: () => {
+              if (dom.active === el) dom.active = null
+            },
+          }
+          return [tile, el]
+        }),
+      )
+      // 差し替えられた要素はフォーカスを失う（本物のブラウザと同じ）。
+      if (old !== null) dom.active = null
+    },
+    focus(tile: number) {
+      const el = dom.els.get(tile)!
+      dom.active = el
+      dom.focusIn(el)
+    },
+    focusIn(el: El) {
+      const tile = cursorTileForFocusIn(el, dom.app.cursorTile, dom.pointerDriven)
+      if (tile === null) return
+      dom.app = setCursorTile(dom.app, tile)
+      dom.render()
+      dom.active = dom.els.get(dom.app.cursorTile)!
+    },
+    key(key: string) {
+      const result = applyBoardKey(dom.app, key, "BODY", focusedTileIdOf(dom.active))
+      if (!result.handled) return
+      const active = dom.active
+      dom.app = result.state
+      dom.render()
+      handleBoardKeyFocus(parseBoardKey(key), active, () => {
+        dom.active = dom.els.get(dom.app.cursorTile)!
+      })
+    },
+  }
+  dom.render()
+  return dom
+}
+
+describe("Tab フォーカスとカーソルの同期（M4a-T04-fix1b S01）", () => {
+  const unitTile = (): number => createAppState("grid7x7_hex").game.units.A0.pos
+
+  it("focusSyncCursorTest: マスへのフォーカスでカーソルがそのマスへ同期し、再描画後も同じマスにフォーカスが残る", () => {
+    const dom = fakeBoard(createAppState("grid7x7_hex"))
+    const target = unitTile() === 10 ? 11 : 10
+    dom.focus(target)
+    expect(dom.app.cursorTile).toBe(target)
+    expect(dom.renders).toBeGreaterThan(1)
+    expect(focusedTileIdOf(dom.active)).toBe(target)
+    expect(dom.active).toBe(dom.els.get(target))
+    expect(dom.active!.gen).toBe(dom.gen)
+  })
+
+  it("focusEnterActsOnFocusedTest: Tab で動かしたフォーカスのマスに Enter / Space が作用する", () => {
+    const dom = fakeBoard(createAppState("grid7x7_hex"))
+    const start = unitTile()
+    dom.focus(start === 10 ? 11 : 10)
+    dom.focus(start)
+    dom.key("Enter")
+    expect(dom.app.selectedUnitId).toBe("A0")
+    dom.key("Escape")
+    expect(dom.app.selectedUnitId).toBeNull()
+    dom.focus(start)
+    dom.key(" ")
+    expect(dom.app.selectedUnitId).toBe("A0")
+  })
+
+  it("focusSameTileNoRenderTest: すでにカーソルのあるマスへのフォーカスは再描画しない", () => {
+    const dom = fakeBoard(createAppState("grid7x7_hex"))
+    const before = dom.renders
+    dom.focus(dom.app.cursorTile)
+    expect(dom.renders).toBe(before)
+  })
+
+  it("focusPointerSkipTest: クリック由来のフォーカスはカーソルを同期せず再描画もしない（クリック要素を保つ）", () => {
+    const dom = fakeBoard(createAppState("grid7x7_hex"))
+    const before = dom.renders
+    dom.pointerDriven = true
+    dom.focus(dom.app.cursorTile === 10 ? 11 : 10)
+    expect(dom.renders).toBe(before)
+    expect(cursorTileForFocusIn(null, 3, false)).toBeNull()
+  })
+
+  it("escapeKeepsCursorThenTabResyncTest: Esc でフォーカスを手放してもカーソルは保たれ、次の Tab フォーカスで再同期する", () => {
+    const dom = fakeBoard(createAppState("grid7x7_hex"))
+    const first = dom.app.cursorTile
+    dom.focus(first)
+    dom.key("ArrowRight")
+    const cursor = dom.app.cursorTile
+    expect(cursor).not.toBe(first)
+    dom.key("Escape")
+    expect(dom.active).toBeNull()
+    expect(dom.app.cursorTile).toBe(cursor)
+    const other = cursor === 20 ? 21 : 20
+    dom.focus(other)
+    expect(dom.app.cursorTile).toBe(other)
+    expect(focusedTileIdOf(dom.active)).toBe(other)
+  })
+})
+
+describe("ボタン無効化時のフォーカス退避（M4a-T04-fix1b S04）", () => {
+  const enabledOnly = (...ids: FocusTargetId[]) => (id: FocusTargetId) => ids.includes(id)
+
+  it("focusFallbackBuildTest: 施設ボタンが無効になったら、他の有効な施設ボタン→徴兵→手番終了→カーソルマスの順に移る", () => {
+    expect(pickFocusFallback("build-economic", enabledOnly("build-science", "recruit", "end-turn"), true)).toBe("build-science")
+    expect(pickFocusFallback("build-defense", enabledOnly("recruit", "end-turn"), true)).toBe("recruit")
+    expect(pickFocusFallback("build-science", enabledOnly("end-turn"), true)).toBe("end-turn")
+    expect(pickFocusFallback("build-science", enabledOnly(), true)).toBe("tile")
+  })
+
+  it("focusFallbackRecruitTest: 徴兵ボタンが無効になったら、有効な施設ボタンか手番終了へ移る", () => {
+    expect(pickFocusFallback("recruit", enabledOnly("build-defense", "end-turn"), true)).toBe("build-defense")
+    expect(pickFocusFallback("recruit", enabledOnly("end-turn"), true)).toBe("end-turn")
+  })
+
+  it("focusFallbackDeselectTest: 選択解除が無効になったらカーソルマスへ、マスがなければ手番終了へ移る", () => {
+    expect(pickFocusFallback("deselect", enabledOnly("end-turn", "recruit"), true)).toBe("tile")
+    expect(pickFocusFallback("deselect", enabledOnly("end-turn"), false)).toBe("end-turn")
+  })
+
+  it("focusFallbackNeverBodyTest: 何も有効でなくても、常に有効な「最初からやり直す」へ移り BODY に落ちない", () => {
+    const origins: FocusTargetId[] = ["build-economic", "build-science", "build-defense", "recruit", "deselect", "end-turn"]
+    for (const origin of origins) {
+      const target = pickFocusFallback(origin, enabledOnly(), false)
+      expect(target).toBe("restart")
+    }
+  })
+
+  it("focusFallbackStateTest: 実際の状態遷移で施設を建てて徴兵ボタンが無効になる場面でも、移動先が決まる", () => {
+    const app = clickOrActivateTile(createAppState("grid7x7_hex"), createAppState("grid7x7_hex").game.units.A0.pos)
+    const enabledAfter = (id: FocusTargetId): boolean => id === "end-turn" || id === "deselect"
+    expect(["end-turn", "tile"]).toContain(pickFocusFallback("recruit", enabledAfter, app.game.status === "Playing"))
   })
 })

@@ -11,8 +11,10 @@ import type { AppState, EconomyHud, EconomyHudRow } from "./controller.ts"
 import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
-const CELL = 120
+const CELL = 160
 const MARGIN = 20
+/** SVG 単位 → 最小の CSS px の倍率。12 単位の文字が 10.8px 以上で読める。 */
+export const MIN_TEXT_SCALE = 0.9
 
 const COLOR = {
   A: "#1d4ed8",
@@ -213,14 +215,14 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   // 道路は太線の縁取りでも示す（色に頼らない）。飛び地は内側の破線の縁取りで接続と区別する。
   if (hasRoad) parts.push(ring(shape, 9, COLOR.text, 3, "2 3"))
   if (supply === "enclave") parts.push(ring(shape, 15, stroke, 2.5, "3 4"))
-  if (canMove) parts.push(ring(shape, 6, COLOR.move, 3.5), text(cx + 28, cy - 24, 13, "歩", { bold: true, fill: COLOR.move }))
+  if (canMove) parts.push(ring(shape, 6, COLOR.move, 3.5), text(cx + 38, cy - 37, 12, "歩", { bold: true, fill: COLOR.move }))
   const predicted =
     canAttack && selectedUnit !== undefined ? predictFirstStrikeDamage(game, selectedUnit.id, id) : 0
-  if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 28, cy - 24, 13, `攻(${predicted})`, { bold: true, fill: COLOR.attack }))
-  if (recruitCandidate) parts.push(ring(shape, 11, COLOR.select, 4, "6 3"), text(cx, cy - 24, 13, "募", { bold: true, fill: COLOR.select }))
+  if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 38, cy - 37, 12, `攻(${predicted})`, { bold: true, fill: COLOR.attack }))
+  if (recruitCandidate) parts.push(ring(shape, 11, COLOR.select, 4, "6 3"), text(cx, cy - 37, 12, "募", { bold: true, fill: COLOR.select }))
   if (selected) parts.push(ring(shape, -2, COLOR.select, 6))
   if (isCursor) {
-    parts.push(ring(shape, 0, COLOR.cursor, 3), ring(shape, 5, "#ffffff", 2), text(cx - 32, cy - 24, 11, "カーソル", { bold: true }))
+    parts.push(ring(shape, 0, COLOR.cursor, 3), ring(shape, 5, "#ffffff", 2), text(cx - 40, cy - 37, 12, "カーソル", { bold: true }))
   }
 
   // 1行目: マス番号と地形名（記号と文字の両方）。
@@ -228,42 +230,42 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const featureLabel = feature === "Ruins" && ruinsExplored ? "遺跡済" : FEATURE_LABEL[feature]
   const terrainName =
     capital !== undefined ? `★首都${capital}` : terrain === "Mountain" ? "▲山" : isLand ? featureLabel : TERRAIN_NAME[terrain]
-  parts.push(text(cx, cy - 35, 12, `#${id} ${terrainName}`, { bold: true }))
+  parts.push(text(cx, cy - 54, 11, `#${id} ${terrainName}`, { bold: true }))
   if (terrain === "Sea") {
-    parts.push(text(cx, cy - 10, 20, symbol))
-    if (hasRoad) parts.push(text(cx, cy + 5, 13, `航路 通:${traffic}`, { bold: true }))
+    parts.push(text(cx, cy - 4, 20, symbol))
+    if (hasRoad) parts.push(text(cx, cy + 17, 12, `航路 通:${traffic}`, { bold: true }))
   }
   if (isLand) {
     // 2行目: 領有ラベル・通行回数・道。
     const ownerLabel = owner === null ? "・" : `[${owner}]`
-    parts.push(text(cx, cy - 12, 13, `${ownerLabel} 通:${traffic}${hasRoad ? " 道" : ""}`))
+    parts.push(text(cx, cy - 19, 12, `${ownerLabel} 通:${traffic}${hasRoad ? " 道" : ""}`))
     // 3行目: 接続/飛び地と収穫状況（色に頼らず記号と文字で）。
     const supplyLabel = supply === "connected" ? "接続" : supply === "enclave" ? "◇飛地" : ""
     const harvestLabel = harvested ? "★済" : "未収"
-    parts.push(text(cx, cy + 3, 11, `${supplyLabel}${supplyLabel === "" ? "" : " "}${harvestLabel}`, { bold: true, fill: supply === null ? COLOR.text : stroke }))
+    parts.push(text(cx, cy - 1, 12, `${supplyLabel}${supplyLabel === "" ? "" : " "}${harvestLabel}`, { bold: true, fill: supply === null ? COLOR.text : stroke }))
     // 4行目: 施設バッジ（左）と、手番終了での領有予定または自動回復予定（右）。片方だけなら中央に置く。
     const note = planned ? { label: `終領→${game.activePlayer}`, fill: COLOR[game.activePlayer] } : healAmount > 0 ? { label: `回復+${healAmount}`, fill: COLOR.move } : null
     const badge = facilities.length === 0 ? "" : `[${facilities.map((f) => FACILITY_SHORT[f]).join("・")}]`
     const both = badge !== "" && note !== null
-    if (badge !== "") parts.push(text(both ? cx - 26 : cx, cy + 16, 11, badge, { bold: true }))
-    if (note !== null) parts.push(text(both ? cx + 30 : cx, cy + 16, 11, note.label, { bold: true, fill: note.fill }))
+    if (badge !== "") parts.push(text(both ? cx - 30 : cx, cy + 17, 12, badge, { bold: true }))
+    if (note !== null) parts.push(text(both ? cx + 38 : cx, cy + 17, 12, note.label, { bold: true, fill: note.fill }))
   }
 
   if (unit !== undefined) {
     const isA = unit.owner === "A"
     const color = isA ? COLOR.A : COLOR.B
     const mark = isA ? "●" : "◆"
-    const ux = cx - 40
-    const uy = cy + 27
+    const ux = cx - 50
+    const uy = cy + 31
     parts.push(
       isA
         ? `<circle data-unit="${unit.id}" cx="${fmt(ux)}" cy="${fmt(uy)}" r="6" fill="${color}"/>`
         : `<polygon data-unit="${unit.id}" points="${fmt(ux)},${fmt(uy - 8)} ${fmt(ux + 7)},${fmt(uy)} ${fmt(ux)},${fmt(uy + 8)} ${fmt(ux - 7)},${fmt(uy)}" fill="${color}"/>`,
     )
-    parts.push(text(cx + 4, uy + 4, 12, `${mark}${unit.id} HP:${unit.hp} 移:${unit.mp}`, { bold: true, fill: color }))
-    if (unit.newlyRecruited) parts.push(text(cx, uy + 18, 11, "新・行動済", { bold: true, fill: color }))
+    parts.push(text(cx + 14, uy + 4, 12, `${mark}${unit.id} HP:${unit.hp} 移:${unit.mp}`, { bold: true, fill: color }))
+    if (unit.newlyRecruited) parts.push(text(cx, uy + 22, 12, "新・行動済", { bold: true, fill: color }))
     else if (playing && unit.owner === game.activePlayer) {
-      parts.push(text(cx, uy + 18, 11, unit.actedThisTurn ? "行動済" : "未行動", { fill: color }))
+      parts.push(text(cx, uy + 22, 12, unit.actedThisTurn ? "行動済" : "未行動", { fill: color }))
     }
   }
 
@@ -319,9 +321,11 @@ export function renderBoardSvg(view: BoardView): string {
   }
   const context: RenderContext = { capitalOf, connected, capitalFallPending: isCapitalFallPending(game) }
   const tiles = layout.tiles.map((shape) => renderTile(shape, view, context)).join("")
-  // 幅・高さは持たせず viewBox だけにして、CSS（width:100%）で盤面全体を見切れなく縮尺する。
+  // 幅・高さは持たせず viewBox だけにする。狭い画面でも 12 単位の文字が約 10.8px 以上になるよう
+  // 最小表示幅を持たせ、はみ出す分は #board のスクロールで見る（縮めて潰さない）。
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" ` +
+    `style="min-width:${Math.ceil(layout.width * MIN_TEXT_SCALE)}px" ` +
     `preserveAspectRatio="xMidYMid meet" role="group" aria-label="盤面" font-family="system-ui, sans-serif">${tiles}</svg>`
   )
 }

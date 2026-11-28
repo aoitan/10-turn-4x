@@ -14,6 +14,7 @@ import {
   predictFirstStrikeDamage,
   renderBoardSvg,
   renderLegendHtml,
+  MIN_TEXT_SCALE,
 } from "../../src/web/board.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import type { TileState } from "../../src/core/types.ts"
@@ -502,7 +503,7 @@ describe("7×7 の視認性（文字が重ならず、六角形から出ない�
     [...group.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g)].map((m) => {
       const [x, y, size, content] = [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ?? ""]
       const width = [...content].reduce((w, ch) => w + (ch === "・" ? 0.5 : /[ -~]/.test(ch) ? 0.62 : 1) * size, 0)
-      return { text: content, left: x - width / 2, right: x + width / 2, top: y - size * 0.8, bottom: y + size * 0.1, cx: 0, cy: 0 }
+      return { text: content, left: x - width / 2, right: x + width / 2, top: y - size * 1.0, bottom: y + size * 0.35, cx: 0, cy: 0 }
     })
   const polygonCenter = (group: string): [number, number] => {
     const pts = (group.match(/<polygon points="([^"]+)"/)?.[1] ?? "").split(" ").map((p) => p.split(",").map(Number) as [number, number])
@@ -514,7 +515,7 @@ describe("7×7 の視認性（文字が重ならず、六角形から出ない�
     const a = Math.abs(dy)
     return a <= radius / 2 ? inradius : (inradius * (radius - a)) / (radius / 2)
   }
-  const RADIUS = (120 / Math.sqrt(3)) * 0.96
+  const RADIUS = (160 / Math.sqrt(3)) * 0.96
 
   /** 全部入りの1マス: 首都・自領・飛び地・道・収穫・施設3・遺跡・動的部隊・徴兵候補・カーソル・歩/攻・回復/領有予定。 */
   const crowded = (): AppState => {
@@ -536,7 +537,7 @@ describe("7×7 の視認性（文字が重ならず、六角形から出ない�
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
         const a = boxes[i]!; const b = boxes[j]!
-        const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+        const overlap = a.left < b.right + 2 && b.left < a.right + 2 && a.top < b.bottom + 1 && b.top < a.bottom + 1
         expect(overlap, `${a.text} と ${b.text}`).toBe(false)
       }
     }
@@ -555,5 +556,65 @@ describe("7×7 の視認性（文字が重ならず、六角形から出ない�
         }
       }
     }
+  })
+
+  /** 厳格版: 全テキストの想定ボックス（高さ fontSize*1.35）が互いに 1 単位以上離れ、六角形に収まる。 */
+  const strictCheck = (group: string, label: string): void => {
+    const [cx, cy] = polygonCenter(group)
+    const boxes = boxesOf(group)
+    for (const b of boxes) {
+      const lim = Math.min(halfWidthAt(b.top - cy, RADIUS), halfWidthAt(b.bottom - cy, RADIUS))
+      expect(b.left - cx, `${label} ${b.text}`).toBeGreaterThanOrEqual(-lim - 0.5)
+      expect(b.right - cx, `${label} ${b.text}`).toBeLessThanOrEqual(lim + 0.5)
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!; const b = boxes[j]!
+        const hGap = Math.max(a.left - b.right, b.left - a.right)
+        const vGap = Math.max(a.top - b.bottom, b.top - a.bottom)
+        expect(Math.max(hGap, vGap), `${label}: ${a.text} と ${b.text}`).toBeGreaterThan(0.5)
+      }
+    }
+  }
+
+  it("strictRowGapTest: 全部入りのマスの各行は、文字高さ（fontSize×1.35）分の縦間隔を空けて並ぶ", () => {
+    const group = tileGroup(svgOf(crowded()), 9)
+    const boxes = boxesOf(group)
+    expect(boxes.length).toBeGreaterThan(6)
+    const sizes = [...group.matchAll(/font-size="(\d+)"/g)].map((m) => Number(m[1]))
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(11)
+    strictCheck(group, "crowded")
+  })
+
+  it("allTilesNoOverlapTest: 7×7 の全49マスで、通常・海進入・部隊選択・徴兵候補のどの状態でも文字が重ならない", () => {
+    const states = [
+      createAppState("grid7x7_hex"),
+      toggleSeaPassable(createAppState("grid7x7_hex")),
+      { ...rich(createAppState("grid7x7_hex")), recruiting: true },
+      click(createAppState("grid7x7_hex"), 3),
+    ]
+    for (const app of states) {
+      const svg = svgOf(app)
+      for (const id of app.game.board.graph.tileIds) strictCheck(tileGroup(svg, id), `#${id}`)
+    }
+  })
+
+  it("seaUnitNoOverlapTest: 航路のある海マスに部隊がいても、航路表示と部隊表示が重ならない", () => {
+    let app = toggleSeaPassable(createAppState("grid7x7_hex"))
+    const sea = app.game.board.graph.tileIds.find((id) => app.game.board.graph.getTerrain(id) === "Sea")!
+    app = withTiles(app, { [sea]: { hasRoad: true, traffic: 12 } })
+    app = unitsOf(app, { A0: { pos: sea } })
+    app = { ...app, cursorTile: sea, selectedUnitId: "A0" }
+    const group = tileGroup(svgOf(app), sea)
+    expect(group).toContain("航路 通:12")
+    strictCheck(group, `sea#${sea}`)
+  })
+
+  it("minWidthTest: SVG は viewBox 幅に応じた最小表示幅を持ち、12 単位の文字が 10px 以上で読める", () => {
+    const svg = svgOf(createAppState("grid7x7_hex"))
+    const width = Number(svg.match(/viewBox="0 0 ([\d.]+) /)![1])
+    const min = Number(svg.match(/style="min-width:(\d+)px"/)![1])
+    expect(min).toBeGreaterThanOrEqual(Math.floor(width * MIN_TEXT_SCALE))
+    expect(12 * (min / width)).toBeGreaterThanOrEqual(10)
   })
 })

@@ -19,7 +19,7 @@ import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import { countConnectedAndEnclave } from "../core/supply.ts"
 import type { BoardId, FacilityType, PlayerId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
-import { FACILITY_TYPES, sortedUnitIds } from "../core/types.ts"
+import { FACILITY_TYPES, PLAYER_IDS, sortedUnitIds } from "../core/types.ts"
 import { unitAt } from "../core/validation.ts"
 import { computeVpBreakdown, countOwnedFacilities } from "../core/victory.ts"
 import { interpretBoardKey, moveHexCursor } from "./keyboard.ts"
@@ -171,6 +171,58 @@ export function toggleUncheckedMode(state: AppState): AppState {
 
 export function moveCursor(state: AppState, direction: Direction): AppState {
   return { ...state, cursorTile: moveHexCursor(state.game.board.graph, state.cursorTile, direction) }
+}
+
+/** カーソルを指定のマスへ合わせる（Tab などで DOM フォーカスが先に動いたとき）。盤面にないマスや同じマスなら何もしない。 */
+export function setCursorTile(state: AppState, tileId: TileId): AppState {
+  if (tileId === state.cursorTile || !state.game.board.graph.tileIds.includes(tileId)) return state
+  return { ...state, cursorTile: tileId }
+}
+
+export interface TileDetailRow {
+  readonly label: string
+  readonly value: string
+}
+
+export interface TileDetail {
+  readonly title: string
+  readonly rows: readonly TileDetailRow[]
+}
+
+const DETAIL_TERRAIN = { Land: "陸", Sea: "海", Mountain: "山" } as const
+const DETAIL_FEATURE = { Plain: "平地", Forest: "森", Hill: "丘", Resource: "資源", Ruins: "遺跡" } as const
+const DETAIL_FACILITY = { Economic: "経済施設", Science: "科学施設", Defense: "防衛施設" } as const
+
+/** カーソルのマスの詳細（通常サイズの本文で読む用）。状態は読むだけで、規則はここで再実装しない。 */
+export function describeTileDetail(game: EngineState, tileId: TileId): TileDetail {
+  const { graph } = game.board
+  const tile = game.tiles[tileId]
+  const terrain = graph.getTerrain(tileId)
+  const isLand = terrain === "Land"
+  const owner = tile?.owner ?? null
+  const capital = PLAYER_IDS.find((player) => game.board.capitals[player] === tileId)
+  const rows: TileDetailRow[] = [
+    { label: "地形", value: `${DETAIL_TERRAIN[terrain]}${isLand ? `（${DETAIL_FEATURE[tile?.feature ?? "Plain"]}）` : ""}${capital === undefined ? "" : `・勢力${capital}の首都`}` },
+    { label: "所有者", value: owner === null ? "領有なし" : `勢力${owner}` },
+  ]
+  if (isLand) {
+    const supply = owner === null ? "未支配" : game.connectedTiles[owner].includes(tileId) ? "本国接続" : "飛び地（補給が届いていない）"
+    rows.push({ label: "補給状態", value: supply })
+  }
+  rows.push({ label: "通行", value: `${tile?.traffic ?? 0}回・${tile?.hasRoad === true ? (terrain === "Sea" ? "航路あり" : "道路あり") : terrain === "Sea" ? "航路なし" : "道路なし"}` })
+  if (isLand) {
+    rows.push({ label: "収穫", value: tile?.harvestedThisTurn === true ? "今ターン収穫済み" : "未収穫" })
+    const facilities = FACILITY_TYPES.filter((f) => tile?.facilities.includes(f) === true)
+    rows.push({ label: "施設", value: facilities.length === 0 ? "なし" : facilities.map((f) => DETAIL_FACILITY[f]).join("・") })
+    if (tile?.feature === "Ruins") rows.push({ label: "遺跡", value: tile.ruinsExplored ? "探索済み" : "未探索" })
+  }
+  const unit = unitAt(game, tileId)
+  if (unit === undefined) rows.push({ label: "部隊", value: "なし" })
+  else {
+    const state = unit.newlyRecruited ? "今ターン徴兵（行動できない）" : unit.actedThisTurn ? "行動済" : "未行動"
+    rows.push({ label: "部隊", value: `${unit.id}（勢力${unit.owner}、HP${unit.hp}、移動力${unit.mp}、${state}）` })
+  }
+  return { title: `マス#${tileId}`, rows }
 }
 
 /** 選択を解除する（Esc）。 */

@@ -21,7 +21,13 @@
       @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
       section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 16px; }
       h2 { font-size: 14px; margin: 0 0 8px; }
-      #board svg { width: 100%; height: auto; max-height: 70vh; }
+      #board { overflow: auto; -webkit-overflow-scrolling: touch; }
+      #board svg { display: block; width: 100%; height: auto; }
+      #tile-detail { font-size: 14px; }
+      #tile-detail h3 { font-size: 14px; margin: 0 0 4px; }
+      #tile-detail dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }
+      #tile-detail dt { font-weight: bold; }
+      #tile-detail dd { margin: 0; }
       .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 12px; font-size: 13px; }
       .legend li { display: flex; gap: 8px; align-items: baseline; }
       .legend-symbol { min-width: 6.5em; font-weight: bold; }
@@ -41,7 +47,8 @@
       #rejection { margin: 4px 0; min-height: 1.5em; color: #7f1d1d; font-size: 13px; }
       #rejection:not(:empty) { background: #fee2e2; border: 1px solid var(--b); border-radius: 6px; padding: 4px 8px; }
       h3 { font-size: 13px; margin: 12px 0 4px; }
-      g[data-tile-id]:focus { outline: none; }
+      g[data-tile-id]:focus-visible { outline: 4px solid #7c3aed; outline-offset: -4px; }
+      g[data-tile-id]:focus-visible > polygon:first-child { stroke: #7c3aed; stroke-width: 8; stroke-dasharray: 14 6; }
       #log { margin: 0; padding: 0; list-style: none; max-height: 280px; overflow-y: auto; font-size: 13px; }
       #log li { padding: 2px 0; border-bottom: 1px solid #f5f5f4; }
       #log .meta { display: inline-block; min-width: 7em; color: #57534e; font-weight: bold; }
@@ -72,6 +79,10 @@
         <section aria-labelledby="board-title">
           <h2 id="board-title">盤面</h2>
           <div id="board"></div>
+        </section>
+        <section aria-labelledby="tile-detail-title">
+          <h2 id="tile-detail-title">カーソルのマスの詳細</h2>
+          <div id="tile-detail" aria-live="polite"></div>
         </section>
         <section aria-labelledby="economy-title">
           <h2 id="economy-title">状況（所持資金・接続領土・経済勝利・VP）</h2>
