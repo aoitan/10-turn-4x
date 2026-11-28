@@ -1,6 +1,6 @@
 // 試作パラメータ。ロジック側にマジックナンバーを直書きせず、ここから受け取る。
 // HP と攻撃力は2倍整数スケール（HP4＝表示2、攻撃2＝表示1、決定 #8）。
-import type { TileId } from "./types.ts"
+import type { FacilityType, TileId } from "./types.ts"
 
 export interface RuleConfig {
   /** 部隊の初期HP（2倍整数スケール）。 */
@@ -37,12 +37,48 @@ export interface RuleConfig {
   readonly vpPerEnclaveTile: number
   readonly vpPerTreasury: number
   readonly vpPerDefeat: number
+  // ---- M4a ----
+  /** 手番開始時の所持資金がこの値以上になるごとに行動枠 +1（昇順）。 */
+  readonly treasurySlotThresholds: readonly number[]
+  readonly initialScience: number
+  /** 接続中の自軍首都の手番末科学基礎産出。 */
+  readonly capitalScienceIncome: number
+  readonly forestDefenseReduction: number
+  readonly hillAttackBonus: number
+  readonly defenseFacilityReduction: number
+  /** 近接先制クリティカル確率（0〜100）。 */
+  readonly critRatePercent: number
+  readonly critBonusDamage: number
+  /** 決定論 PRNG の初期シード（非負整数）。 */
+  readonly rngSeed: number
+  readonly resourceFirstArrivalTreasury: number
+  readonly resourceBonusTreasury: number
+  readonly resourceEnclaveBonusTreasury: number
+  readonly resourceFirstArrivalScience: number
+  readonly resourceScienceConnected: number
+  readonly resourceScienceEnclave: number
+  readonly ruinsExploreTreasury: number
+  readonly ruinsExploreScience: number
+  readonly economicFacilityCost: number
+  readonly scienceFacilityCost: number
+  readonly defenseFacilityCost: number
+  readonly economicFacilityIncome: number
+  readonly economicFacilityEnclaveIncome: number
+  readonly scienceFacilityOutput: number
+  readonly scienceFacilityEnclaveOutput: number
+  readonly recruitCost: number
+  readonly recruitMisfireTreasuryBonus: number
+  readonly recruitMisfireScienceBonus: number
+  readonly vpPerFacility: number
+  readonly vpPerScience: number
+  readonly vpPerRuins: number
 }
 
+/** M4a の既定値（docs/m4a-domestic-terrain-plan.md §2）。 */
 export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
   initialHp: 4,
   attackPower: 2,
-  slotsPerTurn: 2,
+  slotsPerTurn: 3,
   moveLimit: 2,
   maxTurns: 10,
   roadThreshold: 2,
@@ -59,7 +95,80 @@ export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
   vpPerEnclaveTile: 2,
   vpPerTreasury: 1,
   vpPerDefeat: 4,
+  treasurySlotThresholds: Object.freeze([12, 24]),
+  initialScience: 0,
+  capitalScienceIncome: 1,
+  forestDefenseReduction: 1,
+  hillAttackBonus: 1,
+  defenseFacilityReduction: 1,
+  critRatePercent: 15,
+  critBonusDamage: 1,
+  rngSeed: 20261129,
+  resourceFirstArrivalTreasury: 1,
+  resourceBonusTreasury: 2,
+  resourceEnclaveBonusTreasury: 1,
+  resourceFirstArrivalScience: 1,
+  resourceScienceConnected: 2,
+  resourceScienceEnclave: 1,
+  ruinsExploreTreasury: 4,
+  ruinsExploreScience: 4,
+  economicFacilityCost: 6,
+  scienceFacilityCost: 6,
+  defenseFacilityCost: 6,
+  economicFacilityIncome: 2,
+  economicFacilityEnclaveIncome: 1,
+  scienceFacilityOutput: 2,
+  scienceFacilityEnclaveOutput: 1,
+  recruitCost: 8,
+  recruitMisfireTreasuryBonus: 2,
+  recruitMisfireScienceBonus: 2,
+  vpPerFacility: 3,
+  vpPerScience: 1,
+  vpPerRuins: 3,
 })
+
+/** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
+export const M3_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...DEFAULT_RULE_CONFIG,
+  slotsPerTurn: 2,
+  treasurySlotThresholds: Object.freeze([]),
+  initialScience: 0,
+  capitalScienceIncome: 0,
+  forestDefenseReduction: 0,
+  hillAttackBonus: 0,
+  defenseFacilityReduction: 0,
+  critRatePercent: 0,
+  critBonusDamage: 0,
+  resourceFirstArrivalTreasury: 0,
+  resourceBonusTreasury: 0,
+  resourceEnclaveBonusTreasury: 0,
+  resourceFirstArrivalScience: 0,
+  resourceScienceConnected: 0,
+  resourceScienceEnclave: 0,
+  ruinsExploreTreasury: 0,
+  ruinsExploreScience: 0,
+  economicFacilityIncome: 0,
+  economicFacilityEnclaveIncome: 0,
+  scienceFacilityOutput: 0,
+  scienceFacilityEnclaveOutput: 0,
+  recruitMisfireTreasuryBonus: 0,
+  recruitMisfireScienceBonus: 0,
+  vpPerFacility: 0,
+  vpPerScience: 0,
+  vpPerRuins: 0,
+})
+
+/** 施設種別ごとの建設コスト。 */
+export function getFacilityCost(config: RuleConfig, facility: FacilityType): number {
+  switch (facility) {
+    case "Economic":
+      return config.economicFacilityCost
+    case "Science":
+      return config.scienceFacilityCost
+    case "Defense":
+      return config.defenseFacilityCost
+  }
+}
 
 const POSITIVE_INTEGER_KEYS = [
   "initialHp",
@@ -82,6 +191,34 @@ const NON_NEGATIVE_INTEGER_KEYS = [
   "vpPerEnclaveTile",
   "vpPerTreasury",
   "vpPerDefeat",
+  "initialScience",
+  "capitalScienceIncome",
+  "forestDefenseReduction",
+  "hillAttackBonus",
+  "defenseFacilityReduction",
+  "critBonusDamage",
+  "rngSeed",
+  "resourceFirstArrivalTreasury",
+  "resourceBonusTreasury",
+  "resourceEnclaveBonusTreasury",
+  "resourceFirstArrivalScience",
+  "resourceScienceConnected",
+  "resourceScienceEnclave",
+  "ruinsExploreTreasury",
+  "ruinsExploreScience",
+  "economicFacilityCost",
+  "scienceFacilityCost",
+  "defenseFacilityCost",
+  "economicFacilityIncome",
+  "economicFacilityEnclaveIncome",
+  "scienceFacilityOutput",
+  "scienceFacilityEnclaveOutput",
+  "recruitCost",
+  "recruitMisfireTreasuryBonus",
+  "recruitMisfireScienceBonus",
+  "vpPerFacility",
+  "vpPerScience",
+  "vpPerRuins",
 ] as const
 
 /** 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。 */
@@ -102,6 +239,21 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
       throw new RangeError(`RuleConfig.${key} は0以上の整数でなければならない: ${String(merged[key])}`)
     }
   }
+  if (!Number.isInteger(merged.critRatePercent) || merged.critRatePercent < 0 || merged.critRatePercent > 100) {
+    throw new RangeError(`RuleConfig.critRatePercent は0〜100の整数でなければならない: ${String(merged.critRatePercent)}`)
+  }
+  const thresholds = merged.treasurySlotThresholds
+  if (!Array.isArray(thresholds)) {
+    throw new RangeError(`RuleConfig.treasurySlotThresholds は配列でなければならない: ${String(thresholds)}`)
+  }
+  thresholds.forEach((value, i) => {
+    if (!Number.isInteger(value) || value < 0 || (i > 0 && value <= thresholds[i - 1])) {
+      throw new RangeError(
+        `RuleConfig.treasurySlotThresholds は0以上の整数の厳密な昇順でなければならない: [${thresholds.join(", ")}]`,
+      )
+    }
+  })
+  writable.treasurySlotThresholds = Object.freeze([...thresholds])
   if (typeof merged.seaPassable !== "boolean") {
     throw new RangeError(`RuleConfig.seaPassable は真偽値でなければならない: ${String(merged.seaPassable)}`)
   }

@@ -26,6 +26,7 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
 ]
 
 // 範囲外（BGM・SE・M3 以降）が混ざっていないこと。
+const M4A_KIND_NAMES: readonly string[] = ["施設・徴兵・研究・技術伝播", "施設建設・徴兵・技術ツリーの UI"]
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["音（BGM・SE）", /\bAudioContext\b|\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
   ["霧", /\bfog\b|fogOfWar/i],
@@ -64,7 +65,9 @@ describe("src/web の境界", () => {
 
     it(`outOfScopeTest: ${file} に BGM・SE・M4 以降の機能は含まれない`, () => {
       const code = read(file)
-      const hits = OUT_OF_SCOPE.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
+      // M4a-T02a: messages.ts は新イベント・拒否理由の網羅 switch に施設・徴兵の種別名が入る（UI 本体は M4a-T04）。
+      const allowed = file === "messages.ts" ? M4A_KIND_NAMES : []
+      const hits = OUT_OF_SCOPE.filter(([name, pattern]) => !allowed.includes(name) && pattern.test(code)).map(([name]) => name)
       expect(hits).toEqual([])
     })
   }

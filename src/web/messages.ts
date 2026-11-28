@@ -28,6 +28,12 @@ const REJECTION_TEXT: Readonly<Record<CommandRejectionReason, string>> = {
   EnemyOccupied: "敵の部隊がいるマス（移動ではなく攻撃）",
   NoEnemyAtTarget: "攻撃先に敵がいない",
   RevisitInSameTurn: "この手番に訪問済みのマス（往復は不可）",
+  MovedBeforeBuild: "歩く前の部隊だけが建設できる",
+  NotOwnedLandForBuild: "自国の陸マスでないため建設できない",
+  FacilityAlreadyBuilt: "同じ種類の施設が建設済み",
+  InsufficientTreasury: "所持資金が足りない",
+  InvalidRecruitTile: "徴兵できないマス",
+  NewlyRecruited: "徴兵されたばかりの部隊はこの手番に行動できない",
 }
 
 /** 拒否理由の短い文言（docs/glossary.md の拒否理由の表と一致させる）。 */
@@ -47,6 +53,12 @@ export function formatRejectionReason(reason: CommandRejectionReason): string {
     case "EnemyOccupied":
     case "NoEnemyAtTarget":
     case "RevisitInSameTurn":
+    case "MovedBeforeBuild":
+    case "NotOwnedLandForBuild":
+    case "FacilityAlreadyBuilt":
+    case "InsufficientTreasury":
+    case "InvalidRecruitTile":
+    case "NewlyRecruited":
       return REJECTION_TEXT[reason]
     default:
       return assertNever(reason)
@@ -74,6 +86,8 @@ export function formatWinner(winner: Winner): string {
       return assertNever(winner)
   }
 }
+
+const FACILITY_TEXT = { Economic: "経済施設", Science: "科学施設", Defense: "防衛施設" } as const
 
 const DEFEAT_CAUSE_TEXT = { MeleeFirstStrike: "近接戦闘の先制ダメージ", MeleeCounter: "近接戦闘の反撃ダメージ" } as const
 
@@ -174,6 +188,16 @@ export function formatEventMessage(event: GameEvent): string {
       return `安定生産: ${formatPlayer(event.player)}が接続${event.connectedCount}・飛び地${event.enclaveCount}から+${event.totalAmount}（所持資金${event.newTreasury}）`
     case "UnitAutoHealed":
       return `自動回復: ${event.unitId}（${formatPlayer(event.owner)}）が${formatTile(event.tileId)}でHP+${event.amount}（HP${event.newHp}）`
+    case "FacilityBuilt":
+      return `建設: ${formatPlayer(event.player)}が${formatTile(event.tileId)}に${FACILITY_TEXT[event.facility]}（${event.unitId}。費用${event.cost}・所持資金${event.newTreasury}）`
+    case "FacilityDestroyed":
+      return `施設破壊: ${formatTile(event.tileId)}の${FACILITY_TEXT[event.facility]}が占領で破壊された（${formatPlayer(event.previousOwner)}→${formatPlayer(event.newOwner)}）`
+    case "UnitRecruited":
+      return `徴兵: ${formatPlayer(event.player)}が${formatTile(event.tileId)}に${event.unitId}を配置（費用${event.cost}・所持資金${event.newTreasury}）`
+    case "RecruitMisfired":
+      return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
+    case "RuinsExplored":
+      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索）`
     case "PlayerTurnEnded":
       return `手番終了: ${formatPlayer(event.player)}`
     case "TurnAdvanced":

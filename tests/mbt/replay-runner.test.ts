@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { duplicateFirstTurn } from "../unit/helpers/duplicate-json.ts"
 import { classifyF0Transitions } from "../../scripts/f0-mvp-witness.mjs"
 import type { EngineState } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import {
   configOf,
   CORE_ENGINE,
@@ -128,12 +128,12 @@ describe("F0 インスタンスの判別と設定", () => {
       roadThreshold: pureVal(types, "ROAD_THRESHOLD"),
       offBoardTileId: pureVal(types, "OFF_BOARD"),
     }
-    for (const [key, value] of Object.entries(formal)) expect(value, key).toBe(DEFAULT_RULE_CONFIG[key as keyof typeof DEFAULT_RULE_CONFIG])
+    for (const [key, value] of Object.entries(formal)) expect(value, key).toBe(M3_RULE_CONFIG[key as keyof typeof M3_RULE_CONFIG])
     // 初期資金 0・海への進入不可は、モデルの init（ZERO_BY_PLAYER）と isPassable（陸だけ）に対応する。
-    expect(DEFAULT_RULE_CONFIG).toMatchObject({ initialTreasury: 0, seaPassable: false })
+    expect(M3_RULE_CONFIG).toMatchObject({ initialTreasury: 0, seaPassable: false })
     for (const name of Object.keys(F0_INSTANCES) as (keyof typeof F0_INSTANCES)[]) {
       const { maxTurns, economicVictoryTiles, economicVictoryTreasury } = F0_INSTANCES[name]
-      expect(configOf(name)).toEqual({ ...DEFAULT_RULE_CONFIG, maxTurns, economicVictoryTiles, economicVictoryTreasury })
+      expect(configOf(name)).toEqual({ ...M3_RULE_CONFIG, maxTurns, economicVictoryTiles, economicVictoryTreasury })
     }
     expect(readFileSync(new URL("./replay-runner.ts", import.meta.url), "utf8")).not.toMatch(/F1_RULE_OVERRIDES\s*=/)
   })

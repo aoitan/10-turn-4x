@@ -42,7 +42,10 @@ function freezeUnits(units: Record<UnitId, TurnUnit>): UnitTable {
 }
 
 function freezeTiles(tiles: Record<TileId, TileState>): TileTable {
-  for (const tile of Object.values(tiles)) Object.freeze(tile)
+  for (const tile of Object.values(tiles)) {
+    Object.freeze(tile.facilities)
+    Object.freeze(tile)
+  }
   return Object.freeze(tiles)
 }
 

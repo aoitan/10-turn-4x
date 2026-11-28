@@ -4,9 +4,10 @@
 // 補助変数（lastAction・frozen・history）は形だけの値を書く（チェッカーは読まない）。
 import { attackUnit, createInitialState, endPlayerTurn, stepUnit } from "../../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../../src/core/engine.ts"
-import { createRuleConfig } from "../../../src/core/ruleset.ts"
+
 import { PLAYER_IDS, UNIT_IDS } from "../../../src/core/types.ts"
 import type { UnitId } from "../../../src/core/types.ts"
+import { createM3RuleConfig } from "./m3-config.ts"
 
 export type ItfState = Record<string, any>
 
@@ -79,7 +80,7 @@ export type Op = string
 
 /** 初期状態から操作を順に適用し、各状態の ITF を返す。拒否された操作は例外。 */
 export function play(module: F0TestInstance, ops: readonly Op[]): ItfState[] {
-  let state = createInitialState("grid2x4_hex", createRuleConfig(F0_TEST_INSTANCES[module]))
+  let state = createInitialState("grid2x4_hex", createM3RuleConfig(F0_TEST_INSTANCES[module]))
   const out = [toItfState(state, module)]
   for (const op of ops) {
     if (op === "stay") {

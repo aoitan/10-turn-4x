@@ -2,7 +2,7 @@
 // エンジンのロジックは neighbors / isAdjacent / getTerrain / isPassable だけを使う。
 // layoutMeta は UI の描画位置のためのメタデータで、ロジックは参照しない。
 import type { RuleConfig } from "./ruleset.ts"
-import type { BoardId, LayoutCoord, PlayerId, Terrain, TileId, UnitId } from "./types.ts"
+import type { BoardId, LandFeature, LayoutCoord, PlayerId, Terrain, TileId, UnitId } from "./types.ts"
 import { UNIT_IDS } from "./types.ts"
 
 export interface MapGraph {
@@ -10,6 +10,8 @@ export interface MapGraph {
   /** 無向辺。小さいIDを先頭にそろえ、重複を除いて昇順に並べる。 */
   readonly edges: readonly (readonly [TileId, TileId])[]
   readonly terrain: ReadonlyMap<TileId, Terrain>
+  /** 陸マスの特徴。陸以外は Plain。 */
+  readonly landFeatures: ReadonlyMap<TileId, LandFeature>
   /** UI専用。エンジンのロジックは参照しない。 */
   readonly layoutMeta: ReadonlyMap<TileId, LayoutCoord>
   hasTile(id: TileId): boolean
@@ -18,6 +20,8 @@ export interface MapGraph {
   isAdjacent(a: TileId, b: TileId): boolean
   /** 存在しないタイルは RangeError（先に hasTile で確かめる）。 */
   getTerrain(id: TileId): Terrain
+  /** 陸マスの特徴。非陸は Plain。存在しないタイルは RangeError。 */
+  getLandFeature(id: TileId): LandFeature
   /** 陸は通行可、山は不可、海は config.seaPassable。存在しないタイルは不可。 */
   isPassable(id: TileId, config: RuleConfig): boolean
 }
@@ -27,6 +31,8 @@ export interface GridSpec {
   readonly cols: number
   /** row-major。添字がそのままタイルID。 */
   readonly terrain: readonly Terrain[]
+  /** 省略時はすべて Plain。陸以外のマスは Plain でなければならない。 */
+  readonly landFeatures?: readonly LandFeature[]
 }
 
 export type HexOffset = "odd-r" | "even-r"
@@ -40,6 +46,7 @@ export interface CustomGraphSpec {
   /** 添字がタイルID。 */
   readonly terrain: readonly Terrain[]
   readonly edges: readonly (readonly [TileId, TileId])[]
+  readonly landFeatures?: readonly LandFeature[]
   /** 省略すると一列（row 0）に並べる。 */
   readonly layout?: readonly { readonly col: number; readonly row: number }[]
 }
@@ -48,8 +55,19 @@ function createGraph(
   terrainList: readonly Terrain[],
   rawEdges: readonly (readonly [TileId, TileId])[],
   layoutList: readonly LayoutCoord[],
+  featureList: readonly LandFeature[] | undefined,
 ): MapGraph {
   const count = terrainList.length
+  if (featureList !== undefined) {
+    if (featureList.length !== count) {
+      throw new RangeError(`landFeatures の長さ ${featureList.length} が地形配列の長さ ${count} と一致しない`)
+    }
+    featureList.forEach((feature, id) => {
+      if (terrainList[id] !== "Land" && feature !== "Plain") {
+        throw new RangeError(`陸以外のマス ${id} に特徴 ${feature} は置けない`)
+      }
+    })
+  }
   const hasTile = (id: TileId): boolean => Number.isInteger(id) && id >= 0 && id < count
 
   const edgeKeys = new Set<string>()
@@ -75,6 +93,7 @@ function createGraph(
 
   const tileIds = Object.freeze(Array.from({ length: count }, (_, i) => i))
   const terrain = new Map<TileId, Terrain>(tileIds.map((id) => [id, terrainList[id]]))
+  const landFeatures = new Map<TileId, LandFeature>(tileIds.map((id) => [id, featureList?.[id] ?? "Plain"]))
   const layoutMeta = new Map<TileId, LayoutCoord>(tileIds.map((id) => [id, layoutList[id]]))
   const noNeighbors: readonly TileId[] = Object.freeze([])
 
@@ -82,6 +101,7 @@ function createGraph(
     tileIds,
     edges: Object.freeze(edges),
     terrain,
+    landFeatures,
     layoutMeta,
     hasTile,
     neighbors: (id: TileId) => (hasTile(id) ? neighborLists[id] : noNeighbors),
@@ -89,6 +109,11 @@ function createGraph(
     getTerrain: (id: TileId) => {
       const found = terrain.get(id)
       if (found === undefined) throw new RangeError(`存在しないタイルの地形は取得できない: ${String(id)}`)
+      return found
+    },
+    getLandFeature: (id: TileId) => {
+      const found = landFeatures.get(id)
+      if (found === undefined) throw new RangeError(`存在しないタイルの特徴は取得できない: ${String(id)}`)
       return found
     },
     isPassable: (id: TileId, config: RuleConfig) => {
@@ -138,7 +163,7 @@ export function buildHexGrid(spec: HexGridSpec): MapGraph {
       })
     }
   }
-  return createGraph(spec.terrain, edges, layout)
+  return createGraph(spec.terrain, edges, layout, spec.landFeatures)
 }
 
 /** 辺を明示した任意の隣接グラフ（テスト用）。layoutMeta の kind は常に hex。 */
@@ -150,7 +175,7 @@ export function buildCustomGraph(spec: CustomGraphSpec): MapGraph {
     const { col, row } = spec.layout?.[id] ?? { col: id, row: 0 }
     return { x: col, y: row, kind: "hex", col, row }
   })
-  return createGraph(spec.terrain, spec.edges, layout)
+  return createGraph(spec.terrain, spec.edges, layout, spec.landFeatures)
 }
 
 export interface BoardPreset {
@@ -172,6 +197,12 @@ export interface BoardPreset {
 const L: Terrain = "Land"
 const S: Terrain = "Sea"
 const M: Terrain = "Mountain"
+
+const P: LandFeature = "Plain"
+const F: LandFeature = "Forest"
+const H: LandFeature = "Hill"
+const R: LandFeature = "Resource"
+const U: LandFeature = "Ruins"
 
 function ownersFrom(
   count: number,
@@ -252,6 +283,7 @@ function verticalMirror(rows: number, cols: number): ReadonlyMap<TileId, TileId>
 //   行2:  L M L L L M L      (14-20) 山15,19
 //   行3:   L S S S S S L     (21-27) 内海22-26。両端の陸が回廊
 //   行4〜6 は行2〜0 の鏡映。45=B首都
+// 陸の特徴（森・丘・資源・遺跡）は docs/m4a-domestic-terrain-plan.md §3 の配置。
 const GRID7X7_HEX = preset({
   boardId: "grid7x7_hex",
   label: "7×7 ヘクス6近傍（内海）",
@@ -266,6 +298,15 @@ const GRID7X7_HEX = preset({
       ...[L, M, L, L, L, M, L],
       ...[L, L, L, S, L, L, L],
       ...[L, L, L, L, L, L, L],
+    ],
+    landFeatures: [
+      ...[P, R, P, P, F, P, H],
+      ...[U, F, P, P, H, R, P],
+      ...[F, P, H, P, F, P, R],
+      ...[U, P, P, P, P, P, H],
+      ...[F, P, H, P, F, P, R],
+      ...[U, F, P, P, H, R, P],
+      ...[P, R, P, P, F, P, H],
     ],
     offset: "odd-r",
   }),
@@ -303,6 +344,7 @@ export function isMirrorSymmetric(board: BoardPreset): boolean {
 
   if (!graph.edges.every(([a, b]) => graph.isAdjacent(m(a), m(b)))) return false
   if (!graph.tileIds.every((id) => graph.getTerrain(id) === graph.getTerrain(m(id)))) return false
+  if (!graph.tileIds.every((id) => graph.getLandFeature(id) === graph.getLandFeature(m(id)))) return false
   if (m(board.capitals.A) !== board.capitals.B || m(board.capitals.B) !== board.capitals.A) return false
   if (!graph.tileIds.every((id) => board.initialOwners.get(m(id)) === swapped(board.initialOwners.get(id) ?? null))) {
     return false

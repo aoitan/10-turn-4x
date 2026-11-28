@@ -1,6 +1,6 @@
 // ドメインイベント（v0.3 逐次行動）。「誰が・どこで・何をしたか」を事実として持つ。
 // 文言は後続の messages.ts がこのログから組み立てる。演出情報はここに入れない。
-import type { PlayerId, TileId, UnitId, VictoryReason, VpBreakdown, Winner } from "./types.ts"
+import type { FacilityType, PlayerId, TileId, UnitId, VictoryReason, VpBreakdown, Winner } from "./types.ts"
 
 interface EventBase {
   /** ゲーム開始からの通し番号。解決の順序そのもの。 */
@@ -30,6 +30,14 @@ export interface MeleeCombatResolvedEvent extends EventBase {
   readonly defenderDied: boolean
   /** 防衛側を倒して targetTile へ進入したか。 */
   readonly attackerEntered: boolean
+  /** M4a: クリティカルが成立したか。 */
+  readonly isCritical?: boolean
+  /** M4a: 丘の攻撃加算（適用した値）。 */
+  readonly hillBonus?: number
+  /** M4a: 森による被ダメージ軽減（適用した値）。 */
+  readonly forestReduction?: number
+  /** M4a: 防衛施設による被ダメージ軽減（適用した値）。 */
+  readonly defenseReduction?: number
 }
 
 export interface RoadBuiltEvent extends EventBase {
@@ -74,6 +82,8 @@ export interface FirstArrivalIncomeGrantedEvent extends EventBase {
   readonly unitId: UnitId
   readonly amount: number
   readonly newTreasury: number
+  readonly scienceAmount?: number
+  readonly newScience?: number
 }
 
 export interface StableProductionCollectedEvent extends EventBase {
@@ -85,6 +95,8 @@ export interface StableProductionCollectedEvent extends EventBase {
   readonly enclaveTileIds: readonly TileId[]
   readonly totalAmount: number
   readonly newTreasury: number
+  readonly scienceAmount?: number
+  readonly newScience?: number
 }
 
 export interface UnitAutoHealedEvent extends EventBase {
@@ -106,6 +118,53 @@ export interface GameEndedEvent extends EventBase {
   readonly vpBreakdown?: Readonly<Record<PlayerId, VpBreakdown>>
 }
 
+export interface FacilityBuiltEvent extends EventBase {
+  readonly kind: "FacilityBuilt"
+  readonly player: PlayerId
+  readonly tileId: TileId
+  readonly unitId: UnitId
+  readonly facility: FacilityType
+  readonly cost: number
+  readonly newTreasury: number
+}
+
+export interface FacilityDestroyedEvent extends EventBase {
+  readonly kind: "FacilityDestroyed"
+  readonly tileId: TileId
+  readonly facility: FacilityType
+  readonly previousOwner: PlayerId
+  readonly newOwner: PlayerId
+}
+
+export interface UnitRecruitedEvent extends EventBase {
+  readonly kind: "UnitRecruited"
+  readonly player: PlayerId
+  readonly unitId: UnitId
+  readonly tileId: TileId
+  readonly cost: number
+  readonly newTreasury: number
+}
+
+export interface RecruitMisfiredEvent extends EventBase {
+  readonly kind: "RecruitMisfired"
+  readonly player: PlayerId
+  readonly treasuryBonus: number
+  readonly scienceBonus: number
+  readonly newTreasury: number
+  readonly newScience: number
+}
+
+export interface RuinsExploredEvent extends EventBase {
+  readonly kind: "RuinsExplored"
+  readonly player: PlayerId
+  readonly tileId: TileId
+  readonly unitId: UnitId
+  readonly treasuryBonus: number
+  readonly scienceBonus: number
+  readonly newTreasury: number
+  readonly newScience: number
+}
+
 export type GameEvent =
   | UnitSteppedEvent
   | MeleeCombatResolvedEvent
@@ -117,6 +176,11 @@ export type GameEvent =
   | FirstArrivalIncomeGrantedEvent
   | StableProductionCollectedEvent
   | UnitAutoHealedEvent
+  | FacilityBuiltEvent
+  | FacilityDestroyedEvent
+  | UnitRecruitedEvent
+  | RecruitMisfiredEvent
+  | RuinsExploredEvent
   | GameEndedEvent
 
 /** seq と turn を除いたイベント本体（kind ごとに分配する）。解決関数はこれを EventSink へ渡す。 */
@@ -138,6 +202,11 @@ export const GAME_EVENT_KINDS = [
   "FirstArrivalIncomeGranted",
   "StableProductionCollected",
   "UnitAutoHealed",
+  "FacilityBuilt",
+  "FacilityDestroyed",
+  "UnitRecruited",
+  "RecruitMisfired",
+  "RuinsExplored",
   "GameEnded",
 ] as const satisfies readonly GameEvent["kind"][]
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { BOARD_PRESETS, buildCustomGraph, getBoardPreset, isMirrorSymmetric } from "../../src/core/map-graph.ts"
 import type { MapGraph } from "../../src/core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import {
   computeConnectedTiles,
   computeSupplyReach,
@@ -11,10 +11,11 @@ import {
 } from "../../src/core/supply.ts"
 import { BOARD_IDS, OFF_BOARD } from "../../src/core/types.ts"
 import type { PlayerId, TileId, TileState, UnitId } from "../../src/core/types.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
 describe("RuleConfig M3 パラメータ", () => {
   it("既定値", () => {
-    expect(DEFAULT_RULE_CONFIG).toMatchObject({
+    expect(M3_RULE_CONFIG).toMatchObject({
       initialTreasury: 0,
       connectedIncome: 2,
       enclaveIncome: 1,
@@ -29,7 +30,7 @@ describe("RuleConfig M3 パラメータ", () => {
     })
   })
   it("上書きできる", () => {
-    const c = createRuleConfig({ connectedIncome: 0, economicVictoryTiles: 3, vpPerDefeat: 7 })
+    const c = createM3RuleConfig({ connectedIncome: 0, economicVictoryTiles: 3, vpPerDefeat: 7 })
     expect(c.connectedIncome).toBe(0)
     expect(c.economicVictoryTiles).toBe(3)
     expect(c.vpPerDefeat).toBe(7)
@@ -46,15 +47,15 @@ describe("RuleConfig M3 パラメータ", () => {
       "vpPerTreasury",
       "vpPerDefeat",
     ] as const) {
-      expect(createRuleConfig({ [key]: 0 })[key]).toBe(0)
-      expect(() => createRuleConfig({ [key]: -1 })).toThrow(RangeError)
-      expect(() => createRuleConfig({ [key]: 1.5 })).toThrow(RangeError)
+      expect(createM3RuleConfig({ [key]: 0 })[key]).toBe(0)
+      expect(() => createM3RuleConfig({ [key]: -1 })).toThrow(RangeError)
+      expect(() => createM3RuleConfig({ [key]: 1.5 })).toThrow(RangeError)
     }
   })
   it("経済勝利の閾値は1以上", () => {
     for (const key of ["economicVictoryTiles", "economicVictoryTreasury"] as const) {
-      expect(() => createRuleConfig({ [key]: 0 })).toThrow(RangeError)
-      expect(createRuleConfig({ [key]: 1 })[key]).toBe(1)
+      expect(() => createM3RuleConfig({ [key]: 0 })).toThrow(RangeError)
+      expect(createM3RuleConfig({ [key]: 1 })[key]).toBe(1)
     }
   })
 })
@@ -148,6 +149,7 @@ function mk(spec: string): Record<TileId, TileState> {
       traffic: 0,
       hasRoad: ch === "r" || ch === "w",
       harvestedThisTurn: false,
+      feature: "Plain", ruinsExplored: false, facilities: [],
     }
   })
   return out
@@ -170,6 +172,7 @@ describe("supply", () => {
       traffic: 0,
       hasRoad,
       harvestedThisTurn: false,
+      feature: "Plain", ruinsExplored: false, facilities: [],
     })
     expect(isSupplyPassable(t("A", false), false, "A")).toBe(true)
     expect(isSupplyPassable(t("A", false), true, "A")).toBe(false)
@@ -266,6 +269,7 @@ describe("supply", () => {
           traffic: 0,
           hasRoad: rnd() < 0.3,
           harvestedThisTurn: false,
+          feature: "Plain", ruinsExplored: false, facilities: [],
         }
       }
       const enemy = new Set<TileId>(graph.tileIds.filter(() => rnd() < 0.1))

@@ -6,7 +6,7 @@ import { createInitialState } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS, buildCustomGraph, isMirrorSymmetric } from "../../src/core/map-graph.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import { BOARD_IDS, UNIT_IDS } from "../../src/core/types.ts"
 import type { BoardId, PlayerId, TurnUnit, UnitId, Winner } from "../../src/core/types.ts"
 import {
@@ -18,6 +18,7 @@ import {
   transitionViolations,
 } from "./helpers/core-play.ts"
 import type { PlayCommand } from "./helpers/core-play.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
 const NUM_RUNS = 200
 
@@ -39,7 +40,7 @@ describe("ランダム合法プレイの不変条件", () => {
   it("全局面で状態の不変条件（P-01, P-02, P-06, P-10 ほか）が成り立つ", () => {
     fc.assert(
       fc.property(gameArb, ({ boardId, config, choices }) => {
-        const initial = createInitialState(boardId, createRuleConfig(config))
+        const initial = createInitialState(boardId, createM3RuleConfig(config))
         expect(stateViolations(initial)).toEqual([])
         for (const step of playRandom(initial, choices)) {
           expect(stateViolations(step.result.state), JSON.stringify(step.command)).toEqual([])
@@ -52,7 +53,7 @@ describe("ランダム合法プレイの不変条件", () => {
   it("全遷移で P-03（手番中は領有不変・手番末は滞在マスのみ）・P-07（不発の攻撃は進入せず通行不変）・V3-Q1・V3-08 が成り立つ", () => {
     fc.assert(
       fc.property(gameArb, ({ boardId, config, choices }) => {
-        const initial = createInitialState(boardId, createRuleConfig(config))
+        const initial = createInitialState(boardId, createM3RuleConfig(config))
         for (const step of playRandom(initial, choices)) {
           expect(transitionViolations(step), JSON.stringify(step.command)).toEqual([])
         }
@@ -64,7 +65,7 @@ describe("ランダム合法プレイの不変条件", () => {
   it("回帰: 1歩後の攻撃で反撃を受けて消滅した部隊は、hasMoved が false に戻っても V3-09 違反にしない（V3-T03 で発見）", () => {
     // fast-check の反例（seed -490528384）。B1 が 5→2 と動いてから 1 の A0 を攻撃し、反撃で消滅する。
     const config = { initialHp: 3, attackPower: 2, slotsPerTurn: 2, moveLimit: 2, maxTurns: 1, roadThreshold: 1, seaPassable: false }
-    const initial = createInitialState("grid2x4_hex", createRuleConfig(config))
+    const initial = createInitialState("grid2x4_hex", createM3RuleConfig(config))
     const steps = playRandom(initial, [932, 0, 0, 617, 0, 259, 178, 0])
     const died = steps.find((s) => s.command.kind === "attack" && s.command.unitId === "B1")
     expect(died?.result.state.units.B1.hp).toBe(0)
@@ -74,7 +75,7 @@ describe("ランダム合法プレイの不変条件", () => {
   it("合法手は必ず受理される（getAvailable* と validate の整合）", () => {
     fc.assert(
       fc.property(gameArb, ({ boardId, config, choices }) => {
-        const initial = createInitialState(boardId, createRuleConfig(config))
+        const initial = createInitialState(boardId, createM3RuleConfig(config))
         for (const step of playRandom(initial, choices)) expect(step.result.ok).toBe(true)
       }),
       { numRuns: NUM_RUNS },
@@ -84,7 +85,7 @@ describe("ランダム合法プレイの不変条件", () => {
   it("イベント seq は全体で 0 からの連番、最終の nextSeq は総イベント数", () => {
     fc.assert(
       fc.property(gameArb, ({ boardId, config, choices }) => {
-        const initial = createInitialState(boardId, createRuleConfig(config))
+        const initial = createInitialState(boardId, createM3RuleConfig(config))
         const steps = playRandom(initial, choices)
         const seqs = steps.flatMap((s) => s.result.events.map((e) => e.seq))
         expect(seqs).toEqual(seqs.map((_, i) => i))
@@ -99,7 +100,7 @@ describe("ランダム合法プレイの不変条件", () => {
     let finishedRuns = 0
     fc.assert(
       fc.property(gameArb, ({ boardId, config, choices }) => {
-        const initial = createInitialState(boardId, createRuleConfig(config))
+        const initial = createInitialState(boardId, createM3RuleConfig(config))
         const steps = playRandom(initial, choices)
         const final = steps.at(-1)?.result.state ?? initial
         if (final.status !== "Finished") return
@@ -127,7 +128,7 @@ describe("ランダム合法プレイの不変条件", () => {
   it("決着しないプレイが maxTurns を超えて進むことはない", () => {
     fc.assert(
       fc.property(gameArb, ({ boardId, config, choices }) => {
-        const initial = createInitialState(boardId, createRuleConfig(config))
+        const initial = createInitialState(boardId, createM3RuleConfig(config))
         for (const step of playRandom(initial, choices)) {
           expect(step.result.state.turn).toBeLessThanOrEqual(config.maxTurns)
         }
@@ -164,6 +165,7 @@ function relaid(board: BoardPreset, layout: readonly { col: number; row: number 
   const custom = buildCustomGraph({
     terrain: graph.tileIds.map((id) => graph.getTerrain(id)),
     edges: graph.edges,
+    landFeatures: graph.tileIds.map((id) => graph.getLandFeature(id)),
     layout: graph.tileIds.map((id) => layout[id % layout.length]),
   })
   return { ...board, graph: custom }
@@ -177,7 +179,7 @@ describe("layoutMeta 非依存性", () => {
   it("描画座標を変えても、同じ操作列で同じ結果（状態・イベント・拒否理由）になる", () => {
     fc.assert(
       fc.property(boardArb, configArb, choicesArb, layoutArb, (boardId, config, choices, layout) => {
-        const rules = createRuleConfig(config)
+        const rules = createM3RuleConfig(config)
         const base = BOARD_PRESETS[boardId]
         const other = relaid(base, layout)
         expect(other.graph.layoutMeta.get(0)).not.toBe(base.graph.layoutMeta.get(0))
@@ -278,7 +280,7 @@ describe("対称盤面の勢力入れ替えに対する可換性", () => {
         configArb,
         choicesArb,
         (boardId, config, choices) => {
-          const rules = createRuleConfig({ ...config, maxTurns: 99 })
+          const rules = createM3RuleConfig({ ...config, maxTurns: 99 })
           const initial = createInitialState(boardId, rules)
           for (const step of playRandom(initial, choices)) {
             if (step.command.kind === "end") continue
@@ -303,7 +305,7 @@ describe("対称盤面の勢力入れ替えに対する可換性", () => {
         choicesArb,
         (boardId, config, choices) => {
           // B の手番終了だけ turn が増えて収穫済みを解除するため、turn と収穫済みは比較から外す（VP 決着は maxTurns 99 で起きない）。
-          const rules = createRuleConfig({ ...config, maxTurns: 99 })
+          const rules = createM3RuleConfig({ ...config, maxTurns: 99 })
           const initial = createInitialState(boardId, rules)
           for (const step of playRandom(initial, choices)) {
             if (step.command.kind !== "end" || !step.result.ok) continue

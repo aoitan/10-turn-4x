@@ -9,7 +9,7 @@
 import type { GameEvent } from "./events.ts"
 import { getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset } from "./map-graph.ts"
-import { DEFAULT_RULE_CONFIG } from "./ruleset.ts"
+import { M3_RULE_CONFIG } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import { freezeState, resolveEndPlayerTurn, resolveMeleeAttack, resolveStepMove, startUnit } from "./resolver.ts"
@@ -98,7 +98,8 @@ function assertBoard(board: BoardPreset, config: RuleConfig): void {
  */
 export function createInitialState(
   boardId: BoardId,
-  config: RuleConfig = DEFAULT_RULE_CONFIG,
+  // M4a-T02b で M4a ロジックを実装するまで、既定は M3 互換の設定にする。
+  config: RuleConfig = M3_RULE_CONFIG,
   board: BoardPreset = getBoardPreset(boardId),
 ): EngineState {
   assertBoard(board, config)
@@ -115,6 +116,7 @@ export function createInitialState(
         hasMovedThisTurn: false,
         visitedThisTurn: [],
         stationedAtTurnStart: pos,
+        newlyRecruited: false,
       }
       return [id, unit.owner === "A" ? startUnit(unit, config) : unit]
     }),
@@ -122,7 +124,17 @@ export function createInitialState(
   const tiles = Object.fromEntries(
     board.graph.tileIds.map((id): [TileId, TileState] => [
       id,
-      { id, terrain: board.graph.getTerrain(id), owner: board.initialOwners.get(id) ?? null, traffic: 0, hasRoad: false, harvestedThisTurn: false },
+      {
+        id,
+        terrain: board.graph.getTerrain(id),
+        owner: board.initialOwners.get(id) ?? null,
+        traffic: 0,
+        hasRoad: false,
+        harvestedThisTurn: false,
+        feature: board.graph.getLandFeature(id),
+        ruinsExplored: false,
+        facilities: [],
+      },
     ]),
   )
   return freezeState({
@@ -163,7 +175,14 @@ export function endPlayerTurn(state: EngineState): CommandResult {
 
 /** UnitCommand を stepUnit / attackUnit に振り分ける。 */
 export function applyCommand(state: EngineState, command: UnitCommand): CommandResult {
-  return command.kind === "StepMove"
-    ? stepUnit(state, command.unitId, command.toTile)
-    : attackUnit(state, command.unitId, command.targetTile)
+  switch (command.kind) {
+    case "StepMove":
+      return stepUnit(state, command.unitId, command.toTile)
+    case "MeleeAttack":
+      return attackUnit(state, command.unitId, command.targetTile)
+    case "BuildFacility":
+    case "Recruit":
+      // 規則は M4a-T02b で実装する。型だけ先に用意しているので、呼ばれたらプログラムの誤り。
+      throw new RangeError(`${command.kind} は未実装（M4a-T02b で実装する）`)
+  }
 }

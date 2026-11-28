@@ -12,7 +12,7 @@ import {
 import type { GameEvent, GameEventBody } from "../../src/core/events.ts"
 import { buildCustomGraph } from "../../src/core/map-graph.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import {
   computeVpBreakdown,
@@ -22,6 +22,7 @@ import {
 } from "../../src/core/victory.ts"
 import { OFF_BOARD } from "../../src/core/types.ts"
 import type { PlayerId, Terrain, TileId, TileState, TurnUnit, UnitId } from "../../src/core/types.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
 // ---- 試験盤面 ----
 //   0(A首都) - 1 - 2 - 3 - 4 - 5 - 6 - 7(B首都)、8 は 3 に隣接する海。
@@ -40,7 +41,7 @@ const LINE: BoardPreset = {
 }
 
 const init = (overrides: Partial<RuleConfig> = {}): EngineState =>
-  createInitialState("grid2x4_hex", createRuleConfig(overrides), LINE)
+  createInitialState("grid2x4_hex", createM3RuleConfig(overrides), LINE)
 
 type UnitPatch = Partial<Pick<TurnUnit, "pos" | "hp" | "mp">>
 interface Patch {
@@ -195,7 +196,7 @@ describe("economy.ts の純粋関数", () => {
     expect(sink.events).toEqual([{ kind: "UnitAutoHealed", unitId: "A0", owner: "A", tileId: 0, amount: 1, newHp: 3 }])
 
     const big = new Sink()
-    const capped = applyAutoHeal(s.units, { A: [0, 1], B: [6, 7] }, "A", createRuleConfig({ healAmount: 3 }), big)
+    const capped = applyAutoHeal(s.units, { A: [0, 1], B: [6, 7] }, "A", createM3RuleConfig({ healAmount: 3 }), big)
     expect(capped.A0.hp).toBe(4)
     expect(big.events[0]).toMatchObject({ unitId: "A0", amount: 2, newHp: 4 })
   })
@@ -203,7 +204,7 @@ describe("economy.ts の純粋関数", () => {
   it("applyAutoHeal: healAmount 0 なら何も起きない（イベントも出さない）", () => {
     const s = craft(base, { units: { A0: { hp: 2 } } })
     const sink = new Sink()
-    const units = applyAutoHeal(s.units, s.connectedTiles, "A", createRuleConfig({ healAmount: 0 }), sink)
+    const units = applyAutoHeal(s.units, s.connectedTiles, "A", createM3RuleConfig({ healAmount: 0 }), sink)
     expect(units.A0.hp).toBe(2)
     expect(sink.events).toEqual([])
   })
@@ -227,7 +228,7 @@ describe("victory.ts の判定", () => {
   })
 
   it("evaluateEconomicVictory: 接続マス数と国庫の両方が閾値以上で勝利。両方達成は Draw", () => {
-    const config = createRuleConfig({ economicVictoryTiles: 2, economicVictoryTreasury: 10 })
+    const config = createM3RuleConfig({ economicVictoryTiles: 2, economicVictoryTreasury: 10 })
     const conn = { A: [0, 1], B: [7] }
     expect(evaluateEconomicVictory(conn, { A: 10, B: 99 }, config)).toMatchObject({ status: "Finished", winner: "WinnerA", victoryReason: "EconomicVictory" })
     expect(evaluateEconomicVictory(conn, { A: 9, B: 99 }, config).status).toBe("Playing")
@@ -238,12 +239,12 @@ describe("victory.ts の判定", () => {
   it("computeVpBreakdown: 接続×4・飛び地×2・資金×1・撃破×4 の内訳と合計", () => {
     const s = craft(base, { owners: { 2: "A", 4: "A" } })
     const vp = computeVpBreakdown(s.tiles, { A: [0, 1, 2], B: [6, 7] }, { A: 5, B: 3 }, { A: 1, B: 2 }, s.config)
-    expect(vp.A).toEqual({ connectedTiles: 12, enclaveTiles: 2, treasury: 5, defeatedEnemies: 4, total: 23 })
-    expect(vp.B).toEqual({ connectedTiles: 8, enclaveTiles: 0, treasury: 3, defeatedEnemies: 8, total: 19 })
+    expect(vp.A).toEqual({ connectedTiles: 12, enclaveTiles: 2, treasury: 5, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, total: 23 })
+    expect(vp.B).toEqual({ connectedTiles: 8, enclaveTiles: 0, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 19 })
   })
 
   describe("evaluateTurnLimitVp（VP → 接続領土数 → 所持資金 → Draw）", () => {
-    const config = createRuleConfig({ maxTurns: 10 })
+    const config = createM3RuleConfig({ maxTurns: 10 })
     const judge = (
       owners: Readonly<Record<TileId, PlayerId | null>>,
       conn: Readonly<Record<PlayerId, readonly TileId[]>>,
@@ -428,7 +429,7 @@ describe("EndPlayerTurn の解決順序（M3-05）", () => {
     expect(afterA.status).toBe("Playing")
     const { state, events } = ok(endPlayerTurn(afterA))
     expect(state).toMatchObject({ status: "Finished", phase: "GameOver", winner: "Draw", victoryReason: "Draw", turn: 1, activePlayer: "B" })
-    const vp = { connectedTiles: 8, enclaveTiles: 0, treasury: 4, defeatedEnemies: 0, total: 12 }
+    const vp = { connectedTiles: 8, enclaveTiles: 0, treasury: 4, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 12 }
     expect(state.vpBreakdown).toEqual({ A: vp, B: vp })
     const ended = events.at(-1)
     expect(ended).toMatchObject({

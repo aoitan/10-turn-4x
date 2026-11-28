@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { createInitialState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS } from "../../src/core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { BOARD_IDS } from "../../src/core/types.ts"
 import {
   LEGEND_ENTRIES,
@@ -113,7 +113,7 @@ describe("renderBoardSvg", () => {
   it("highlightTest: 選択部隊の枠、移動候補（歩）、攻撃候補（攻）", () => {
     const preset = BOARD_PRESETS.grid4x5_hex
     const board = { ...preset, initialUnits: { ...preset.initialUnits, B0: 11 } }
-    const start = { ...createAppState("grid4x5_hex"), game: createInitialState("grid4x5_hex", DEFAULT_RULE_CONFIG, board) }
+    const start = { ...createAppState("grid4x5_hex"), game: createInitialState("grid4x5_hex", M3_RULE_CONFIG, board) }
     const svg = svgOf(click(start, 5))
     expect(tileGroup(svg, 5)).toContain('data-selected="true"')
     expect(tileGroup(svg, 0)).toContain("歩")

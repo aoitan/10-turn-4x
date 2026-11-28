@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url"
 import { attackUnit, createInitialState, endPlayerTurn, stepUnit } from "../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import type { GameEvent } from "../../src/core/events.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { UNIT_IDS } from "../../src/core/types.ts"
 import type { BoardId, TileId, UnitId } from "../../src/core/types.ts"
@@ -33,6 +33,7 @@ import {
   projectEngineSummary,
 } from "./state-projection.ts"
 import type { CanonicalDifference, CanonicalState, CanonicalSummary, ModelAction } from "./state-projection.ts"
+import { createM3RuleConfig } from "../unit/helpers/m3-config.ts"
 
 /** 再生に使うエンジンの操作。ミューテーションテストでは、ここを壊した版に差し替える。 */
 export interface EngineAdapter {
@@ -73,7 +74,7 @@ export type F0InstanceName = keyof typeof F0_INSTANCES
 /** インスタンスの RuleConfig（インスタンスの const だけを既定値に重ねる）。 */
 export function configOf(instance: F0InstanceName): RuleConfig {
   const { maxTurns, economicVictoryTiles, economicVictoryTreasury } = F0_INSTANCES[instance]
-  return createRuleConfig({ maxTurns, economicVictoryTiles, economicVictoryTreasury })
+  return createM3RuleConfig({ maxTurns, economicVictoryTiles, economicVictoryTreasury })
 }
 
 /** モデルの1ステップ（エンジンの1操作）。 */

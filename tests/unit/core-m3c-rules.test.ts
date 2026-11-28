@@ -6,13 +6,14 @@ import { attackUnit, createInitialState, endPlayerTurn, stepUnit } from "../../s
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
 import type { GameEvent } from "../../src/core/events.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { recomputeAllSupply } from "../../src/core/supply.ts"
 import type { PlayerId, TileId, UnitId } from "../../src/core/types.ts"
 import { withRemoved, withTile, withUnit } from "./helpers/t02b-state.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
-const init = (overrides: Partial<RuleConfig> = {}): EngineState => createInitialState("grid7x7_hex", createRuleConfig(overrides))
+const init = (overrides: Partial<RuleConfig> = {}): EngineState => createInitialState("grid7x7_hex", createM3RuleConfig(overrides))
 
 function next(result: CommandResult): EngineState {
   if (!result.ok) throw new Error(`拒否された: ${result.reason} ${result.detail ?? ""}`)

@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest"
 import * as mapGraph from "../../src/core/map-graph.ts"
 import { BOARD_PRESETS, buildCustomGraph, buildHexGrid, isMirrorSymmetric } from "../../src/core/map-graph.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import { countOwnedTiles, evaluateCapitalFall, evaluateTurnLimitVp } from "../../src/core/victory.ts"
 import { BOARD_IDS } from "../../src/core/types.ts"
 import type { PlayerId, TileId, TileState } from "../../src/core/types.ts"
 import { f1TurnTypesSource } from "./helpers/t02a-formal.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
-const config = createRuleConfig()
+const config = createM3RuleConfig()
 
 describe("map-graph (hex only)", () => {
   it("正方形ビルダーは存在しない", () => {
@@ -32,8 +33,8 @@ describe("map-graph (hex only)", () => {
   it("海・山は通行不可、seaPassable で海だけ解禁", () => {
     const g = BOARD_PRESETS.grid2x4_hex.graph
     expect(g.isPassable(0, config)).toBe(false)
-    expect(g.isPassable(0, createRuleConfig({ seaPassable: true }))).toBe(true)
-    expect(BOARD_PRESETS.grid3x3_hex.graph.isPassable(0, createRuleConfig({ seaPassable: true }))).toBe(false)
+    expect(g.isPassable(0, createM3RuleConfig({ seaPassable: true }))).toBe(true)
+    expect(BOARD_PRESETS.grid3x3_hex.graph.isPassable(0, createM3RuleConfig({ seaPassable: true }))).toBe(false)
   })
   it("対称盤面は isMirrorSymmetric、3x3 は非対称", () => {
     expect(isMirrorSymmetric(BOARD_PRESETS.grid2x4_hex)).toBe(true)
@@ -60,7 +61,7 @@ describe("map-graph (hex only)", () => {
 
 function tiles(owners: Record<number, PlayerId | null>): Record<number, TileState> {
   const out: Record<number, TileState> = {}
-  for (const [id, owner] of Object.entries(owners)) out[Number(id)] = { id: Number(id), terrain: "Land", owner, traffic: 0, hasRoad: false, harvestedThisTurn: false }
+  for (const [id, owner] of Object.entries(owners)) out[Number(id)] = { id: Number(id), terrain: "Land", owner, traffic: 0, hasRoad: false, harvestedThisTurn: false, feature: "Plain", ruinsExplored: false, facilities: [] }
   return out
 }
 const caps = { A: 0, B: 1 } as const
@@ -78,7 +79,7 @@ describe("victory", () => {
     expect(evaluateTurnLimitVp(t, conn, zero, zero, "A", 10, config).status).toBe("Playing")
     expect(evaluateTurnLimitVp(t, conn, zero, zero, "B", 9, config).status).toBe("Playing")
     expect(evaluateTurnLimitVp(t, conn, zero, zero, "B", 10, config)).toEqual({ status: "Finished", winner: "Draw", victoryReason: "Draw" })
-    expect(evaluateTurnLimitVp(t, conn, { A: 1, B: 0 }, zero, "B", 3, createRuleConfig({ maxTurns: 3 }))).toEqual({
+    expect(evaluateTurnLimitVp(t, conn, { A: 1, B: 0 }, zero, "B", 3, createM3RuleConfig({ maxTurns: 3 }))).toEqual({
       status: "Finished",
       winner: "WinnerA",
       victoryReason: "VpVictory",

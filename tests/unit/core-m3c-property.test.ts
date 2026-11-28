@@ -5,13 +5,14 @@ import { describe, expect, it } from "vitest"
 import { createInitialState } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS, isMirrorSymmetric } from "../../src/core/map-graph.ts"
-import { createRuleConfig, DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { BOARD_IDS, UNIT_IDS, otherPlayer } from "../../src/core/types.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import type { BoardId, PlayerId, TileId } from "../../src/core/types.ts"
 import { mirrorCommand, mirrorState, withoutHarvest } from "./helpers/core-mirror.ts"
 import { legalCommands, playRandom, run, snapshot, stateViolations, transitionViolations } from "./helpers/core-play.ts"
 import type { PlayCommand, Step } from "./helpers/core-play.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
 const NUM_RUNS = 120
 
@@ -40,7 +41,7 @@ const choicesArb = fc.array(fc.integer({ min: -1, max: 1000 }), { minLength: 1, 
 const gameArb = (boardId: BoardId) => fc.record({ config: configArb, choices: choicesArb }).map((g) => ({ boardId, ...g }))
 
 type Game = { readonly boardId: BoardId; readonly config: Partial<RuleConfig>; readonly choices: number[] }
-const start = (g: Game): EngineState => createInitialState(g.boardId, createRuleConfig(g.config))
+const start = (g: Game): EngineState => createInitialState(g.boardId, createM3RuleConfig(g.config))
 
 // ---- 独立実装の補給閉包（P-05）: 不動点反復。supply.ts の BFS とは別の書き方にする ----
 function independentConnected(s: EngineState, player: PlayerId): TileId[] {
@@ -150,7 +151,7 @@ describe.each(BOARD_IDS)("全盤面の性質: %s", (boardId) => {
   })
 
   it("既定設定の10ターン: 手番終了だけを続けると20回目で Finished、19回目までは進行中", () => {
-    let s = createInitialState(boardId, DEFAULT_RULE_CONFIG)
+    let s = createInitialState(boardId, M3_RULE_CONFIG)
     const steps = playRandom(s, Array.from({ length: 25 }, () => -1))
     expect(steps).toHaveLength(20)
     expect(steps[18].result.state.status).toBe("Playing")
@@ -193,7 +194,7 @@ describe("性質が空虚でないこと（探索が M3 の事象へ届く）", 
     for (const boardId of BOARD_IDS) {
       for (let seed = 0; seed < 120; seed++) {
         const choices = Array.from({ length: 140 }, (_, i) => (seed % 7 === 0 && i % 9 === 8 ? -1 : ((seed * 7919 + i * 104729) >>> 3) % 997))
-        const config = createRuleConfig({
+        const config = createM3RuleConfig({
           seaPassable: seed % 2 === 0,
           maxTurns: 1 + (seed % 4),
           initialHp: 4 + (seed % 3),
@@ -229,7 +230,7 @@ describe("対称盤面の勢力入れ替え可換性（7×7 上下鏡映を含�
   it("初期状態は、勢力を入れ替えて写すと自分自身に重なる（国庫・接続・撃破数を含む）", () => {
     for (const boardId of symmetric) {
       for (const treasury of [0, 3]) {
-        const s = createInitialState(boardId, createRuleConfig({ initialTreasury: treasury }))
+        const s = createInitialState(boardId, createM3RuleConfig({ initialTreasury: treasury }))
         const mirrored = mirrorState(s)
         expect(mirrored.tiles).toEqual(s.tiles)
         expect(mirrored.treasury).toEqual(s.treasury)

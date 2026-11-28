@@ -10,12 +10,13 @@ import {
 } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import type { UnitId } from "../../src/core/types.ts"
 import { ok } from "./helpers/t02b-state.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
-const initial = (overrides: Partial<RuleConfig> = {}) => createInitialState("grid2x4_hex", createRuleConfig(overrides))
+const initial = (overrides: Partial<RuleConfig> = {}) => createInitialState("grid2x4_hex", createM3RuleConfig(overrides))
 
 /** A0 を 3 と 6 の間で往復させ、毎ターン A の手番末に終える。n 回進入したあとの状態を返す。 */
 function oscillate(state: EngineState, times: number): EngineState {
@@ -117,7 +118,7 @@ describe("moveLimit", () => {
   })
   it("moveLimit = 3: 3歩まで歩ける（4歩目は拒否）", () => {
     // 4×5 の A1（10）から、空いている隣接マスを順に辿る。
-    let s = createInitialState("grid4x5_hex", createRuleConfig({ moveLimit: 3 }))
+    let s = createInitialState("grid4x5_hex", createM3RuleConfig({ moveLimit: 3 }))
     for (let i = 0; i < 3; i++) {
       const next = getAvailableMoves(s, "A1")[0]
       expect(next).toBeDefined()
@@ -178,7 +179,7 @@ describe("roadThreshold", () => {
     expect(eventsOfKind(again.events, "RoadBuilt")).toHaveLength(0)
   })
   it("roadThreshold = 3: 3回目の進入で道路になる", () => {
-    const config = createRuleConfig({ roadThreshold: 3 })
+    const config = createM3RuleConfig({ roadThreshold: 3 })
     const s5 = oscillate(createInitialState("grid2x4_hex", config), 5)
     expect(s5.tiles[6]).toMatchObject({ traffic: 3, hasRoad: true })
     const s3 = oscillate(createInitialState("grid2x4_hex", config), 3)
@@ -208,7 +209,7 @@ describe("seaPassable", () => {
     expect(eventsOfKind(ended.events, "TilesCapturedAtTurnEnd").some((e) => e.tileId === 7)).toBe(false)
   })
   it("seaPassable = true でも山は通行できない（3×3 の山 0）", () => {
-    const s = createInitialState("grid3x3_hex", createRuleConfig({ seaPassable: true }))
+    const s = createInitialState("grid3x3_hex", createM3RuleConfig({ seaPassable: true }))
     expect(s.board.graph.isPassable(0, s.config)).toBe(false)
     expect(s.board.graph.isPassable(1, s.config)).toBe(true)
   })

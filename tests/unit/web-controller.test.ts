@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { createInitialState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS } from "../../src/core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { UnitId } from "../../src/core/types.ts"
 import { computeVpBreakdown } from "../../src/core/victory.ts"
 import {
@@ -27,7 +27,7 @@ import { formatRejectionReason } from "../../src/web/messages.ts"
 function faceOff(): AppState {
   const preset = BOARD_PRESETS.grid4x5_hex
   const board = { ...preset, initialUnits: { ...preset.initialUnits, B0: 11 } }
-  return { ...createAppState("grid4x5_hex"), game: createInitialState("grid4x5_hex", DEFAULT_RULE_CONFIG, board) }
+  return { ...createAppState("grid4x5_hex"), game: createInitialState("grid4x5_hex", M3_RULE_CONFIG, board) }
 }
 
 const click = (app: AppState, ...tiles: number[]): AppState => tiles.reduce((s, t) => clickOrActivateTile(s, t), app)
@@ -214,7 +214,7 @@ describe("手番終了と決着後ロック", () => {
   it("capitalFallTest: 敵首都で手番を終えると首都陥落で決着し、勝者を表示して操作をロックする", () => {
     const preset = BOARD_PRESETS.grid4x5_hex
     const board = { ...preset, initialUnits: { A0: 19, A1: 10, B0: 1, B1: 9 } }
-    const start = { ...createAppState("grid4x5_hex"), game: createInitialState("grid4x5_hex", DEFAULT_RULE_CONFIG, board) }
+    const start = { ...createAppState("grid4x5_hex"), game: createInitialState("grid4x5_hex", M3_RULE_CONFIG, board) }
     const app = endCurrentTurn(click(start, 19, 14))
     expect(app.game.status).toBe("Finished")
     expect(app.game.winner).toBe("WinnerA")
@@ -304,7 +304,7 @@ describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破
       expect(row.enclaveTiles).toBe(0)
       expect(row.defeatedEnemies).toBe(0)
       expect(row.progress).toEqual({ connected: 3, connectedTarget: 8, treasury: 0, treasuryTarget: 36, achieved: false })
-      expect(row.vp).toEqual({ connectedTiles: 12, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, total: 12 })
+      expect(row.vp).toEqual({ connectedTiles: 12, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 12 })
     }
   })
 

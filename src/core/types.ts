@@ -4,8 +4,19 @@
 export const PLAYER_IDS = ["A", "B"] as const
 export type PlayerId = (typeof PLAYER_IDS)[number]
 
-export const UNIT_IDS = ["A0", "A1", "B0", "B1"] as const
-export type UnitId = (typeof UNIT_IDS)[number]
+/** 初期配置の部隊ID。M3 互換のため値は不変。 */
+export const INITIAL_UNIT_IDS = ["A0", "A1", "B0", "B1"] as const
+export const UNIT_IDS = INITIAL_UNIT_IDS
+/** 徴兵で動的に増えるため文字列。先頭文字が勢力、残りが添字（例: A2）。 */
+export type UnitId = string
+
+/** 陸マスの特徴（M4a の7地形のうち陸の5種）。 */
+export const LAND_FEATURES = ["Plain", "Forest", "Hill", "Resource", "Ruins"] as const
+export type LandFeature = (typeof LAND_FEATURES)[number]
+
+/** 施設3種（M4a-04）。 */
+export const FACILITY_TYPES = ["Economic", "Science", "Defense"] as const
+export type FacilityType = (typeof FACILITY_TYPES)[number]
 
 export type TileId = number
 
@@ -32,6 +43,9 @@ export interface VpBreakdown {
   readonly enclaveTiles: number
   readonly treasury: number
   readonly defeatedEnemies: number
+  readonly facilities: number
+  readonly science: number
+  readonly ruinsExplored: number
   readonly total: number
 }
 
@@ -47,6 +61,8 @@ export interface TurnUnit {
   readonly visitedThisTurn: readonly TileId[]
   /** 自手番の開始時の位置（V3-08）。 */
   readonly stationedAtTurnStart: TileId
+  /** 徴兵された手番か（M4a-05。この手番は行動できない）。 */
+  readonly newlyRecruited: boolean
 }
 
 export interface TileState {
@@ -57,6 +73,12 @@ export interface TileState {
   readonly hasRoad: boolean
   /** この手番サイクルで収穫済みか（M3-02）。 */
   readonly harvestedThisTurn: boolean
+  /** 陸マスの特徴。陸以外は Plain。 */
+  readonly feature: LandFeature
+  /** 遺跡の探索済みか（初回領有時に1回だけ）。 */
+  readonly ruinsExplored: boolean
+  /** 建設済みの施設（各種1基まで）。 */
+  readonly facilities: readonly FacilityType[]
 }
 
 /** UI だけが描画位置に使うメタデータ。エンジンのロジックは参照しない。 */
@@ -68,10 +90,12 @@ export interface LayoutCoord {
   readonly row: number
 }
 
-/** 1歩の移動、または隣接マスへの近接攻撃。 */
+/** 1歩の移動、隣接マスへの近接攻撃、施設の建設、徴兵。 */
 export type UnitCommand =
   | { readonly kind: "StepMove"; readonly unitId: UnitId; readonly toTile: TileId }
   | { readonly kind: "MeleeAttack"; readonly unitId: UnitId; readonly targetTile: TileId }
+  | { readonly kind: "BuildFacility"; readonly unitId: UnitId; readonly facility: FacilityType }
+  | { readonly kind: "Recruit"; readonly targetTile?: TileId }
 
 /** コマンドを拒否する理由。T04 の文言網羅テストの基準になる。 */
 export const COMMAND_REJECTION_REASONS = [
@@ -89,6 +113,12 @@ export const COMMAND_REJECTION_REASONS = [
   "EnemyOccupied",
   "NoEnemyAtTarget",
   "RevisitInSameTurn",
+  "MovedBeforeBuild",
+  "NotOwnedLandForBuild",
+  "FacilityAlreadyBuilt",
+  "InsufficientTreasury",
+  "InvalidRecruitTile",
+  "NewlyRecruited",
 ] as const
 export type CommandRejectionReason = (typeof COMMAND_REJECTION_REASONS)[number]
 
@@ -98,4 +128,14 @@ export function playerOf(unitId: UnitId): PlayerId {
 
 export function otherPlayer(player: PlayerId): PlayerId {
   return player === "A" ? "B" : "A"
+}
+
+/** 部隊の一覧を、勢力 A→B、添字の数値順で返す（動的ユニット対応）。 */
+export function sortedUnitIds(units: Readonly<Record<string, TurnUnit>>): UnitId[] {
+  const index = (id: UnitId): number => Number.parseInt(id.slice(1), 10)
+  return Object.keys(units).sort((x, y) => {
+    const px = playerOf(x) === "A" ? 0 : 1
+    const py = playerOf(y) === "A" ? 0 : 1
+    return px - py || index(x) - index(y) || (x < y ? -1 : x > y ? 1 : 0)
+  })
 }

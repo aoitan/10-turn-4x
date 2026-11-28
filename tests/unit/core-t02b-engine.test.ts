@@ -12,11 +12,12 @@ import {
 } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import { GameFinishedError } from "../../src/core/victory.ts"
 import { ok, withRemoved, withTile, withUnit } from "./helpers/t02b-state.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
-const initial = (overrides = {}) => createInitialState("grid2x4_hex", createRuleConfig(overrides))
+const initial = (overrides = {}) => createInitialState("grid2x4_hex", createM3RuleConfig(overrides))
 
 describe("createInitialState", () => {
   it("formal initWith と同じ初期状態（A の部隊だけ手番開始済み）", () => {
@@ -34,14 +35,14 @@ describe("createInitialState", () => {
     })
     expect(s.units.A0).toEqual({
       id: "A0", owner: "A", pos: 3, hp: 4, mp: 2, actedThisTurn: false, hasMovedThisTurn: false,
-      visitedThisTurn: [3], stationedAtTurnStart: 3,
+      visitedThisTurn: [3], stationedAtTurnStart: 3, newlyRecruited: false,
     })
     expect(s.units.B1).toEqual({
       id: "B1", owner: "B", pos: 5, hp: 4, mp: 0, actedThisTurn: false, hasMovedThisTurn: false,
-      visitedThisTurn: [], stationedAtTurnStart: 5,
+      visitedThisTurn: [], stationedAtTurnStart: 5, newlyRecruited: false,
     })
-    expect(s.tiles[3]).toEqual({ id: 3, terrain: "Land", owner: "A", traffic: 0, hasRoad: false, harvestedThisTurn: false })
-    expect(s.tiles[0]).toEqual({ id: 0, terrain: "Sea", owner: null, traffic: 0, hasRoad: false, harvestedThisTurn: false })
+    expect(s.tiles[3]).toEqual({ id: 3, terrain: "Land", owner: "A", traffic: 0, hasRoad: false, harvestedThisTurn: false, feature: "Plain", ruinsExplored: false, facilities: [] })
+    expect(s.tiles[0]).toEqual({ id: 0, terrain: "Sea", owner: null, traffic: 0, hasRoad: false, harvestedThisTurn: false, feature: "Plain", ruinsExplored: false, facilities: [] })
     expect(Object.isFrozen(s)).toBe(true)
     expect(Object.isFrozen(s.units.A0)).toBe(true)
   })

@@ -39,7 +39,7 @@
 | 攻撃後の移動力 | 攻撃すると、その部隊のその手番の移動力は使い切る |
 | `V3-Q2` 不発残留 | 攻撃が不発（双方生存）のとき、攻撃側は元のマスに残る |
 
-### 拒否理由（`COMMAND_REJECTION_REASONS` 14種）
+### 拒否理由（`COMMAND_REJECTION_REASONS` 20種）
 
 操作をエンジンが拒否したときの画面の文言。画面では「操作を拒否: 〜」と出す。通常は候補だけを操作でき、確認したいときは無制限入力テストモードで再現する。
 
@@ -59,6 +59,12 @@
 | `EnemyOccupied` | 敵の部隊がいるマス（移動ではなく攻撃） |
 | `NoEnemyAtTarget` | 攻撃先に敵がいない |
 | `RevisitInSameTurn` | この手番に訪問済みのマス（往復は不可） |
+| `MovedBeforeBuild` | 歩く前の部隊だけが建設できる |
+| `NotOwnedLandForBuild` | 自国の陸マスでないため建設できない |
+| `FacilityAlreadyBuilt` | 同じ種類の施設が建設済み |
+| `InsufficientTreasury` | 所持資金が足りない |
+| `InvalidRecruitTile` | 徴兵できないマス |
+| `NewlyRecruited` | 徴兵されたばかりの部隊はこの手番に行動できない |
 
 ## 補給・経済（M3）
 
@@ -89,6 +95,9 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 | `FirstArrivalIncomeGranted` | 先着ボーナス |
 | `StableProductionCollected` | 安定生産 |
 | `UnitAutoHealed` | 自動回復 |
+| `FacilityBuilt` / `FacilityDestroyed` | 建設・施設破壊（M4a） |
+| `UnitRecruited` / `RecruitMisfired` | 徴兵・徴兵不発（M4a） |
+| `RuinsExplored` | 遺跡探索（M4a） |
 | `PlayerTurnEnded` / `TurnAdvanced` | 手番終了・次の手番 |
 | `GameEnded` | 決着（勝者・理由・領土数・接続領土・所持資金・VP 内訳・決め手） |
 

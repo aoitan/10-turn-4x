@@ -11,11 +11,12 @@ import {
 } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { ok, withRemoved, withTile, withUnit } from "./helpers/t02b-state.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
-const initial = (overrides: Partial<RuleConfig> = {}) => createInitialState("grid2x4_hex", createRuleConfig(overrides))
+const initial = (overrides: Partial<RuleConfig> = {}) => createInitialState("grid2x4_hex", createM3RuleConfig(overrides))
 const endBoth = (s: EngineState) => ok(endPlayerTurn(ok(endPlayerTurn(s))))
 /** A1 を敵首都（4）の隣 1 に置き、B の部隊を除いた局面。 */
 const emptyEnemy = () => {
@@ -76,7 +77,7 @@ describe("#5: 空の敵首都の通過", () => {
     expect(s.tiles[4].owner).toBe("B")
   })
   it("移動力1なら首都に停まるしかなく、停まれば陥落（moveLimit の伝播）", () => {
-    let s = createInitialState("grid2x4_hex", createRuleConfig({ moveLimit: 1 }))
+    let s = createInitialState("grid2x4_hex", createM3RuleConfig({ moveLimit: 1 }))
     s = withRemoved(withRemoved(s, "B0"), "B1")
     s = withUnit(s, "A1", { pos: 1, mp: 1, visitedThisTurn: [1], stationedAtTurnStart: 1 })
     s = ok(endPlayerTurn(ok(stepUnit(s, "A1", 4))))

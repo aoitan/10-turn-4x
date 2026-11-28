@@ -60,6 +60,11 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
     totalAmount: 5,
     newTreasury: 5,
   },
+  FacilityBuilt: { ...base, kind: "FacilityBuilt", player: "A", tileId: 2, unitId: "A1", facility: "Economic", cost: 6, newTreasury: 4 },
+  FacilityDestroyed: { ...base, kind: "FacilityDestroyed", tileId: 2, facility: "Defense", previousOwner: "A", newOwner: "B" },
+  UnitRecruited: { ...base, kind: "UnitRecruited", player: "A", unitId: "A2", tileId: 9, cost: 8, newTreasury: 2 },
+  RecruitMisfired: { ...base, kind: "RecruitMisfired", player: "A", treasuryBonus: 2, scienceBonus: 2, newTreasury: 6, newScience: 2 },
+  RuinsExplored: { ...base, kind: "RuinsExplored", player: "A", tileId: 7, unitId: "A0", treasuryBonus: 4, scienceBonus: 4, newTreasury: 9, newScience: 4 },
   UnitAutoHealed: { ...base, kind: "UnitAutoHealed", unitId: "A0", owner: "A", tileId: 3, amount: 1, newHp: 4 },
   GameEnded: {
     ...base,
@@ -70,8 +75,8 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
     connectedCounts: { A: 4, B: 4 },
     treasury: { A: 7, B: 9 },
     vpBreakdown: {
-      A: { connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 0, total: 25 },
-      B: { connectedTiles: 16, enclaveTiles: 0, treasury: 9, defeatedEnemies: 4, total: 29 },
+      A: { connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 25 },
+      B: { connectedTiles: 16, enclaveTiles: 0, treasury: 9, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, total: 29 },
     },
   },
 }
@@ -159,15 +164,15 @@ describe("formatEventMessage（8種のイベント）", () => {
   })
 })
 
-describe("拒否理由（14種）", () => {
-  it("allReasonsTest: 14種すべてに短い日本語文言があり、互いに異なる", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(14)
+describe("拒否理由（20種）", () => {
+  it("allReasonsTest: 20種すべてに短い日本語文言があり、互いに異なる", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(20)
     const texts = COMMAND_REJECTION_REASONS.map(formatRejectionReason)
     for (const text of texts) {
       expect(text).toMatch(/[ぁ-んァ-ン一-龥]/)
       expect(text.length).toBeLessThan(40)
     }
-    expect(new Set(texts).size).toBe(14)
+    expect(new Set(texts).size).toBe(20)
   })
 
   it("glossaryMatchTest: 文言は docs/glossary.md の拒否理由の表と一致する", () => {
@@ -271,7 +276,7 @@ describe("M3 の決着・VP 内訳文言", () => {
   const ended = (patch: Record<string, unknown>): string => formatEventMessage({ ...GAME_ENDED_VP, ...patch } as GameEvent)
 
   it("vpBreakdownTest: formatVpBreakdown は接続・飛地・資金・撃破・合計を並べる", () => {
-    const text = formatVpBreakdown({ connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 4, total: 29 })
+    const text = formatVpBreakdown({ connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, total: 29 })
     expect(text).toBe("VP合計29（接続16・飛地2・資金7・撃破4）")
   })
 

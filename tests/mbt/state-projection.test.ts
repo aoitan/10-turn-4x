@@ -91,8 +91,8 @@ describe("projectEngineState", () => {
   it("engineKeysTest: EngineState の項目は、モデルの13変数とエンジン専用の項目（盤面・設定・通し番号）でちょうど覆われる", () => {
     expect([...ENGINE_ONLY_KEYS].sort()).toEqual(["board", "boardId", "config", "nextSeq"])
     expect([...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS].sort()).toEqual(Object.keys(initial()).sort())
-    expect([...UNIT_FIELDS, "id"].sort()).toEqual(Object.keys(initial().units.A0).sort())
-    expect([...TILE_FIELDS, "id", "terrain"].sort()).toEqual(Object.keys(initial().tiles[0] as object).sort())
+    expect([...UNIT_FIELDS, "id", "newlyRecruited"].sort()).toEqual(Object.keys(initial().units.A0).sort())
+    expect([...TILE_FIELDS, "id", "terrain", "feature", "ruinsExplored", "facilities"].sort()).toEqual(Object.keys(initial().tiles[0] as object).sort())
   })
 
   it("unknownEngineKeyTest: EngineState・部隊・タイル・VP 内訳に知らない項目があれば、黙って捨てずに例外にする", () => {
@@ -170,7 +170,7 @@ describe("projectEngineState", () => {
     connectedTiles: [{ connectedTiles: { A: [3], B: [4, 5] } }, "connectedTiles.A"],
     defeatedEnemyCount: [{ defeatedEnemyCount: { A: 0, B: 1 } }, "defeatedEnemyCount.B"],
     vpBreakdown: [
-      { vpBreakdown: { A: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, total: 8 }, B: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, total: 8 } } },
+      { vpBreakdown: { A: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 8 }, B: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 8 } } },
       "vpBreakdown",
     ],
   }

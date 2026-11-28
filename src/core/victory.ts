@@ -69,6 +69,10 @@ export function computeVpBreakdown(
       enclaveTiles: enclave * config.vpPerEnclaveTile,
       treasury: treasury[p] * config.vpPerTreasury,
       defeatedEnemies: defeatedEnemyCount[p] * config.vpPerDefeat,
+      // 施設・科学・遺跡の加点は M4a-T02b で実装する（それまでは 0）。
+      facilities: 0,
+      science: 0,
+      ruinsExplored: 0,
     }
     const total = breakdown.connectedTiles + breakdown.enclaveTiles + breakdown.treasury + breakdown.defeatedEnemies
     return { ...breakdown, total }

@@ -4,7 +4,7 @@
 //   部隊 A0:3, A1:2, B0:4, B1:5
 import { describe, expect, it } from "vitest"
 import { attackUnit, createInitialState, endPlayerTurn, stepUnit } from "../../src/core/engine.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+
 import {
   getAvailableAttacks,
   getAvailableMoves,
@@ -13,6 +13,7 @@ import {
   validateStepMove,
 } from "../../src/core/validation.ts"
 import { ok, withUnit } from "./helpers/t02b-state.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
 const initial = () => createInitialState("grid2x4_hex")
 
@@ -47,7 +48,7 @@ describe("validateStepMove", () => {
     expect(validateStepMove(s, "A0", 2)).toEqual({ ok: true })
   })
   it("行動枠が尽きると未行動の部隊は動けない", () => {
-    const s = ok(stepUnit(createInitialState("grid2x4_hex", createRuleConfig({ slotsPerTurn: 1 })), "A0", 6))
+    const s = ok(stepUnit(createInitialState("grid2x4_hex", createM3RuleConfig({ slotsPerTurn: 1 })), "A0", 6))
     expect(reasonOf(validateStepMove(s, "A1", 1))).toBe("NoActionSlot")
   })
 })

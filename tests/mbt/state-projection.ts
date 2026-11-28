@@ -127,10 +127,14 @@ export const UNIT_FIELDS = [
   "visitedThisTurn",
   "stationedAtTurnStart",
 ] as const satisfies readonly (keyof CanonicalUnit & keyof TurnUnit)[]
-const ENGINE_UNIT_KEYS = [...UNIT_FIELDS, "id"] as const
+/** M4a で足した項目。F0（M3 形式）の射影には含めず、キー検査だけ許容する。F4 の射影は M4a-T03 で足す。 */
+const M4A_UNIT_KEYS = ["newlyRecruited"] as const
+const M4A_TILE_KEYS = ["feature", "ruinsExplored", "facilities"] as const
+const M4A_VP_KEYS = ["facilities", "science", "ruinsExplored"] as const
+const ENGINE_UNIT_KEYS = [...UNIT_FIELDS, "id", ...M4A_UNIT_KEYS] as const
 
 export const TILE_FIELDS = ["owner", "traffic", "hasRoad", "harvestedThisTurn"] as const satisfies readonly (keyof CanonicalTile & keyof TileState)[]
-const ENGINE_TILE_KEYS = [...TILE_FIELDS, "id", "terrain"] as const
+const ENGINE_TILE_KEYS = [...TILE_FIELDS, "id", "terrain", ...M4A_TILE_KEYS] as const
 
 export const VP_FIELDS = ["connectedTiles", "enclaveTiles", "treasury", "defeatedEnemies", "total"] as const satisfies readonly (keyof CanonicalVp)[]
 
@@ -359,7 +363,7 @@ function engineByPlayer<T, U>(table: Readonly<Record<string, T>>, where: string,
 function engineVp(state: EngineState): Record<string, CanonicalVp> | null {
   if (state.vpBreakdown === null) return null
   return engineByPlayer(state.vpBreakdown, "vpBreakdown", (r) => {
-    requireExactKeys(Object.keys(r), VP_FIELDS, "vpBreakdown.*")
+    requireExactKeys(Object.keys(r), [...VP_FIELDS, ...M4A_VP_KEYS], "vpBreakdown.*")
     return Object.fromEntries(VP_FIELDS.map((f) => [f, r[f]])) as CanonicalVp
   })
 }

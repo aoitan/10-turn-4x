@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest"
 import { createInitialState, endPlayerTurn, stepUnit } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
-import { createRuleConfig, DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { recomputeAllSupply } from "../../src/core/supply.ts"
 import { ok, withRemoved, withTile, withUnit } from "./helpers/t02b-state.ts"
+import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
-const initial = (overrides: Partial<RuleConfig> = {}) => createInitialState("grid2x4_hex", createRuleConfig(overrides))
+const initial = (overrides: Partial<RuleConfig> = {}) => createInitialState("grid2x4_hex", createM3RuleConfig(overrides))
 
 /** 補給接続を盤面から計算し直した状態（テストで局面を作ったあとに使う）。 */
 const resupplied = (s: EngineState): EngineState => ({
@@ -27,7 +28,7 @@ const enclaveSetup = (overrides: Partial<RuleConfig> = {}): EngineState => {
 
 describe("M3 の11パラメータは既定値と違えば結果が変わる", () => {
   it("前提: 11個の既定値は計画の表どおり", () => {
-    expect(DEFAULT_RULE_CONFIG).toMatchObject({
+    expect(M3_RULE_CONFIG).toMatchObject({
       initialTreasury: 0, connectedIncome: 2, enclaveIncome: 1, firstArrivalIncome: 1, healAmount: 1,
       economicVictoryTiles: 8, economicVictoryTreasury: 36,
       vpPerConnectedTile: 4, vpPerEnclaveTile: 2, vpPerTreasury: 1, vpPerDefeat: 4,
@@ -135,24 +136,24 @@ describe("vpPerConnectedTile / vpPerEnclaveTile / vpPerTreasury / vpPerDefeat", 
     return r.state.vpBreakdown?.A
   }
   it("既定の係数では 接続4＋飛び地2＋国庫3＋撃破8 = 17", () => {
-    expect(vpA({})).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, total: 17 })
+    expect(vpA({})).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 17 })
   })
   it("vpPerConnectedTile は接続領土の項だけを変える", () => {
-    expect(vpA({ vpPerConnectedTile: 9 })).toEqual({ connectedTiles: 9, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, total: 22 })
+    expect(vpA({ vpPerConnectedTile: 9 })).toEqual({ connectedTiles: 9, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 22 })
   })
   it("vpPerEnclaveTile は飛び地の項だけを変える", () => {
-    expect(vpA({ vpPerEnclaveTile: 5 })).toEqual({ connectedTiles: 4, enclaveTiles: 5, treasury: 3, defeatedEnemies: 8, total: 20 })
+    expect(vpA({ vpPerEnclaveTile: 5 })).toEqual({ connectedTiles: 4, enclaveTiles: 5, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 20 })
   })
   it("vpPerTreasury は所持資金の項だけを変える", () => {
-    expect(vpA({ vpPerTreasury: 3 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 9, defeatedEnemies: 8, total: 23 })
+    expect(vpA({ vpPerTreasury: 3 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 9, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 23 })
   })
   it("vpPerDefeat は撃破数の項だけを変える", () => {
-    expect(vpA({ vpPerDefeat: 7 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 14, total: 23 })
+    expect(vpA({ vpPerDefeat: 7 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 14, facilities: 0, science: 0, ruinsExplored: 0, total: 23 })
   })
   it("4つを同時に変えても各項に正しく掛かり、GameEnded の VP 内訳と一致する", () => {
     const overrides = { vpPerConnectedTile: 3, vpPerEnclaveTile: 5, vpPerTreasury: 2, vpPerDefeat: 7 }
     const r = endPlayerTurn(finalTurn(overrides))
-    expect(r.state.vpBreakdown?.A).toEqual({ connectedTiles: 3, enclaveTiles: 5, treasury: 6, defeatedEnemies: 14, total: 28 })
+    expect(r.state.vpBreakdown?.A).toEqual({ connectedTiles: 3, enclaveTiles: 5, treasury: 6, defeatedEnemies: 14, facilities: 0, science: 0, ruinsExplored: 0, total: 28 })
     expect(r.state.vpBreakdown?.B).toMatchObject({ connectedTiles: 6, total: 6 })
     expect(r.state).toMatchObject({ status: "Finished", winner: "WinnerA", victoryReason: "VpVictory" })
     const ended = eventsOfKind(r.events, "GameEnded")[0]
