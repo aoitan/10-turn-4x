@@ -1,24 +1,12 @@
 // TLC の `-dumpTrace json` 出力を、厳格な ITF（Apalache ADR-015）形式へ変換する。
 //
-// `formal/witnesses/f1_turn_witnesses.qnt`（`f1_turn_machine` の 11 変数）のスキーマに基づき、
+// 状態機械モジュールごとの変数スキーマ（createTlcTraceConverter）に基づき、
 // 整数を `{ "#bigint": "..." }`、集合を `{ "#set": [...] }`、マップをキー型に応じて `{ "#map": [...] }`、
 // Variant（`{ tagName: payload }`）を `{ tag, value }` へ損失なく変換する。
+// - convertTlcTraceToItf: `formal/witnesses/f1_turn_witnesses.qnt`（`f1_turn_machine` の 11 変数）
+// - convertF2TlcTraceToItf: `formal/witnesses/f2_witnesses.qnt`（`f2_supply_machine` の 13 変数、ADR-M3-01）
 
 const INTEGER_TEXT = /^-?\d+$/
-
-const MACHINE_VARS = [
-  "turn",
-  "activePlayer",
-  "phase",
-  "remainingSlots",
-  "status",
-  "winner",
-  "units",
-  "tiles",
-  "lastAction",
-  "frozen",
-  "postFinishSteps",
-]
 
 /** @param {unknown} value */
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value)
@@ -200,59 +188,140 @@ const VAR_CONVERTERS = {
   postFinishSteps: toItfInt,
 }
 
-const VAR_NAME_RE = new RegExp(`^([A-Za-z0-9_]+?)_(f1_turn_machine)_(${MACHINE_VARS.join("|")})$`)
-
 /**
- * TLC のマングルされた変数名（`main_sub_var`）を ITF 変数名（`main::sub::var`）へ戻す。
- * @param {string} tlcName
+ * 状態機械モジュール machine の変数スキーマから、TLC JSON → ITF 変換器を作る。
+ * vars に挙げた変数がちょうど全部（過不足なく）あることを求める。
+ * @param {{ machine: string, vars: Record<string, (value: unknown, where: string) => unknown> }} schema
  */
-function parseTlcVarName(tlcName) {
-  const match = tlcName.match(VAR_NAME_RE)
-  if (!match) throw new Error(`未知の変数名形式です: ${tlcName}`)
-  const [, mainMod, subMod, local] = match
-  return { local: /** @type {string} */ (local), itfName: `${mainMod}::${subMod}::${local}` }
-}
+export function createTlcTraceConverter({ machine, vars }) {
+  const names = Object.keys(vars)
+  const nameRe = new RegExp(`^([A-Za-z0-9_]+?)_(${machine})_([A-Za-z0-9_]+)$`)
 
-/**
- * TLC `-dumpTrace json` の生データを ITF JSON オブジェクトへ変換する。
- * @param {unknown} raw
- * @returns {{ "#meta": Record<string, string>, vars: string[], states: Record<string, any>[] }}
- */
-export function convertTlcTraceToItf(raw) {
-  const root = expectObject(raw, "TLC JSON")
-  const rawVars = expectArray(root["vars"], "TLC JSON.vars").map((name, i) => toItfStr(name, `vars[${i}]`))
-  const ce = expectObject(root["counterexample"], "TLC JSON.counterexample")
-  const rawStates = expectArray(ce["state"], "TLC JSON.counterexample.state")
-  if (rawStates.length === 0) throw new Error("TLC トレースに状態が1つもありません")
-
-  const varMapping = rawVars.map((tlcName) => ({ tlcName, ...parseTlcVarName(tlcName) }))
-  const presentLocals = new Set(varMapping.map((v) => v.local))
-  for (const required of MACHINE_VARS) {
-    if (!presentLocals.has(required)) throw new Error(`必須変数 ${required} が vars にありません`)
+  /** TLC のマングルされた変数名（`main_sub_var`）を ITF 変数名（`main::sub::var`）へ戻す。 @param {string} tlcName */
+  function parseTlcVarName(tlcName) {
+    const match = tlcName.match(nameRe)
+    if (!match) throw new Error(`未知の変数名形式です（${machine} の変数ではありません）: ${tlcName}`)
+    const [, mainMod, subMod, local] = match
+    if (!names.includes(/** @type {string} */ (local))) throw new Error(`${machine} に変換器が未定義の変数です: ${local}`)
+    return { local: /** @type {string} */ (local), itfName: `${mainMod}::${subMod}::${local}` }
   }
 
-  const states = rawStates.map((entry, idx) => {
-    const pair = expectArray(entry, `counterexample.state[${idx}]`)
-    if (pair.length !== 2) throw new Error(`counterexample.state[${idx}] が [番号, 状態] の2要素ではありません`)
-    const stateObj = expectObject(pair[1], `counterexample.state[${idx}][1]`)
-    /** @type {Record<string, any>} */
-    const out = { "#meta": { index: idx } }
-    for (const { tlcName, local, itfName } of varMapping) {
-      if (!(tlcName in stateObj)) throw new Error(`状態${idx} に変数 ${local}（${tlcName}）がありません`)
-      const convert = VAR_CONVERTERS[local]
-      if (!convert) throw new Error(`変換器が未定義の変数です: ${local}`)
-      out[itfName] = convert(stateObj[tlcName], `state[${idx}].${local}`)
+  /**
+   * TLC `-dumpTrace json` の生データを ITF JSON オブジェクトへ変換する。
+   * @param {unknown} raw
+   * @returns {{ "#meta": Record<string, string>, vars: string[], states: Record<string, any>[] }}
+   */
+  return function convert(raw) {
+    const root = expectObject(raw, "TLC JSON")
+    const rawVars = expectArray(root["vars"], "TLC JSON.vars").map((name, i) => toItfStr(name, `vars[${i}]`))
+    const ce = expectObject(root["counterexample"], "TLC JSON.counterexample")
+    const rawStates = expectArray(ce["state"], "TLC JSON.counterexample.state")
+    if (rawStates.length === 0) throw new Error("TLC トレースに状態が1つもありません")
+
+    const varMapping = rawVars.map((tlcName) => ({ tlcName, ...parseTlcVarName(tlcName) }))
+    const presentLocals = varMapping.map((v) => v.local)
+    if (new Set(presentLocals).size !== presentLocals.length) throw new Error(`vars に重複した変数があります: ${presentLocals.join(", ")}`)
+    for (const required of names) {
+      if (!presentLocals.includes(required)) throw new Error(`必須変数 ${required} が vars にありません`)
     }
-    return out
-  })
 
-  return {
-    "#meta": {
-      format: "ITF",
-      "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
-      description: "Converted from TLC counterexample trace",
-    },
-    vars: varMapping.map((v) => v.itfName),
-    states,
+    const states = rawStates.map((entry, idx) => {
+      const pair = expectArray(entry, `counterexample.state[${idx}]`)
+      if (pair.length !== 2) throw new Error(`counterexample.state[${idx}] が [番号, 状態] の2要素ではありません`)
+      const stateObj = expectObject(pair[1], `counterexample.state[${idx}][1]`)
+      /** @type {Record<string, any>} */
+      const out = { "#meta": { index: idx } }
+      for (const { tlcName, local, itfName } of varMapping) {
+        if (!(tlcName in stateObj)) throw new Error(`状態${idx} に変数 ${local}（${tlcName}）がありません`)
+        const convertVar = /** @type {(value: unknown, where: string) => unknown} */ (vars[local])
+        out[itfName] = convertVar(stateObj[tlcName], `state[${idx}].${local}`)
+      }
+      return out
+    })
+
+    return {
+      "#meta": {
+        format: "ITF",
+        "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
+        description: "Converted from TLC counterexample trace",
+      },
+      vars: varMapping.map((v) => v.itfName),
+      states,
+    }
   }
 }
+
+/** F1（f1_turn_machine の 11 変数）。 */
+export const convertTlcTraceToItf = createTlcTraceConverter({ machine: "f1_turn_machine", vars: VAR_CONVERTERS })
+
+// ===== F2（f2_supply_machine、ADR-M3-01）: 余分・欠けた項目を拒否する厳格な組み立て部品 =====
+
+/**
+ * 項目がちょうど fields のキーだけの record。
+ * @param {Record<string, (value: unknown, where: string) => unknown>} fields
+ * @returns {(value: unknown, where: string) => Record<string, unknown>}
+ */
+export const strictRecord = (fields) => (value, where) => {
+  const obj = expectObject(value, where)
+  const want = Object.keys(fields).sort()
+  const got = Object.keys(obj).sort()
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${where} の項目 ${JSON.stringify(got)} が ${JSON.stringify(want)} と一致しません`)
+  return Object.fromEntries(want.map((key) => [key, /** @type {(value: unknown, where: string) => unknown} */ (fields[key])(obj[key], `${where}.${key}`)]))
+}
+
+/** TLC JSON の整数（JSON の数値だけ。文字列の数字は拒否）。 @param {unknown} value @param {string} where */
+export function tlcInt(value, where) {
+  if (typeof value !== "number") throw new Error(`${where} が整数（JSON の数値）ではありません: ${JSON.stringify(value)}`)
+  return toItfInt(value, where)
+}
+
+/** 整数の集合（TLC の配列）。重複を拒否し、昇順にそろえる。 @param {unknown} value @param {string} where */
+export function intSet(value, where) {
+  const items = expectArray(value, where).map((t, i) => tlcInt(t, `${where}[${i}]`))
+  const nums = items.map((item) => Number(item["#bigint"]))
+  if (new Set(nums).size !== nums.length) throw new Error(`${where} に重複した要素があります`)
+  return { "#set": items.sort((a, b) => Number(a["#bigint"]) - Number(b["#bigint"])) }
+}
+
+/** 文字列キーの map（TLC のオブジェクト）。キーは昇順。 @param {(value: unknown, where: string) => unknown} convertValue */
+export const strKeyMap = (convertValue) => (/** @type {unknown} */ value, /** @type {string} */ where) => {
+  const obj = expectObject(value, where)
+  return { "#map": Object.keys(obj).sort().map((k) => [k, convertValue(obj[k], `${where}.${k}`)]) }
+}
+
+/** 整数キーの map（TLC のオブジェクト、キーは10進整数の文字列）。キーは数値の昇順。 @param {(value: unknown, where: string) => unknown} convertValue */
+export const intKeyMap = (convertValue) => (/** @type {unknown} */ value, /** @type {string} */ where) => {
+  const obj = expectObject(value, where)
+  const keys = Object.keys(obj).map((k) => {
+    if (!INTEGER_TEXT.test(k)) throw new Error(`${where} のキー ${JSON.stringify(k)} が整数ではありません`)
+    return k
+  })
+  return { "#map": keys.sort((a, b) => Number(a) - Number(b)).map((k) => [toItfInt(k, `${where}.key`), convertValue(obj[k], `${where}.${k}`)]) }
+}
+
+const F2_SUPPLY_UNIT = strictRecord({
+  actedThisTurn: toItfBool, mp: tlcInt, owner: toItfStr, pos: tlcInt, visitedThisTurn: intSet,
+})
+const F2_TILE = strictRecord({ hasRoad: toItfBool, owner: toItfOwner, traffic: tlcInt })
+const F2_TILES = intKeyMap(F2_TILE)
+const F2_BY_PLAYER = strKeyMap(intSet)
+
+/** F2（f2_supply_machine の 13 変数）。 */
+export const convertF2TlcTraceToItf = createTlcTraceConverter({
+  machine: "f2_supply_machine",
+  vars: {
+    turn: tlcInt,
+    activePlayer: toItfStr,
+    remainingSlots: tlcInt,
+    status: (v, w) => toItfEnum(v, STATUSES, w),
+    winner: (v, w) => toItfEnum(v, WINNERS, w),
+    units: strKeyMap(F2_SUPPLY_UNIT),
+    tiles: F2_TILES,
+    connected: F2_BY_PLAYER,
+    supplyReach: F2_BY_PLAYER,
+    actualEntries: intKeyMap(tlcInt),
+    prevTiles: F2_TILES,
+    prevConnected: F2_BY_PLAYER,
+    cutTiles: F2_BY_PLAYER,
+  },
+})
