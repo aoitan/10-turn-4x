@@ -115,6 +115,8 @@ export const F4_INSTANCES = Object.freeze({
   f4_witnesses_main: { name: "f4_witnesses_main", maxTurns: 3, plottable: ["A0", "A1", "A2", "B1"], recruiters: PLAYERS, allowCrit: false },
   f4_witnesses_facility: { name: "f4_witnesses_facility", maxTurns: 4, plottable: ["A1", "B1"], recruiters: [], allowCrit: false },
   f4_witnesses_crit: { name: "f4_witnesses_crit", maxTurns: 1, plottable: ["A1", "B1"], recruiters: [], allowCrit: true },
+  // M4a-T03 の戦闘補完トレース（tests/mbt/models/f4_combat_mbt.qnt。f4_machine をこの定数で使い、step の値域だけを絞る）。
+  f4_combat_mbt: { name: "f4_combat_mbt", maxTurns: 3, plottable: UNIT_IDS, recruiters: [], allowCrit: true },
 })
 
 export const F4_WITNESS_NAMES = Object.freeze(["W4-01", "W4-02", "W4-03", "W4-04", "W4-05", "W4-06", "W4-07", "W4-08"])
