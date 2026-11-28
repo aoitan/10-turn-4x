@@ -1,8 +1,12 @@
-// v0.3（逐次ターン）F1 の ITF トレースを TSエンジンで1ステップずつ再生し、毎ステップの状態と要約を完全一致で比べる。
+// M3 F0（formal/f0_mvp_integrated.qnt・formal/witnesses/f0_witnesses.qnt）の ITF トレースを TS エンジンで1ステップずつ再生し、
+// 毎ステップの観測13項目の状態と、イベントから組み立てた要約（手番終了の精算を含む）を完全一致で比べる。
 //
-// - `--mbt` トレース: mbt::actionTaken と mbt::nondetPicks から操作を決める。前後の状態から逆算した操作とも突き合わせる。
-// - Apalache の Witness 反例（mbt 情報なし）: 連続する状態の部隊の位置・HP・手番・決着から操作
+// - `--mbt` トレース（f0_mvp_main）: mbt::actionTaken と mbt::nondetPicks から操作を決める。前後の状態から逆算した操作とも突き合わせる。
+// - TLC の Witness 反例（mbt 情報なし、f0_witnesses_main / f0_witnesses_ten）: 連続する状態の部隊の位置・HP・手番・決着から操作
 //   （stepUnit / attackUnit / endPlayerTurn / 決着後の停止）を逆算する。
+// エンジンの設定は、インスタンスの const（MAX_TURNS・経済勝利の閾値）だけを既定の RuleConfig に重ねたもの。
+// それ以外の数値（収入・回復・VP 係数・HP・攻撃力・行動枠・移動力・道路閾値）はモデルの定数と既定の RuleConfig が一致することを
+// テストで確かめる（F1 の照合で使っていた規則の上書き F1_RULE_OVERRIDES は撤去した）。
 //
 // トレースの不備（ItfReplayError: 逆算できない、mbt 情報と食い違う、lastAction の写しが前の状態と違う）と、
 // エンジンとの不一致（ReplayResult.mismatch: 値の差、操作の拒否、例外、射影できない状態）は区別する。
@@ -45,27 +49,32 @@ export const CORE_ENGINE: EngineAdapter = {
   endPlayerTurn,
 }
 
-export interface F1Instance {
+export interface F0Instance {
   readonly boardId: BoardId
   readonly maxTurns: number
+  /** 操作できる部隊（PLOTTABLE）。 */
+  readonly plottable: readonly UnitId[]
+  readonly economicVictoryTiles: number
+  readonly economicVictoryTreasury: number
 }
 
-/** formal/ の f1_turn_machine のインスタンス。値はソースと一致することをテストで確かめる。 */
-export const F1_INSTANCES = {
-  f1_turn_movement: { boardId: "grid2x4_hex", maxTurns: 2 },
-  f1_turn_witnesses: { boardId: "grid2x4_hex", maxTurns: 2 },
-} as const satisfies Readonly<Record<string, F1Instance>>
-export type F1InstanceName = keyof typeof F1_INSTANCES
-
 /**
- * F1 の再生に使う規則の上書き。F1 モデルには自動回復と経済勝利が無いので、その2つだけを無効にする
- * （回復量 0・経済勝利の閾値を到達不能な値に）。先着・安定生産・VP は F1 の状態変数に影響しないので既定のまま動かす。
- * F0（M3-T03）の照合では使わない。
+ * TS と照合する formal/ の f0_mvp_machine のインスタンス（どれも TRACK_SNAPSHOT = true・TRAFFIC_CAP = NO_TRAFFIC_CAP）。
+ * 値はソースと一致することをテストで確かめる。f0_mvp_ten_turns は通行回数を頭打ちにし遷移前の写しも持たない縮約なので照合しない
+ * （10T の VP 決着は Witness W0-08 の f0_witnesses_ten で照合する）。
  */
-export const F1_RULE_OVERRIDES = Object.freeze({
-  healAmount: 0,
-  economicVictoryTiles: Number.MAX_SAFE_INTEGER,
-}) satisfies Partial<RuleConfig>
+export const F0_INSTANCES = {
+  f0_mvp_main: { boardId: "grid2x4_hex", maxTurns: 2, plottable: UNIT_IDS, economicVictoryTiles: 4, economicVictoryTreasury: 6 },
+  f0_witnesses_main: { boardId: "grid2x4_hex", maxTurns: 3, plottable: UNIT_IDS, economicVictoryTiles: 4, economicVictoryTreasury: 6 },
+  f0_witnesses_ten: { boardId: "grid2x4_hex", maxTurns: 10, plottable: ["A0", "B0"], economicVictoryTiles: 5, economicVictoryTreasury: 40 },
+} as const satisfies Readonly<Record<string, F0Instance>>
+export type F0InstanceName = keyof typeof F0_INSTANCES
+
+/** インスタンスの RuleConfig（インスタンスの const だけを既定値に重ねる）。 */
+export function configOf(instance: F0InstanceName): RuleConfig {
+  const { maxTurns, economicVictoryTiles, economicVictoryTreasury } = F0_INSTANCES[instance]
+  return createRuleConfig({ maxTurns, economicVictoryTiles, economicVictoryTreasury })
+}
 
 /** モデルの1ステップ（エンジンの1操作）。 */
 export type ModelStep =
@@ -128,8 +137,8 @@ export interface RegressionPaths {
 export interface ReplayResult {
   readonly ok: boolean
   readonly name: string
-  readonly source: "mbt" | "apalache"
-  readonly instance: F1InstanceName
+  readonly source: "mbt" | "tlc"
+  readonly instance: F0InstanceName
   readonly boardId: BoardId
   readonly maxTurns: number
   readonly totalSteps: number
@@ -143,7 +152,7 @@ export interface ReplayResult {
 export interface ReplayOptions {
   readonly engine?: EngineAdapter
   /** 省略時は変数の接頭辞から判別する。 */
-  readonly instance?: F1InstanceName
+  readonly instance?: F0InstanceName
   /** 不一致の保存先。null なら保存しない。既定は DEFAULT_REGRESSION_DIR。 */
   readonly regressionDir?: string | null
 }
@@ -159,7 +168,12 @@ const alive = (state: CanonicalState, id: string): boolean => (state.units[id]?.
  * - HPが変わった部隊がない: 位置が変わった1部隊の StepMove
  * - HPが減った敵がちょうど1体: その敵のいたマスへの MeleeAttack（攻撃側は位置かHPが変わった手番側の1部隊）
  */
-export function inferStep(before: CanonicalState, after: CanonicalState, index: number): ModelStep {
+export function inferStep(
+  before: CanonicalState,
+  after: CanonicalState,
+  index: number,
+  plottable: readonly string[] = UNIT_IDS,
+): ModelStep {
   const where = `状態${index - 1}→${index}`
   if (before.status === "Finished") return { action: "stayFinished" }
   const turnEnded = after.status === "Finished" || after.activePlayer !== before.activePlayer || after.turn !== before.turn
@@ -175,6 +189,7 @@ export function inferStep(before: CanonicalState, after: CanonicalState, index: 
     if (before.units[unit]?.owner !== player || !alive(before, unit)) {
       throw new ItfReplayError(`${where}: 手番の勢力の生存部隊でない ${unit} が動きました`)
     }
+    if (!plottable.includes(unit)) throw new ItfReplayError(`${where}: 操作できない部隊 ${unit} が動きました（PLOTTABLE 外）`)
     return { action: "StepMove", unit, to: after.units[unit]?.pos as number }
   }
   const defenders = hurt.filter((id) => before.units[id]?.owner !== player)
@@ -186,6 +201,7 @@ export function inferStep(before: CanonicalState, after: CanonicalState, index: 
   if (before.units[unit]?.owner !== player || !alive(before, unit) || !alive(before, defender)) {
     throw new ItfReplayError(`${where}: 攻撃側 ${unit} と防御側 ${defender} の組み合わせが攻撃として説明できません`)
   }
+  if (!plottable.includes(unit)) throw new ItfReplayError(`${where}: 操作できない部隊 ${unit} が攻撃しました（PLOTTABLE 外）`)
   return { action: "MeleeAttack", unit, target: before.units[defender]?.pos as number }
 }
 
@@ -228,6 +244,8 @@ function checkPreSnapshot(index: number, modelStep: ItfState, previous: Canonica
     remainingSlots: previous.remainingSlots,
     units: previous.units,
     tiles: previous.tiles,
+    treasury: previous.treasury,
+    defeatedEnemyCount: previous.defeatedEnemyCount,
   }
   const differences = diffCanonical(expected, pre)
   if (differences.length > 0) {
@@ -294,18 +312,18 @@ function describeError(error: unknown): string {
 
 // ---- 再生 ----
 
-function detectInstance(trace: ItfTrace): F1InstanceName {
+function detectInstance(trace: ItfTrace): F0InstanceName {
   const { module } = localVariables(trace.states[0] as ItfState)
-  if (!Object.hasOwn(F1_INSTANCES, module)) throw new ItfReplayError(`知らない F1 のモジュールです: ${module || "（接頭辞なし）"}`)
-  return module as F1InstanceName
+  if (!Object.hasOwn(F0_INSTANCES, module)) throw new ItfReplayError(`知らない F0 のモジュールです: ${module || "（接頭辞なし）"}`)
+  return module as F0InstanceName
 }
 
-function detectSource(states: readonly ItfState[]): "mbt" | "apalache" {
+function detectSource(states: readonly ItfState[]): "mbt" | "tlc" {
   const withMbt = states.filter((state) => state.mbt !== undefined).length
   if (withMbt !== 0 && withMbt !== states.length) {
     throw new ItfReplayError(`mbt 情報が ${states.length} 状態のうち ${withMbt} 状態にしかありません`)
   }
-  return withMbt === 0 ? "apalache" : "mbt"
+  return withMbt === 0 ? "tlc" : "mbt"
 }
 
 export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = {}): ReplayResult {
@@ -313,8 +331,8 @@ export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = 
   const { states } = loaded.trace
   const source = detectSource(states)
   const instance = options.instance ?? detectInstance(loaded.trace)
-  const { boardId, maxTurns } = F1_INSTANCES[instance]
-  const config = createRuleConfig({ maxTurns, ...F1_RULE_OVERRIDES })
+  const { boardId, maxTurns, plottable } = F0_INSTANCES[instance]
+  const config = configOf(instance)
 
   const steps: ReplayStep[] = []
   let mismatch: ReplayMismatch | undefined
@@ -325,7 +343,7 @@ export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = 
     const expectedState = decodeModelState(modelStep)
     checkPreSnapshot(index, modelStep, before ?? expectedState)
     const expected: Observation = { state: expectedState, summary: decodeModelSummary(modelStep) }
-    const inferred: ModelStep = before === undefined ? { action: "init" } : inferStep(before, expectedState, index)
+    const inferred: ModelStep = before === undefined ? { action: "init" } : inferStep(before, expectedState, index, plottable)
     const step = resolveStep(index, modelStep.mbt, inferred)
 
     let actual: Observation | null = null

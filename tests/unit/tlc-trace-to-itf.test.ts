@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { checkTurnWitness } from "../../scripts/f1-turn-witness.mjs"
 import { convertTlcTraceToItf } from "../../scripts/tlc-trace-to-itf.mjs"
-import { parseItfText, replayItfTrace } from "../mbt/replay-runner.ts"
+import { parseItfTrace } from "../mbt/itf-parser.ts"
 
 function unit(owner: string, pos: number, opts: Partial<{
   hp: number
@@ -180,11 +180,9 @@ describe("convertTlcTraceToItf", () => {
     expect(s0["f1_turn_witnesses::f1_turn_machine::units"]["#map"][0][0]).toBe("A0")
 
     expect(checkTurnWitness("W-01", itf.states)).toContain("反例3状態")
-    const replay = replayItfTrace(parseItfText("W-01", JSON.stringify(itf)), { regressionDir: null })
-    expect(replay.ok).toBe(true)
-    expect(replay.source).toBe("apalache")
-    expect(replay.instance).toBe("f1_turn_witnesses")
-    expect(replay.comparedSteps).toBe(3)
+    // M3-T03 で MBT の本線は F0 に切り替えた（F1 モデルには経済・回復が無く、M3 の TS コアと全項目では比べられない）。
+    // F1 の変換結果は、独立チェッカーと MBT 用の厳格 ITF パーサーが読めることで確かめる。
+    expect(parseItfTrace(JSON.parse(JSON.stringify(itf))).states).toHaveLength(3)
   })
 
   it("非空の frozen（Snapshot集合）も ITF へ変換できる", () => {

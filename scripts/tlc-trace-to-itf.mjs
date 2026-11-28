@@ -6,6 +6,7 @@
 // - convertTlcTraceToItf: `formal/witnesses/f1_turn_witnesses.qnt`（`f1_turn_machine` の 11 変数）
 // - convertF2TlcTraceToItf: `formal/witnesses/f2_witnesses.qnt`（`f2_supply_machine` の 13 変数、ADR-M3-01）
 // - convertF3TlcTraceToItf: `formal/witnesses/f3_witnesses.qnt`（`f3_economy_machine` の 15 変数、ADR-M3-01）
+// - convertF0TlcTraceToItf: `formal/witnesses/f0_witnesses.qnt`（`f0_mvp_machine` の 16 変数、M3-T03 / ADR-M3-01）
 
 const INTEGER_TEXT = /^-?\d+$/
 
@@ -364,5 +365,63 @@ export const convertF3TlcTraceToItf = createTlcTraceConverter({
       player: toItfStr, captured: intSet, priorFirst: intKeyMap(tlcInt), first: intKeyMap(tlcInt), stable: intKeyMap(tlcInt),
       heal: strKeyMap(tlcInt), treasuryBefore: tlcInt,
     }),
+  },
+})
+
+// ===== F0（f0_mvp_machine、M3-T03 / ADR-M3-01） =====
+
+/** 文字列の集合（TLC の配列）。重複を拒否し、昇順にそろえる。 @param {unknown} value @param {string} where */
+export function strSet(value, where) {
+  const items = expectArray(value, where).map((t, i) => toItfStr(t, `${where}[${i}]`))
+  if (new Set(items).size !== items.length) throw new Error(`${where} に重複した要素があります`)
+  return { "#set": items.sort() }
+}
+
+const F0_WINNERS = ["NoWinner", "WinnerA", "WinnerB", "Draw", "TimeUp"]
+const F0_REASONS = ["NoReason", "CapitalFall", "EconomicVictory", "VpVictory", "DrawResult"]
+const F0_UNIT = strictRecord({
+  actedThisTurn: toItfBool, hasMovedThisTurn: toItfBool, hp: tlcInt, mp: tlcInt, owner: toItfStr, pos: tlcInt,
+  stationedAtTurnStart: tlcInt, visitedThisTurn: intSet,
+})
+const F0_UNITS = strKeyMap(F0_UNIT)
+const F0_TILES = intKeyMap(strictRecord({ harvestedThisTurn: toItfBool, hasRoad: toItfBool, owner: toItfOwner, traffic: tlcInt }))
+const F0_INT_BY_PLAYER = strKeyMap(tlcInt)
+const F0_SET_BY_PLAYER = strKeyMap(intSet)
+const F0_PHASE = (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, PHASES, w)
+const F0_STATUS = (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, STATUSES, w)
+const F0_WINNER = (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, F0_WINNERS, w)
+const F0_REASON = (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, F0_REASONS, w)
+const F0_VP_RECORD = strictRecord({ connectedTiles: tlcInt, defeatedEnemies: tlcInt, enclaveTiles: tlcInt, total: tlcInt, treasury: tlcInt })
+/** VpState（NoVp | VpOf(PlayerId -> VpRecord)）。 @param {unknown} v @param {string} w */
+const F0_VP = (v, w) => toItfVariant(v, ["NoVp", "VpOf"], (payload, where) => (where.endsWith(".NoVp") ? toItfUnit(payload, where) : strKeyMap(F0_VP_RECORD)(payload, where)), w)
+const F0_OBSERVED = {
+  turn: tlcInt,
+  activePlayer: toItfStr,
+  phase: F0_PHASE,
+  remainingSlots: tlcInt,
+  status: F0_STATUS,
+  winner: F0_WINNER,
+  victoryReason: F0_REASON,
+  units: F0_UNITS,
+  tiles: F0_TILES,
+  treasury: F0_INT_BY_PLAYER,
+  connectedTiles: F0_SET_BY_PLAYER,
+  defeatedEnemyCount: F0_INT_BY_PLAYER,
+  vpBreakdown: F0_VP,
+}
+
+/** F0（f0_mvp_machine の 16 変数: 観測13＋lastAction・frozen・history）。 */
+export const convertF0TlcTraceToItf = createTlcTraceConverter({
+  machine: "f0_mvp_machine",
+  vars: {
+    ...F0_OBSERVED,
+    lastAction: strictRecord({
+      kind: (v, w) => toItfEnum(v, ACTION_KINDS, w), player: toItfStr, unit: toItfStr, fromTile: tlcInt, toTile: tlcInt,
+      dealt: tlcInt, taken: tlcInt, killed: toItfBool, roadBuilt: intSet, captured: intSet, firstArrival: intSet,
+      stableConnected: intSet, stableEnclave: intSet, healed: strSet, preTurn: tlcInt, preActivePlayer: toItfStr,
+      preRemainingSlots: tlcInt, preUnits: F0_UNITS, preTiles: F0_TILES, preTreasury: F0_INT_BY_PLAYER, preDefeated: F0_INT_BY_PLAYER,
+    }),
+    frozen: (v, w) => ({ "#set": expectArray(v, w).map((item, i) => strictRecord(F0_OBSERVED)(item, `${w}[${i}]`)) }),
+    history: strictRecord({ cut: F0_SET_BY_PLAYER, cutIncome: F0_SET_BY_PLAYER, killEnter: strSet, endedAfterKill: toItfBool }),
   },
 })
