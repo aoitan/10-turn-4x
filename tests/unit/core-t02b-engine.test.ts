@@ -108,6 +108,7 @@ describe("attackUnit", () => {
       {
         kind: "MeleeCombatResolved", seq: 0, turn: 1, attackerId: "A1", defenderId: "B1", targetTile: 5,
         attackerDamageDealt: 2, defenderCounterDamage: 2, attackerDied: false, defenderDied: false, attackerEntered: false,
+        isCritical: false, hillBonus: 0, forestReduction: 0, defenseReduction: 0,
       },
     ])
   })

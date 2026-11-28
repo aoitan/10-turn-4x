@@ -3,13 +3,15 @@
 // 検証は呼び出し側（engine.ts）が validation.ts で済ませている前提。
 // 入力の状態は書き換えず、深く凍結した新しい状態とイベントを返す。
 import { applyAutoHeal, collectStableProduction, grantFirstArrivalIncome, resetHarvestedForNewTurn } from "./economy.ts"
-import type { Treasury } from "./economy.ts"
+import type { Science, Treasury } from "./economy.ts"
 import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
+import { rollPercent } from "./rng.ts"
+import { getFacilityCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
-import type { PlayerId, TileId, TileState, TurnUnit, UnitId, VpBreakdown } from "./types.ts"
-import { PLAYER_IDS, UNIT_IDS, otherPlayer } from "./types.ts"
-import { isAlive, unitAt } from "./validation.ts"
+import type { FacilityType, PlayerId, TileId, TileState, TurnUnit, UnitId, VpBreakdown } from "./types.ts"
+import { FACILITY_TYPES, PLAYER_IDS, otherPlayer, sortedUnitIds } from "./types.ts"
+import { computeActionSlots, getAvailableRecruitTiles, isAlive, unitAt } from "./validation.ts"
 import type { EngineState } from "./validation.ts"
 import {
   computeVpBreakdown,
@@ -37,7 +39,7 @@ export function freezeUnit(unit: TurnUnit): TurnUnit {
 }
 
 function freezeUnits(units: Record<UnitId, TurnUnit>): UnitTable {
-  for (const id of UNIT_IDS) freezeUnit(units[id])
+  for (const unit of Object.values(units)) freezeUnit(unit)
   return Object.freeze(units)
 }
 
@@ -63,6 +65,9 @@ export function freezeState(state: EngineState): EngineState {
   freezeUnits(state.units as Record<UnitId, TurnUnit>)
   freezeTiles(state.tiles as Record<TileId, TileState>)
   deepFreeze(state.treasury)
+  deepFreeze(state.science)
+  deepFreeze(state.exploredRuinsCount)
+  deepFreeze(state.nextUnitSeq)
   deepFreeze(state.connectedTiles)
   deepFreeze(state.defeatedEnemyCount)
   deepFreeze(state.vpBreakdown)
@@ -82,16 +87,17 @@ export function removedUnit(unit: TurnUnit, config: RuleConfig): TurnUnit {
     hasMovedThisTurn: false,
     visitedThisTurn: [],
     stationedAtTurnStart: config.offBoardTileId,
+    newlyRecruited: false,
   }
 }
 
-/** 手番外の部隊。手番中だけの項目を最小化し、stationedAtTurnStart は維持する。 */
+/** 手番外の部隊。手番中だけの項目を最小化し、stationedAtTurnStart と newlyRecruited は維持する。 */
 export function restUnit(unit: TurnUnit): TurnUnit {
   if (!isAlive(unit)) return unit
   return { ...unit, mp: 0, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [] }
 }
 
-/** 自手番の開始（V3-08: stationedAtTurnStart をこの時点の位置にする）。 */
+/** 自手番の開始（V3-08: stationedAtTurnStart をこの時点の位置にする。D-09: newlyRecruited を解除する）。 */
 export function startUnit(unit: TurnUnit, config: RuleConfig): TurnUnit {
   if (!isAlive(unit)) return unit
   return {
@@ -101,6 +107,7 @@ export function startUnit(unit: TurnUnit, config: RuleConfig): TurnUnit {
     hasMovedThisTurn: false,
     visitedThisTurn: [unit.pos],
     stationedAtTurnStart: unit.pos,
+    newlyRecruited: false,
   }
 }
 
@@ -187,9 +194,20 @@ export function resolveStepMove(state: EngineState, unitId: UnitId, toTile: Tile
 export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTile: TileId): Resolution {
   const { config } = state
   const log = new EventLog(state.nextSeq, state.turn)
+  const { graph } = state.board
   const attacker = state.units[unitId]
   const defender = unitAt(state, targetTile) as TurnUnit
-  const killed = defender.hp <= config.attackPower
+  // 先制ダメージ（formal firstStrikeDamage）: ATK ＋ 丘 ＋ クリティカル − 森 − 防衛施設、最低 1。反撃は常に ATK。
+  const hillBonus =
+    attacker.pos === attacker.stationedAtTurnStart && graph.getLandFeature(attacker.pos) === "Hill" ? config.hillAttackBonus : 0
+  const critRoll = rollPercent(state.rngState, config.critRatePercent)
+  const isCritical = critRoll.hit && config.critBonusDamage > 0
+  const critBonus = isCritical ? config.critBonusDamage : 0
+  const forestReduction =
+    graph.getTerrain(targetTile) === "Land" && graph.getLandFeature(targetTile) === "Forest" ? config.forestDefenseReduction : 0
+  const defenseReduction = state.tiles[targetTile].facilities.includes("Defense") ? config.defenseFacilityReduction : 0
+  const firstStrikeDamage = Math.max(1, config.attackPower + hillBonus + critBonus - forestReduction - defenseReduction)
+  const killed = defender.hp <= firstStrikeDamage
   const attackerHp = killed ? attacker.hp : attacker.hp - config.attackPower
   const attackerDied = attackerHp <= 0
 
@@ -197,18 +215,22 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
   if (killed) nextAttacker = enteredUnit(attacker, targetTile, 0)
   else if (attackerDied) nextAttacker = removedUnit(attacker, config)
   else nextAttacker = { ...attacker, hp: attackerHp, mp: 0, actedThisTurn: true }
-  const nextDefender = killed ? removedUnit(defender, config) : { ...defender, hp: defender.hp - config.attackPower }
+  const nextDefender = killed ? removedUnit(defender, config) : { ...defender, hp: defender.hp - firstStrikeDamage }
 
   log.push({
     kind: "MeleeCombatResolved",
     attackerId: unitId,
     defenderId: defender.id,
     targetTile,
-    attackerDamageDealt: config.attackPower,
+    attackerDamageDealt: firstStrikeDamage,
     defenderCounterDamage: killed ? 0 : config.attackPower,
     attackerDied,
     defenderDied: killed,
     attackerEntered: killed,
+    isCritical,
+    hillBonus,
+    forestReduction,
+    defenseReduction,
   })
   if (killed) {
     log.push({ kind: "UnitDefeated", unitId: defender.id, owner: defender.owner, atTile: targetTile, cause: "MeleeFirstStrike" })
@@ -231,6 +253,100 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
       // 撃破進入による遮断・敵の消滅による遮断の解除を反映する（M3-04）。
       connectedTiles: supplyOf(state, tiles, units),
       defeatedEnemyCount,
+      rngState: critRoll.nextState,
+      nextSeq: log.nextSeq,
+    }),
+    events: Object.freeze(log.events),
+  }
+}
+
+/**
+ * 施設の建設（formal buildFacilityWith）。費用を即時に引き、施設を FACILITY_TYPES の順で追加する。
+ * 部隊は行動済み・移動力0になり、行動枠を1つ使う。領有・通行回数は変えない。
+ */
+export function resolveBuildFacility(state: EngineState, unitId: UnitId, facility: FacilityType): Resolution {
+  const log = new EventLog(state.nextSeq, state.turn)
+  const p = state.activePlayer
+  const unit = state.units[unitId]
+  const tile = state.tiles[unit.pos]
+  const cost = getFacilityCost(state.config, facility)
+  const newTreasury = state.treasury[p] - cost
+  const facilities = FACILITY_TYPES.filter((f) => f === facility || tile.facilities.includes(f))
+  const tiles = { ...state.tiles, [tile.id]: { ...tile, facilities } }
+  const units = { ...state.units, [unitId]: { ...unit, mp: 0, actedThisTurn: true } }
+  log.push({ kind: "FacilityBuilt", player: p, tileId: tile.id, unitId, facility, cost, newTreasury })
+  return {
+    state: freezeState({
+      ...state,
+      remainingSlots: slotsAfter(state, unitId),
+      units,
+      tiles,
+      treasury: { ...state.treasury, [p]: newTreasury },
+      connectedTiles: supplyOf(state, tiles, units),
+      nextSeq: log.nextSeq,
+    }),
+    events: Object.freeze(log.events),
+  }
+}
+
+/**
+ * 徴兵（formal recruitWith / placeRecruitWith / misfireWith）。候補があれば出現マス（明示か、首都優先・最小 ID）へ
+ * 新部隊を newlyRecruited（移動力0・行動済み）で出して徴兵費を引く。出現は進入ではないので通行回数は変えない。
+ * 候補がなければ不発: 行動枠1だけを使い、徴兵費は引かず、資金と科学に小ボーナスを足す。
+ * どちらでも行動枠の上限 maxSlotsThisTurn は変えない（D-05）。
+ */
+export function resolveRecruitUnit(state: EngineState, targetTile?: TileId): Resolution {
+  const { config } = state
+  const log = new EventLog(state.nextSeq, state.turn)
+  const p = state.activePlayer
+  const candidates = getAvailableRecruitTiles(state)
+  if (candidates.length === 0) {
+    const newTreasury = state.treasury[p] + config.recruitMisfireTreasuryBonus
+    const newScience = state.science[p] + config.recruitMisfireScienceBonus
+    log.push({
+      kind: "RecruitMisfired",
+      player: p,
+      treasuryBonus: config.recruitMisfireTreasuryBonus,
+      scienceBonus: config.recruitMisfireScienceBonus,
+      newTreasury,
+      newScience,
+    })
+    return {
+      state: freezeState({
+        ...state,
+        remainingSlots: state.remainingSlots - 1,
+        treasury: { ...state.treasury, [p]: newTreasury },
+        science: { ...state.science, [p]: newScience },
+        nextSeq: log.nextSeq,
+      }),
+      events: Object.freeze(log.events),
+    }
+  }
+  const spawnTile = targetTile ?? candidates[0]
+  const unitId: UnitId = `${p}${state.nextUnitSeq[p]}`
+  const fresh: TurnUnit = {
+    id: unitId,
+    owner: p,
+    pos: spawnTile,
+    hp: config.initialHp,
+    mp: 0,
+    actedThisTurn: true,
+    hasMovedThisTurn: false,
+    visitedThisTurn: [spawnTile],
+    stationedAtTurnStart: spawnTile,
+    newlyRecruited: true,
+  }
+  const units = { ...state.units, [unitId]: fresh }
+  const newTreasury = state.treasury[p] - config.recruitCost
+  log.push({ kind: "UnitRecruited", player: p, unitId, tileId: spawnTile, cost: config.recruitCost, newTreasury })
+  return {
+    state: freezeState({
+      ...state,
+      remainingSlots: state.remainingSlots - 1,
+      units,
+      treasury: { ...state.treasury, [p]: newTreasury },
+      nextUnitSeq: { ...state.nextUnitSeq, [p]: state.nextUnitSeq[p] + 1 },
+      connectedTiles: supplyOf(state, state.tiles, units),
       nextSeq: log.nextSeq,
     }),
     events: Object.freeze(log.events),
@@ -239,18 +355,25 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
 
 // ---- 手番終了 ----
 
+interface Captured {
+  readonly tiles: TileTable
+  readonly treasury: Treasury
+  readonly science: Science
+  readonly exploredRuinsCount: EngineState["exploredRuinsCount"]
+}
+
 /**
  * ① 手番の勢力の生存部隊が滞在する陸マスを、その勢力の領有にする（captured、V3-05。海・山は領有不可）。
- * 新たに領有した未収穫の陸マスには先着ボーナスを与える（M3-02）。
+ * 相手から奪ったマスの防衛施設は破壊し（M4a-04）、未探索の遺跡は探索してボーナスを与え（M4a-07）、
+ * 未収穫の陸マスには先着ボーナス（地形の基礎産出のみ、C-03）を与える（M3-02）。
  */
-function captureStations(
-  state: EngineState,
-  player: PlayerId,
-  log: EventLog,
-): { readonly tiles: TileTable; readonly treasury: Treasury } {
+function captureStations(state: EngineState, player: PlayerId, log: EventLog): Captured {
+  const { config } = state
   let tiles: TileTable = state.tiles
   let treasury: Treasury = state.treasury
-  for (const id of UNIT_IDS) {
+  let science: Science = state.science
+  let exploredRuinsCount = state.exploredRuinsCount
+  for (const id of sortedUnitIds(state.units)) {
     const unit = state.units[id]
     if (unit.owner !== player || !isAlive(unit)) continue
     if (state.board.graph.getTerrain(unit.pos) !== "Land") continue
@@ -264,14 +387,38 @@ function captureStations(
       previousOwner: prev.owner,
       captured: prev.owner !== null,
     })
-    tiles = { ...tiles, [unit.pos]: { ...prev, owner: player } }
-    ;({ tiles, treasury } = grantFirstArrivalIncome(tiles, unit.pos, id, player, treasury, state.config, log))
+    let next: TileState = { ...prev, owner: player }
+    if (prev.owner !== null && prev.facilities.includes("Defense")) {
+      next = { ...next, facilities: prev.facilities.filter((f) => f !== "Defense") }
+      log.push({ kind: "FacilityDestroyed", tileId: unit.pos, facility: "Defense", previousOwner: prev.owner, newOwner: player })
+    }
+    if (prev.feature === "Ruins" && !prev.ruinsExplored) {
+      next = { ...next, ruinsExplored: true }
+      exploredRuinsCount = { ...exploredRuinsCount, [player]: exploredRuinsCount[player] + 1 }
+      treasury = { ...treasury, [player]: treasury[player] + config.ruinsExploreTreasury }
+      science = { ...science, [player]: science[player] + config.ruinsExploreScience }
+      log.push({
+        kind: "RuinsExplored",
+        player,
+        tileId: unit.pos,
+        unitId: id,
+        treasuryBonus: config.ruinsExploreTreasury,
+        scienceBonus: config.ruinsExploreScience,
+        newTreasury: treasury[player],
+        newScience: science[player],
+      })
+    }
+    tiles = { ...tiles, [unit.pos]: next }
+    const granted = grantFirstArrivalIncome(tiles, unit.pos, id, player, treasury, config, log, science)
+    tiles = granted.tiles
+    treasury = granted.treasury
+    science = granted.science ?? science
   }
-  return { tiles, treasury }
+  return { tiles, treasury, science, exploredRuinsCount }
 }
 
 function mapUnits(units: UnitTable, f: (unit: TurnUnit) => TurnUnit): Record<UnitId, TurnUnit> {
-  return Object.fromEntries(UNIT_IDS.map((id) => [id, f(units[id])])) as Record<UnitId, TurnUnit>
+  return Object.fromEntries(sortedUnitIds(units).map((id) => [id, f(units[id])])) as Record<UnitId, TurnUnit>
 }
 
 /** 手番終了の途中経過。決着・交代のどちらの終わり方にも渡す。 */
@@ -279,18 +426,21 @@ interface Settled {
   readonly tiles: TileTable
   readonly units: UnitTable
   readonly treasury: Treasury
+  readonly science: Science
+  readonly exploredRuinsCount: EngineState["exploredRuinsCount"]
   readonly connectedTiles: EngineState["connectedTiles"]
 }
 
 /** 決着: 手番・ターンは進めず、収穫済みも解除せず、全部隊を手番外の状態にそろえる。VP 内訳は決着時点で必ず算出する。 */
 function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, log: EventLog): Resolution {
-  const { tiles, treasury, connectedTiles } = settled
+  const { tiles, treasury, science, exploredRuinsCount, connectedTiles } = settled
   const vpBreakdown: Readonly<Record<PlayerId, VpBreakdown>> = computeVpBreakdown(
     tiles,
     connectedTiles,
     treasury,
     state.defeatedEnemyCount,
     state.config,
+    { science, exploredRuinsCount },
   )
   log.push({ kind: "PlayerTurnEnded", player: state.activePlayer })
   log.push({
@@ -307,12 +457,15 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
       ...state,
       phase: "GameOver",
       remainingSlots: 0,
+      maxSlotsThisTurn: 0,
       status: outcome.status,
       winner: outcome.winner,
       victoryReason: outcome.victoryReason,
       units: mapUnits(settled.units, restUnit),
       tiles,
       treasury,
+      science,
+      exploredRuinsCount,
       connectedTiles,
       vpBreakdown,
       nextSeq: log.nextSeq,
@@ -342,10 +495,27 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
     return finish(state, { ...captured, units: state.units, connectedTiles }, capital, log)
   }
   // ④
-  const produced = collectStableProduction(captured.tiles, connectedTiles, activePlayer, captured.treasury, config, log)
+  const produced = collectStableProduction(
+    captured.tiles,
+    connectedTiles,
+    activePlayer,
+    captured.treasury,
+    config,
+    log,
+    captured.science,
+    state.board.capitals[activePlayer],
+  )
+  const science = produced.science ?? captured.science
   // ⑤
   const units = applyAutoHeal(state.units, connectedTiles, activePlayer, config, log)
-  const settled: Settled = { tiles: produced.tiles, treasury: produced.treasury, units, connectedTiles }
+  const settled: Settled = {
+    tiles: produced.tiles,
+    treasury: produced.treasury,
+    science,
+    exploredRuinsCount: captured.exploredRuinsCount,
+    units,
+    connectedTiles,
+  }
   // ⑥
   const economic = evaluateEconomicVictory(connectedTiles, produced.treasury, config)
   if (economic.status === "Finished") return finish(state, settled, economic, log)
@@ -358,6 +528,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
     activePlayer,
     turn,
     config,
+    { science, exploredRuinsCount: captured.exploredRuinsCount },
   )
   if (vp.status === "Finished") return finish(state, settled, vp, log)
 
@@ -367,15 +538,20 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
   const turnAdvances = activePlayer === "B"
   const nextTurn = turnAdvances ? turn + 1 : turn
   log.push({ kind: "TurnAdvanced", nextTurn, nextPlayer })
+  // 次の勢力の行動枠上限は、その時点の所持金から固定する（D-05）。
+  const nextSlots = computeActionSlots(produced.treasury[nextPlayer], config)
   return {
     state: freezeState({
       ...state,
       turn: nextTurn,
       activePlayer: nextPlayer,
-      remainingSlots: config.slotsPerTurn,
+      remainingSlots: nextSlots,
+      maxSlotsThisTurn: nextSlots,
       units: mapUnits(units, (unit) => (unit.owner === nextPlayer ? startUnit(unit, config) : restUnit(unit))),
       tiles: turnAdvances ? resetHarvestedForNewTurn(produced.tiles) : produced.tiles,
       treasury: produced.treasury,
+      science,
+      exploredRuinsCount: captured.exploredRuinsCount,
       connectedTiles,
       nextSeq: log.nextSeq,
     }),

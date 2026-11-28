@@ -252,7 +252,7 @@ export interface EconomyHud {
 
 /** 資金・接続/飛び地・経済勝利進捗・撃破数・VP 内訳の表示用データ。状態は読むだけ。 */
 export function buildEconomyHud(game: EngineState): EconomyHud {
-  const vp = game.vpBreakdown ?? computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config)
+  const vp = game.vpBreakdown ?? computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config, game)
   const row = (player: PlayerId): EconomyHudRow => {
     const { connected, enclave } = countConnectedAndEnclave(game.tiles, game.connectedTiles[player], player)
     const progress: EconomyProgress = {

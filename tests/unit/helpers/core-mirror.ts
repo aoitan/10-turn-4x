@@ -8,7 +8,7 @@ const swapPlayer = (p: PlayerId): PlayerId => (p === "A" ? "B" : "A")
 export const swapUnit = (id: UnitId): UnitId => `${swapPlayer(id[0] as PlayerId)}${id[1]}` as UnitId
 const swapWinner = (w: Winner): Winner => (w === "WinnerA" ? "WinnerB" : w === "WinnerB" ? "WinnerA" : w)
 
-/** 勢力を入れ替え、マスを mirrorMap で写した状態（M3 の勢力別項目も写す）。 */
+/** 勢力を入れ替え、マスを mirrorMap で写した状態（M3・M4a の勢力別項目も写す）。 */
 export function mirrorState(state: EngineState): EngineState {
   const mirror = state.board.mirrorMap as ReadonlyMap<number, number>
   const m = (t: number) => (t < 0 ? t : (mirror.get(t) as number))
@@ -44,6 +44,9 @@ export function mirrorState(state: EngineState): EngineState {
     treasury: swapped(state.treasury),
     connectedTiles: swapped(state.connectedTiles, (ids) => ids.map(m).sort((x, y) => x - y)),
     defeatedEnemyCount: swapped(state.defeatedEnemyCount),
+    science: swapped(state.science),
+    exploredRuinsCount: swapped(state.exploredRuinsCount),
+    nextUnitSeq: swapped(state.nextUnitSeq),
     vpBreakdown: state.vpBreakdown === null ? null : swapped(state.vpBreakdown),
   }
 }

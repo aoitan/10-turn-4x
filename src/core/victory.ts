@@ -8,6 +8,29 @@ type TileTable = Readonly<Record<TileId, TileState>>
 type ConnectedTiles = Readonly<Record<PlayerId, readonly TileId[]>>
 type Treasury = Readonly<Record<PlayerId, number>>
 
+/** VP の M4a 加点に使う勢力ごとの値（省略時は 0）。 */
+export interface VpExtras {
+  readonly science: Readonly<Record<PlayerId, number>>
+  readonly exploredRuinsCount: Readonly<Record<PlayerId, number>>
+}
+
+const NO_EXTRAS: VpExtras = Object.freeze({
+  science: Object.freeze({ A: 0, B: 0 }),
+  exploredRuinsCount: Object.freeze({ A: 0, B: 0 }),
+})
+
+type VpConfig = Pick<RuleConfig, "vpPerConnectedTile" | "vpPerEnclaveTile" | "vpPerTreasury" | "vpPerDefeat"> &
+  Partial<Pick<RuleConfig, "vpPerFacility" | "vpPerScience" | "vpPerRuins">>
+
+/** 勢力が領有する陸マスの施設の数（formal facilitiesOf）。 */
+export function countOwnedFacilities(tiles: TileTable, player: PlayerId): number {
+  let count = 0
+  for (const tile of Object.values(tiles)) {
+    if (tile.owner === player && tile.terrain === "Land") count += tile.facilities.length
+  }
+  return count
+}
+
 export interface VictoryOutcome {
   readonly status: GameStatus
   readonly winner: Winner
@@ -52,7 +75,8 @@ export function evaluateEconomicVictory(
 }
 
 /**
- * 正式 VP の内訳（M3-03）。接続自領×vpPerConnectedTile ＋ 飛び地×vpPerEnclaveTile ＋ 国庫×vpPerTreasury ＋ 撃破数×vpPerDefeat。
+ * 正式 VP の内訳（M3-03・M4a-07、formal vpRecordOf）。接続自領×vpPerConnectedTile ＋ 飛び地×vpPerEnclaveTile ＋ 国庫×vpPerTreasury
+ * ＋ 撃破数×vpPerDefeat ＋ 施設数×vpPerFacility ＋ 科学×vpPerScience ＋ 遺跡探索数×vpPerRuins。
  * 飛び地は「領有する陸マスのうち connectedTiles に含まれないもの」。
  */
 export function computeVpBreakdown(
@@ -60,7 +84,8 @@ export function computeVpBreakdown(
   connectedTiles: ConnectedTiles,
   treasury: Treasury,
   defeatedEnemyCount: Readonly<Record<PlayerId, number>>,
-  config: Pick<RuleConfig, "vpPerConnectedTile" | "vpPerEnclaveTile" | "vpPerTreasury" | "vpPerDefeat">,
+  config: VpConfig,
+  extras: VpExtras = NO_EXTRAS,
 ): Readonly<Record<PlayerId, VpBreakdown>> {
   const of = (p: PlayerId): VpBreakdown => {
     const { connected, enclave } = countConnectedAndEnclave(tiles, connectedTiles[p], p)
@@ -69,12 +94,18 @@ export function computeVpBreakdown(
       enclaveTiles: enclave * config.vpPerEnclaveTile,
       treasury: treasury[p] * config.vpPerTreasury,
       defeatedEnemies: defeatedEnemyCount[p] * config.vpPerDefeat,
-      // 施設・科学・遺跡の加点は M4a-T02b で実装する（それまでは 0）。
-      facilities: 0,
-      science: 0,
-      ruinsExplored: 0,
+      facilities: countOwnedFacilities(tiles, p) * (config.vpPerFacility ?? 0),
+      science: extras.science[p] * (config.vpPerScience ?? 0),
+      ruinsExplored: extras.exploredRuinsCount[p] * (config.vpPerRuins ?? 0),
     }
-    const total = breakdown.connectedTiles + breakdown.enclaveTiles + breakdown.treasury + breakdown.defeatedEnemies
+    const total =
+      breakdown.connectedTiles +
+      breakdown.enclaveTiles +
+      breakdown.treasury +
+      breakdown.defeatedEnemies +
+      breakdown.facilities +
+      breakdown.science +
+      breakdown.ruinsExplored
     return { ...breakdown, total }
   }
   return { A: of("A"), B: of("B") }
@@ -98,10 +129,11 @@ export function evaluateTurnLimitVp(
   defeatedEnemyCount: Readonly<Record<PlayerId, number>>,
   activePlayer: PlayerId,
   turn: number,
-  config: Pick<RuleConfig, "maxTurns" | "vpPerConnectedTile" | "vpPerEnclaveTile" | "vpPerTreasury" | "vpPerDefeat">,
+  config: VpConfig & Pick<RuleConfig, "maxTurns">,
+  extras: VpExtras = NO_EXTRAS,
 ): VictoryOutcome {
   if (activePlayer !== "B" || turn < config.maxTurns) return ONGOING
-  const vp = computeVpBreakdown(tiles, connectedTiles, treasury, defeatedEnemyCount, config)
+  const vp = computeVpBreakdown(tiles, connectedTiles, treasury, defeatedEnemyCount, config, extras)
   const winner =
     larger(vp.A.total, vp.B.total) ??
     larger(connectedTiles.A.length, connectedTiles.B.length) ??

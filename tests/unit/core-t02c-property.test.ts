@@ -233,7 +233,7 @@ function mirrorState(state: EngineState): EngineState {
     tiles[m(t)] = { ...src, id: m(t), owner: src.owner === null ? null : swapPlayer(src.owner) }
   }
   const sorted = Object.fromEntries(Object.entries(tiles).sort(([x], [y]) => Number(x) - Number(y)))
-  // M3 の勢力別の項目は A と B を入れ替え、マスは写して昇順にそろえる。
+  // M3・M4a の勢力別の項目は A と B を入れ替え、マスは写して昇順にそろえる。
   const swapped = <T,>(r: Readonly<Record<PlayerId, T>>, f: (v: T) => T = (v) => v): Record<PlayerId, T> => ({ A: f(r.B), B: f(r.A) })
   return {
     ...state,
@@ -244,6 +244,9 @@ function mirrorState(state: EngineState): EngineState {
     treasury: swapped(state.treasury),
     connectedTiles: swapped(state.connectedTiles, (ids) => ids.map(m).sort((x, y) => x - y)),
     defeatedEnemyCount: swapped(state.defeatedEnemyCount),
+    science: swapped(state.science),
+    exploredRuinsCount: swapped(state.exploredRuinsCount),
+    nextUnitSeq: swapped(state.nextUnitSeq),
     vpBreakdown: state.vpBreakdown === null ? null : swapped(state.vpBreakdown),
   }
 }

@@ -314,7 +314,7 @@ describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破
     app = endCurrentTurn(app)
     const { game } = app
     const hud = buildEconomyHud(game)
-    const vp = computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config)
+    const vp = computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config, game)
     for (const player of ["A", "B"] as const) {
       expect(hud.rows[player].treasury).toBe(game.treasury[player])
       expect(hud.rows[player].vp).toEqual(vp[player])

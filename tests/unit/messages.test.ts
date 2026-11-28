@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInitialState } from "../../src/core/engine.ts"
+import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { GAME_EVENT_KINDS } from "../../src/core/events.ts"
 import type { GameEvent } from "../../src/core/events.ts"
 import { COMMAND_REJECTION_REASONS } from "../../src/core/types.ts"
@@ -212,7 +213,7 @@ describe("決着・状態・ヒント・システム", () => {
   })
 
   it("statusSummaryTest: ターン・手番・行動枠・領土数を1行に出す", () => {
-    const text = formatGameStatusSummary(createInitialState("grid4x5_hex"))
+    const text = formatGameStatusSummary(createInitialState("grid4x5_hex", M3_RULE_CONFIG))
     expect(text).toContain("ターン1/10")
     expect(text).toContain("勢力Aの手番")
     expect(text).toContain("行動枠2")

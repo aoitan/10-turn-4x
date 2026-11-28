@@ -90,7 +90,8 @@ describe("projectEngineState", () => {
 
   it("engineKeysTest: EngineState の項目は、モデルの13変数とエンジン専用の項目（盤面・設定・通し番号）でちょうど覆われる", () => {
     expect([...ENGINE_ONLY_KEYS].sort()).toEqual(["board", "boardId", "config", "nextSeq"])
-    expect([...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS].sort()).toEqual(Object.keys(initial()).sort())
+    const m4aStateKeys = ["maxSlotsThisTurn", "science", "exploredRuinsCount", "nextUnitSeq", "rngState"]
+    expect([...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS, ...m4aStateKeys].sort()).toEqual(Object.keys(initial()).sort())
     expect([...UNIT_FIELDS, "id", "newlyRecruited"].sort()).toEqual(Object.keys(initial().units.A0).sort())
     expect([...TILE_FIELDS, "id", "terrain", "feature", "ruinsExplored", "facilities"].sort()).toEqual(Object.keys(initial().tiles[0] as object).sort())
   })

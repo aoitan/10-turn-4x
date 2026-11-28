@@ -15,7 +15,7 @@ import {
 import { ok, withUnit } from "./helpers/t02b-state.ts"
 import { createM3RuleConfig } from "./helpers/m3-config.ts"
 
-const initial = () => createInitialState("grid2x4_hex")
+const initial = () => createInitialState("grid2x4_hex", createM3RuleConfig())
 
 const reasonOf = (r: { ok: boolean; reason?: string }) => (r.ok ? "OK" : r.reason)
 

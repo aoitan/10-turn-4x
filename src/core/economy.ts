@@ -13,16 +13,70 @@
 import type { EventSink } from "./events.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type { PlayerId, TileId, TileState, TurnUnit, UnitId } from "./types.ts"
-import { UNIT_IDS } from "./types.ts"
+import { sortedUnitIds } from "./types.ts"
 
 type TileTable = Readonly<Record<TileId, TileState>>
 type UnitTable = Readonly<Record<UnitId, TurnUnit>>
 export type Treasury = Readonly<Record<PlayerId, number>>
 export type ConnectedTiles = Readonly<Record<PlayerId, readonly TileId[]>>
+export type Science = Readonly<Record<PlayerId, number>>
 
 export interface EconomyResult {
   readonly tiles: TileTable
   readonly treasury: Treasury
+  /** science を渡したときだけ持つ（M4a）。 */
+  readonly science?: Science
+}
+
+type FirstArrivalConfig = Pick<RuleConfig, "firstArrivalIncome"> &
+  Partial<Pick<RuleConfig, "resourceFirstArrivalTreasury" | "resourceFirstArrivalScience">>
+
+type StableConfig = Pick<RuleConfig, "connectedIncome" | "enclaveIncome"> &
+  Partial<
+    Pick<
+      RuleConfig,
+      | "capitalScienceIncome"
+      | "resourceBonusTreasury"
+      | "resourceEnclaveBonusTreasury"
+      | "resourceScienceConnected"
+      | "resourceScienceEnclave"
+      | "economicFacilityIncome"
+      | "economicFacilityEnclaveIncome"
+      | "scienceFacilityOutput"
+      | "scienceFacilityEnclaveOutput"
+    >
+  >
+
+/** 先着の資金（formal firstTreasuryOf）: 地形の基礎産出だけ。施設分は含めない（C-03）。 */
+export function firstArrivalTreasuryOf(tile: TileState, config: FirstArrivalConfig): number {
+  return config.firstArrivalIncome + (tile.feature === "Resource" ? (config.resourceFirstArrivalTreasury ?? 0) : 0)
+}
+
+/** 先着の科学（formal firstScienceOf）。 */
+export function firstArrivalScienceOf(tile: TileState, config: FirstArrivalConfig): number {
+  return tile.feature === "Resource" ? (config.resourceFirstArrivalScience ?? 0) : 0
+}
+
+/** 安定生産の資金（formal stableTreasuryOf）: 基礎＋資源＋経済施設。接続／飛び地で単価を分ける。 */
+export function stableTreasuryOf(tile: TileState, connected: boolean, config: StableConfig): number {
+  const base = connected ? config.connectedIncome : config.enclaveIncome
+  const resource =
+    tile.feature === "Resource" ? ((connected ? config.resourceBonusTreasury : config.resourceEnclaveBonusTreasury) ?? 0) : 0
+  const facility = tile.facilities.includes("Economic")
+    ? ((connected ? config.economicFacilityIncome : config.economicFacilityEnclaveIncome) ?? 0)
+    : 0
+  return base + resource + facility
+}
+
+/** 安定生産の科学（formal stableScienceOf）: 接続中の自軍首都＋資源＋科学施設。 */
+export function stableScienceOf(tile: TileState, connected: boolean, isCapital: boolean, config: StableConfig): number {
+  const capital = isCapital && connected ? (config.capitalScienceIncome ?? 0) : 0
+  const resource =
+    tile.feature === "Resource" ? ((connected ? config.resourceScienceConnected : config.resourceScienceEnclave) ?? 0) : 0
+  const facility = tile.facilities.includes("Science")
+    ? ((connected ? config.scienceFacilityOutput : config.scienceFacilityEnclaveOutput) ?? 0)
+    : 0
+  return capital + resource + facility
 }
 
 /**
@@ -35,17 +89,25 @@ export function grantFirstArrivalIncome(
   unitId: UnitId,
   player: PlayerId,
   treasury: Treasury,
-  config: Pick<RuleConfig, "firstArrivalIncome">,
+  config: FirstArrivalConfig,
   log: EventSink,
+  science?: Science,
 ): EconomyResult {
   const tile = tiles[tileId]
-  if (tile === undefined || tile.terrain !== "Land" || tile.harvestedThisTurn) return { tiles, treasury }
-  const newTreasury = treasury[player] + config.firstArrivalIncome
-  log.push({ kind: "FirstArrivalIncomeGranted", player, tileId, unitId, amount: config.firstArrivalIncome, newTreasury })
-  return {
-    tiles: { ...tiles, [tileId]: { ...tile, harvestedThisTurn: true } },
-    treasury: { ...treasury, [player]: newTreasury },
+  if (tile === undefined || tile.terrain !== "Land" || tile.harvestedThisTurn) return { tiles, treasury, science }
+  const amount = firstArrivalTreasuryOf(tile, config)
+  const newTreasury = treasury[player] + amount
+  const nextTiles = { ...tiles, [tileId]: { ...tile, harvestedThisTurn: true } }
+  const nextTreasury = { ...treasury, [player]: newTreasury }
+  if (science === undefined) {
+    log.push({ kind: "FirstArrivalIncomeGranted", player, tileId, unitId, amount, newTreasury })
+    return { tiles: nextTiles, treasury: nextTreasury }
   }
+  // 先着マスは formal の firstTiles と同じく、額が 0 でも1件記録する（MBT の射影が先着マスをイベントから読む）。
+  const scienceAmount = firstArrivalScienceOf(tile, config)
+  const newScience = science[player] + scienceAmount
+  log.push({ kind: "FirstArrivalIncomeGranted", player, tileId, unitId, amount, newTreasury, scienceAmount, newScience })
+  return { tiles: nextTiles, treasury: nextTreasury, science: { ...science, [player]: newScience } }
 }
 
 /**
@@ -57,23 +119,31 @@ export function collectStableProduction(
   connectedTiles: ConnectedTiles,
   activePlayer: PlayerId,
   treasury: Treasury,
-  config: Pick<RuleConfig, "connectedIncome" | "enclaveIncome">,
+  config: StableConfig,
   log: EventSink,
+  science?: Science,
+  capital?: TileId,
 ): EconomyResult {
   const connected = new Set(connectedTiles[activePlayer])
   const connectedTileIds: TileId[] = []
   const enclaveTileIds: TileId[] = []
   const next: Record<TileId, TileState> = { ...tiles }
   const ids = Object.keys(tiles).map(Number).sort((a, b) => a - b)
+  let totalAmount = 0
+  let scienceAmount = 0
   for (const id of ids) {
     const tile = tiles[id] as TileState
     if (tile.owner !== activePlayer || tile.terrain !== "Land" || tile.harvestedThisTurn) continue
-    ;(connected.has(id) ? connectedTileIds : enclaveTileIds).push(id)
+    const isConnected = connected.has(id)
+    ;(isConnected ? connectedTileIds : enclaveTileIds).push(id)
+    totalAmount += stableTreasuryOf(tile, isConnected, config)
+    scienceAmount += stableScienceOf(tile, isConnected, id === capital, config)
     next[id] = { ...tile, harvestedThisTurn: true }
   }
-  const totalAmount = connectedTileIds.length * config.connectedIncome + enclaveTileIds.length * config.enclaveIncome
+  if (science === undefined) scienceAmount = 0
   const newTreasury = treasury[activePlayer] + totalAmount
-  if (totalAmount > 0) {
+  const newScience = (science?.[activePlayer] ?? 0) + scienceAmount
+  if (totalAmount > 0 || scienceAmount > 0) {
     log.push({
       kind: "StableProductionCollected",
       player: activePlayer,
@@ -83,12 +153,14 @@ export function collectStableProduction(
       enclaveTileIds,
       totalAmount,
       newTreasury,
+      ...(science === undefined ? {} : { scienceAmount, newScience }),
     })
   }
   const harvestedAny = connectedTileIds.length + enclaveTileIds.length > 0
   return {
     tiles: harvestedAny ? next : tiles,
     treasury: totalAmount > 0 ? { ...treasury, [activePlayer]: newTreasury } : treasury,
+    ...(science === undefined ? {} : { science: scienceAmount > 0 ? { ...science, [activePlayer]: newScience } : science }),
   }
 }
 
@@ -105,7 +177,7 @@ export function applyAutoHeal(
 ): UnitTable {
   const connected = new Set(connectedTiles[activePlayer])
   let next: Record<UnitId, TurnUnit> | null = null
-  for (const id of UNIT_IDS) {
+  for (const id of sortedUnitIds(units)) {
     const unit = units[id]
     if (unit.owner !== activePlayer || unit.hp <= 0 || unit.hp >= config.initialHp || !connected.has(unit.pos)) continue
     const newHp = Math.min(config.initialHp, unit.hp + config.healAmount)

@@ -131,6 +131,7 @@ export const UNIT_FIELDS = [
 const M4A_UNIT_KEYS = ["newlyRecruited"] as const
 const M4A_TILE_KEYS = ["feature", "ruinsExplored", "facilities"] as const
 const M4A_VP_KEYS = ["facilities", "science", "ruinsExplored"] as const
+const M4A_STATE_KEYS = ["maxSlotsThisTurn", "science", "exploredRuinsCount", "nextUnitSeq", "rngState"] as const
 const ENGINE_UNIT_KEYS = [...UNIT_FIELDS, "id", ...M4A_UNIT_KEYS] as const
 
 export const TILE_FIELDS = ["owner", "traffic", "hasRoad", "harvestedThisTurn"] as const satisfies readonly (keyof CanonicalTile & keyof TileState)[]
@@ -376,7 +377,7 @@ function engineReason(reason: VictoryReason): string {
 
 /** エンジンの状態を、モデルの観測13変数と同じ正規化表現にする。 */
 export function projectEngineState(state: EngineState): CanonicalState {
-  requireExactKeys(Object.keys(state), [...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS], "EngineState")
+  requireExactKeys(Object.keys(state), [...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS, ...M4A_STATE_KEYS], "EngineState")
   requireExactKeys(Object.keys(state.units), UNIT_IDS, "EngineState.units")
   const expectedTiles = state.board.graph.tileIds.map(String)
   requireExactKeys(Object.keys(state.tiles), expectedTiles, "EngineState.tiles")

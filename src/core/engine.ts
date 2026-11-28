@@ -1,22 +1,32 @@
 // 公開ファサード（v0.3 逐次ターン）。UI と形式モデルの照合テストは、ここの関数だけで状態を進める。
-// 1操作 = formal/f1_turn_movement.qnt の1ステップ（StepMove / MeleeAttack / EndPlayerTurn）。
+// 1操作 = formal/f4_domestic_combat.qnt の1ステップ（StepMove / MeleeAttack / BuildFacility / Recruit / EndPlayerTurn）。
 //
 // 結果の方針:
-//   - stepUnit / attackUnit / endPlayerTurn / applyCommand は例外を投げない。規則上の拒否（決着後を含む）は
+//   - stepUnit / attackUnit / buildFacility / recruitUnit / endPlayerTurn / applyCommand は例外を投げない。規則上の拒否（決着後を含む）は
 //     { ok: false, state（入力そのもの）, reason, events: [] } で返す。UI と MBT はこれで分岐する。
 //   - 「進行中であるはず」の前提を表明したい呼び出し側は assertPlaying を使う（決着後・手番外は例外）。
 //   - 盤面プリセットの不整合など、プログラムの誤りは RangeError を投げる。
 import type { GameEvent } from "./events.ts"
 import { getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset } from "./map-graph.ts"
-import { M3_RULE_CONFIG } from "./ruleset.ts"
+import { initRngState } from "./rng.ts"
+import { DEFAULT_RULE_CONFIG } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
-import { freezeState, resolveEndPlayerTurn, resolveMeleeAttack, resolveStepMove, startUnit } from "./resolver.ts"
+import {
+  freezeState,
+  resolveBuildFacility,
+  resolveEndPlayerTurn,
+  resolveMeleeAttack,
+  resolveRecruitUnit,
+  resolveStepMove,
+  startUnit,
+} from "./resolver.ts"
 import type { Resolution } from "./resolver.ts"
 import type {
   BoardId,
   CommandRejectionReason,
+  FacilityType,
   Phase,
   TileId,
   TileState,
@@ -25,16 +35,28 @@ import type {
   UnitId,
 } from "./types.ts"
 import { PLAYER_IDS, UNIT_IDS, playerOf } from "./types.ts"
-import { validateEndPlayerTurn, validateMeleeAttack, validateStepMove } from "./validation.ts"
+import {
+  computeActionSlots,
+  validateBuildFacility,
+  validateEndPlayerTurn,
+  validateMeleeAttack,
+  validateRecruitUnit,
+  validateStepMove,
+} from "./validation.ts"
 import type { CommandValidation, EngineState } from "./validation.ts"
 import { assertNotFinished } from "./victory.ts"
 
 export type { CommandRejection, CommandValidation, EngineState } from "./validation.ts"
 export {
+  canBuildFacility,
+  computeActionSlots,
   getAvailableAttacks,
   getAvailableMoves,
+  getAvailableRecruitTiles,
+  validateBuildFacility,
   validateEndPlayerTurn,
   validateMeleeAttack,
+  validateRecruitUnit,
   validateStepMove,
 } from "./validation.ts"
 
@@ -98,8 +120,7 @@ function assertBoard(board: BoardPreset, config: RuleConfig): void {
  */
 export function createInitialState(
   boardId: BoardId,
-  // M4a-T02b で M4a ロジックを実装するまで、既定は M3 互換の設定にする。
-  config: RuleConfig = M3_RULE_CONFIG,
+  config: RuleConfig = DEFAULT_RULE_CONFIG,
   board: BoardPreset = getBoardPreset(boardId),
 ): EngineState {
   assertBoard(board, config)
@@ -133,10 +154,11 @@ export function createInitialState(
         harvestedThisTurn: false,
         feature: board.graph.getLandFeature(id),
         ruinsExplored: false,
-        facilities: [],
+        facilities: Object.freeze([]),
       },
     ]),
   )
+  const slots = computeActionSlots(config.initialTreasury, config)
   return freezeState({
     boardId,
     board,
@@ -144,13 +166,18 @@ export function createInitialState(
     turn: 1,
     activePlayer: "A",
     phase: "PlayerTurn",
-    remainingSlots: config.slotsPerTurn,
+    remainingSlots: slots,
+    maxSlotsThisTurn: slots,
     status: "Playing",
     winner: "NoWinner",
     victoryReason: "None",
     units,
     tiles,
     treasury: { A: config.initialTreasury, B: config.initialTreasury },
+    science: { A: config.initialScience, B: config.initialScience },
+    exploredRuinsCount: { A: 0, B: 0 },
+    nextUnitSeq: { A: 2, B: 2 },
+    rngState: initRngState(config.rngSeed),
     connectedTiles: recomputeAllSupply(board.graph, tiles, units, board.capitals),
     defeatedEnemyCount: { A: 0, B: 0 },
     vpBreakdown: null,
@@ -168,12 +195,22 @@ export function attackUnit(state: EngineState, unitId: UnitId, targetTile: TileI
   return run(state, validateMeleeAttack(state, unitId, targetTile), () => resolveMeleeAttack(state, unitId, targetTile))
 }
 
+/** 施設の建設（D-08 / M4a-04）。 */
+export function buildFacility(state: EngineState, unitId: UnitId, facility: FacilityType): CommandResult {
+  return run(state, validateBuildFacility(state, unitId, facility), () => resolveBuildFacility(state, unitId, facility))
+}
+
+/** 徴兵（D-09 / M4a-05）。候補がなければ不発。targetTile を省略すると首都優先・最小 ID のマスに出す。 */
+export function recruitUnit(state: EngineState, targetTile?: TileId): CommandResult {
+  return run(state, validateRecruitUnit(state, targetTile), () => resolveRecruitUnit(state, targetTile))
+}
+
 /** 手番終了。M3-05 の①〜⑧（領有確定・先着・補給・首都陥落・生産・回復・経済勝利・VP 決着・交代）。 */
 export function endPlayerTurn(state: EngineState): CommandResult {
   return run(state, validateEndPlayerTurn(state), () => resolveEndPlayerTurn(state))
 }
 
-/** UnitCommand を stepUnit / attackUnit に振り分ける。 */
+/** UnitCommand を stepUnit / attackUnit / buildFacility / recruitUnit に振り分ける。 */
 export function applyCommand(state: EngineState, command: UnitCommand): CommandResult {
   switch (command.kind) {
     case "StepMove":
@@ -181,8 +218,8 @@ export function applyCommand(state: EngineState, command: UnitCommand): CommandR
     case "MeleeAttack":
       return attackUnit(state, command.unitId, command.targetTile)
     case "BuildFacility":
+      return buildFacility(state, command.unitId, command.facility)
     case "Recruit":
-      // 規則は M4a-T02b で実装する。型だけ先に用意しているので、呼ばれたらプログラムの誤り。
-      throw new RangeError(`${command.kind} は未実装（M4a-T02b で実装する）`)
+      return recruitUnit(state, command.targetTile)
   }
 }
