@@ -110,7 +110,7 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 | 敵首都通過非陥落 | 敵首都を通っただけでは陥落しない。滞在して手番を終えたときだけ領有が移る |
 | 引き分け（`Draw`） | 両方の首都が同時に陥落、両者が同時に経済勝利を達成、または10ターン末の VP・接続領土数・所持資金がすべて同じとき |
 | 勝敗理由（`victoryReason`） | `CapitalFall`（首都陥落）・`EconomicVictory`（経済勝利）・`VpVictory`（10ターン終了時の得点勝利）・`Draw`（同時達成または完全同点）。進行中は `None` |
-| 引き分け理由の対応（`M3-A01-S05`） | `winner = Draw` のとき、統合モデル `F0`・TS 実装・画面は引き分け専用の理由（形式モデルは `DrawResult`、TS・画面は `Draw`）を返す。F3 縮約モデルだけは、判定経路の `EconomicVictory`（同時経済勝利、`W3-05`）または `VpVictory`（10T の VP 判定、`W3-06`）を理由として保持する。`W3-06` の述語は勝者を限定せず `VpVictory` の決着全般（`WinnerA` を含む）を許容し、保存 ITF は `WinnerA / VpVictory` である。純粋な VP 引き分けの例は `tenTurnsVpDrawTest`（`f3_economy_turn.qnt`）と `w06Test`（`witnesses/f3_witnesses.qnt`、`winner == Draw`）で確かめる。F3 の ITF を TS と直接照合する場合は、この差を前提にして理由を対応表で読み替える |
+| 引き分け理由の対応（`M3-A01-S05`） | `winner = Draw` のとき、統合モデル `F0`・TS 実装・画面は引き分け専用の理由（形式モデルは `DrawResult`、TS・画面は `Draw`）を返す。F3 縮約モデルだけは、判定経路の `EconomicVictory`（同時経済勝利、`W3-05`）または `VpVictory`（10T の VP 判定、`W3-06`）を理由として保持する。`W3-06` の述語（`w06`）は `Finished`・`VpVictory`・上限ターンだけを要求して勝者を限定しないため、`Draw` と勝者あり（`WinnerA` 等）の VP 決着の双方を許容する。現行の保存版および再生成版の `artifacts/m3-witnesses/W3-06.itf.json` は `Draw / VpVictory`（T10 終了、資金 A20・B20）である（ITF は探索が返した経路なので、将来の再生成でも特定の勝者だけが出るとは限らない）。`Draw / VpVictory` は `tenTurnsVpDrawTest`（`f3_economy_turn.qnt`）と `w06Test`（`witnesses/f3_witnesses.qnt`）で、`WinnerA / VpVictory` を満たす別経路の例は `tenTurnsVpWinTest`（`f3_economy_turn.qnt`）と `w06WinTest`（`witnesses/f3_witnesses.qnt`）で確かめる。F3 の ITF を TS と直接照合する場合は、この差を前提にして理由を対応表で読み替える |
 | `TimeUp`（旧・時間切れ）は廃止 | M3 で、10ターン目の決着は VP 判定（`VpVictory` または `Draw`）に置き換わった（`M3-05`） |
 
 ## キー操作（`V3-06`・`V3-Q4`）
