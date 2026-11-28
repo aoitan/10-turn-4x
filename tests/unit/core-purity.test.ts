@@ -26,8 +26,22 @@ describe("src/core の純粋性", () => {
     expect(files.length).toBeGreaterThan(0)
   })
 
-  it("M3 の新モジュール supply.ts・economy.ts も走査対象に含まれる", () => {
-    expect(files).toEqual(expect.arrayContaining(["supply.ts", "economy.ts", "victory.ts", "resolver.ts"]))
+  it("M3 の新モジュール supply.ts・economy.ts と M4a の rng.ts も走査対象に含まれる", () => {
+    expect(files).toEqual(expect.arrayContaining(["rng.ts", "supply.ts", "economy.ts", "victory.ts", "resolver.ts"]))
+  })
+
+  it("src/core 全体で Math.random・DOM・IO・時刻・src/web 依存がゼロ（rng.ts は決定論 PRNG のみ）", () => {
+    const hits = files.flatMap((file) => {
+      const code = stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))
+      return FORBIDDEN.filter(([, pattern]) => pattern.test(code)).map(([name]) => `${file}: ${name}`)
+    })
+    expect(hits).toEqual([])
+  })
+
+  it("rng.ts は外部モジュールを import せず、乱数源は自前の Mulberry32 だけ", () => {
+    const code = stripComments(readFileSync(new URL("rng.ts", CORE_DIR), "utf8"))
+    expect(code).not.toMatch(/\bimport\b/)
+    expect(code).toMatch(/Math\.imul/)
   })
 
   for (const file of files) {
