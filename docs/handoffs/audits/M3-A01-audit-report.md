@@ -2,6 +2,72 @@
 
 ## 全体判定
 
+**REQUEST_CHANGES**（再監査3、Blocker 0 / Major 0 / Minor 1 / Question 0）
+
+M3-T04-fix3 の `2a93fa3b4dff333219a77b215891397ba3efc932` を独立検証した。監査開始時の `HEAD` は `e08a94f` で、対象コミットとの差分は再監査3の指示書の追加のみ。S05 は解消した。S04 は前回指摘した捕獲記録・収穫・精算の説明が是正されたが、10T 縮約でも有効な P-02・P-09・P-11 の状態条件に記述漏れが残る。ブリーフは全指摘の解消を承認条件としている。[再監査3指示](M3-A01-reaudit3-brief.md)
+
+| ID | 再監査3の状態 | 根拠 |
+|---|---|---|
+| S01 | 解消を維持 | 保存された TLC 48件の生ログで、Apalache JVM の不在確認後に TLC を起動した記録を確認。 |
+| S02 | 解消を維持 | モデルに差分なし。F0 10T の保存生ログで、精算・収穫の時相性質と、弱公平性のもとでの決着到達の検査が通過。 |
+| S03 | 解消を維持 | 厳格 JSON / ITF の実装に差分なし。今回の TS スイートと MBT が通過。 |
+| S04 | 一部残存（Minor） | P-03・P-06・P-07 を含む前回の具体的な記述差を解消。P-02・P-09・P-11 の有効範囲の説明に欠落が残る。 |
+| S05 | 解消 | 保存 W3-06 の終端値・ハッシュ、F3 の実式、4本の Quint run テストと文書の記述が一致。 |
+| S06 | 解消を維持 | モデルに差分なし。再接続の2経路の説明と、今回の Quint run テストの通過を確認。 |
+| M3-A01-R01 | 解消を維持 | `src/` に差分なし。再監査2の実 Chrome 検証を引き継ぐ。 |
+| M3-A01-R02 | 解消を維持 | `src/` に差分なし。再監査2の実 Chrome 検証を引き継ぎ、今回も TS スイートが通過。 |
+
+### S04（Minor）10T 縮約で有効な状態条件の記述漏れ
+
+生成スクリプトの10行と保存レポート147〜156行は完全一致した。`f0_mvp_ten_turns` の `TRACK_SNAPSHOT = false` では `inTurnStep`・`afterEnd`・`afterStay` がすべて偽となり、それらを前件とする含意は空真になる。明示的に `TRACK_SNAPSHOT` を前件に含む P-04 の比較も同様。表は実式の照合結果を示す。[10T の設定](../../../formal/f0_mvp_integrated.qnt#L1051) [ガードと不変条件](../../../formal/f0_mvp_integrated.qnt#L574) [生成側](../../../scripts/run-m3-quint-suite.mjs#L132) [生成レポート](../reports/m3-verification.md#L147)
+
+| 性質 | 写しなしで有効 | 写しなしで空真 | `propF0Transitions` の照合範囲 |
+|---|---|---|---|
+| P-02 | 枠・MP・行動状態・訪問集合の状態条件。**死亡部隊も** MP が0で移動済み・行動済みフラグが偽、訪問集合が空となる条件を含む。 | 位置が変わった生存部隊の手番内再訪禁止。 | 決着前の MP の前後差分と再訪禁止は範囲外。決着後は `units` 全体が不変。 |
+| P-03 | 進行中の未移動生存部隊が自領にいる条件。 | 手番内の領有、手番末の領有と `la.captured`、`afterStay` の `tiles == la.preTiles`。 | 手番内の領有不変、手番末の `ownersAfterEnd`、決着後の `tiles` 全体の不変。`la.captured` は参照しない。 |
+| P-04 | 通行回数非負、通行閾値と道路の一致。 | 通行増分、道路維持、道路生成記録 `la.roadBuilt`。 | 決着後の `tiles` の凍結。決着前の道路・通行回数の操作ごとの変化は範囲外。 |
+| P-06 | A 進行中は全マス未収穫、収穫済みは領有陸のみ。 | 手番内の収穫不変、手番末の `la.firstArrival`・`la.stableConnected`・`la.stableEnclave` を使う条件と収穫ビットの比較。 | 手番内は収穫不変。A の手番末と決着した B の手番末は `next(turn) == turn` なので `harvestAfterEnd`（既存ビットと `endFirst`・`endStable` の和集合）。未決着の B の手番末は `noHarvest`（全解除）。台帳自体は参照しない。 |
+| P-07 | 両勢力の資金非負。 | 手番内・決着後の資金不変、手番末の台帳・単価区分・対象集合。 | 手番内・決着後の資金不変。手番末は手番側が規則どおり増え、相手側は不変。台帳自体は参照しない。 |
+| P-08 | HP 範囲、生存と位置・通行可能地形・所属などの状態条件。 | 手番内の HP 非増加、手番末の回復対象 `la.healed` と HP 差。 | 手番内の HP 非増加。手番末の回復対象と回復量は範囲外。 |
+| P-09 | 撃破数、VP 内訳、**進行中は未陥落**、勝者と決着理由の整合。 | 手番末に経済勝利条件を満たしたまま進行中に残らない条件。 | 経済勝利の即時決着の代替はない。 |
+| P-11 | 決着時は `frozen == Set(currentSnapshot)`、`phase == GameOver`、残り枠0。**進行中は `frozen == Set()` かつ `phase == PlayerTurn`**。 | `afterStay` の7項目の事後比較。 | 決着後は観測13項目が不変。 |
+
+P-07 の `endFirst` は、手番側の生存部隊がいて、前状態の所有者が手番側と異なる未収穫陸マス。`endStable` は首都陥落時に空集合となり、他の手番末では `ownersAfterEnd` で手番側が領有する未収穫陸マスから `endFirst` を除く。接続・飛び地の単価区分には `next(connectedTiles).get(activePlayer)` を使う。これらと P-06 の決着した B の扱いが生成文に反映された。上限 B の手番側維持を `propF0Transitions` が、弱公平性のもとでの決着到達を `propF0_P12_EventuallyFinished` が検査する構成も確認した。[手番終了のターン更新](../../../formal/f0_mvp_integrated.qnt#L471) [時相式](../../../formal/f0_mvp_integrated.qnt#L813) [TLC の検査設定](../../../scripts/m3-checks.mjs#L113)
+
+**再現と修正要件** — 生成スクリプト133〜135行と生成レポート148〜150行には、P-02 の `not(isAlive(u))`、P-09 の `status == Playing implies capW == NoWinner`、P-11 の `else` 節に対応する有効条件の記載がない。順に、手番側でも死亡部隊の一時状態は空になること、進行中は首都未陥落であること、進行中は凍結集合が空でフェーズが `PlayerTurn` であることを生成側に補い、直列実行でレポートを再生成する。今回の指摘は検査範囲の文書化に関するもの。[P-02 実式](../../../formal/f0_mvp_integrated.qnt#L590) [P-09 実式](../../../formal/f0_mvp_integrated.qnt#L738) [P-11 実式](../../../formal/f0_mvp_integrated.qnt#L777)
+
+### S05（解消）保存 W3-06 と F3 の勝敗理由
+
+保存 ITF を直接デコードした。21状態の `states[20]` は `Finished / Draw / VpVictory`、`turn = 10`、`activePlayer = B`、`treasury = {A: 20, B: 20}`。生ファイルの SHA-256 `f9cdc866fa5175d2da5a00a44c0663f283c3dddc2f941246e711b6b2a401a96f` は生成レポート、保存 `m3-summary.json` と一致し、TLC 生ログの最終状態とも値が一致した。[保存 ITF](../../../artifacts/m3-witnesses/W3-06.itf.json) [反例の実行結果](../reports/m3-verification.md#L77) [SHA-256](../reports/m3-verification.md#L115)
+
+`w06` の条件は `Finished`・`VpVictory`・上限ターンの3つ。`tenTurnsVpDrawTest` と `w06Test` は20回の手番終了で `Draw / VpVictory` を確認する。`tenTurnsVpWinTest` と `w06WinTest` は A0 をマス1へ動かした別経路で `WinnerA / VpVictory` を確認する。今回の `quint:check` で4本すべての通過を確認した。用語集113行と計画 §3.1 の保存結果と述語の説明はこれらに一致する。[述語](../../../formal/witnesses/f3_witnesses.qnt#L87) [F3 の run テスト](../../../formal/f3_economy_turn.qnt#L814) [Witness の run テスト](../../../formal/witnesses/f3_witnesses.qnt#L178) [用語集](../../glossary.md#L113) [計画 §3.1](../../m3-supply-economy-plan.md#L54)
+
+F3 は同時経済勝利の引き分けで `EconomicVictory`、VP 完全同点で `VpVictory` を保持する。両首都の所有が逆転した入力では `capitalWinner` が `Draw` を返し、`endWith` は `CapitalFall` を記録する。通常初期状態からは手番側への領有変更しか起こらず、最初の首都陥落で即時決着するため、合法な手番終了列から両首都同時陥落は到達不能。F0 の引き分け理由は `DrawResult`、TS は `Draw` で、画面では理由を「同時達成または完全同点」と表示する。対応表と計画はこの区別を記録している。[F3 首都判定](../../../formal/f3_economy_turn.qnt#L160) [F3 の領有更新](../../../formal/f3_economy_turn.qnt#L369) [F3 の理由記録](../../../formal/f3_economy_turn.qnt#L415) [F0 の理由](../../../formal/f0_mvp_integrated.qnt#L468) [TS の首都判定](../../../src/core/victory.ts#L23) [画面文言](../../../src/web/messages.ts#L81) [用語集の対応表](../../glossary.md#L131)
+
+### 再監査3の検証実績
+
+保存された M3 形式検証は **50/50 PASS**。レポートと `artifacts/m3-suite/m3-summary.json` の開始・終了時刻、50件の ID・期待結果・終了コード・TLC 集計を照合し、各生ログの終了コードと成否も確認した。内訳は TLC の正常系8件・期待どおりの違反14件・Witness 26件と Apalache の正常系2件。保存 Witness 26本の状態数と SHA-256 はすべてレポートと一致した。今回の独立実行は下記5コマンドの範囲で、Apalache/TLC の50件は保存生ログを検証した。[保存レポート](../reports/m3-verification.md#L5) [保存集計](../../../artifacts/m3-suite/m3-summary.json) [F0 10T 生ログ](../../../artifacts/m3-suite/f0-tlc-ten-turns.log) [W3-06 生ログ](../../../artifacts/m3-suite/f3-witness-W3-06.log)
+
+`git archive e08a94f` をリポジトリ外の一時ディレクトリに展開し、ローカルの `node_modules` と `.tools` をコピーした。Node.js v24.19.0。以下を表の順に、先行コマンドの終了を待って実行した。TS テストの件数はコミット済みフィクスチャと今回生成したトレースでの実行結果。
+
+| コマンド | 独立実行結果 |
+|---|---|
+| `npm run typecheck` | exit 0。0.6秒。 |
+| `npm run quint:check` | exit 0。65.6秒。Quint の型チェック、run テスト、有限シミュレーションが通過。 |
+| `npm test` | exit 0。20.7秒。38ファイル・1,045件通過。 |
+| `npm run mbt:fresh` | exit 0。26.4秒。156件通過。固定 seed `20261128` と新規 seed `322264096` の各50本、上限40操作。 |
+| `npm run build` | exit 0。0.5秒。Vite 8.3.8 のビルドが通過。 |
+
+`git diff --exit-code a41e1f7..HEAD -- formal/ src/` は exit 0、出力なし。作業ツリーの同じパスにも差分なし。`formal/*.qnt` と `formal/witnesses/*.qnt` の全12本の SHA-256 を再計算し、対象コミットの Git blob および生成レポートと12/12一致した。パス順の `<path> <hash>\n` 連結の SHA-256 は `c9e404ff3a71a88b24526e4e5852704c2f5cee83fd52e8a1c159ac9f8210d190`。[モデルのハッシュ一覧](../reports/m3-verification.md#L20)
+
+隔離コピーと元チェックアウトの `tests/regressions/itf/` は `.gitkeep` のみ。一時ディレクトリを除去し、作業ツリーの差分が本報告書1件のみであることを確認した。
+
+---
+
+## 再監査2の記録
+
+### 再監査2の判定
+
 **REQUEST_CHANGES**（再監査2、Blocker 0 / Major 0 / Minor 2 / Question 0）
 
 対象は M3-T04-fix2 の `1301071199fb89521ff530ad0619b174168d20a5`。監査開始時の `main` は `eb8d99c` で、対象との差分は再監査2の指示書だけだった。R01 と R02 は実 Chrome で是正を確認した。S04 は10T 縮約で時相性質が検査する範囲、S05 は保存 W3-06 の終端結果に記述の不一致が残る。ブリーフの未解消指摘の基準を適用し、M3-A01 の承認を保留する。[再監査2指示](M3-A01-reaudit2-brief.md) [是正報告](../tasks/M3-T04-fix2-report.md)
