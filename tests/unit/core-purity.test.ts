@@ -26,6 +26,10 @@ describe("src/core の純粋性", () => {
     expect(files.length).toBeGreaterThan(0)
   })
 
+  it("M3 の新モジュール supply.ts・economy.ts も走査対象に含まれる", () => {
+    expect(files).toEqual(expect.arrayContaining(["supply.ts", "economy.ts", "victory.ts", "resolver.ts"]))
+  })
+
   for (const file of files) {
     it(`noForbiddenApiTest: ${file} は DOM・IO・時刻・乱数・web に依存しない`, () => {
       const code = stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))
