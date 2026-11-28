@@ -67,3 +67,71 @@ export function pickFocusFallback(origin: FocusTargetId, isEnabled: (id: FocusTa
   const found = order.find((id) => id !== origin && (id === "tile" ? tileAvailable : id === "restart" || isEnabled(id)))
   return found ?? "restart"
 }
+
+/**
+ * ポインター操作中の focusin 抑止フラグの状態遷移（M4a-A01-S01 a）。
+ * pointerdown で立て、click・pointercancel・window blur・keydown で解除する。
+ * 盤面外で離すと click が来ないので、pointerup でもマイクロタスク後に解除する
+ * （通常クリックの pointerdown → focusin → pointerup → click の間は抑止を保つ）。
+ */
+export class PointerFocusGuard {
+  private on = false
+  private generation = 0
+
+  get active(): boolean {
+    return this.on
+  }
+
+  pointerDown(): void {
+    this.on = true
+    this.generation += 1
+  }
+
+  /** enqueue にはマイクロタスクのキュー（queueMicrotask）を渡す。その間に新しい pointerdown があれば解除しない。 */
+  pointerUp(enqueue: (fn: () => void) => void): void {
+    const at = this.generation
+    enqueue(() => {
+      if (this.generation === at) this.on = false
+    })
+  }
+
+  click(): void {
+    this.on = false
+  }
+
+  pointerCancel(): void {
+    this.on = false
+  }
+
+  windowBlur(): void {
+    this.on = false
+  }
+
+  keyDown(): void {
+    this.on = false
+  }
+}
+
+/** ビューポート座標の矩形。 */
+export interface RectLike {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * 対象がコンテナの可視範囲に入る最小のスクロール位置を返す。すでに完全に可視なら現在位置のまま。
+ * container は可視矩形と現在のスクロール量、target は同じ座標系の対象矩形。
+ */
+export function computeScrollToReveal(
+  container: RectLike & { scrollLeft: number; scrollTop: number },
+  target: RectLike,
+): { scrollLeft: number; scrollTop: number } {
+  const delta = (cLow: number, cHigh: number, tLow: number, tHigh: number): number =>
+    tLow < cLow ? tLow - cLow : tHigh > cHigh ? Math.min(tHigh - cHigh, tLow - cLow) : 0
+  return {
+    scrollLeft: Math.max(0, container.scrollLeft + delta(container.left, container.right, target.left, target.right)),
+    scrollTop: Math.max(0, container.scrollTop + delta(container.top, container.bottom, target.top, target.bottom)),
+  }
+}

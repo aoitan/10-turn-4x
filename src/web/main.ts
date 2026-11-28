@@ -24,7 +24,7 @@ import {
   triggerRecruit,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
-import { cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
+import { PointerFocusGuard, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
 import type { FocusTargetId } from "./focus.ts"
 import { parseBoardKey } from "./keyboard.ts"
 import {
@@ -71,12 +71,32 @@ const buildButtons: Readonly<Record<FacilityType, HTMLButtonElement>> = {
 let app: AppState = createAppState()
 let memo: WorkMemo = EMPTY_MEMO
 
+/** カーソルのマスへフォーカスし、#board のスクロールとビューポートの両方で可視領域へ寄せる（M4a-A01-S01 b / S04）。 */
+function focusAndRevealTile(tileId: number): void {
+  const el = boardEl.querySelector<SVGElement>(`[data-tile-id="${tileId}"]`)
+  if (el === null) return
+  el.focus({ preventScroll: true })
+  const c = boardEl.getBoundingClientRect()
+  const next = computeScrollToReveal(
+    { left: c.left + boardEl.clientLeft, top: c.top + boardEl.clientTop, right: c.left + boardEl.clientLeft + boardEl.clientWidth, bottom: c.top + boardEl.clientTop + boardEl.clientHeight, scrollLeft: boardEl.scrollLeft, scrollTop: boardEl.scrollTop },
+    el.getBoundingClientRect(),
+  )
+  boardEl.scrollLeft = next.scrollLeft
+  boardEl.scrollTop = next.scrollTop
+  el.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+}
+
+function focusAndRevealButton(button: HTMLButtonElement): void {
+  button.focus({ preventScroll: true })
+  button.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+}
+
 function setApp(next: AppState, restoreFocus = true): void {
   const focusedTile = isBoardFocus(document.activeElement as HTMLElement | null)
   app = next
   render()
   // 盤面を描き直すとフォーカスが外れるので、カーソルのマスへ戻す。Esc で手放したときは戻さない。
-  if (restoreFocus && focusedTile) boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus()
+  if (restoreFocus && focusedTile) focusAndRevealTile(app.cursorTile)
 }
 
 function renderLog(): void {
@@ -108,10 +128,10 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
     "end-turn": endTurnButton,
     restart: element<HTMLButtonElement>("restart"),
   }
-  const tileEl = boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)
-  const target = pickFocusFallback(origin, (id) => buttons[id]?.disabled === false, tileEl !== null)
-  if (target === "tile") tileEl?.focus({ preventScroll: true })
-  else buttons[target]?.focus()
+  const tileAvailable = boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null
+  const target = pickFocusFallback(origin, (id) => buttons[id]?.disabled === false, tileAvailable)
+  if (target === "tile") focusAndRevealTile(app.cursorTile)
+  else if (buttons[target] !== undefined) focusAndRevealButton(buttons[target])
 }
 
 function render(): void {
@@ -162,31 +182,31 @@ function tileOf(target: EventTarget | null): TileId | null {
 }
 
 // クリック由来のフォーカスでは、focusin での再描画がクリックの対象要素を差し替えてしまうので同期しない。
-let pointerDriven = false
-boardEl.addEventListener("pointerdown", () => {
-  pointerDriven = true
-})
+const pointerGuard = new PointerFocusGuard()
+boardEl.addEventListener("pointerdown", () => pointerGuard.pointerDown())
 boardEl.addEventListener("click", (event) => {
-  pointerDriven = false
+  pointerGuard.click()
   const tile = tileOf(event.target)
   if (tile !== null) setApp(clickOrActivateTile(app, tile))
 })
-boardEl.addEventListener("pointercancel", () => {
-  pointerDriven = false
-})
+// 盤面外で離すと click が来ないので、window 側でも解除する。
+window.addEventListener("pointerup", () => pointerGuard.pointerUp(queueMicrotask))
+window.addEventListener("pointercancel", () => pointerGuard.pointerCancel())
+window.addEventListener("blur", () => pointerGuard.windowBlur())
 
 // Tab などでマスにフォーカスが移ったら、カーソルをそのマスへ合わせる（Enter / Space の対象とずれないように）。
 boardEl.addEventListener("focusin", (event) => {
-  const tile = cursorTileForFocusIn(event.target instanceof Element ? event.target : null, app.cursorTile, pointerDriven)
+  const tile = cursorTileForFocusIn(event.target instanceof Element ? event.target : null, app.cursorTile, pointerGuard.active)
   if (tile === null) return
   app = setCursorTile(app, tile)
   render()
   // 再描画でフォーカス中の要素が差し替わるので、同じマスの新しい要素へ DOM フォーカスを戻す。
-  boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus({ preventScroll: true })
+  focusAndRevealTile(app.cursorTile)
 })
 
 /** キー入力のハンドラ。解釈と状態遷移は applyBoardKey に任せ、ここは DOM の値を渡すだけ。 */
 export function handleKeyDown(event: KeyboardEvent): void {
+  pointerGuard.keyDown()
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const target = event.target instanceof Element ? event.target.tagName : undefined
   const focusedTile = focusedTileIdOf(document.activeElement as HTMLElement | null)
@@ -197,9 +217,7 @@ export function handleKeyDown(event: KeyboardEvent): void {
   const active = document.activeElement as HTMLElement | null
   // フォーカスの扱いは handleBoardKeyFocus に一本化する（再描画後の復元は setApp 側では行わない）。
   setApp(result.state, false)
-  handleBoardKeyFocus(action, active, () =>
-    boardEl.querySelector<SVGElement>(`[data-tile-id="${app.cursorTile}"]`)?.focus({ preventScroll: true }),
-  )
+  handleBoardKeyFocus(action, active, () => focusAndRevealTile(app.cursorTile))
 }
 document.addEventListener("keydown", handleKeyDown)
 

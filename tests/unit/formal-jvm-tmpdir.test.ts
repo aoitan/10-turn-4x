@@ -17,13 +17,12 @@ function fakeJavaDir(): string {
   const java = join(dir, "java")
   writeFileSync(java, [
     "#!/usr/bin/env bash",
+    "trap 'exit 143' TERM",
     "if [ \"${1:-}\" = \"--sun-misc-unsafe-memory-access=allow\" ]; then exit 1; fi",
     "for a in \"$@\"; do case \"$a\" in -Djava.io.tmpdir=*) t=\"${a#-Djava.io.tmpdir=}\"; echo \"tmpdir=$t\"; mkdir \"$t/SANYfake\";; esac; done",
     "echo \"args=$*\"",
     "echo 'The Apalache server is running on port 8822. Press Ctrl-C to stop.'",
-    "sleep 60 & p=$!",
-    "trap 'kill $p 2>/dev/null; exit 143' TERM",
-    "wait $p",
+    "exec sleep 60 >/dev/null 2>&1",
     "",
   ].join("\n"))
   chmodSync(java, 0o755)

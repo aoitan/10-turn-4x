@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { applyBoardKey, clickOrActivateTile, createAppState, endCurrentTurn, selectBoard, setCursorTile } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
-import { cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "../../src/web/focus.ts"
+import { PointerFocusGuard, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "../../src/web/focus.ts"
 import type { FocusHost, FocusTargetId } from "../../src/web/focus.ts"
 import { parseBoardKey } from "../../src/web/keyboard.ts"
 
@@ -276,5 +276,76 @@ describe("ボタン無効化時のフォーカス退避（M4a-T04-fix1b S04）",
     const app = clickOrActivateTile(createAppState("grid7x7_hex"), createAppState("grid7x7_hex").game.units.A0.pos)
     const enabledAfter = (id: FocusTargetId): boolean => id === "end-turn" || id === "deselect"
     expect(["end-turn", "tile"]).toContain(pickFocusFallback("recruit", enabledAfter, app.game.status === "Playing"))
+  })
+})
+
+describe("ポインターガード（M4a-A01-S01 a）", () => {
+  const tileHost = (id: number) => ({ closest: () => ({ getAttribute: () => String(id) }) })
+  const queue = () => {
+    const tasks: Array<() => void> = []
+    return { enqueue: (fn: () => void) => void tasks.push(fn), flush: () => tasks.splice(0).forEach((fn) => fn()) }
+  }
+
+  it("pointerClickGuardTest: 通常クリックでは pointerup 後もマイクロタスクまで focusin を抑止し、その後に解除される", () => {
+    const guard = new PointerFocusGuard()
+    const q = queue()
+    guard.pointerDown()
+    expect(cursorTileForFocusIn(tileHost(3), 0, guard.active)).toBeNull()
+    guard.pointerUp(q.enqueue)
+    expect(guard.active).toBe(true) // click が来るまでは抑止を保つ
+    q.flush()
+    expect(guard.active).toBe(false)
+  })
+
+  it("pointerOutsideReleaseTest: 盤面外 pointerup → Esc → Tab の focusin は即座に同期される", () => {
+    const guard = new PointerFocusGuard()
+    const q = queue()
+    guard.pointerDown()
+    guard.pointerUp(q.enqueue) // 盤面外で離した（click なし）
+    q.flush()
+    guard.keyDown() // Esc
+    expect(cursorTileForFocusIn(tileHost(5), 0, guard.active)).toBe(5) // Tab
+  })
+
+  it("pointerCancelBlurKeyDownTest: pointercancel / window blur / keydown のそれぞれで解除される", () => {
+    for (const release of ["pointerCancel", "windowBlur", "keyDown", "click"] as const) {
+      const guard = new PointerFocusGuard()
+      guard.pointerDown()
+      expect(guard.active).toBe(true)
+      guard[release]()
+      expect(guard.active).toBe(false)
+    }
+  })
+
+  it("pointerNewDownTest: マイクロタスク待ちの解除は、その間に始まった新しい pointerdown を解除しない", () => {
+    const guard = new PointerFocusGuard()
+    const q = queue()
+    guard.pointerDown()
+    guard.pointerUp(q.enqueue)
+    guard.pointerDown()
+    q.flush()
+    expect(guard.active).toBe(true)
+  })
+})
+
+describe("computeScrollToReveal（M4a-A01-S01 b / S04）", () => {
+  const container = { left: 100, top: 100, right: 300, bottom: 300, scrollLeft: 50, scrollTop: 40 }
+  it("すでに可視なら現在位置のまま", () => {
+    expect(computeScrollToReveal(container, { left: 150, top: 150, right: 200, bottom: 200 })).toEqual({ scrollLeft: 50, scrollTop: 40 })
+  })
+  it("左にはみ出したら左へ最小限", () => {
+    expect(computeScrollToReveal(container, { left: 80, top: 150, right: 130, bottom: 200 })).toEqual({ scrollLeft: 30, scrollTop: 40 })
+  })
+  it("右にはみ出したら右へ最小限", () => {
+    expect(computeScrollToReveal(container, { left: 280, top: 150, right: 330, bottom: 200 })).toEqual({ scrollLeft: 80, scrollTop: 40 })
+  })
+  it("上にはみ出したら上へ最小限", () => {
+    expect(computeScrollToReveal(container, { left: 150, top: 70, right: 200, bottom: 120 })).toEqual({ scrollLeft: 50, scrollTop: 10 })
+  })
+  it("下にはみ出したら下へ最小限", () => {
+    expect(computeScrollToReveal(container, { left: 150, top: 270, right: 200, bottom: 340 })).toEqual({ scrollLeft: 50, scrollTop: 80 })
+  })
+  it("スクロール位置は負にならない", () => {
+    expect(computeScrollToReveal(container, { left: 0, top: 0, right: 50, bottom: 50 })).toEqual({ scrollLeft: 0, scrollTop: 0 })
   })
 })
