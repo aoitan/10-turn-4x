@@ -162,9 +162,16 @@ describe("endPlayerTurn", () => {
     expect(s.units.A0).toMatchObject({ pos: 6, mp: 0, actedThisTurn: false, hasMovedThisTurn: false, visitedThisTurn: [] })
     expect(s.units.A0.stationedAtTurnStart).toBe(3)
     expect(s.units.B0).toMatchObject({ mp: 2, visitedThisTurn: [4], stationedAtTurnStart: 4 })
-    expect(r.events.map((e) => e.kind)).toEqual(["TilesCapturedAtTurnEnd", "PlayerTurnEnded", "TurnAdvanced"])
+    // M3-05: ①領有＋先着 → ④安定生産 → 手番終了 → ⑧交代。
+    expect(r.events.map((e) => e.kind)).toEqual([
+      "TilesCapturedAtTurnEnd",
+      "FirstArrivalIncomeGranted",
+      "StableProductionCollected",
+      "PlayerTurnEnded",
+      "TurnAdvanced",
+    ])
     expect(r.events[0]).toMatchObject({ player: "A", tileId: 6, unitId: "A0", previousOwner: null, captured: false })
-    expect(r.events[2]).toMatchObject({ nextTurn: 1, nextPlayer: "B" })
+    expect(r.events[4]).toMatchObject({ nextTurn: 1, nextPlayer: "B" })
   })
   it("B の手番終了で次のターンの A を始め、stationedAtTurnStart を更新する", () => {
     let s = ok(stepUnit(initial(), "A0", 6))
@@ -200,7 +207,8 @@ describe("endPlayerTurn", () => {
     })
     expect(s.units.A1).toMatchObject({ mp: 0, visitedThisTurn: [] })
     // A0 の滞在マス3は既に A の領有なので記録しない。A1 が B首都4を奪う。
-    expect(r.events.map((e) => e.kind)).toEqual(["TilesCapturedAtTurnEnd", "PlayerTurnEnded", "GameEnded"])
+    // M3-05: ①の先着ボーナスは付くが、③で決着するので安定生産・回復はしない。
+    expect(r.events.map((e) => e.kind)).toEqual(["TilesCapturedAtTurnEnd", "FirstArrivalIncomeGranted", "PlayerTurnEnded", "GameEnded"])
     expect(r.events[0]).toMatchObject({ tileId: 4, unitId: "A1", previousOwner: "B", captured: true })
     expect(eventsOfKind(r.events, "GameEnded")[0]).toMatchObject({ winner: "WinnerA", victoryReason: "CapitalFall" })
     for (const after of [stepUnit(s, "A0", 6), attackUnit(s, "A0", 6), endPlayerTurn(s)]) {
@@ -218,7 +226,7 @@ describe("endPlayerTurn", () => {
     s = ok(endPlayerTurn(s))
     expect(s).toMatchObject({ status: "Finished", winner: "Draw", victoryReason: "Draw" })
   })
-  it("D-12: B の手番終了で turn >= maxTurns なら時間切れ", () => {
+  it("D-12 / M3-05: B の手番終了で turn >= maxTurns なら正式 VP 決着（対称な盤面で動かなければ Draw）", () => {
     let s = initial({ maxTurns: 2 })
     s = ok(endPlayerTurn(s))
     s = ok(endPlayerTurn(s))
@@ -226,21 +234,22 @@ describe("endPlayerTurn", () => {
     expect(s.status).toBe("Playing")
     const r = endPlayerTurn(s)
     s = ok(r)
-    expect(s).toMatchObject({ status: "Finished", phase: "GameOver", winner: "TimeUp", victoryReason: "TimeUp", turn: 2 })
-    expect(eventsOfKind(r.events, "GameEnded")[0].territoryCounts).toEqual({ A: 2, B: 2 })
+    expect(s).toMatchObject({ status: "Finished", phase: "GameOver", winner: "Draw", victoryReason: "Draw", turn: 2 })
+    expect(s.vpBreakdown?.A).toEqual(s.vpBreakdown?.B)
+    expect(eventsOfKind(r.events, "GameEnded")[0]).toMatchObject({ territoryCounts: { A: 2, B: 2 }, vpBreakdown: s.vpBreakdown })
   })
-  it("既定の maxTurns=10 では 20 回の手番終了で時間切れ", () => {
+  it("既定の maxTurns=10 では 20 回の手番終了で正式 VP 決着", () => {
     let s = initial()
     for (let i = 0; i < 19; i++) s = ok(endPlayerTurn(s))
     expect(s).toMatchObject({ status: "Playing", turn: 10, activePlayer: "B" })
     s = ok(endPlayerTurn(s))
-    expect(s.winner).toBe("TimeUp")
+    expect(s).toMatchObject({ status: "Finished", winner: "Draw", victoryReason: "Draw", turn: 10 })
   })
   it("イベントの seq は操作をまたいで通し番号", () => {
     const r1 = stepUnit(initial(), "A0", 6)
     const r2 = endPlayerTurn(r1.state)
-    expect([...r1.events, ...r2.events].map((e) => e.seq)).toEqual([0, 1, 2, 3])
-    expect(r2.state.nextSeq).toBe(4)
+    expect([...r1.events, ...r2.events].map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(r2.state.nextSeq).toBe(6)
   })
 })
 

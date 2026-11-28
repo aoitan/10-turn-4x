@@ -90,7 +90,7 @@ describe("validateEndPlayerTurn と決着後", () => {
     expect(validateEndPlayerTurn(initial())).toEqual({ ok: true })
   })
   it("決着後はすべて GameFinished", () => {
-    const s = { ...initial(), status: "Finished" as const, phase: "GameOver" as const, winner: "TimeUp" as const }
+    const s = { ...initial(), status: "Finished" as const, phase: "GameOver" as const, winner: "Draw" as const, victoryReason: "Draw" as const }
     expect(reasonOf(validateEndPlayerTurn(s))).toBe("GameFinished")
     expect(reasonOf(validateStepMove(s, "A0", 6))).toBe("GameFinished")
     expect(reasonOf(validateMeleeAttack(s, "A1", 5))).toBe("GameFinished")

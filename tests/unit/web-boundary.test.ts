@@ -31,7 +31,7 @@ const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["霧", /\bfog\b|fogOfWar/i],
   ["補給・接続", /\bsupply\b|connected(?:Territory)?\b|exclave/i],
   ["施設・徴兵・研究・技術伝播", /\bfacility\b|\bconscript|\bresearch\b|techSpread/i],
-  ["VP", /\bvictoryPoints?\b|\bVP\b/],
+  // VP は M3-01 で 10T の正式決着（M3-05）としてスコープに入ったので、決着文言に VP 合計を出してよい（M3-T02b）。
   // M3-T02a でイベント種別名（FirstArrivalIncomeGranted 等）が messages.ts の網羅 switch に入るため、種別名は除外。
   ["先着・安定生産", /firstArrival(?!IncomeGranted)|stableProduction(?!Collected)|firstComeBonus/i],
   ["収入・生産・長距離・クリティカル", /\bincome\b|\bproduction\b|longRange|critical/i],

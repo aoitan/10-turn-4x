@@ -231,8 +231,26 @@ function mirrorState(state: EngineState): EngineState {
     tiles[m(t)] = { ...src, id: m(t), owner: src.owner === null ? null : swapPlayer(src.owner) }
   }
   const sorted = Object.fromEntries(Object.entries(tiles).sort(([x], [y]) => Number(x) - Number(y)))
-  return { ...state, activePlayer: swapPlayer(state.activePlayer), winner: swapWinner(state.winner), units, tiles: sorted }
+  // M3 の勢力別の項目は A と B を入れ替え、マスは写して昇順にそろえる。
+  const swapped = <T,>(r: Readonly<Record<PlayerId, T>>, f: (v: T) => T = (v) => v): Record<PlayerId, T> => ({ A: f(r.B), B: f(r.A) })
+  return {
+    ...state,
+    activePlayer: swapPlayer(state.activePlayer),
+    winner: swapWinner(state.winner),
+    units,
+    tiles: sorted,
+    treasury: swapped(state.treasury),
+    connectedTiles: swapped(state.connectedTiles, (ids) => ids.map(m).sort((x, y) => x - y)),
+    defeatedEnemyCount: swapped(state.defeatedEnemyCount),
+    vpBreakdown: state.vpBreakdown === null ? null : swapped(state.vpBreakdown),
+  }
 }
+
+/** 収穫済みを外した状態（B の手番終了だけが次ターンへ進んで解除するので、手番終了の可換性では比べない）。 */
+const withoutHarvest = (state: EngineState): EngineState => ({
+  ...state,
+  tiles: Object.fromEntries(Object.entries(state.tiles).map(([k, t]) => [k, { ...t, harvestedThisTurn: false }])),
+})
 
 function mirrorCommand(state: EngineState, command: PlayCommand): PlayCommand {
   const mirror = state.board.mirrorMap as ReadonlyMap<number, number>
@@ -284,7 +302,7 @@ describe("対称盤面の勢力入れ替えに対する可換性", () => {
         configArb,
         choicesArb,
         (boardId, config, choices) => {
-          // B の手番終了だけ turn が増えるため、turn と TimeUp は比較から外す。
+          // B の手番終了だけ turn が増えて収穫済みを解除するため、turn と収穫済みは比較から外す（VP 決着は maxTurns 99 で起きない）。
           const rules = createRuleConfig({ ...config, maxTurns: 99 })
           const initial = createInitialState(boardId, rules)
           for (const step of playRandom(initial, choices)) {
@@ -293,7 +311,9 @@ describe("対称盤面の勢力入れ替えに対する可換性", () => {
             expect(mirroredResult.ok).toBe(true)
             const expected = mirrorState(step.result.state)
             const actual = mirroredResult.state
-            expect(snapshot({ ...actual, turn: 0, nextSeq: 0 })).toBe(snapshot({ ...expected, turn: 0, nextSeq: 0 }))
+            expect(snapshot({ ...withoutHarvest(actual), turn: 0, nextSeq: 0 })).toBe(
+              snapshot({ ...withoutHarvest(expected), turn: 0, nextSeq: 0 }),
+            )
           }
         },
       ),

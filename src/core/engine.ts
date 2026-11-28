@@ -11,6 +11,7 @@ import { getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset } from "./map-graph.ts"
 import { DEFAULT_RULE_CONFIG } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
+import { recomputeAllSupply } from "./supply.ts"
 import { freezeState, resolveEndPlayerTurn, resolveMeleeAttack, resolveStepMove, startUnit } from "./resolver.ts"
 import type { Resolution } from "./resolver.ts"
 import type {
@@ -137,6 +138,10 @@ export function createInitialState(
     victoryReason: "None",
     units,
     tiles,
+    treasury: { A: config.initialTreasury, B: config.initialTreasury },
+    connectedTiles: recomputeAllSupply(board.graph, tiles, units, board.capitals),
+    defeatedEnemyCount: { A: 0, B: 0 },
+    vpBreakdown: null,
     nextSeq: 0,
   })
 }
@@ -151,7 +156,7 @@ export function attackUnit(state: EngineState, unitId: UnitId, targetTile: TileI
   return run(state, validateMeleeAttack(state, unitId, targetTile), () => resolveMeleeAttack(state, unitId, targetTile))
 }
 
-/** 手番終了。領有確定・勝敗判定・相手の手番開始（または決着）。 */
+/** 手番終了。M3-05 の①〜⑧（領有確定・先着・補給・首都陥落・生産・回復・経済勝利・VP 決着・交代）。 */
 export function endPlayerTurn(state: EngineState): CommandResult {
   return run(state, validateEndPlayerTurn(state), () => resolveEndPlayerTurn(state))
 }

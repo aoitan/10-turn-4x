@@ -18,14 +18,13 @@ export type BoardId = (typeof BOARD_IDS)[number]
 export type Terrain = "Land" | "Sea" | "Mountain"
 export type GameStatus = "Playing" | "Finished"
 export type Phase = "PlayerTurn" | "GameOver"
-export type Winner = "NoWinner" | "WinnerA" | "WinnerB" | "Draw" | "TimeUp"
+export type Winner = "NoWinner" | "WinnerA" | "WinnerB" | "Draw"
 export type VictoryReason =
   | "None"
   | "CapitalFall"
   | "EconomicVictory"
   | "VpVictory"
   | "Draw"
-  | "TimeUp"
 
 /** VP の内訳（M3-04。値は2倍整数スケール設定の合算）。 */
 export interface VpBreakdown {

@@ -253,19 +253,24 @@ describe("V3-09: hasMovedThisTurn", () => {
   })
 })
 
-describe("D-12: 時間切れと決着後のロック（P-11）", () => {
+describe("D-12 / M3-05: 10T の正式 VP 決着と決着後のロック（P-11）", () => {
   const timeUp = () => {
     let s = initial({ maxTurns: 1 })
     s = ok(endPlayerTurn(s))
     return endPlayerTurn(s)
   }
-  it("時間切れで決着し、領土数をイベントに載せる", () => {
+  it("対称な局面の 10T 決着は VP 完全同点の Draw で、領土数・国庫・VP 内訳をイベントに載せる", () => {
     const r = timeUp()
-    expect(r.state).toMatchObject({ status: "Finished", phase: "GameOver", winner: "TimeUp", victoryReason: "TimeUp", remainingSlots: 0 })
-    expect(eventsOfKind(r.events, "GameEnded")[0]).toMatchObject({ winner: "TimeUp", territoryCounts: { A: 2, B: 2 } })
-    expect(r.events.map((e) => e.kind)).toEqual(["PlayerTurnEnded", "GameEnded"])
+    expect(r.state).toMatchObject({ status: "Finished", phase: "GameOver", winner: "Draw", victoryReason: "Draw", remainingSlots: 0 })
+    expect(eventsOfKind(r.events, "GameEnded")[0]).toMatchObject({
+      winner: "Draw",
+      territoryCounts: { A: 2, B: 2 },
+      treasury: { A: 4, B: 4 },
+      vpBreakdown: r.state.vpBreakdown,
+    })
+    expect(r.events.map((e) => e.kind)).toEqual(["StableProductionCollected", "PlayerTurnEnded", "GameEnded"])
   })
-  it("時間切れ後はあらゆる操作が GameFinished で拒否され、状態は入力と同一", () => {
+  it("10T 決着後はあらゆる操作が GameFinished で拒否され、状態は入力と同一", () => {
     const s = ok(timeUp())
     for (const after of [stepUnit(s, "A0", 6), stepUnit(s, "B0", 1), attackUnit(s, "A1", 5), endPlayerTurn(s)]) {
       expect(after).toMatchObject({ ok: false, reason: "GameFinished", events: [] })
@@ -274,12 +279,13 @@ describe("D-12: 時間切れと決着後のロック（P-11）", () => {
     expect(getAvailableMoves(s, "A0")).toEqual([])
     expect(getAvailableAttacks(s, "A1")).toEqual([])
   })
-  it("時間切れの手番終了でも、B の最後の滞在マスは領有される", () => {
+  it("10T 決着の手番終了でも、B の最後の滞在マスは領有され（先着 +1）、VP に反映される", () => {
     let s = initial({ maxTurns: 1 })
     s = ok(endPlayerTurn(s))
     s = ok(stepUnit(s, "B1", 6))
     const r = endPlayerTurn(s)
-    expect(r.state.winner).toBe("TimeUp")
+    expect(r.state).toMatchObject({ winner: "WinnerB", victoryReason: "VpVictory" })
+    expect(r.state.treasury).toEqual({ A: 4, B: 5 })
     expect(r.state.tiles[6].owner).toBe("B")
     expect(eventsOfKind(r.events, "GameEnded")[0].territoryCounts).toEqual({ A: 2, B: 3 })
   })

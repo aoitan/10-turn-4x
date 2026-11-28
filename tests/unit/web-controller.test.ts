@@ -188,11 +188,12 @@ describe("手番終了と決着後ロック", () => {
     expect(app.log.some((e) => e.text.includes("手番終了"))).toBe(true)
   })
 
-  it("lockAfterFinishTest: 10ターン後の時間切れで決着し、以後の操作は無効", () => {
+  it("lockAfterFinishTest: 10ターン後の正式 VP 決着（対称盤面で動かなければ完全同点の引き分け）で、以後の操作は無効", () => {
     const done = finish(createAppState())
     expect(done.game.status).toBe("Finished")
-    expect(done.game.winner).toBe("TimeUp")
-    expect(done.log.at(-1)?.text).toContain("時間切れ")
+    expect(done.game).toMatchObject({ winner: "Draw", victoryReason: "Draw", turn: 10 })
+    expect(done.log.at(-1)?.text).toContain("引き分け")
+    expect(done.log.at(-1)?.text).toContain("VP A:")
     expect(availableActions(done)).toEqual({ endTurn: false, deselect: false, canControlBoard: false })
     const clicked = clickOrActivateTile(done, 5)
     expect(clicked.game).toBe(done.game)

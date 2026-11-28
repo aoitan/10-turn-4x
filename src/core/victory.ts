@@ -1,8 +1,12 @@
-// 勝敗判定（v0.3）。手番終了時に首都陥落と時間切れを判定する。
+// 勝敗判定（M3-05）。手番終了時に ③首都陥落 → ⑥経済勝利 → ⑦10T の正式 VP 決着 の順で使う。
+// 引き分けは勝者 Draw・理由 Draw にそろえる（首都の同時陥落・経済の同時達成・VP の完全同点）。
 import type { RuleConfig } from "./ruleset.ts"
-import type { GameStatus, PlayerId, TileId, TileState, VictoryReason, Winner } from "./types.ts"
+import { countConnectedAndEnclave } from "./supply.ts"
+import type { GameStatus, PlayerId, TileId, TileState, VictoryReason, VpBreakdown, Winner } from "./types.ts"
 
 type TileTable = Readonly<Record<TileId, TileState>>
+type ConnectedTiles = Readonly<Record<PlayerId, readonly TileId[]>>
+type Treasury = Readonly<Record<PlayerId, number>>
 
 export interface VictoryOutcome {
   readonly status: GameStatus
@@ -13,7 +17,7 @@ export interface VictoryOutcome {
 const ONGOING: VictoryOutcome = Object.freeze({ status: "Playing", winner: "NoWinner", victoryReason: "None" })
 
 /**
- * 首都陥落の判定。自分の首都が相手に領有されたら陥落。
+ * ③ 首都陥落の判定。自分の首都が相手に領有されたら陥落。
  * 両方が陥落していれば引き分け（V3-07 / D-06）。
  */
 export function evaluateCapitalFall(
@@ -29,22 +33,78 @@ export function evaluateCapitalFall(
 }
 
 /**
- * 手番終了時（領有確定の後）の勝敗判定。
- * 首都陥落を優先し、決着しておらず B の手番終了で turn >= maxTurns なら時間切れ（D-12）。
+ * ⑥ 経済勝利（M3-05）。接続マス数が economicVictoryTiles 以上、かつ国庫が economicVictoryTreasury 以上で達成。
+ * 両勢力を判定し、同時達成は引き分け（D-06）。
  */
-export function evaluateVictoryAtTurnEnd(
+export function evaluateEconomicVictory(
+  connectedTiles: ConnectedTiles,
+  treasury: Treasury,
+  config: Pick<RuleConfig, "economicVictoryTiles" | "economicVictoryTreasury">,
+): VictoryOutcome {
+  const met = (p: PlayerId): boolean =>
+    connectedTiles[p].length >= config.economicVictoryTiles && treasury[p] >= config.economicVictoryTreasury
+  const aMet = met("A")
+  const bMet = met("B")
+  if (aMet && bMet) return { status: "Finished", winner: "Draw", victoryReason: "Draw" }
+  if (aMet) return { status: "Finished", winner: "WinnerA", victoryReason: "EconomicVictory" }
+  if (bMet) return { status: "Finished", winner: "WinnerB", victoryReason: "EconomicVictory" }
+  return ONGOING
+}
+
+/**
+ * 正式 VP の内訳（M3-03）。接続自領×vpPerConnectedTile ＋ 飛び地×vpPerEnclaveTile ＋ 国庫×vpPerTreasury ＋ 撃破数×vpPerDefeat。
+ * 飛び地は「領有する陸マスのうち connectedTiles に含まれないもの」。
+ */
+export function computeVpBreakdown(
   tiles: TileTable,
-  capitals: Readonly<Record<PlayerId, TileId>>,
+  connectedTiles: ConnectedTiles,
+  treasury: Treasury,
+  defeatedEnemyCount: Readonly<Record<PlayerId, number>>,
+  config: Pick<RuleConfig, "vpPerConnectedTile" | "vpPerEnclaveTile" | "vpPerTreasury" | "vpPerDefeat">,
+): Readonly<Record<PlayerId, VpBreakdown>> {
+  const of = (p: PlayerId): VpBreakdown => {
+    const { connected, enclave } = countConnectedAndEnclave(tiles, connectedTiles[p], p)
+    const breakdown = {
+      connectedTiles: connected * config.vpPerConnectedTile,
+      enclaveTiles: enclave * config.vpPerEnclaveTile,
+      treasury: treasury[p] * config.vpPerTreasury,
+      defeatedEnemies: defeatedEnemyCount[p] * config.vpPerDefeat,
+    }
+    const total = breakdown.connectedTiles + breakdown.enclaveTiles + breakdown.treasury + breakdown.defeatedEnemies
+    return { ...breakdown, total }
+  }
+  return { A: of("A"), B: of("B") }
+}
+
+/** 大きい方の勢力。同じなら null。 */
+function larger(a: number, b: number): Winner | null {
+  if (a > b) return "WinnerA"
+  if (b > a) return "WinnerB"
+  return null
+}
+
+/**
+ * ⑦ 10T の正式 VP 決着（D-12 / M3-05）。B の手番かつ turn >= maxTurns のときだけ判定する。
+ * VP 合計 → 接続領土数 → 所持資金 の順に多い側が VpVictory。すべて同じなら引き分け。
+ */
+export function evaluateTurnLimitVp(
+  tiles: TileTable,
+  connectedTiles: ConnectedTiles,
+  treasury: Treasury,
+  defeatedEnemyCount: Readonly<Record<PlayerId, number>>,
   activePlayer: PlayerId,
   turn: number,
-  config: Pick<RuleConfig, "maxTurns">,
+  config: Pick<RuleConfig, "maxTurns" | "vpPerConnectedTile" | "vpPerEnclaveTile" | "vpPerTreasury" | "vpPerDefeat">,
 ): VictoryOutcome {
-  const capital = evaluateCapitalFall(tiles, capitals)
-  if (capital.status === "Finished") return capital
-  if (activePlayer === "B" && turn >= config.maxTurns) {
-    return { status: "Finished", winner: "TimeUp", victoryReason: "TimeUp" }
-  }
-  return ONGOING
+  if (activePlayer !== "B" || turn < config.maxTurns) return ONGOING
+  const vp = computeVpBreakdown(tiles, connectedTiles, treasury, defeatedEnemyCount, config)
+  const winner =
+    larger(vp.A.total, vp.B.total) ??
+    larger(connectedTiles.A.length, connectedTiles.B.length) ??
+    larger(treasury.A, treasury.B)
+  return winner === null
+    ? { status: "Finished", winner: "Draw", victoryReason: "Draw" }
+    : { status: "Finished", winner, victoryReason: "VpVictory" }
 }
 
 /** 勢力ごとの領有マス数。 */

@@ -13,6 +13,7 @@ import type {
   TurnUnit,
   UnitId,
   VictoryReason,
+  VpBreakdown,
   Winner,
 } from "./types.ts"
 import { isFinished } from "./victory.ts"
@@ -32,6 +33,14 @@ export interface EngineState {
   readonly victoryReason: VictoryReason
   readonly units: Readonly<Record<UnitId, TurnUnit>>
   readonly tiles: Readonly<Record<TileId, TileState>>
+  /** 国庫（M3-03、2倍整数スケール）。 */
+  readonly treasury: Readonly<Record<PlayerId, number>>
+  /** 補給接続した自領マス（昇順、M3-04）。初期状態と毎操作の後に再計算する。 */
+  readonly connectedTiles: Readonly<Record<PlayerId, readonly TileId[]>>
+  /** 勢力が撃破した敵部隊の数（先制撃破・反撃撃破の両方、M3-03）。 */
+  readonly defeatedEnemyCount: Readonly<Record<PlayerId, number>>
+  /** 決着時の VP 内訳。進行中は null。決着の理由によらず、決着した時点の値を必ず持ち、GameEnded と一致する。 */
+  readonly vpBreakdown: Readonly<Record<PlayerId, VpBreakdown>> | null
   /** 次に発行するイベントの seq。 */
   readonly nextSeq: number
 }

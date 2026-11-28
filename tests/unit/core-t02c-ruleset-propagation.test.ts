@@ -39,7 +39,8 @@ describe("initialHp", () => {
     expect(s.units.A1).toMatchObject({ hp: 2, pos: 5, hasMovedThisTurn: true })
   })
   it("initialHp = 6 では、攻撃力2で3回当てないと倒れない", () => {
-    let s = ok(attackUnit(initial({ initialHp: 6 }), "A1", 5)) // B1 4 / A1 4
+    // 手番末の自動回復（M3-03）を止めて、HP の伝播だけを見る。
+    let s = ok(attackUnit(initial({ initialHp: 6, healAmount: 0 }), "A1", 5)) // B1 4 / A1 4
     expect(s.units.B1.hp).toBe(4)
     s = ok(endPlayerTurn(s))
     s = ok(endPlayerTurn(s))
@@ -140,14 +141,14 @@ describe("maxTurns", () => {
     for (let i = 0; i < n; i++) s = ok(endPlayerTurn(s))
     return s
   }
-  it("maxTurns = 1: B の最初の手番終了で時間切れ", () => {
+  it("maxTurns = 1: B の最初の手番終了で正式 VP 決着", () => {
     const s = endTimes(initial({ maxTurns: 1 }), 1)
     expect(s).toMatchObject({ status: "Playing", activePlayer: "B", turn: 1 })
-    expect(endTimes(s, 1)).toMatchObject({ status: "Finished", winner: "TimeUp", turn: 1 })
+    expect(endTimes(s, 1)).toMatchObject({ status: "Finished", winner: "Draw", victoryReason: "Draw", turn: 1 })
   })
-  it("maxTurns = 3: 6回目の手番終了で時間切れ（5回目までは進行中）", () => {
+  it("maxTurns = 3: 6回目の手番終了で正式 VP 決着（5回目までは進行中）", () => {
     expect(endTimes(initial({ maxTurns: 3 }), 5)).toMatchObject({ status: "Playing", turn: 3, activePlayer: "B" })
-    expect(endTimes(initial({ maxTurns: 3 }), 6)).toMatchObject({ status: "Finished", winner: "TimeUp", turn: 3 })
+    expect(endTimes(initial({ maxTurns: 3 }), 6)).toMatchObject({ status: "Finished", winner: "Draw", victoryReason: "Draw", turn: 3 })
   })
   it("maxTurns = 12: 既定の10を超えて続く", () => {
     expect(endTimes(initial({ maxTurns: 12 }), 20)).toMatchObject({ status: "Playing", turn: 11 })

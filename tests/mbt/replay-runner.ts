@@ -57,6 +57,16 @@ export const F1_INSTANCES = {
 } as const satisfies Readonly<Record<string, F1Instance>>
 export type F1InstanceName = keyof typeof F1_INSTANCES
 
+/**
+ * F1 の再生に使う規則の上書き。F1 モデルには自動回復と経済勝利が無いので、その2つだけを無効にする
+ * （回復量 0・経済勝利の閾値を到達不能な値に）。先着・安定生産・VP は F1 の状態変数に影響しないので既定のまま動かす。
+ * F0（M3-T03）の照合では使わない。
+ */
+export const F1_RULE_OVERRIDES = Object.freeze({
+  healAmount: 0,
+  economicVictoryTiles: Number.MAX_SAFE_INTEGER,
+}) satisfies Partial<RuleConfig>
+
 /** モデルの1ステップ（エンジンの1操作）。 */
 export type ModelStep =
   | { readonly action: "init" }
@@ -304,7 +314,7 @@ export function replayItfTrace(loaded: LoadedItfTrace, options: ReplayOptions = 
   const source = detectSource(states)
   const instance = options.instance ?? detectInstance(loaded.trace)
   const { boardId, maxTurns } = F1_INSTANCES[instance]
-  const config = createRuleConfig({ maxTurns })
+  const config = createRuleConfig({ maxTurns, ...F1_RULE_OVERRIDES })
 
   const steps: ReplayStep[] = []
   let mismatch: ReplayMismatch | undefined

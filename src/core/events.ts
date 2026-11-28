@@ -119,6 +119,14 @@ export type GameEvent =
   | UnitAutoHealedEvent
   | GameEndedEvent
 
+/** seq と turn を除いたイベント本体（kind ごとに分配する）。解決関数はこれを EventSink へ渡す。 */
+export type GameEventBody = GameEvent extends infer E ? (E extends GameEvent ? Omit<E, "seq" | "turn"> : never) : never
+
+/** イベントの受け取り口。seq・turn の採番と凍結は受け取り側（resolver の EventLog）が行う。 */
+export interface EventSink {
+  push(event: GameEventBody): void
+}
+
 export const GAME_EVENT_KINDS = [
   "UnitStepped",
   "MeleeCombatResolved",

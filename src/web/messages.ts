@@ -59,19 +59,17 @@ export function formatCommandRejection(reason: CommandRejectionReason, detail?: 
   return `操作を拒否: ${formatRejectionReason(reason)}${suffix}`
 }
 
-/** 決着の表示。 */
+/** 決着の表示（勝者だけ。理由は formatVictoryReason で添える）。 */
 export function formatWinner(winner: Winner): string {
   switch (winner) {
     case "NoWinner":
       return "未決着"
     case "WinnerA":
-      return "勢力Aの勝利（首都陥落）"
+      return "勢力Aの勝利"
     case "WinnerB":
-      return "勢力Bの勝利（首都陥落）"
+      return "勢力Bの勝利"
     case "Draw":
-      return "引き分け（両首都が同時に陥落）"
-    case "TimeUp":
-      return "時間切れ（勝敗なし）"
+      return "引き分け"
     default:
       return assertNever(winner)
   }
@@ -79,20 +77,19 @@ export function formatWinner(winner: Winner): string {
 
 const DEFEAT_CAUSE_TEXT = { MeleeFirstStrike: "近接戦闘の先制ダメージ", MeleeCounter: "近接戦闘の反撃ダメージ" } as const
 
-function formatVictoryReason(reason: VictoryReason): string {
+/** 決着の理由。引き分けは「首都の同時陥落・経済の同時達成・VP の完全同点」のどれでも同じ理由にそろえる（M3-05）。 */
+export function formatVictoryReason(reason: VictoryReason): string {
   switch (reason) {
     case "None":
       return ""
     case "CapitalFall":
       return "首都陥落"
     case "Draw":
-      return "同時陥落"
-    case "TimeUp":
-      return "D-12"
+      return "同時達成または完全同点"
     case "EconomicVictory":
       return "経済勝利"
     case "VpVictory":
-      return "得点勝利"
+      return "10ターン終了時の得点勝利"
     default:
       return assertNever(reason)
   }
@@ -144,9 +141,12 @@ export function formatEventMessage(event: GameEvent): string {
       return `ターン${event.nextTurn}の${formatPlayer(event.nextPlayer)}の手番に進む`
     case "GameEnded": {
       const reason = formatVictoryReason(event.victoryReason)
+      const treasury = event.treasury === undefined ? "" : `。国庫 A:${event.treasury.A} / B:${event.treasury.B}`
+      const vp = event.vpBreakdown === undefined ? "" : `。VP A:${event.vpBreakdown.A.total} / B:${event.vpBreakdown.B.total}`
       return (
-        `決着: ${formatWinner(event.winner)}。領土数 A:${event.territoryCounts.A} / B:${event.territoryCounts.B}` +
-        (reason === "" ? "" : `（${reason}）`)
+        `決着: ${formatWinner(event.winner)}` +
+        (reason === "" ? "" : `（${reason}）`) +
+        `。領土数 A:${event.territoryCounts.A} / B:${event.territoryCounts.B}${treasury}${vp}`
       )
     }
     default:
@@ -195,7 +195,9 @@ export function formatSystemMessage(message: SystemMessage): string {
 /** 画面上部の1行表示: ターン・手番・行動枠・決着・領土数。 */
 export function formatGameStatusSummary(state: EngineState): string {
   const territory = countOwnedTiles(state.tiles)
-  const decision = state.status === "Finished" ? `決着: ${formatWinner(state.winner)}` : "決着: なし"
+  const reason = formatVictoryReason(state.victoryReason)
+  const decision =
+    state.status === "Finished" ? `決着: ${formatWinner(state.winner)}${reason === "" ? "" : `（${reason}）`}` : "決着: なし"
   const turn =
     state.status === "Finished"
       ? `ターン${state.turn}/${state.config.maxTurns}`

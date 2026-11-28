@@ -13,6 +13,7 @@ import {
   formatInputHint,
   formatRejectionReason,
   formatSystemMessage,
+  formatVictoryReason,
   formatWinner,
 } from "../../src/web/messages.ts"
 import type { UiHint } from "../../src/web/messages.ts"
@@ -58,7 +59,19 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
     newTreasury: 5,
   },
   UnitAutoHealed: { ...base, kind: "UnitAutoHealed", unitId: "A0", owner: "A", tileId: 3, amount: 1, newHp: 4 },
-  GameEnded: { ...base, kind: "GameEnded", winner: "TimeUp", victoryReason: "TimeUp", territoryCounts: { A: 5, B: 4 } },
+  GameEnded: {
+    ...base,
+    kind: "GameEnded",
+    winner: "WinnerB",
+    victoryReason: "VpVictory",
+    territoryCounts: { A: 5, B: 4 },
+    connectedCounts: { A: 4, B: 4 },
+    treasury: { A: 7, B: 9 },
+    vpBreakdown: {
+      A: { connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 0, total: 25 },
+      B: { connectedTiles: 16, enclaveTiles: 0, treasury: 9, defeatedEnemies: 4, total: 29 },
+    },
+  },
 }
 
 describe("formatEventMessage（8種のイベント）", () => {
@@ -121,15 +134,21 @@ describe("formatEventMessage（8種のイベント）", () => {
     expect(advanced).toContain("勢力B")
   })
 
-  it("gameEndedTest: 勝者・引き分け・時間切れ（領土数つき）", () => {
-    const timeUp = formatEventMessage(EVENTS.GameEnded)
-    expect(timeUp).toContain("時間切れ")
-    expect(timeUp).toContain("A:5")
-    expect(timeUp).toContain("B:4")
+  it("gameEndedTest: 勝者・理由・領土数・国庫・VP を書く（M3-05: 10T は得点勝利、TimeUp は廃止）", () => {
+    const vp = formatEventMessage(EVENTS.GameEnded)
+    expect(vp).toContain("勢力Bの勝利（10ターン終了時の得点勝利）")
+    expect(vp).toContain("領土数 A:5 / B:4")
+    expect(vp).toContain("国庫 A:7 / B:9")
+    expect(vp).toContain("VP A:25 / B:29")
     const a = formatEventMessage({ ...EVENTS.GameEnded, winner: "WinnerA", victoryReason: "CapitalFall" } as GameEvent)
-    expect(a).toContain("勢力Aの勝利")
+    expect(a).toContain("勢力Aの勝利（首都陥落）")
+    const eco = formatEventMessage({ ...EVENTS.GameEnded, winner: "WinnerA", victoryReason: "EconomicVictory" } as GameEvent)
+    expect(eco).toContain("勢力Aの勝利（経済勝利）")
     const draw = formatEventMessage({ ...EVENTS.GameEnded, winner: "Draw", victoryReason: "Draw" } as GameEvent)
     expect(draw).toContain("引き分け")
+    const legacy = formatEventMessage({ ...base, kind: "GameEnded", winner: "WinnerA", victoryReason: "CapitalFall", territoryCounts: { A: 1, B: 0 } })
+    expect(legacy).not.toContain("国庫")
+    expect(legacy).not.toContain("VP")
   })
 
   it("unknownEventTest: 未知のイベントは例外", () => {
@@ -168,13 +187,21 @@ describe("拒否理由（14種）", () => {
 })
 
 describe("決着・状態・ヒント・システム", () => {
-  it("winnerTest: formatWinner は5種を書き分ける", () => {
+  it("winnerTest: formatWinner は4種を書き分ける", () => {
     expect(formatWinner("NoWinner")).toBe("未決着")
     expect(formatWinner("WinnerA")).toContain("勢力A")
     expect(formatWinner("WinnerB")).toContain("勢力B")
     expect(formatWinner("Draw")).toContain("引き分け")
-    expect(formatWinner("TimeUp")).toContain("時間切れ")
     expect(() => formatWinner("x" as never)).toThrow()
+  })
+
+  it("victoryReasonTest: 決着の理由5種（None は空）を書き分ける", () => {
+    expect(formatVictoryReason("None")).toBe("")
+    expect(formatVictoryReason("CapitalFall")).toBe("首都陥落")
+    expect(formatVictoryReason("EconomicVictory")).toBe("経済勝利")
+    expect(formatVictoryReason("VpVictory")).toContain("得点勝利")
+    expect(formatVictoryReason("Draw")).toContain("同時")
+    expect(() => formatVictoryReason("TimeUp" as never)).toThrow()
   })
 
   it("statusSummaryTest: ターン・手番・行動枠・領土数を1行に出す", () => {

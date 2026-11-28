@@ -1,6 +1,7 @@
 // T02c: ランダム合法プレイの駆動と、状態・遷移の不変条件チェック（fast-check の property テスト用）。
 import { attackUnit, endPlayerTurn, getAvailableAttacks, getAvailableMoves, stepUnit } from "../../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../../src/core/engine.ts"
+import { recomputeAllSupply } from "../../../src/core/supply.ts"
 import { UNIT_IDS } from "../../../src/core/types.ts"
 import type { TileId, UnitId } from "../../../src/core/types.ts"
 
@@ -116,7 +117,15 @@ export function stateViolations(s: EngineState): string[] {
   }
   if (s.turn < 1 || s.turn > config.maxTurns) out.push(`turn が範囲外: ${s.turn}`)
   if (finished && s.remainingSlots !== 0) out.push("決着後に行動枠が残っている")
-  if (s.winner === "TimeUp" && !(s.turn === config.maxTurns && s.activePlayer === "B")) out.push("TimeUp の時点が違う")
+  if (s.victoryReason === "VpVictory" && !(s.turn === config.maxTurns && s.activePlayer === "B")) out.push("VP 決着の時点が違う")
+  // M3: 決着時だけ VP 内訳を持つ。国庫・撃破数は負にならない。
+  if (finished !== (s.vpBreakdown !== null)) out.push("VP 内訳の有無が決着と食い違う")
+  for (const p of ["A", "B"] as const) {
+    if (s.treasury[p] < 0 || s.defeatedEnemyCount[p] < 0) out.push(`${p} の国庫か撃破数が負`)
+  }
+  // M3-04: 補給接続は毎操作の後に再計算されている。
+  const supply = recomputeAllSupply(board.graph, s.tiles, s.units, board.capitals)
+  if (JSON.stringify(supply) !== JSON.stringify(s.connectedTiles)) out.push("M3-04 connectedTiles が再計算と食い違う")
   return out
 }
 
@@ -145,7 +154,36 @@ export function transitionViolations(step: Step): string[] {
   const trafficDelta = (t: TileId) => after.tiles[t].traffic - before.tiles[t].traffic
   for (const t of ids) if (trafficDelta(t) < 0) out.push(`通行回数が減った: ${t}`)
 
+  // M3: 撃破数は撃破が起きた操作でだけ、倒した側に +1（先制・反撃とも）。
+  const defeatsDelta = (["A", "B"] as const).map((p) => after.defeatedEnemyCount[p] - before.defeatedEnemyCount[p])
+  const kills = result.events.filter((e) => e.kind === "UnitDefeated")
+  if (defeatsDelta[0] + defeatsDelta[1] !== kills.length) out.push("撃破数の増分が撃破イベント数と合わない")
+  for (const kill of kills) {
+    const victor = kill.owner === "A" ? 1 : 0
+    if (defeatsDelta[victor] !== 1) out.push(`撃破数が倒した側に数えられていない: ${kill.unitId}`)
+  }
+
   if (command.kind === "end") {
+    // M3-02 / P-07: 手番勢力の国庫の増分は、先着と安定生産のイベントの合計。相手の国庫は変わらない。
+    // 同じマスが同じ手番終了で先着と安定生産の両方を得ることはなく、収穫済みのマスは収入を得ない。
+    const p = before.activePlayer
+    const q = p === "A" ? "B" : "A"
+    const first = result.events.filter((e) => e.kind === "FirstArrivalIncomeGranted")
+    const stable = result.events.filter((e) => e.kind === "StableProductionCollected")
+    const income = first.reduce((acc, e) => acc + e.amount, 0) + stable.reduce((acc, e) => acc + e.totalAmount, 0)
+    if (after.treasury[p] - before.treasury[p] !== income) out.push("P-07 国庫の増分が収入イベントの合計と合わない")
+    if (after.treasury[q] !== before.treasury[q]) out.push("手番外の勢力の国庫が変わった")
+    const firstTiles = first.map((e) => e.tileId)
+    const stableTiles = stable.flatMap((e) => [...e.connectedTileIds, ...e.enclaveTileIds])
+    for (const t of [...firstTiles, ...stableTiles]) {
+      if (before.tiles[t].harvestedThisTurn) out.push(`P-07 収穫済みのマス ${t} が収入を得た`)
+    }
+    if (new Set([...firstTiles, ...stableTiles]).size !== firstTiles.length + stableTiles.length) out.push("P-07 同じマスが二重に収入を得た")
+    // M3-03: 回復は手番勢力の生存部隊だけ、上限 initialHp。
+    for (const id of UNIT_IDS) {
+      const delta = after.units[id].hp - before.units[id].hp
+      if (delta > 0 && (before.units[id].owner !== p || after.units[id].hp > before.config.initialHp)) out.push(`${id} の回復が規則外`)
+    }
     // P-03: 領有が変わるのは、手番の勢力の生存部隊が滞在する陸マスだけ。しかもその勢力のものになる（海・山は中立のまま）。
     const allStations = UNIT_IDS.map((id) => before.units[id])
       .filter((u) => u.hp > 0 && u.owner === before.activePlayer)
@@ -179,6 +217,10 @@ export function transitionViolations(step: Step): string[] {
     }
     return out
   }
+
+  // 手番中の操作では国庫・収穫済みは変わらない（経済の精算は手番終了だけ）。
+  if (JSON.stringify(after.treasury) !== JSON.stringify(before.treasury)) out.push("手番中に国庫が変わった")
+  for (const t of ids) if (after.tiles[t].harvestedThisTurn !== before.tiles[t].harvestedThisTurn) out.push("手番中に収穫済みが変わった")
 
   // 手番中の操作: 領有は絶対に変わらない（P-03 / V3-05）。行動枠は未行動の部隊が初めて動くときだけ減る（P-02 / V3-Q1）。
   if (ownerChanged.length > 0) out.push(`P-03 手番中に領有が変わった: ${ownerChanged}`)

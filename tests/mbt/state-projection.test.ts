@@ -100,9 +100,27 @@ describe("projectEngineState", () => {
     expect(() => projectEngineState(withUnit(initial(), "A0", { owner: "B" }))).toThrow(ProjectionError)
     expect(() => projectEngineState(withTile(initial(), 2, { id: 3 }))).toThrow(ProjectionError)
     expect(() => projectEngineState(withTile(initial(), 0, { terrain: "Land" }))).toThrow(ProjectionError)
-    expect(() => projectEngineState({ ...initial(), victoryReason: "TimeUp" })).toThrow(ProjectionError)
+    expect(() => projectEngineState({ ...initial(), victoryReason: "VpVictory" })).toThrow(ProjectionError)
     const { A0: _removed, ...threeUnits } = initial().units
     expect(() => projectEngineState({ ...initial(), units: threeUnits } as unknown as EngineState)).toThrow(ProjectionError)
+  })
+
+  it("f1TimeUpTest: M3 の 10T 正式決着（VP 勝利・VP 完全同点）を F1 の TimeUp へ写し、両首都陥落の Draw はそのまま写す", () => {
+    let s = initial()
+    for (let i = 0; i < 4; i++) s = ok(endPlayerTurn(s))
+    expect(s).toMatchObject({ status: "Finished", turn: 2, activePlayer: "B" })
+    expect(["VpVictory", "Draw"]).toContain(s.victoryReason)
+    expect(projectEngineState(s).winner).toBe("TimeUp")
+    expect(projectEngineState({ ...s, winner: "WinnerA", victoryReason: "VpVictory" }).winner).toBe("TimeUp")
+    expect(projectEngineState({ ...s, winner: "Draw", victoryReason: "Draw" }).winner).toBe("TimeUp")
+    const bothFell = withTile(withTile(s, 3, { owner: "B" }), 4, { owner: "A" })
+    expect(projectEngineState({ ...bothFell, winner: "Draw", victoryReason: "Draw" }).winner).toBe("Draw")
+    expect(projectEngineState({ ...s, winner: "WinnerB", victoryReason: "CapitalFall" }).winner).toBe("WinnerB")
+    // 経済勝利（F1 に無い）と、勝者・理由の食い違いは射影できない。
+    expect(() => projectEngineState({ ...s, winner: "WinnerA", victoryReason: "EconomicVictory" })).toThrow(ProjectionError)
+    expect(() => projectEngineState({ ...s, winner: "WinnerA", victoryReason: "Draw" })).toThrow(ProjectionError)
+    expect(() => projectEngineState({ ...s, winner: "Draw", victoryReason: "VpVictory" })).toThrow(ProjectionError)
+    expect(() => projectEngineState({ ...s, winner: "NoWinner", victoryReason: "CapitalFall" })).toThrow(ProjectionError)
   })
 
   // 観測項目を1つずつ変え、どれも差分に現れることを確かめる（比較から外した項目がない）。

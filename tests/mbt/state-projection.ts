@@ -10,8 +10,9 @@
 import type { EngineState } from "../../src/core/engine.ts"
 import type { GameEvent } from "../../src/core/events.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
-import type { TileState, TurnUnit, VictoryReason, Winner } from "../../src/core/types.ts"
+import type { TileState, TurnUnit } from "../../src/core/types.ts"
 import { OFF_BOARD, UNIT_IDS, playerOf } from "../../src/core/types.ts"
+import { evaluateCapitalFall } from "../../src/core/victory.ts"
 import { asBool, asInt, asIntMap, asRecord, asSet, asStr, asStrMap, asVariant, localVariables } from "./itf-parser.ts"
 import type { ItfState, ItfValue } from "./itf-parser.ts"
 
@@ -79,8 +80,22 @@ export const MODEL_STATE_KEYS = [
 /** 検査用の補助変数。lastAction は要約と遷移前の写しとして別に比べる。 */
 export const MODEL_AUXILIARY_KEYS = ["lastAction", "frozen", "postFinishSteps"] as const
 
-/** F1 に対応する変数のない、エンジン内部専用の項目。 */
-export const ENGINE_ONLY_KEYS = ["boardId", "board", "config", "victoryReason", "nextSeq"] as const
+/**
+ * F1 に対応する変数のない、エンジン内部専用の項目。
+ * treasury・connectedTiles・defeatedEnemyCount・vpBreakdown は M3 の経済・補給の項目で、F1 モデルには無い。
+ * F0（M3-T03）で照合するまでは比べない（整合は tests/unit/helpers/core-play.ts の不変条件で確かめる）。
+ */
+export const ENGINE_ONLY_KEYS = [
+  "boardId",
+  "board",
+  "config",
+  "victoryReason",
+  "nextSeq",
+  "treasury",
+  "connectedTiles",
+  "defeatedEnemyCount",
+  "vpBreakdown",
+] as const
 
 export const UNIT_FIELDS = [
   "owner",
@@ -243,12 +258,36 @@ export function decodeModelPre(state: ItfState): CanonicalPre {
 
 // ---- エンジン側 ----
 
-const VICTORY_REASON: Readonly<Record<Winner, VictoryReason>> = {
-  NoWinner: "None",
-  WinnerA: "CapitalFall",
-  WinnerB: "CapitalFall",
-  Draw: "Draw",
-  TimeUp: "TimeUp",
+/** F1 の時間切れ（D-12 の暫定決着）。M3 では 10T の正式 VP 決着に置き換わった。 */
+export const F1_TIME_UP = "TimeUp"
+
+/**
+ * エンジンの勝敗を F1 の winner へ写す。勝者と勝敗理由の組み合わせが食い違えば射影できない。
+ * 状態そのものの正しさ（首都の領有と決着の一致、決着の時点など）は射影では判定せず、F1 との差分として検出する。
+ * - NoWinner ⇔ None、CapitalFall は WinnerA / WinnerB。
+ * - VpVictory（WinnerA / WinnerB）は M3 の 10T 正式決着なので F1 の TimeUp に写す。
+ * - Draw は理由 Draw。両首都が陥落していれば F1 の Draw（D-06）、そうでなければ VP 完全同点の 10T 決着なので TimeUp。
+ * - EconomicVictory は F1 に無いので射影できない（再生では起きない設定にする: replay-runner の F1_RULE_OVERRIDES）。
+ */
+function f1Winner(state: EngineState): string {
+  const { winner, victoryReason } = state
+  const fail = (): never => {
+    throw new ProjectionError(`勝敗理由 ${victoryReason} が勝者 ${winner} と一致しないか、F1 に対応する決着がありません`)
+  }
+  switch (victoryReason) {
+    case "None":
+      return winner === "NoWinner" ? winner : fail()
+    case "CapitalFall":
+      return winner === "WinnerA" || winner === "WinnerB" ? winner : fail()
+    case "VpVictory":
+      return winner === "WinnerA" || winner === "WinnerB" ? F1_TIME_UP : fail()
+    case "Draw": {
+      if (winner !== "Draw") return fail()
+      return evaluateCapitalFall(state.tiles, state.board.capitals).winner === "Draw" ? winner : F1_TIME_UP
+    }
+    case "EconomicVictory":
+      return fail()
+  }
 }
 
 function engineUnit(id: string, unit: TurnUnit): CanonicalUnit {
@@ -284,16 +323,14 @@ export function projectEngineState(state: EngineState): CanonicalState {
   requireExactKeys(Object.keys(state.units), UNIT_IDS, "EngineState.units")
   const expectedTiles = state.board.graph.tileIds.map(String)
   requireExactKeys(Object.keys(state.tiles), expectedTiles, "EngineState.tiles")
-  if (VICTORY_REASON[state.winner] !== state.victoryReason) {
-    throw new ProjectionError(`勝敗理由 ${state.victoryReason} が勝者 ${state.winner} と一致しません`)
-  }
+  const winner = f1Winner(state)
   return {
     turn: state.turn,
     activePlayer: state.activePlayer,
     phase: state.phase,
     remainingSlots: state.remainingSlots,
     status: state.status,
-    winner: state.winner,
+    winner,
     units: Object.fromEntries(UNIT_IDS.map((id) => [id, engineUnit(id, state.units[id])])),
     tiles: Object.fromEntries(
       expectedTiles.map((key) => [key, engineTile(state, key, state.tiles[Number(key)] as TileState)]),

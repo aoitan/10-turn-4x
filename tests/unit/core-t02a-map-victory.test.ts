@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import * as mapGraph from "../../src/core/map-graph.ts"
 import { BOARD_PRESETS, buildCustomGraph, buildHexGrid, isMirrorSymmetric } from "../../src/core/map-graph.ts"
 import { createRuleConfig } from "../../src/core/ruleset.ts"
-import { countOwnedTiles, evaluateVictoryAtTurnEnd } from "../../src/core/victory.ts"
+import { countOwnedTiles, evaluateCapitalFall, evaluateTurnLimitVp } from "../../src/core/victory.ts"
 import { BOARD_IDS } from "../../src/core/types.ts"
 import type { PlayerId, TileId, TileState } from "../../src/core/types.ts"
 import { f1TurnTypesSource } from "./helpers/t02a-formal.ts"
@@ -67,19 +67,22 @@ const caps = { A: 0, B: 1 } as const
 
 describe("victory", () => {
   it("首都陥落: 片方なら勝者、両方なら Draw（V3-07）", () => {
-    expect(evaluateVictoryAtTurnEnd(tiles({ 0: "A", 1: "A" }), caps, "A", 1, config)).toEqual({ status: "Finished", winner: "WinnerA", victoryReason: "CapitalFall" })
-    expect(evaluateVictoryAtTurnEnd(tiles({ 0: "B", 1: "B" }), caps, "B", 1, config).winner).toBe("WinnerB")
-    expect(evaluateVictoryAtTurnEnd(tiles({ 0: "B", 1: "A" }), caps, "A", 1, config)).toEqual({ status: "Finished", winner: "Draw", victoryReason: "Draw" })
+    expect(evaluateCapitalFall(tiles({ 0: "A", 1: "A" }), caps)).toEqual({ status: "Finished", winner: "WinnerA", victoryReason: "CapitalFall" })
+    expect(evaluateCapitalFall(tiles({ 0: "B", 1: "B" }), caps).winner).toBe("WinnerB")
+    expect(evaluateCapitalFall(tiles({ 0: "B", 1: "A" }), caps)).toEqual({ status: "Finished", winner: "Draw", victoryReason: "Draw" })
   })
-  it("時間切れは B の手番終了かつ turn>=maxTurns のみ（D-12）", () => {
+  it("10T の正式決着は B の手番終了かつ turn>=maxTurns のみ（D-12 / M3-05。暫定の TimeUp は廃止）", () => {
     const t = tiles({ 0: "A", 1: "B" })
-    expect(evaluateVictoryAtTurnEnd(t, caps, "A", 10, config).status).toBe("Playing")
-    expect(evaluateVictoryAtTurnEnd(t, caps, "B", 9, config).status).toBe("Playing")
-    expect(evaluateVictoryAtTurnEnd(t, caps, "B", 10, config)).toEqual({ status: "Finished", winner: "TimeUp", victoryReason: "TimeUp" })
-    expect(evaluateVictoryAtTurnEnd(t, caps, "B", 3, createRuleConfig({ maxTurns: 3 })).winner).toBe("TimeUp")
-  })
-  it("首都陥落は時間切れより優先", () => {
-    expect(evaluateVictoryAtTurnEnd(tiles({ 0: "A", 1: "A" }), caps, "B", 10, config).winner).toBe("WinnerA")
+    const conn = { A: [0], B: [1] }
+    const zero = { A: 0, B: 0 }
+    expect(evaluateTurnLimitVp(t, conn, zero, zero, "A", 10, config).status).toBe("Playing")
+    expect(evaluateTurnLimitVp(t, conn, zero, zero, "B", 9, config).status).toBe("Playing")
+    expect(evaluateTurnLimitVp(t, conn, zero, zero, "B", 10, config)).toEqual({ status: "Finished", winner: "Draw", victoryReason: "Draw" })
+    expect(evaluateTurnLimitVp(t, conn, { A: 1, B: 0 }, zero, "B", 3, createRuleConfig({ maxTurns: 3 }))).toEqual({
+      status: "Finished",
+      winner: "WinnerA",
+      victoryReason: "VpVictory",
+    })
   })
   it("countOwnedTiles", () => {
     expect(countOwnedTiles(tiles({ 0: "A", 1: "A", 2: "B", 3: null }))).toEqual({ A: 2, B: 1 })
