@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "./helpers/duplicate-json.ts"
 import {
   checkF0Witness,
   classifyF0Transitions,
@@ -10,6 +11,7 @@ import {
   F0_WITNESS_INSTANCE,
   F0_WITNESS_NAMES,
   initialF0State,
+  checkF0WitnessText,
 } from "../../scripts/f0-mvp-witness.mjs"
 import { ends, entry, patch, play } from "./helpers/f0-itf-builder.ts"
 import type { ItfState, Op } from "./helpers/f0-itf-builder.ts"
@@ -259,5 +261,18 @@ describe("生成済みの ITF（固定フィクスチャ）", () => {
     const file = `${dir}/${name}.itf.json`
     expect(existsSync(file), file).toBe(true)
     expect(checkF0Witness(name, JSON.parse(readFileSync(file, "utf8")).states)).toContain("反例")
+  })
+})
+
+// M3-A01-S03: 生 ITF テキストの JSON メンバー重複は、JSON.parse の上書きより前に拒否する。
+describe("f0-mvp-witness.mjs: 生 ITF テキストの重複メンバー", () => {
+  const text = () => JSON.stringify({ vars: [], states: statesOf("W0-01") })
+  it("rawTextAcceptTest: 重複のないテキストは状態列版と同じく受理する", () => {
+    expect(checkF0WitnessText("W0-01", text())).toMatch(/^反例/)
+  })
+  it("rawDuplicateTurnTest: 状態0の turn を重複させたテキストを拒否する（JSON.parse では元と同じ値になる）", () => {
+    const forged = duplicateFirstTurn(text())
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text()))
+    expect(() => checkF0WitnessText("W0-01", forged)).toThrow(/重複/)
   })
 })

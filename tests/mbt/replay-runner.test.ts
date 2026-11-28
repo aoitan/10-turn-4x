@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "../unit/helpers/duplicate-json.ts"
 import { classifyF0Transitions } from "../../scripts/f0-mvp-witness.mjs"
 import type { EngineState } from "../../src/core/engine.ts"
 import { DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
@@ -344,5 +345,17 @@ describe("不一致の検出と保存", () => {
       createInitialState: (boardId, config) => ({ ...CORE_ENGINE.createInitialState(boardId, config), boardId: "grid3x3_hex" }),
     }
     expect(expectMismatch(load("W0-01"), engine).error).toContain("grid3x3_hex")
+  })
+})
+
+// M3-A01-S03: parseItfText は状態0の …::turn を重複させた生 JSON を拒否する（JSON.parse では元の W0-01 と同じ値になる）。
+describe("parseItfText: 生 JSON の重複メンバー", () => {
+  it("itfTextDuplicateTurnTest: W0-01 の状態0の turn 重複を拒否し、元のテキストは受理する", () => {
+    const text = readFileSync(fixturePath("W0-01"), "utf8")
+    const forged = duplicateFirstTurn(text)
+    expect(forged).toContain('"f0_witnesses_main::f0_mvp_machine::turn":{"#bigint":"999"},"f0_witnesses_main::f0_mvp_machine::turn"')
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text))
+    expect(parseItfText("W0-01", text).trace.states).toHaveLength(3)
+    expect(() => parseItfText("W0-01", forged)).toThrow(/重複/)
   })
 })

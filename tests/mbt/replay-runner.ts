@@ -21,7 +21,7 @@ import { createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { UNIT_IDS } from "../../src/core/types.ts"
 import type { BoardId, TileId, UnitId } from "../../src/core/types.ts"
-import { asInt, asStr, localVariables, parseItfTrace } from "./itf-parser.ts"
+import { asInt, asStr, localVariables, parseItfTraceText, parseStrictJson } from "./itf-parser.ts"
 import type { ItfState, ItfTrace, ItfValue, MbtInfo } from "./itf-parser.ts"
 import {
   decodeModelPre,
@@ -99,7 +99,7 @@ export interface LoadedItfTrace {
 }
 
 export function parseItfText(name: string, text: string): LoadedItfTrace {
-  return { name, text, trace: parseItfTrace(JSON.parse(text)) }
+  return { name, text, trace: parseItfTraceText(text, name) }
 }
 
 export function loadItfTrace(path: string): LoadedItfTrace {
@@ -404,7 +404,7 @@ function keepUnserializable(_key: string, value: unknown): unknown {
 
 /** 生成日時などの #meta を除いた中身のハッシュ。同じトレースは同じ名前になる。 */
 function contentHash(text: string): string {
-  const { vars, states } = JSON.parse(text) as { vars: unknown; states: unknown }
+  const { vars, states } = parseStrictJson(text, "ITF") as { vars: unknown; states: unknown }
   return createHash("sha256").update(JSON.stringify({ vars, states })).digest("hex").slice(0, 8)
 }
 

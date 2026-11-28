@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "./helpers/duplicate-json.ts"
 import { checkF0Witness } from "../../scripts/f0-mvp-witness.mjs"
-import { convertF0TlcTraceToItf } from "../../scripts/tlc-trace-to-itf.mjs"
+import { convertF0TlcTraceToItf, convertTlcTraceText } from "../../scripts/tlc-trace-to-itf.mjs"
 import { parseItfText, replayItfTrace } from "../mbt/replay-runner.ts"
 
 // M3 F0（f0_mvp_machine の16変数）の TLC `-dumpTrace json` → 厳格 ITF 変換（M3-T03 / ADR-M3-01）。
@@ -67,5 +68,18 @@ describe("f0 tlc-trace-to-itf", () => {
     const other = raw()
     other.vars = other.vars.map((v: string) => v.replace("f0_mvp_machine", "f3_economy_machine"))
     expect(() => convertF0TlcTraceToItf(other)).toThrow(/f0_mvp_machine の変数ではありません/)
+  })
+})
+
+// M3-A01-S03: TLC -dumpTrace json の生テキストも、JSON.parse の上書きより前に重複メンバーを拒否する。
+describe("convertF0TlcTraceToItf: TLC JSON テキストの重複メンバー", () => {
+  const text = () => readFileSync(join(import.meta.dirname, "helpers/f0-w0-06.tlc-trace.json"), "utf8")
+  it("tlcTextAcceptTest: 重複のないテキストはオブジェクト版と同じ ITF に変換する", () => {
+    expect(convertTlcTraceText(convertF0TlcTraceToItf, text())).toEqual(convertF0TlcTraceToItf(JSON.parse(text())))
+  })
+  it("tlcTextDuplicateTurnTest: 状態0の turn を重複させた TLC JSON テキストを拒否する（JSON.parse では元と同じ値になる）", () => {
+    const forged = duplicateFirstTurn(text(), "999")
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text()))
+    expect(() => convertTlcTraceText(convertF0TlcTraceToItf, forged)).toThrow(/重複/)
   })
 })

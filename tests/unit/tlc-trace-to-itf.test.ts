@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "./helpers/duplicate-json.ts"
 import { checkTurnWitness } from "../../scripts/f1-turn-witness.mjs"
-import { convertTlcTraceToItf } from "../../scripts/tlc-trace-to-itf.mjs"
+import { convertTlcTraceToItf, convertTlcTraceText } from "../../scripts/tlc-trace-to-itf.mjs"
 import { parseItfTrace } from "../mbt/itf-parser.ts"
 
 function unit(owner: string, pos: number, opts: Partial<{
@@ -222,5 +223,18 @@ describe("convertTlcTraceToItf", () => {
       abc: { owner: { None: { tag: "UNIT" } }, traffic: 0, hasRoad: false },
     }
     expect(() => convertTlcTraceToItf(badTile)).toThrow(/整数/)
+  })
+})
+
+// M3-A01-S03: TLC -dumpTrace json の生テキストも、JSON.parse の上書きより前に重複メンバーを拒否する。
+describe("convertTlcTraceToItf: TLC JSON テキストの重複メンバー", () => {
+  const text = () => JSON.stringify(sampleW01TlcTrace())
+  it("tlcTextAcceptTest: 重複のないテキストはオブジェクト版と同じ ITF に変換する", () => {
+    expect(convertTlcTraceText(convertTlcTraceToItf, text())).toEqual(convertTlcTraceToItf(JSON.parse(text())))
+  })
+  it("tlcTextDuplicateTurnTest: 状態0の turn を重複させた TLC JSON テキストを拒否する（JSON.parse では元と同じ値になる）", () => {
+    const forged = duplicateFirstTurn(text(), "999")
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text()))
+    expect(() => convertTlcTraceText(convertTlcTraceToItf, forged)).toThrow(/重複/)
   })
 })

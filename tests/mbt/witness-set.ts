@@ -7,7 +7,7 @@
 //   3. 各反例を TS コアで再生し、全ステップが状態射影・イベント要約の双方で一致する（TLC の Witness インスタンスとして）
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { checkF0Witness, F0_WITNESS_INSTANCE, F0_WITNESS_NAMES } from "../../scripts/f0-mvp-witness.mjs"
+import { checkF0WitnessText, F0_WITNESS_INSTANCE, F0_WITNESS_NAMES } from "../../scripts/f0-mvp-witness.mjs"
 import { parseItfText, replayItfTrace } from "./replay-runner.ts"
 
 export interface WitnessEntry {
@@ -35,7 +35,7 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 function witnessProblems({ name, text }: WitnessEntry): string[] {
   const problems: string[] = []
   try {
-    checkF0Witness(name, JSON.parse(text).states)
+    checkF0WitnessText(name, text)
   } catch (error) {
     problems.push(`${name}: Witness の事象を確認できません（${message(error)}）`)
   }

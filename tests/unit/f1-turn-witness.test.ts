@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { checkTurnWitness, classifyTransitions, describeTurnTrace, TURN_WITNESS_NAMES } from "../../scripts/f1-turn-witness.mjs"
+import { duplicateFirstTurn } from "./helpers/duplicate-json.ts"
+import { checkTurnWitness, checkTurnWitnessText, classifyTransitions, describeTurnTrace, TURN_WITNESS_NAMES } from "../../scripts/f1-turn-witness.mjs"
 
 // v0.3（逐次ターン）の Witness チェッカーの単体テスト。
 // テスト内の小さな組み立て器で ITF 形式の状態列を作り、正例（事象が起きる）と負例（よく似ているが起きない）を対にする。
@@ -535,5 +536,18 @@ describe("f1-turn-witness: 正規の Witness ITF はすべて受理する（V3-A
   it.each(files)("%s/%s", (dir, file) => {
     const states = JSON.parse(readFileSync(join(dir, file), "utf8")).states
     expect(checkTurnWitness(file.replace(".itf.json", ""), states)).toContain("反例")
+  })
+})
+
+// M3-A01-S03: 生 ITF テキストの JSON メンバー重複は、JSON.parse の上書きより前に拒否する。
+describe("f1-turn-witness.mjs: 生 ITF テキストの重複メンバー", () => {
+  const text = () => JSON.stringify({ vars: [], states: itf(W01) })
+  it("rawTextAcceptTest: 重複のないテキストは状態列版と同じく受理する", () => {
+    expect(checkTurnWitnessText("W-01", text())).toMatch(/^反例/)
+  })
+  it("rawDuplicateTurnTest: 状態0の turn を重複させたテキストを拒否する（JSON.parse では元と同じ値になる）", () => {
+    const forged = duplicateFirstTurn(text())
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text()))
+    expect(() => checkTurnWitnessText("W-01", forged)).toThrow(/重複/)
   })
 })

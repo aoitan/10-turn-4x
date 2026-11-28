@@ -11,7 +11,7 @@
 // 完全な Witness（checkF0Witness）では、状態0が formal/f0_mvp_integrated.qnt の init と一致することも求める。
 // モデルの検査用の補助変数（lastAction・frozen・history）は、あることだけを確かめ、中身は判定に使わない。
 
-import { exactObject, expectKeys, isPlainObject, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, itfTagged, itfUnit, mapValues, variable } from "./itf-strict.mjs"
+import { exactObject, expectKeys, isPlainObject, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, itfTagged, itfUnit, mapValues, parseStrictItfJson, variable } from "./itf-strict.mjs"
 
 /**
  * @typedef {{ owner: string, pos: number, hp: number, mp: number, actedThisTurn: boolean, hasMovedThisTurn: boolean,
@@ -642,6 +642,14 @@ export function checkF0Witness(name, states) {
   const transitions = classifyDecoded(inst, decoded)
   if (!check({ inst, states: decoded, transitions })) throw new Error(`${name} の事象が反例の状態遷移で確認できません`)
   return describeF0Trace(states, key)
+}
+
+/**
+ * 生 ITF テキスト版（ファイル・TLC 変換結果の読み込み入口）。scripts/itf-strict.mjs の parseStrictItfJson で JSON メンバーの重複を
+ * JSON.parse の上書きより前に拒否してから checkF0Witness で確かめる（M3-A01-S03）。 @param {string} name @param {string} text
+ */
+export function checkF0WitnessText(name, text) {
+  return checkF0Witness(name, parseStrictItfJson(text, name).states)
 }
 
 /** 状態列で起きたことを1行で書く。 @param {Record<string, any>[]} states @param {string} instanceKey */

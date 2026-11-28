@@ -579,14 +579,46 @@ module f3_economy_machine {
     firstArrivalCountThisTurn, turnIncomeLedger, turnStartTreasury, frozen, lastSettlement,
   )
 
+  // 手番終了の精算を、台帳・lastSettlement を使わず、生の前状態（tiles・units・treasury）だけから endWith とは別に計算する
+  // （M3-A01-S02）。B の手番末に台帳と先着回数が空になり、資金が次ターンの基準額になっても、精算前後の資金差分をここで照合する。
+  //   先着: 手番の勢力の生存部隊がいる陸マスのうち、前状態で手番の勢力の領有ではなく、かつ未収穫のマス
+  //   首都陥落: 手番終了後の領有で、どちらかの首都が相手の領有になる（このとき安定生産はない）
+  //   安定生産: 手番終了後に手番の勢力の領有で、前状態で未収穫、かつ先着でない陸マス（接続 +2・飛び地 +1。区分は次状態の補給接続）
+  val endStationed: Set[TileId] = LANDS.filter(t => UNITS.exists(id => units.get(id).owner == activePlayer and alive(units.get(id)) and units.get(id).pos == t))
+  val endFirst: Set[TileId] = endStationed.filter(t => tiles.get(t).owner != Some(activePlayer) and not(tiles.get(t).harvested))
+  val endOwnerAfter: TileId -> Owner = tiles.keys().mapBy(t => if (endStationed.contains(t)) Some(activePlayer) else tiles.get(t).owner)
+  val endCapitalFalls: bool = PLAYERS.exists(r => endOwnerAfter.get(BOARD.capitals.get(r)) == Some(opponent(r)))
+  val endStable: Set[TileId] =
+    if (endCapitalFalls) Set()
+    else LANDS.filter(t => and { endOwnerAfter.get(t) == Some(activePlayer), not(tiles.get(t).harvested), not(endFirst.contains(t)) })
+  def endIncome(connAfter: Set[TileId]): int =
+    FIRST_ARRIVAL_INCOME * endFirst.size() + sumOver(endStable, t => if (connAfter.contains(t)) CONNECTED_INCOME else ENCLAVE_INCOME)
+  val harvestNow: TileId -> bool = tiles.keys().mapBy(t => tiles.get(t).harvested)
+  val harvestAfterEnd: TileId -> bool = tiles.keys().mapBy(t => tiles.get(t).harvested or endFirst.contains(t) or endStable.contains(t))
+  val noHarvest: TileId -> bool = tiles.keys().mapBy(t => false)
+  val ownerNow: TileId -> Owner = tiles.keys().mapBy(t => tiles.get(t).owner)
+
   // P-12: 公平性（weakFair）のもとで、必ず決着する。
   temporal propP12_EventuallyFinished = step.weakFair(vars).implies(eventually(status == Finished))
   // 負例専用: 停留する step でも同じ性質を主張する（TLC が違反を見つけることが期待結果）。
   temporal propP12_EventuallyFinishedStall = stepStallBeforeMaxTurns.weakFair(vars).implies(eventually(status == Finished))
   // P-12: MAX_TURNS の B 手番は、手番交代せず（＝決着して）終わる。P-11: 決着後は観測項目が変わらない。
+  // P-06・P-07（M3-A01-S02）: 同じ手番の中のステップでは領有・収穫済み・資金が変わらない。手番終了（手番交代・決着）では、
+  //   資金の増分が生の前状態から計算した精算の合計と厳密に一致し、相手の資金は変わらない。同じターンの中の手番終了（A の手番終了・
+  //   決着した B の手番終了）では、精算で収入を得たマスと既存の収穫済みだけが収穫済みになり、ターンが進む手番終了では全マスが未収穫。
+  //   ターンが進むときは、次ターンの基準額 turnStartTreasury が精算後の資金と一致する（余分な加算がない）。
   temporal propP11P12_Transitions = always(and {
     (status == Playing and activePlayer == "B" and turn >= MAX_TURNS and next(activePlayer) != activePlayer) implies false,
     (status == Playing and next(status) == Playing) implies next(turn) <= MAX_TURNS,
+    (status == Playing and next(status) == Playing and next(activePlayer) == activePlayer)
+      implies and { next(treasury) == treasury, next(harvestNow) == harvestNow, next(ownerNow) == ownerNow },
+    (status == Playing and (next(status) == Finished or next(activePlayer) != activePlayer))
+      implies and {
+        next(ownerNow) == endOwnerAfter,
+        next(treasury) == treasury.set(activePlayer, treasury.get(activePlayer) + endIncome(next(connected).get(activePlayer))),
+        next(harvestNow) == (if (next(turn) == turn) harvestAfterEnd else noHarvest),
+        next(turn) != turn implies next(turnStartTreasury) == next(treasury),
+      },
     status == Finished implies and {
       next(turn) == turn, next(status) == status, next(winner) == winner, next(victoryReason) == victoryReason,
       next(units) == units, next(tiles) == tiles, next(treasury) == treasury, next(defeats) == defeats,

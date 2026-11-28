@@ -1,8 +1,14 @@
 // ITF（Informal Trace Format, Apalache ADR-015）の薄いパーサー。
 // Quint 0.34.0 の `quint run --mbt` と Apalache の反例ITFを読む。
 //
+// 生テキストは parseItfTraceText で読む（JSON メンバーの重複を JSON.parse の上書きより前に拒否する。M3-A01-S03）。
+//
 // 制約: ITFでは variant と「tag と value だけを持つ record」を区別できない。
 // そのため、この2フィールドだけの record をモデルで使わないこと。
+
+import { parseStrictJson } from "../../scripts/itf-strict.mjs"
+
+export { parseStrictJson }
 
 export type ItfValue =
   | { readonly kind: "bool"; readonly value: boolean }
@@ -228,4 +234,15 @@ export function parseItfTrace(raw: unknown): ItfTrace {
   const rawStates = requireArray(raw["states"], "$.states")
   if (rawStates.length === 0) throw new ItfDecodeError("$.states", "状態が1つもありません")
   return { vars, states: rawStates.map((state, index) => parseState(state, vars, `$.states[${index}]`)) }
+}
+
+/** ITF の生テキストを parseStrictJson（重複メンバーの拒否）で読んでから parseItfTrace で解釈する。 */
+export function parseItfTraceText(text: string, where = "ITF"): ItfTrace {
+  let raw: unknown
+  try {
+    raw = parseStrictJson(text, where)
+  } catch (error) {
+    throw new ItfDecodeError("$", error instanceof Error ? error.message : String(error))
+  }
+  return parseItfTrace(raw)
 }

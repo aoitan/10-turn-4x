@@ -7,6 +7,9 @@
 // - convertF2TlcTraceToItf: `formal/witnesses/f2_witnesses.qnt`（`f2_supply_machine` の 13 変数、ADR-M3-01）
 // - convertF3TlcTraceToItf: `formal/witnesses/f3_witnesses.qnt`（`f3_economy_machine` の 15 変数、ADR-M3-01）
 // - convertF0TlcTraceToItf: `formal/witnesses/f0_witnesses.qnt`（`f0_mvp_machine` の 16 変数、M3-T03 / ADR-M3-01）
+// 生テキストからの変換は convertTlcTraceText を使う（JSON メンバーの重複を JSON.parse の上書きより前に拒否する。M3-A01-S03）。
+
+import { parseStrictJson } from "./itf-strict.mjs"
 
 const INTEGER_TEXT = /^-?\d+$/
 
@@ -425,3 +428,11 @@ export const convertF0TlcTraceToItf = createTlcTraceConverter({
     history: strictRecord({ cut: F0_SET_BY_PLAYER, cutIncome: F0_SET_BY_PLAYER, killEnter: strSet, endedAfterKill: toItfBool }),
   },
 })
+
+/**
+ * TLC `-dumpTrace json` の生テキストを parseStrictJson（重複メンバーの拒否）で読み、convert で ITF へ変換する。
+ * @template T @param {(raw: unknown) => T} convert @param {string} text @param {string} [where]
+ */
+export function convertTlcTraceText(convert, text, where = "TLC JSON") {
+  return convert(parseStrictJson(text, where))
+}

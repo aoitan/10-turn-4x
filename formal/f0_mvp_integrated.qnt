@@ -672,8 +672,12 @@ module f0_mvp_machine {
       la.captured.exclude(la.firstArrival).forall(t => la.preTiles.get(t).harvestedThisTurn),
       stableOf(la).forall(t => not(la.preTiles.get(t).harvestedThisTurn)),
       la.firstArrival.intersect(stableOf(la)) == Set(),
-      // 同じターンの中（ターンが進まない手番終了）では、収穫済みは解除されない。
-      turn == la.preTurn implies tiles.keys().forall(t => la.preTiles.get(t).harvestedThisTurn implies tiles.get(t).harvestedThisTurn),
+      // 同じターンの中（A の手番終了、または決着した B の手番終了）では、収穫済みは解除されず、この精算で収入を得たマス
+      // （先着・接続の安定生産・飛び地の安定生産）はすべて収穫済みになり、それ以外のマスは変わらない（M3-A01-S02）。
+      turn == la.preTurn implies tiles.keys().forall(t =>
+        tiles.get(t).harvestedThisTurn == (la.preTiles.get(t).harvestedThisTurn or la.firstArrival.contains(t) or stableOf(la).contains(t))),
+      // ターンが進む手番終了（未決着の B の手番終了）では、全マスの収穫済みが解除される。
+      turn != la.preTurn implies tiles.keys().forall(t => not(tiles.get(t).harvestedThisTurn)),
     },
   }
 
@@ -810,13 +814,34 @@ module f0_mvp_machine {
     if (LANDS.contains(t) and UNIT_IDS.exists(id => units.get(id).owner == activePlayer and posMap.get(id) == t)) Some(activePlayer)
     else ownerMap.get(t))
 
+  // 手番終了の精算を、要約 lastAction の写しを使わず、生の前状態（tiles・units・treasury）だけから endWith とは別に計算する
+  // （M3-A01-S02。写しなしの 10T 縮約でも有効）。安定生産の接続／飛び地の区分だけは次状態の補給接続を使う。
+  //   先着: 手番の勢力の生存部隊がいる陸マスのうち、前状態で手番の勢力の領有ではなく、かつ未収穫のマス
+  //   首都陥落: 手番終了後の領有で、どちらかの首都が相手の領有になる（このとき安定生産はない）
+  //   安定生産: 手番終了後に手番の勢力の領有で、前状態で未収穫、かつ先着でない陸マス（接続 +2・飛び地 +1）
+  val endFirst: Set[TileId] = LANDS.filter(t => and {
+    UNIT_IDS.exists(id => units.get(id).owner == activePlayer and posMap.get(id) == t),
+    tiles.get(t).owner != Some(activePlayer),
+    not(tiles.get(t).harvestedThisTurn),
+  })
+  val endCapitalFalls: bool = PLAYERS.exists(r => ownersAfterEnd.get(BOARD.capitals.get(r)) == Some(opponent(r)))
+  val endStable: Set[TileId] =
+    if (endCapitalFalls) Set()
+    else LANDS.filter(t => and { ownersAfterEnd.get(t) == Some(activePlayer), not(tiles.get(t).harvestedThisTurn), not(endFirst.contains(t)) })
+  def endIncome(connAfter: Set[TileId]): int =
+    FIRST_ARRIVAL_INCOME * endFirst.size() + sumOver(endStable, t => if (connAfter.contains(t)) CONNECTED_INCOME else ENCLAVE_INCOME)
+  val harvestAfterEnd: TileId -> bool = harvestMap.keys().mapBy(t => harvestMap.get(t) or endFirst.contains(t) or endStable.contains(t))
+  val noHarvest: TileId -> bool = harvestMap.keys().mapBy(t => false)
+
   pure def noIncrease(before: UnitId -> int, after: UnitId -> int): bool = before.keys().forall(id => after.get(id) <= before.get(id))
   pure def nonDecreasing(before: PlayerId -> int, after: PlayerId -> int): bool = before.keys().forall(p => after.get(p) >= before.get(p))
   pure def keepsHarvest(before: TileId -> bool, after: TileId -> bool): bool = before.keys().forall(t => before.get(t) implies after.get(t))
 
   //   1. 同じ手番の中のステップでは、領有・収穫済み・資金が変わらず、HP は増えない。
   //   2. 手番の切り替わり・決着では、手番の勢力の生存部隊がいた陸マスだけが手番の勢力の領有になり、資金は減らない。
-  //      同じターンの中の手番終了（A の手番終了）では収穫済みは解除されない。
+  //      資金の増分は、生の前状態から計算した精算（endFirst・endStable、接続 +2 / 飛び地 +1）の合計と厳密に一致し、相手の資金は変わらない。
+  //      同じターンの中の手番終了（A の手番終了・決着した B の手番終了）では、既存の収穫済みが残り、精算で収入を得たマスが
+  //      収穫済みになり、それ以外は変わらない。ターンが進む手番終了（未決着の B の手番終了）では、全マスの収穫済みが解除される。
   //   3. 10T（MAX_TURNS）の B 手番は、手番交代せず決着して終わる。
   //   4. 決着後は観測13項目を何も変えない（P-11）。
   temporal propF0Transitions = always(and {
@@ -828,7 +853,9 @@ module f0_mvp_machine {
       implies and {
         next(ownerMap) == ownersAfterEnd,
         nonDecreasing(treasury, next(treasury)),
+        next(treasury) == treasury.set(activePlayer, treasury.get(activePlayer) + endIncome(next(connectedTiles).get(activePlayer))),
         next(turn) == turn implies keepsHarvest(harvestMap, next(harvestMap)),
+        next(harvestMap) == (if (next(turn) == turn) harvestAfterEnd else noHarvest),
       },
     (status == Playing and activePlayer == "B" and turn >= MAX_TURNS) implies next(activePlayer) == "B",
     status == Finished implies and {

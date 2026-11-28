@@ -10,7 +10,7 @@
 // 状態0が formal/f3_economy_turn.qnt の init と一致することも求める。
 // モデルの検査用の補助変数（firstArrivalCountThisTurn・turnIncomeLedger・turnStartTreasury・frozen・lastSettlement）は判定に使わない。
 
-import { exactObject, expectKeys, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, mapValues, variable } from "./itf-strict.mjs"
+import { exactObject, expectKeys, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, mapValues, parseStrictItfJson, variable } from "./itf-strict.mjs"
 
 /** @typedef {{ owner: string, pos: number, hp: number, mp: number, turnStartPos: number }} UnitView */
 /** @typedef {{ owner: string | null, harvested: boolean }} TileView */
@@ -524,6 +524,14 @@ export function checkEconomyWitness(name, states) {
   const transitions = classifyDecoded(board, decoded)
   if (!check({ board, states: decoded, transitions })) throw new Error(`${name} の事象が反例の状態遷移で確認できません`)
   return describeEconomyTrace(states, boardKey)
+}
+
+/**
+ * 生 ITF テキスト版（ファイル・TLC 変換結果の読み込み入口）。scripts/itf-strict.mjs の parseStrictItfJson で JSON メンバーの重複を
+ * JSON.parse の上書きより前に拒否してから checkEconomyWitness で確かめる（M3-A01-S03）。 @param {string} name @param {string} text
+ */
+export function checkEconomyWitnessText(name, text) {
+  return checkEconomyWitness(name, parseStrictItfJson(text, name).states)
 }
 
 /** 状態列で起きたことを1行で書く。 @param {Record<string, any>[]} states @param {string} boardKey */

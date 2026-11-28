@@ -11,9 +11,7 @@
 // 盤面は formal/f1_turn_types.qnt の BOARD_2X4_HEX（海不可）と formal/f2_road_supply.qnt の BOARD_3X3_HEX
 // （海解禁）、ターン上限は MAX_TURNS = 3、通行回数は ROAD_THRESHOLD で頭打ち（ADR-V3-M1-01）に固定する。
 
-import {
-  exactObject, expectKeys, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, mapValues, variable,
-} from "./itf-strict.mjs"
+import { exactObject, expectKeys, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, mapValues, parseStrictItfJson, variable } from "./itf-strict.mjs"
 
 /** @typedef {{ owner: string, pos: number, mp: number, actedThisTurn: boolean, visitedThisTurn: number[] }} UnitView */
 /** @typedef {{ owner: string | null, traffic: number, hasRoad: boolean }} TileView */
@@ -439,6 +437,14 @@ export function checkSupplyWitness(name, states) {
   const transitions = classifyDecoded(board, decoded)
   if (!check({ board, states: decoded, transitions })) throw new Error(`${name} の事象が反例の状態遷移で確認できません`)
   return describeSupplyTrace(states, boardKey)
+}
+
+/**
+ * 生 ITF テキスト版（ファイル・TLC 変換結果の読み込み入口）。scripts/itf-strict.mjs の parseStrictItfJson で JSON メンバーの重複を
+ * JSON.parse の上書きより前に拒否してから checkSupplyWitness で確かめる（M3-A01-S03）。 @param {string} name @param {string} text
+ */
+export function checkSupplyWitnessText(name, text) {
+  return checkSupplyWitness(name, parseStrictItfJson(text, name).states)
 }
 
 /** 状態列で起きたことを1行で書く。 @param {Record<string, any>[]} states @param {string} boardKey */

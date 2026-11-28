@@ -13,6 +13,8 @@ import {
   itfTagged,
   itfUnit,
   mapValues,
+  parseStrictItfJson,
+  parseStrictJson,
   variable,
 } from "../../scripts/itf-strict.mjs"
 
@@ -117,5 +119,56 @@ describe("itf-strict: 集合・map・変数", () => {
     expect(() => expectKeys({ b: 1, a: 2 }, ["a", "b"], "r")).not.toThrow()
     expect(() => expectKeys({ a: 1 }, ["a", "b"], "r")).toThrow(/一致しません/)
     expect(() => expectKeys(null, ["a"], "r")).toThrow(/record/)
+  })
+})
+
+// M3-A01-S03: 標準 JSON.parse は同じオブジェクトの重複メンバーを後勝ちで上書きするので、テキストの段階で拒否する。
+describe("itf-strict: parseStrictJson（生 JSON の重複メンバー拒否）", () => {
+  it("strictJsonAcceptTest: 重複のない JSON は JSON.parse と同じ値を返す", () => {
+    const text = '{"a":1,"b":[{"a":2},{"a":3}],"c":{"d":true,"e":null,"f":-1.5e2}}'
+    expect(parseStrictJson(text, "x")).toEqual(JSON.parse(text))
+    expect(parseStrictJson("[1,2,3]", "x")).toEqual([1, 2, 3])
+    expect(parseStrictJson('"s"', "x")).toBe("s")
+  })
+
+  it("strictJsonTopLevelDuplicateTest: トップレベルの重複キーを拒否する", () => {
+    expect(() => parseStrictJson('{"a":1,"a":2}', "x")).toThrow(/重複/)
+    expect(() => parseStrictJson('{"vars":[],"states":[],"states":[]}', "x")).toThrow(/states/)
+  })
+
+  it("strictJsonStateTurnDuplicateTest: 状態0の …::turn の重複を拒否する（上書きで元の ITF と同じになる形）", () => {
+    const text = '{"vars":["m::turn"],"states":[{"#meta":{"index":0},"m::turn":{"#bigint":"999"},"m::turn":{"#bigint":"1"}}]}'
+    expect(JSON.parse(text).states[0]["m::turn"]).toEqual({ "#bigint": "1" })
+    expect(() => parseStrictJson(text, "W0-01")).toThrow(/W0-01.*\$\.states\[0\].*m::turn/)
+  })
+
+  it("strictJsonNestedDuplicateTest: 配列・オブジェクトの入れ子の中の重複キーを拒否する", () => {
+    expect(() => parseStrictJson('{"a":[{"b":{"c":1,"c":1}}]}', "x")).toThrow(/\$\.a\[0\]\.b/)
+    expect(() => parseStrictJson('[{"x":1},{"y":1,"y":2}]', "x")).toThrow(/\$\[1\]/)
+  })
+
+  it("strictJsonEscapedDuplicateTest: エスケープの違う同じキー（デコード後に一致）を拒否する", () => {
+    expect(() => parseStrictJson('{"\\u0061":1,"a":2}', "x")).toThrow(/重複/)
+    expect(() => parseStrictJson('{"\\/":1,"/":2}', "x")).toThrow(/重複/)
+    expect(() => parseStrictJson('{"\\ud83d\\ude00":1,"\u{1F600}":2}', "x")).toThrow(/重複/)
+  })
+
+  it("strictJsonStringValueTest: 文字列値の中のオブジェクト風テキストや別オブジェクトの同名キーは受理する", () => {
+    const text = JSON.stringify({ a: '{"a":1,"a":2}', b: { a: 1 }, c: [{ a: 1 }, { a: 2 }], "d\\\"": '\\"' })
+    expect(parseStrictJson(text, "x")).toEqual(JSON.parse(text))
+    expect(parseStrictJson('{"a":"x\\"y","b":1}', "x")).toEqual({ a: 'x"y', b: 1 })
+  })
+
+  it("strictJsonSyntaxErrorTest: JSON として不正なテキストと文字列以外を拒否する", () => {
+    expect(() => parseStrictJson('{"a":1,', "x")).toThrow()
+    expect(() => parseStrictJson('{"a":"unterminated}', "x")).toThrow()
+    expect(() => parseStrictJson(undefined as unknown as string, "x")).toThrow(/文字列/)
+  })
+
+  it("strictItfJsonTest: parseStrictItfJson は states 配列を持つオブジェクトだけを受理する", () => {
+    expect(parseStrictItfJson('{"vars":[],"states":[{}]}', "x").states).toEqual([{}])
+    expect(() => parseStrictItfJson('{"vars":[]}', "x")).toThrow(/states/)
+    expect(() => parseStrictItfJson("[]", "x")).toThrow(/オブジェクト/)
+    expect(() => parseStrictItfJson('{"states":[{"a":1,"a":1}]}', "x")).toThrow(/重複/)
   })
 })

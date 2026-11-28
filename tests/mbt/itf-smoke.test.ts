@@ -14,6 +14,7 @@ import {
   field,
   ItfDecodeError,
   parseItfTrace,
+  parseItfTraceText,
   type ItfValue,
 } from "./itf-parser.ts"
 
@@ -197,7 +198,7 @@ describe("parseItfTrace", () => {
 
 describe("poc_minimal の生成トレース", () => {
   const path = fileURLToPath(new URL("../../artifacts/poc.itf.json", import.meta.url))
-  const load = () => parseItfTrace(JSON.parse(readFileSync(path, "utf8")))
+  const load = () => parseItfTraceText(readFileSync(path, "utf8"), "poc.itf.json")
 
   it("状態変数と全状態のMBT情報を読む", () => {
     const trace = load()

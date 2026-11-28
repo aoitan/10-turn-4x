@@ -113,6 +113,23 @@ module f2_witnesses_land {
       .then(stepMoveWith("B1", 2)).then(EndPlayerTurn)
       .then(stepMoveWith("A0", 5)).then(EndPlayerTurn)
       .expect(w03(scene))
+  // 元の遮断マス自体の奪還による再接続（M3-A01-S06）: T1 B の B1 がマス2へ入って A 領1を切り、手番終了で2を B 領にする。
+  // T2 B に B1 が5へ退いても2は B 領のままで1は飛び地。T3 A に A1 が1から2へ戻って手番終了で2を奪還すると、1が2経由で再接続する。
+  // （w03Test は別ルートのマス5の新規領有による再接続。W2-03 は両方を合法な再接続として含む。）
+  run w03ReclaimBlockerTest =
+    init.then(stepMoveWith("A0", 6)).then(stepMoveWith("A1", 1)).then(EndPlayerTurn)
+      .then(stepMoveWith("B1", 2)).then(EndPlayerTurn)
+      .expect(and { tiles.get(2).owner == Some("B"), cutTiles.get("A").contains(1), not(connected.get("A").contains(1)) })
+      .then(EndPlayerTurn)
+      .then(stepMoveWith("B1", 5)).then(EndPlayerTurn)
+      .expect(and { tiles.get(2).owner == Some("B"), not(connected.get("A").contains(1)), not(w03(scene)) })
+      .then(stepMoveWith("A1", 2)).then(EndPlayerTurn)
+      .expect(and {
+        prevTiles.get(2).owner == Some("B"), tiles.get(2).owner == Some("A"),
+        tiles.get(5).owner == Some("B"), tiles.get(1).owner == Some("A"),
+        not(prevConnected.get("A").contains(1)), connected.get("A").contains(1),
+        w03(scene),
+      })
   // 負例: 敵部隊の退去だけで再接続した（領有の獲得がない）。B1 が A 領 2 に入って切り、1 へ抜けると 2 は再接続する。
   run w03RetreatOnlyNegativeTest =
     init.then(stepMoveWith("A1", 6)).then(EndPlayerTurn)

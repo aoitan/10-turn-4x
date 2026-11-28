@@ -1,12 +1,14 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "./helpers/duplicate-json.ts"
 import {
   checkEconomyWitness,
   classifyEconomyTransitions,
   describeEconomyTrace,
   ECONOMY_WITNESS_BOARD,
   ECONOMY_WITNESS_NAMES,
+  checkEconomyWitnessText,
 } from "../../scripts/f3-economy-witness.mjs"
 
 // M3 F3（経済・自動回復・経済勝利・10T VP 決着）の Witness チェッカーの単体テスト。
@@ -472,5 +474,18 @@ describe("f3-economy-witness: 生成済みの ITF", () => {
     const path = `artifacts/m3-witnesses/${name}.itf.json`
     if (!existsSync(join(ROOT, path))) return
     expect(checkEconomyWitness(name, readStates(path))).toMatch(/^反例/)
+  })
+})
+
+// M3-A01-S03: 生 ITF テキストの JSON メンバー重複は、JSON.parse の上書きより前に拒否する。
+describe("f3-economy-witness.mjs: 生 ITF テキストの重複メンバー", () => {
+  const text = () => JSON.stringify({ vars: [], states: itf(play(MAIN, W04_OPS)) })
+  it("rawTextAcceptTest: 重複のないテキストは状態列版と同じく受理する", () => {
+    expect(checkEconomyWitnessText("W3-04", text())).toMatch(/^反例/)
+  })
+  it("rawDuplicateTurnTest: 状態0の turn を重複させたテキストを拒否する（JSON.parse では元と同じ値になる）", () => {
+    const forged = duplicateFirstTurn(text())
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text()))
+    expect(() => checkEconomyWitnessText("W3-04", forged)).toThrow(/重複/)
   })
 })

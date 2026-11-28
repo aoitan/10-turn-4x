@@ -1,12 +1,14 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "./helpers/duplicate-json.ts"
 import {
   checkSupplyWitness,
   classifySupplyTransitions,
   describeSupplyTrace,
   SUPPLY_WITNESS_BOARD,
   SUPPLY_WITNESS_NAMES,
+  checkSupplyWitnessText,
 } from "../../scripts/f2-supply-witness.mjs"
 
 // M3 F2（道路・航路と補給接続）の Witness チェッカーの単体テスト。
@@ -391,5 +393,18 @@ describe("f2-supply-witness: 生成済みの ITF", () => {
     const path = `artifacts/m3-witnesses/${name}.itf.json`
     if (!existsSync(join(ROOT, path))) return
     expect(checkSupplyWitness(name, readStates(path))).toMatch(/^反例/)
+  })
+})
+
+// M3-A01-S03: 生 ITF テキストの JSON メンバー重複は、JSON.parse の上書きより前に拒否する。
+describe("f2-supply-witness.mjs: 生 ITF テキストの重複メンバー", () => {
+  const text = () => JSON.stringify({ vars: [], states: itf(play(LAND, W02_OPS)) })
+  it("rawTextAcceptTest: 重複のないテキストは状態列版と同じく受理する", () => {
+    expect(checkSupplyWitnessText("W2-02", text())).toMatch(/^反例/)
+  })
+  it("rawDuplicateTurnTest: 状態0の turn を重複させたテキストを拒否する（JSON.parse では元と同じ値になる）", () => {
+    const forged = duplicateFirstTurn(text())
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text()))
+    expect(() => checkSupplyWitnessText("W2-02", forged)).toThrow(/重複/)
   })
 })

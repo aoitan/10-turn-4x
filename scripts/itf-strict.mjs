@@ -1,4 +1,4 @@
-// 生 ITF の厳格デコード用プリミティブ（F1・F2 の独立 Witness チェッカーが共有する。V3-A01-R1-M01 由来）。
+// 生 ITF の厳格デコード用プリミティブ（F1・F2・F3・F0 の独立 Witness チェッカーと TLC JSON 変換・MBT が共有する。V3-A01-R1-M01 由来）。
 //
 // 正規化（キーの文字列化・Object.fromEntries）の前に、許可した ITF 表現だけを受け入れる。
 // 整数は { "#bigint": "<10進整数>" } だけ、集合は { "#set": [...] } で要素の型が合い重複がないもの、
@@ -124,4 +124,68 @@ export function expectKeys(value, expected, where) {
   const keys = Object.keys(value).sort()
   const want = [...expected].sort()
   if (JSON.stringify(keys) !== JSON.stringify(want)) throw new Error(`${where} のキー ${JSON.stringify(keys)} が ${JSON.stringify(want)} と一致しません`)
+}
+
+/**
+ * 生 JSON テキストを読む。標準 JSON.parse は同じオブジェクトの重複メンバーを後勝ちで上書きして受理するので（M3-A01-S03）、
+ * その前にテキストを走査し、同じ { ... } の中でデコード後のキー文字列が一致するメンバーがあれば拒否する。
+ * 文字列リテラルの中身（{ や " を含む値）はキーとして数えず、キーはエスケープをデコードしてから比べる（"a" と "a" は同じ）。
+ * 文法の検査と値の組み立ては JSON.parse に任せる（走査は重複の検出だけ）。
+ * @param {string} text @param {string} where エラーメッセージに付ける入力の名前 @returns {unknown}
+ */
+export function parseStrictJson(text, where) {
+  if (typeof text !== "string") throw new Error(`${where} の JSON が文字列ではありません`)
+  /** @type {{ keys: Set<string> | null, expectKey: boolean, lastKey: string, index: number, path: string }[]} */
+  const stack = []
+  const childPath = () => {
+    const top = stack.at(-1)
+    if (top === undefined) return "$"
+    return top.keys === null ? `${top.path}[${top.index}]` : `${top.path}.${top.lastKey}`
+  }
+  let i = 0
+  scan: while (i < text.length) {
+    const c = text[i]
+    if (c === '"') {
+      let j = i + 1
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1
+      if (j >= text.length) break scan // 閉じていない文字列は JSON.parse が拒否する
+      const top = stack.at(-1)
+      if (top !== undefined && top.keys !== null && top.expectKey) {
+        let key
+        try {
+          key = /** @type {string} */ (JSON.parse(text.slice(i, j + 1)))
+        } catch {
+          break scan
+        }
+        if (top.keys.has(key)) throw new Error(`${where} の JSON: オブジェクト ${top.path} のキー ${JSON.stringify(key)} が重複しています（${i} 文字目）`)
+        top.keys.add(key)
+        top.lastKey = key
+        top.expectKey = false
+      }
+      i = j + 1
+      continue
+    }
+    if (c === "{" || c === "[") {
+      stack.push({ keys: c === "{" ? new Set() : null, expectKey: c === "{", lastKey: "", index: 0, path: childPath() })
+    } else if (c === "}" || c === "]") {
+      stack.pop()
+    } else if (c === ",") {
+      const top = stack.at(-1)
+      if (top?.keys === null) top.index += 1
+      else if (top !== undefined) top.expectKey = true
+    }
+    i += 1
+  }
+  return JSON.parse(text)
+}
+
+/**
+ * ITF ファイルのテキストを parseStrictJson で読み、states 配列を持つオブジェクトであることを確かめる。
+ * @param {string} text @param {string} where @returns {{ states: Record<string, any>[] } & Record<string, unknown>}
+ */
+export function parseStrictItfJson(text, where) {
+  const root = parseStrictJson(text, where)
+  if (!isPlainObject(root)) throw new Error(`${where} の ITF がオブジェクトではありません`)
+  if (!Array.isArray(root["states"])) throw new Error(`${where} の ITF に states 配列がありません`)
+  return /** @type {{ states: Record<string, any>[] }} */ (root)
 }

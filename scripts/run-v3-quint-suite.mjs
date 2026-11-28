@@ -31,6 +31,7 @@ import {
   parseTraceLength,
   renderReport,
 } from "./quint-output.mjs"
+import { parseStrictItfJson, parseStrictJson } from "./itf-strict.mjs"
 import { convertTlcTraceToItf } from "./tlc-trace-to-itf.mjs"
 
 /** @typedef {import("./quint-output.mjs").CheckKind} CheckKind */
@@ -465,7 +466,7 @@ function finalizeCheck(check, actual, out, wallMs, exitCode, displayCmd) {
   for (const path of check.itf?.paths ?? []) {
     try {
       if (!existsSync(join(ROOT, path))) throw new Error(`${path} が生成されていません`)
-      notes.push(/** @type {NonNullable<Check["itf"]>} */ (check.itf).check(JSON.parse(read(path)).states))
+      notes.push(/** @type {NonNullable<Check["itf"]>} */ (check.itf).check(parseStrictItfJson(read(path), path).states))
     } catch (error) {
       ok = false
       notes.push(`ITFの確認に失敗: ${error instanceof Error ? error.message : String(error)}`)
@@ -543,7 +544,7 @@ async function runDirectTlcCheck(check, tmpRoot, compiledTla) {
   if (spec.outItfPath && actual === "violation") {
     try {
       if (!existsSync(rawTracePath)) throw new Error("TLC -dumpTrace json が出力されませんでした")
-      const itf = convertTlcTraceToItf(JSON.parse(readFileSync(rawTracePath, "utf8")))
+      const itf = convertTlcTraceToItf(parseStrictJson(readFileSync(rawTracePath, "utf8"), rawTracePath))
       const dest = join(ROOT, spec.outItfPath)
       mkdirSync(dirname(dest), { recursive: true })
       writeFileSync(dest, JSON.stringify(itf))

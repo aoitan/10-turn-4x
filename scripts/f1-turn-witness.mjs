@@ -11,9 +11,7 @@
 // 盤面は formal/f1_turn_types.qnt の BOARD_2X4_HEX（odd-r、2行×4列）、ターン上限は
 // formal/witnesses/f1_turn_witnesses.qnt と f1_turn_movement の MAX_TURNS = 2 に固定する。
 
-import {
-  exactObject, expectKeys, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, mapValues, variable,
-} from "./itf-strict.mjs"
+import { exactObject, expectKeys, itfBool, itfEnum, itfInt, itfMap, itfOwner, itfSet, itfStr, mapValues, parseStrictItfJson, variable } from "./itf-strict.mjs"
 
 /**
  * @typedef {{ owner: string, pos: number, hp: number, mp: number, actedThisTurn: boolean, hasMovedThisTurn: boolean,
@@ -464,6 +462,14 @@ export function checkTurnWitness(name, states) {
   const transitions = classifyDecoded(decoded)
   if (!check({ states: decoded, transitions })) throw new Error(`${name} の事象が反例の状態遷移で確認できません`)
   return describeTurnTrace(states)
+}
+
+/**
+ * 生 ITF テキスト版（ファイル・TLC 変換結果の読み込み入口）。scripts/itf-strict.mjs の parseStrictItfJson で JSON メンバーの重複を
+ * JSON.parse の上書きより前に拒否してから checkTurnWitness で確かめる（M3-A01-S03）。 @param {string} name @param {string} text
+ */
+export function checkTurnWitnessText(name, text) {
+  return checkTurnWitness(name, parseStrictItfJson(text, name).states)
 }
 
 /** @type {Record<Transition["kind"], string>} */

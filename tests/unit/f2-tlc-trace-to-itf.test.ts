@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "./helpers/duplicate-json.ts"
 import { checkSupplyWitness } from "../../scripts/f2-supply-witness.mjs"
-import { convertF2TlcTraceToItf } from "../../scripts/tlc-trace-to-itf.mjs"
+import { convertF2TlcTraceToItf, convertTlcTraceText } from "../../scripts/tlc-trace-to-itf.mjs"
 
 // M3 F2（f2_supply_machine の12変数）の TLC `-dumpTrace json` → 厳格 ITF 変換（ADR-M3-01）。
 // TLC の生の形（整数は数値、集合は配列、map と record はオブジェクト、Variant は { タグ: 値 }）で
@@ -155,5 +156,18 @@ describe("convertF2TlcTraceToItf", () => {
     expect(mutate((s) => { s[`${P}actualEntries`] = [0, 0, 0, 0, 0, 0, 0, 0] })).toThrow(/オブジェクト/)
     expect(mutate((s) => { s[`${P}connected`] = { A: [2, 3, 3], B: [4, 5] } })).toThrow(/重複/)
     expect(mutate((s) => { s[`${P}cutTiles`] = { A: {}, B: [] } })).toThrow(/配列/)
+  })
+})
+
+// M3-A01-S03: TLC -dumpTrace json の生テキストも、JSON.parse の上書きより前に重複メンバーを拒否する。
+describe("convertF2TlcTraceToItf: TLC JSON テキストの重複メンバー", () => {
+  const text = () => JSON.stringify(sampleW202TlcTrace())
+  it("tlcTextAcceptTest: 重複のないテキストはオブジェクト版と同じ ITF に変換する", () => {
+    expect(convertTlcTraceText(convertF2TlcTraceToItf, text())).toEqual(convertF2TlcTraceToItf(JSON.parse(text())))
+  })
+  it("tlcTextDuplicateTurnTest: 状態0の turn を重複させた TLC JSON テキストを拒否する（JSON.parse では元と同じ値になる）", () => {
+    const forged = duplicateFirstTurn(text(), "999")
+    expect(JSON.parse(forged)).toEqual(JSON.parse(text()))
+    expect(() => convertTlcTraceText(convertF2TlcTraceToItf, forged)).toThrow(/重複/)
   })
 })

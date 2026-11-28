@@ -10,7 +10,9 @@ import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { duplicateFirstTurn } from "../unit/helpers/duplicate-json.ts"
 import { checkF0Witness, classifyF0Transitions, F0_WITNESS_NAMES } from "../../scripts/f0-mvp-witness.mjs"
+import { parseStrictItfJson } from "../../scripts/itf-strict.mjs"
 import { ENGINE_MUTATIONS } from "./helpers/engine-mutations.ts"
 import { DEFAULT_REGRESSION_DIR, loadItfTrace, replayItfTrace } from "./replay-runner.ts"
 import type { LoadedItfTrace, ReplayResult } from "./replay-runner.ts"
@@ -22,7 +24,7 @@ const itfFiles = (dir: string, prefix = ""): string[] =>
   existsSync(dir)
     ? readdirSync(dir).filter((file) => file.endsWith(".itf.json") && file.startsWith(prefix)).sort().map((file) => join(dir, file))
     : []
-const rawStates = (file: string): Record<string, any>[] => JSON.parse(readFileSync(file, "utf8")).states
+const rawStates = (file: string): Record<string, any>[] => parseStrictItfJson(readFileSync(file, "utf8"), basename(file)).states
 
 const PINNED_SEED = 20261128
 const TRACE_COUNT = 50
@@ -174,6 +176,16 @@ describe("Witness 反例", () => {
         const set = fixtures().map((entry) => (entry.name === alt.name ? alt : entry))
         expect(witnessSetProblems(set), alt.name).toEqual([])
       }
+    })
+
+    it("witnessDuplicateMemberTest: 状態0の …::turn を重複させた生 JSON の W0-01 は不合格（JSON.parse では元と同じ値）", () => {
+      const forged = fixtures().map((entry) => (entry.name === "W0-01" ? { ...entry, text: duplicateFirstTurn(entry.text) } : entry))
+      const w01 = forged.find((entry) => entry.name === "W0-01") as WitnessEntry
+      expect(JSON.parse(w01.text)).toEqual(JSON.parse(fixtures().find((entry) => entry.name === "W0-01")?.text as string))
+      const problems = witnessSetProblems(forged).join("\n")
+      expect(problems).toContain("W0-01: Witness の事象を確認できません")
+      expect(problems).toContain("W0-01: TS コアで再生できません")
+      expect(problems).toMatch(/重複/)
     })
 
     it("witnessMissingTest: 8本が揃っていなければ不合格", () => {

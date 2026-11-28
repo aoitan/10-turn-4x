@@ -1,6 +1,7 @@
 // F1 の ITF 照合（T03）で足したパーサーの補助。基本の読み取りは itf-smoke.test.ts が確かめる。
 import { describe, expect, it } from "vitest"
-import { asIntMap, asList, decodeItfValue, ItfDecodeError, localVariables, parseItfTrace } from "./itf-parser.ts"
+import { duplicateFirstTurn } from "../unit/helpers/duplicate-json.ts"
+import { asIntMap, asList, decodeItfValue, ItfDecodeError, localVariables, parseItfTrace, parseItfTraceText, parseStrictJson } from "./itf-parser.ts"
 
 const traceOf = (variables: Record<string, unknown>) =>
   parseItfTrace({ vars: Object.keys(variables), states: [variables] }).states[0]
@@ -39,5 +40,20 @@ describe("localVariables: 接頭辞に依存しない変数名の解決（T01 §
 
   it("mixedModuleTest: 接頭辞のモジュールが混ざっていれば拒否する", () => {
     expect(() => localVariables(traceOf({ "m::a::turn": true, "n::a::slot": true }))).toThrow(ItfDecodeError)
+  })
+})
+
+// M3-A01-S03: MBT の生 ITF テキストも、JSON.parse の上書きより前に JSON メンバーの重複を拒否する。
+describe("parseItfTraceText", () => {
+  const text = JSON.stringify({ vars: ["m::turn"], states: [{ "#meta": { index: 0 }, "m::turn": { "#bigint": "1" } }] })
+  it("itfTextAcceptTest: 重複のないテキストは parseItfTrace と同じ結果", () => {
+    expect(parseItfTraceText(text, "t")).toEqual(parseItfTrace(JSON.parse(text)))
+    expect(parseStrictJson('{"a":1}', "t")).toEqual({ a: 1 })
+  })
+  it("itfTextDuplicateTurnTest: 状態0の m::turn を重複させたテキストを ItfDecodeError で拒否する", () => {
+    const forged = duplicateFirstTurn(text)
+    expect(parseItfTrace(JSON.parse(forged))).toEqual(parseItfTrace(JSON.parse(text)))
+    expect(() => parseItfTraceText(forged, "t")).toThrow(ItfDecodeError)
+    expect(() => parseItfTraceText(forged, "t")).toThrow(/重複/)
   })
 })
