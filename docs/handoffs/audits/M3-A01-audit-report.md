@@ -2,6 +2,54 @@
 
 ## 全体判定
 
+**APPROVE**（再監査4、2026-11-29 JST。Blocker 0 / Major 0 / Minor 0 / Question 0）
+
+M3-T04-fix4 の `ca496e5f39c6810378be195482128a90690493b8` を独立検証した。監査開始時の `HEAD` は `2e59e92` で、対象コミット以降の差分は再監査4の指示書の追加のみ。S04 の残存3点はすべて解消した。S01〜S03、S05〜S06、M3-A01-R01・R02 は解消を維持している。R01・R02 の実ブラウザ確認は再監査2の記録を引き継ぐ。[再監査4指示](M3-A01-reaudit4-brief.md) [実施報告](../tasks/M3-T04-fix4-report.md)
+
+### S04 の解消確認
+
+`f0_mvp_ten_turns` は `TRACK_SNAPSHOT = false` なので、`inTurnStep`・`afterEnd`・`afterStay` を前件とする比較は空真になる。今回補記した3点はいずれも `allInvariants` に含まれる状態条件で、この設定でも有効。生成スクリプト132〜141行の文字列を展開し、生成レポート147〜156行と10/10行が完全一致することを確認した。修正されたのは P-02・P-09・P-11 の3行。[10T の設定](../../../formal/f0_mvp_integrated.qnt#L1046) [ガード](../../../formal/f0_mvp_integrated.qnt#L576) [不変条件一覧](../../../formal/f0_mvp_integrated.qnt#L795) [生成スクリプト](../../../scripts/run-m3-quint-suite.mjs#L132) [生成レポート](../reports/m3-verification.md#L147)
+
+| 性質 | 一次情報との照合結果 |
+|---|---|
+| P-02 | `not(isAlive(u))` は手番外・決着後と並ぶ独立の選言。手番側でも死亡部隊は `mp == 0`、`actedThisTurn` と `hasMovedThisTurn` が偽、`visitedThisTurn == Set()` を満たす。手番内の再訪禁止の前後比較だけが `inTurnStep` に依存する。[P-02 実式](../../../formal/f0_mvp_integrated.qnt#L590) |
+| P-09 | `status == Playing implies capW == NoWinner` が独立して有効。手番終了後に経済勝利条件を満たしたまま進行中に残らない条件には `afterEnd` が必要で、`propF0Transitions` の照合範囲にも含まれない。[P-09 実式](../../../formal/f0_mvp_integrated.qnt#L738) [時相式](../../../formal/f0_mvp_integrated.qnt#L847) |
+| P-11 | `Playing` に当たる `else` 節では `frozen == Set()` かつ `phase == PlayerTurn`。決着時の `Set(currentSnapshot)`・`GameOver`・残り枠0も有効。`afterStay` を使う7項目の事後比較と、時相式による決着後の観測13項目の不変が正しく区別されている。[P-11 実式](../../../formal/f0_mvp_integrated.qnt#L777) [時相式](../../../formal/f0_mvp_integrated.qnt#L847) |
+
+続く P-03・P-04・P-06・P-07・P-08 と時相性質の説明もモデルの実式と再照合した。領有、収穫、資金、HP、凍結の各比較と、捕獲記録・精算台帳を参照しない範囲に不整合は見つからなかった。[状態不変条件](../../../formal/f0_mvp_integrated.qnt#L616) [精算計算と時相式](../../../formal/f0_mvp_integrated.qnt#L813)
+
+### 保存された形式検証の照合
+
+生成レポートの **50/50 PASS** を、検査定義、保存集計、生ログで照合した。保存実行は 2026-11-28 13:12:12〜13:37:28 UTC。全50件で検査 ID・対象・期待結果・終了コードが一致し、TLC 48件では状態数・深さ・待ち行列の集計と、Apalache JVM の不在確認後に TLC を起動した記録が一致した。内訳は TLC 正常系8件、期待どおりの違反14件、Witness 26件、Apalache 正常系2件。終了コードは 0 が10件、12（不変条件違反）が38件、13（時相性質違反）が2件。保存 Witness 全26本の状態数・SHA-256 も一致し、F0 の8本はコミット済みフィクスチャとバイト一致した。この50件は保存一次資料で確認し、今回の独立実行は下記のコマンドで行った。[検査定義](../../../scripts/m3-checks.mjs#L81) [生成レポート](../reports/m3-verification.md#L5) [保存集計](../../../artifacts/m3-suite/m3-summary.json) [Witness 一覧](../reports/m3-verification.md#L94)
+
+F0 10T の生ログでは `allInvariants`、`propF0Transitions`、`propF0_P12_EventuallyFinished` を指定し、生成20,807状態、distinct 14,579、深さ36、待ち0、終了コード0を確認した。[F0 10T の生ログ](../../../artifacts/m3-suite/f0-tlc-ten-turns.log) [対応する集計行](../reports/m3-verification.md#L79)
+
+### 必須コマンドの独立実行
+
+`git archive` で監査開始時の `HEAD` をリポジトリ外に展開し、`node_modules`、`.tools`、保存済みの `artifacts/m3-witnesses` をコピーした。Node.js v24.19.0、npm 12.0.2。Quint を含むコマンドは、先行コマンドが終了してから表の順に起動した。[コマンド定義](../../../package.json)
+
+| コマンド | 独立実行結果 |
+|---|---|
+| `npm run typecheck` | exit 0（約1秒）。 |
+| `npm run quint:check` | exit 0（約65秒）。全モデルの型チェック、Quint run テスト、有限シミュレーションが通過。 |
+| `npm test`（初回は `npm run test`） | exit 0（約20秒）。Vitest 38ファイル・1,053件通過。 |
+| `npm run mbt:fresh` | exit 0（約26秒）。164件通過。固定 seed `20261128` と新規 seed `97634140` で各50本、上限40操作。 |
+| `npm run build` | exit 0（約1秒）。Vite 8.3.8 の本番ビルドが通過。 |
+
+上記の完了後、別の隔離コピーに同じ保存 Witness と `artifacts/v3-witnesses` を入れて `npm test` を再実行した。exit 0（約21秒）、38ファイル・1,061件通過。増えた8件は F1 の保存 Witness。両方の隔離コピーと元チェックアウトで `tests/regressions/itf/` は `.gitkeep` のみだった。[F1 の入力ファイル](../../../tests/unit/f1-turn-witness.test.ts#L529)
+
+### 無改変、SHA-256、作業ツリー
+
+`git diff --exit-code 16d47db..HEAD -- formal/ src/` は exit 0、出力なし。`16d47db`、`ca496e5`、`2e59e92` の両ディレクトリの Git tree ID もそれぞれ一致し、作業ツリーの同じパスに差分はなかった。
+
+`formal/*.qnt` と `formal/witnesses/*.qnt` の全12本を元チェックアウト、対象コミットの Git blob、隔離コピーからハッシュし、生成レポートと12/12一致した。パス順の `<path> <hash>\n` を連結した SHA-256 は `c9e404ff3a71a88b24526e4e5852704c2f5cee83fd52e8a1c159ac9f8210d190`。[モデルのハッシュ一覧](../reports/m3-verification.md#L20)
+
+隔離コピー2件とその一時ログは削除済み。監査後の作業ツリー差分は本報告書1件のみ。再監査1〜3の記録は以下に保持している。
+
+---
+
+## 再監査3の記録
+
 **REQUEST_CHANGES**（再監査3、Blocker 0 / Major 0 / Minor 1 / Question 0）
 
 M3-T04-fix3 の `2a93fa3b4dff333219a77b215891397ba3efc932` を独立検証した。監査開始時の `HEAD` は `e08a94f` で、対象コミットとの差分は再監査3の指示書の追加のみ。S05 は解消した。S04 は前回指摘した捕獲記録・収穫・精算の説明が是正されたが、10T 縮約でも有効な P-02・P-09・P-11 の状態条件に記述漏れが残る。ブリーフは全指摘の解消を承認条件としている。[再監査3指示](M3-A01-reaudit3-brief.md)
