@@ -17,7 +17,7 @@ import {
   toggleUncheckedMode,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
-import { handleBoardKeyFocus, isBoardFocus } from "./focus.ts"
+import { focusedTileIdOf, handleBoardKeyFocus, isBoardFocus } from "./focus.ts"
 import { parseBoardKey } from "./keyboard.ts"
 import {
   EMPTY_MEMO,
@@ -107,7 +107,8 @@ boardEl.addEventListener("click", (event) => {
 export function handleKeyDown(event: KeyboardEvent): void {
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const target = event.target instanceof Element ? event.target.tagName : undefined
-  const result = applyBoardKey(app, event.key, target)
+  const focusedTile = focusedTileIdOf(document.activeElement as HTMLElement | null)
+  const result = applyBoardKey(app, event.key, target, focusedTile)
   if (!result.handled) return
   event.preventDefault()
   const action = parseBoardKey(event.key)

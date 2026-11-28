@@ -51,7 +51,7 @@
 ### 3.1 補足（`M3-A01` 監査対応）
 
 - **`W2-03` の範囲（`S06`）**: 飛び地の再接続は、「元の遮断マス自体の奪還」と「別ルートの新規領有による再接続」の双方を合法な再接続として包含する。前者は `w03ReclaimBlockerTest`、後者は `w03Test` で確認する。
-- **引き分け理由の対応（`S05`）**: F3 縮約モデルは `winner = Draw` 時に到達経路（`EconomicVictory` / `VpVictory`）を理由として保持する。統合モデル F0 は `DrawResult`、TS 実装・画面は `Draw` を返す。F3 ITF を TS と直接照合するときは対応表（`docs/glossary.md` 決着節）で読み替える。
+- **引き分け理由の対応（`S05`）**: F3 縮約モデルは `winner = Draw` 時に到達経路（`EconomicVictory` / `VpVictory`）を理由として保持する（`W3-06` の述語は勝者を限定せず保存 ITF は `WinnerA / VpVictory`、純粋な VP 引き分けは `tenTurnsVpDrawTest` / `w06Test`）。F3 は首都陥落の機構（`capitalWinner`・`CapitalFall`）を持ち、両首都陥落は `Draw` になるが、通常の単一勢力 `EndPlayerTurn` からは到達しない。統合モデル F0 は `DrawResult`、TS 実装・画面は `Draw` を返す。F3 ITF を TS と直接照合するときは対応表（`docs/glossary.md` 決着節）で読み替える。
 
 ---
 

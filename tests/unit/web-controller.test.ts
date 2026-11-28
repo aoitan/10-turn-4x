@@ -20,6 +20,7 @@ import {
   toggleUncheckedMode,
 } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
+import { focusedTileIdOf } from "../../src/web/focus.ts"
 import { formatRejectionReason } from "../../src/web/messages.ts"
 
 /** 4x5盤で B0 を #11（A0 #5・A1 #10 の隣）へ置いた対面状態。 */
@@ -405,5 +406,40 @@ describe("grid7x7_hex の操作", () => {
     expect(locked.game).toBe(app.game)
     expect(endCurrentTurn(app)).toBe(app)
     expect(app.log.at(-1)?.text).toContain("VP")
+  })
+})
+
+describe("DOM フォーカスのマスを起点にした操作（M3-A01-R01）", () => {
+  const base = createAppState("grid4x5_hex")
+  const tile = (focusedTileId: number | null, key: string, state = base): AppState => applyBoardKey(state, key, "g", focusedTileId).state
+
+  it("focusActivateTest: カーソルが 6 でも、フォーカス中のマス 10 で Enter / Space すると 10 が操作対象になる", () => {
+    const state: AppState = { ...base, cursorTile: 6 }
+    for (const key of ["Enter", " "]) {
+      const next = tile(10, key, state)
+      expect(next.selectedUnitId).toBe("A1")
+      expect(next.cursorTile).toBe(10)
+    }
+  })
+
+  it("focusMoveTest: 矢印・WASD・QEZC はフォーカス中のマスを起点に移動する", () => {
+    const state: AppState = { ...base, cursorTile: 14 }
+    expect(applyBoardKey(state, "ArrowRight", "g", 10).state.cursorTile).toBe(applyBoardKey({ ...base, cursorTile: 10 }, "ArrowRight").state.cursorTile)
+    expect(applyBoardKey(state, "d", "g", 10).state.cursorTile).toBe(applyBoardKey({ ...base, cursorTile: 10 }, "d").state.cursorTile)
+    expect(applyBoardKey(state, "q", "g", 10).state.cursorTile).toBe(applyBoardKey({ ...base, cursorTile: 10 }, "q").state.cursorTile)
+    expect(applyBoardKey(state, "c", "g", 10).state.cursorTile).toBe(applyBoardKey({ ...base, cursorTile: 10 }, "c").state.cursorTile)
+  })
+
+  it("focusNullTest: フォーカスがない（Esc 後など）ときは従来どおりカーソル起点", () => {
+    const state: AppState = { ...base, cursorTile: 5 }
+    expect(applyBoardKey(state, "Enter", "BODY", null).state.selectedUnitId).toBe("A0")
+    expect(applyBoardKey(state, "ArrowRight", "BODY", null).state.cursorTile).toBe(applyBoardKey(state, "ArrowRight", "BODY").state.cursorTile)
+  })
+
+  it("focusedTileIdTest: DOM 風の要素から data-tile-id を読み、盤面外は null", () => {
+    const el = (attr: string | null) => ({ closest: () => (attr === null ? null : { getAttribute: () => attr }), blur() {} })
+    expect(focusedTileIdOf(el("7"))).toBe(7)
+    expect(focusedTileIdOf(el(null))).toBeNull()
+    expect(focusedTileIdOf(null)).toBeNull()
   })
 })

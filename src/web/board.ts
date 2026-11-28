@@ -5,6 +5,7 @@ import type { EngineState } from "../core/engine.ts"
 import type { MapGraph } from "../core/map-graph.ts"
 import type { PlayerId, TileId, UnitId } from "../core/types.ts"
 import { PLAYER_IDS } from "../core/types.ts"
+import { evaluateCapitalFall } from "../core/victory.ts"
 import { unitAt } from "../core/validation.ts"
 import type { AppState, EconomyHud, EconomyHudRow } from "./controller.ts"
 import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatVpBreakdown } from "./messages.ts"
@@ -125,9 +126,23 @@ function ring(shape: TileShape, inset: number, stroke: string, width: number, da
 }
 
 interface RenderContext {
+  /** 手番終了で首都陥落が成立する（このとき生産・回復は行われない）。 */
+  readonly capitalFallPending: boolean
   readonly capitalOf: ReadonlyMap<TileId, PlayerId>
   /** 勢力ごとの補給接続マス。 */
   readonly connected: Readonly<Record<PlayerId, ReadonlySet<TileId>>>
+}
+
+/** 手番終了の ①領有確定 → ③首都陥落 が成立する見込みか（resolver.ts の順序と一致させる）。 */
+function isCapitalFallPending(game: EngineState): boolean {
+  if (game.status !== "Playing") return false
+  const owners = new Map<TileId, PlayerId | null>()
+  for (const id of game.board.graph.tileIds) owners.set(id, game.tiles[id]?.owner ?? null)
+  for (const unit of Object.values(game.units)) {
+    if (unit.owner === game.activePlayer && unit.hp > 0 && game.board.graph.getTerrain(unit.pos) === "Land") owners.set(unit.pos, unit.owner)
+  }
+  const tiles = Object.fromEntries([...owners].map(([id, owner]) => [id, { owner }])) as unknown as Parameters<typeof evaluateCapitalFall>[0]
+  return evaluateCapitalFall(tiles, game.board.capitals).status === "Finished"
 }
 
 function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): string {
@@ -155,7 +170,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const supply: "connected" | "enclave" | null = !isLand || owner === null ? null : ctx.connected[owner].has(id) ? "connected" : "enclave"
   // 手番末の自動回復予定（M3）: 手番側の負傷部隊が、手番側の接続自領にいる。
   const healAmount =
-    playing && isLand && unit !== undefined && unit.owner === game.activePlayer && unit.hp > 0 && unit.hp < game.config.initialHp && supply === "connected" && owner === unit.owner
+    playing && !ctx.capitalFallPending && isLand && unit !== undefined && unit.owner === game.activePlayer && unit.hp > 0 && unit.hp < game.config.initialHp && supply === "connected" && owner === unit.owner
       ? Math.min(game.config.initialHp, unit.hp + game.config.healAmount) - unit.hp
       : 0
 
@@ -255,7 +270,8 @@ export function renderBoardSvg(view: BoardView): string {
     A: new Set<TileId>(game.connectedTiles.A),
     B: new Set<TileId>(game.connectedTiles.B),
   }
-  const tiles = layout.tiles.map((shape) => renderTile(shape, view, { capitalOf, connected })).join("")
+  const context: RenderContext = { capitalOf, connected, capitalFallPending: isCapitalFallPending(game) }
+  const tiles = layout.tiles.map((shape) => renderTile(shape, view, context)).join("")
   // 幅・高さは持たせず viewBox だけにして、CSS（width:100%）で盤面全体を見切れなく縮尺する。
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" ` +

@@ -262,6 +262,29 @@ describe("接続・飛び地・収穫済み・回復予定の表示（色に頼�
     expect(tileGroup(svgOf({ ...enemyTurn, game: { ...enemyTurn.game, activePlayer: "B" } as EngineState }), 5)).not.toContain("回復+")
   })
 
+  it("capitalFallNoHealTest: 手番終了で首都陥落する状態では、他マスの負傷部隊にも「回復+1」を出さない（M3-A01-R02）", () => {
+    const base = createAppState("grid4x5_hex")
+    const place = (a0pos: number): AppState => ({
+      ...base,
+      game: {
+        ...base.game,
+        units: {
+          ...base.game.units,
+          A0: { ...base.game.units.A0, pos: a0pos },
+          A1: { ...base.game.units.A1, hp: 2 },
+        },
+      } as EngineState,
+    })
+    // A0 が相手首都（14）に滞在: 手番終了で首都陥落となり、回復は行われない
+    const falling = svgOf(place(14))
+    expect(tileGroup(falling, 10)).not.toContain("回復+")
+    expect(ariaOf(tileGroup(falling, 10))).not.toContain("回復予定")
+    // 首都に滞在していない通常の手番では回復予定を出す
+    const normal = svgOf(place(5))
+    expect(tileGroup(normal, 10)).toContain("回復+1")
+    expect(ariaOf(tileGroup(normal, 10))).toContain("手番末に回復予定")
+  })
+
   it("legendM3Test: 凡例に接続・飛地・済・未収・航路・回復予定がある", () => {
     const html = renderLegendHtml()
     for (const word of ["接続", "◇飛地", "★済", "未収", "航路", "回復+1"]) expect(html, word).toContain(word)

@@ -110,7 +110,7 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 | 敵首都通過非陥落 | 敵首都を通っただけでは陥落しない。滞在して手番を終えたときだけ領有が移る |
 | 引き分け（`Draw`） | 両方の首都が同時に陥落、両者が同時に経済勝利を達成、または10ターン末の VP・接続領土数・所持資金がすべて同じとき |
 | 勝敗理由（`victoryReason`） | `CapitalFall`（首都陥落）・`EconomicVictory`（経済勝利）・`VpVictory`（10ターン終了時の得点勝利）・`Draw`（同時達成または完全同点）。進行中は `None` |
-| 引き分け理由の対応（`M3-A01-S05`） | `winner = Draw` のとき、統合モデル `F0`・TS 実装・画面は引き分け専用の理由（形式モデルは `DrawResult`、TS・画面は `Draw`）を返す。F3 縮約モデルだけは、判定経路の `EconomicVictory`（同時経済勝利、`W3-05`）または `VpVictory`（10T 完全同点、`W3-06`）を理由として保持する。F3 の ITF を TS と直接照合する場合は、この差を前提にして理由を対応表で読み替える |
+| 引き分け理由の対応（`M3-A01-S05`） | `winner = Draw` のとき、統合モデル `F0`・TS 実装・画面は引き分け専用の理由（形式モデルは `DrawResult`、TS・画面は `Draw`）を返す。F3 縮約モデルだけは、判定経路の `EconomicVictory`（同時経済勝利、`W3-05`）または `VpVictory`（10T の VP 判定、`W3-06`）を理由として保持する。`W3-06` の述語は勝者を限定せず `VpVictory` の決着全般（`WinnerA` を含む）を許容し、保存 ITF は `WinnerA / VpVictory` である。純粋な VP 引き分けの例は `tenTurnsVpDrawTest`（`f3_economy_turn.qnt`）と `w06Test`（`witnesses/f3_witnesses.qnt`、`winner == Draw`）で確かめる。F3 の ITF を TS と直接照合する場合は、この差を前提にして理由を対応表で読み替える |
 | `TimeUp`（旧・時間切れ）は廃止 | M3 で、10ターン目の決着は VP 判定（`VpVictory` または `Draw`）に置き換わった（`M3-05`） |
 
 ## キー操作（`V3-06`・`V3-Q4`）
@@ -119,7 +119,7 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 |---|---|
 | 矢印 / WASD | カーソルを上下左右へ。上下は斜め2方向のうちタイルIDが小さい（左側）へ |
 | QEZC | カーソルを左上・右上・左下・右下へ |
-| Enter / Space | カーソルのマスを選択・1歩移動・攻撃 |
+| Enter / Space | DOM フォーカスのある盤面のマス（Tab 移動を含む）を、なければカーソルのマスを選択・1歩移動・攻撃。矢印 / WASD / QEZC も同じ起点から動く |
 | Esc | 選択解除（1歩だけで止める、別の部隊へ切り替える）。盤面のマスにある DOM フォーカスも手放す（`blur()`）が、カーソル位置は保つ。再描画でフォーカスは戻さない。手放したあとも矢印 / WASD / QEZC / Enter / Space は効き、カーソルの移動で盤面へフォーカスが戻る |
 | 無制限入力テストモード | 候補外の操作もエンジンへ渡し、拒否理由の文言を確認する |
 
@@ -134,4 +134,4 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 |---|---|---|---|
 | 同時経済勝利（`W3-05` / `W0-*` 相当） | `EconomicVictory`（`winner = Draw`） | `DrawResult` | `Draw` |
 | 10T 完全同点（`W3-06` 相当） | `VpVictory`（`winner = Draw`） | `DrawResult` | `Draw` |
-| 両首都同時陥落 | 対象外（F3 は首都陥落を持たない） | `DrawResult` | `Draw` |
+| 両首都同時陥落 | 機構はあり（`capitalWinner` は両首都陥落で `Draw` を返し、`CapitalFall` 記録も持つ）。ただし通常の単一勢力の `EndPlayerTurn` からは到達しない | `DrawResult` | `Draw` |

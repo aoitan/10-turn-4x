@@ -203,15 +203,18 @@ export interface KeyResult {
 /**
  * キー入力を盤面の操作へ反映する。DOM から切り離したハンドラ本体。
  * tagName はフォーカス中の要素のタグ名。フォーム要素の入力は奪わない。
+ * focusedTileId は DOM フォーカスのある盤面マス（なければ null で、state.cursorTile を起点にする）。
  */
-export function applyBoardKey(state: AppState, key: string, tagName?: string): KeyResult {
+export function applyBoardKey(state: AppState, key: string, tagName?: string, focusedTileId: TileId | null = null): KeyResult {
   const action = interpretBoardKey(tagName, key)
   if (action === null) return { state, handled: false }
+  // 盤面のマスに DOM フォーカスがあるときは、カーソルをそのマスへ合わせてから操作する（Tab 移動との不一致を防ぐ）。
+  const origin: AppState = focusedTileId === null ? state : { ...state, cursorTile: focusedTileId }
   switch (action.kind) {
     case "Move":
-      return { state: moveCursor(state, action.direction), handled: true }
+      return { state: moveCursor(origin, action.direction), handled: true }
     case "Activate":
-      return { state: clickOrActivateTile(state, state.cursorTile), handled: true }
+      return { state: clickOrActivateTile(origin, origin.cursorTile), handled: true }
     case "Deselect":
       return { state: deselectUnit(state), handled: true }
   }
