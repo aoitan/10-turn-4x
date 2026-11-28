@@ -89,6 +89,10 @@ function formatVictoryReason(reason: VictoryReason): string {
       return "同時陥落"
     case "TimeUp":
       return "D-12"
+    case "EconomicVictory":
+      return "経済勝利"
+    case "VpVictory":
+      return "得点勝利"
     default:
       return assertNever(reason)
   }
@@ -128,6 +132,12 @@ export function formatEventMessage(event: GameEvent): string {
             event.previousOwner === null ? "中立" : formatPlayer(event.previousOwner)
           }の領有から奪取。${event.unitId}が滞在）`
         : `開拓: ${formatPlayer(event.player)}が${formatTile(event.tileId)}を領有（中立から。${event.unitId}が滞在）`
+    case "FirstArrivalIncomeGranted":
+      return `初到達の収入: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で+${event.amount}（国庫${event.newTreasury}。${event.unitId}）`
+    case "StableProductionCollected":
+      return `定期収入: ${formatPlayer(event.player)}が接続${event.connectedCount}・飛び地${event.enclaveCount}から+${event.totalAmount}（国庫${event.newTreasury}）`
+    case "UnitAutoHealed":
+      return `自動回復: ${event.unitId}（${formatPlayer(event.owner)}）が${formatTile(event.tileId)}でHP+${event.amount}（HP${event.newHp}）`
     case "PlayerTurnEnded":
       return `手番終了: ${formatPlayer(event.player)}`
     case "TurnAdvanced":

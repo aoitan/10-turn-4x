@@ -60,7 +60,7 @@ describe("map-graph (hex only)", () => {
 
 function tiles(owners: Record<number, PlayerId | null>): Record<number, TileState> {
   const out: Record<number, TileState> = {}
-  for (const [id, owner] of Object.entries(owners)) out[Number(id)] = { id: Number(id), terrain: "Land", owner, traffic: 0, hasRoad: false }
+  for (const [id, owner] of Object.entries(owners)) out[Number(id)] = { id: Number(id), terrain: "Land", owner, traffic: 0, hasRoad: false, harvestedThisTurn: false }
   return out
 }
 const caps = { A: 0, B: 1 } as const

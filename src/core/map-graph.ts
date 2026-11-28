@@ -239,10 +239,47 @@ const GRID4X5_HEX = preset({
   mirrorMap: reflection(20),
 })
 
+/** 上下鏡映 (r, c) -> (rows-1-r, c)。odd-r の奇数行盤面ではこれがグラフ自己同型になる（M3-06）。 */
+function verticalMirror(rows: number, cols: number): ReadonlyMap<TileId, TileId> {
+  const map = new Map<TileId, TileId>()
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) map.set(r * cols + c, (rows - 1 - r) * cols + c)
+  return map
+}
+
+// 7×7: 内海＋半島型。上下鏡映 (r,c)->(6-r,c) で A と B が重なる（49マス）。
+//   行0:  L L L L L L L      (0-6)   3=A首都
+//   行1:   L L L S L L L     (7-13)  海10
+//   行2:  L M L L L M L      (14-20) 山15,19
+//   行3:   L S S S S S L     (21-27) 内海22-26。両端の陸が回廊
+//   行4〜6 は行2〜0 の鏡映。45=B首都
+const GRID7X7_HEX = preset({
+  boardId: "grid7x7_hex",
+  label: "7×7 ヘクス6近傍（内海）",
+  graph: buildHexGrid({
+    rows: 7,
+    cols: 7,
+    terrain: [
+      ...[L, L, L, L, L, L, L],
+      ...[L, L, L, S, L, L, L],
+      ...[L, M, L, L, L, M, L],
+      ...[L, S, S, S, S, S, L],
+      ...[L, M, L, L, L, M, L],
+      ...[L, L, L, S, L, L, L],
+      ...[L, L, L, L, L, L, L],
+    ],
+    offset: "odd-r",
+  }),
+  capitals: { A: 3, B: 45 },
+  initialOwners: ownersFrom(49, { A: [2, 3, 9], B: [37, 44, 45] }),
+  initialUnits: { A0: 3, A1: 2, B0: 45, B1: 44 },
+  mirrorMap: verticalMirror(7, 7),
+})
+
 export const BOARD_PRESETS: Readonly<Record<BoardId, BoardPreset>> = Object.freeze({
   grid2x4_hex: GRID2X4_HEX,
   grid3x3_hex: GRID3X3_HEX,
   grid4x5_hex: GRID4X5_HEX,
+  grid7x7_hex: GRID7X7_HEX,
 })
 
 export function getBoardPreset(boardId: BoardId): BoardPreset {

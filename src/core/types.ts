@@ -12,14 +12,29 @@ export type TileId = number
 /** 消滅した部隊の位置。f1_turn_types.qnt の OFF_BOARD と一致させる。 */
 export const OFF_BOARD: TileId = -1
 
-export const BOARD_IDS = ["grid2x4_hex", "grid3x3_hex", "grid4x5_hex"] as const
+export const BOARD_IDS = ["grid2x4_hex", "grid3x3_hex", "grid4x5_hex", "grid7x7_hex"] as const
 export type BoardId = (typeof BOARD_IDS)[number]
 
 export type Terrain = "Land" | "Sea" | "Mountain"
 export type GameStatus = "Playing" | "Finished"
 export type Phase = "PlayerTurn" | "GameOver"
 export type Winner = "NoWinner" | "WinnerA" | "WinnerB" | "Draw" | "TimeUp"
-export type VictoryReason = "None" | "CapitalFall" | "Draw" | "TimeUp"
+export type VictoryReason =
+  | "None"
+  | "CapitalFall"
+  | "EconomicVictory"
+  | "VpVictory"
+  | "Draw"
+  | "TimeUp"
+
+/** VP の内訳（M3-04。値は2倍整数スケール設定の合算）。 */
+export interface VpBreakdown {
+  readonly connectedTiles: number
+  readonly enclaveTiles: number
+  readonly treasury: number
+  readonly defeatedEnemies: number
+  readonly total: number
+}
 
 /** 1部隊の状態。mp 以降は手番中だけ意味を持ち、手番外・消滅後は 0・false・空にそろえる。 */
 export interface TurnUnit {
@@ -41,6 +56,8 @@ export interface TileState {
   readonly owner: PlayerId | null
   readonly traffic: number
   readonly hasRoad: boolean
+  /** この手番サイクルで収穫済みか（M3-02）。 */
+  readonly harvestedThisTurn: boolean
 }
 
 /** UI だけが描画位置に使うメタデータ。エンジンのロジックは参照しない。 */

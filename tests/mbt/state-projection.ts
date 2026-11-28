@@ -95,7 +95,8 @@ export const UNIT_FIELDS = [
 const ENGINE_UNIT_KEYS = [...UNIT_FIELDS, "id"] as const
 
 export const TILE_FIELDS = ["owner", "traffic", "hasRoad"] as const satisfies readonly (keyof CanonicalTile & keyof TileState)[]
-const ENGINE_TILE_KEYS = [...TILE_FIELDS, "id", "terrain"] as const
+// harvestedThisTurn は M3 の収穫フラグ。F1 モデルには無いのでエンジン専用として落とす。
+const ENGINE_TILE_KEYS = [...TILE_FIELDS, "id", "terrain", "harvestedThisTurn"] as const
 
 const SUMMARY_KEYS = ["kind", "player", "unit", "fromTile", "toTile", "dealt", "taken", "killed"] as const
 const PRE_KEYS = ["preTurn", "preActivePlayer", "preRemainingSlots", "preUnits", "preTiles"] as const

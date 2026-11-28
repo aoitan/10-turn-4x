@@ -121,7 +121,7 @@ export function createInitialState(
   const tiles = Object.fromEntries(
     board.graph.tileIds.map((id): [TileId, TileState] => [
       id,
-      { id, terrain: board.graph.getTerrain(id), owner: board.initialOwners.get(id) ?? null, traffic: 0, hasRoad: false },
+      { id, terrain: board.graph.getTerrain(id), owner: board.initialOwners.get(id) ?? null, traffic: 0, hasRoad: false, harvestedThisTurn: false },
     ]),
   )
   return freezeState({

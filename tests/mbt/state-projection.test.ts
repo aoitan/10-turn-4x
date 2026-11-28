@@ -86,7 +86,7 @@ describe("projectEngineState", () => {
   it("engineKeysTest: EngineState の項目は、モデルの8変数とエンジン専用の項目でちょうど覆われる", () => {
     expect([...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS].sort()).toEqual(Object.keys(initial()).sort())
     expect([...UNIT_FIELDS, "id"].sort()).toEqual(Object.keys(initial().units.A0).sort())
-    expect([...TILE_FIELDS, "id", "terrain"].sort()).toEqual(Object.keys(initial().tiles[0] as object).sort())
+    expect([...TILE_FIELDS, "id", "terrain", "harvestedThisTurn"].sort()).toEqual(Object.keys(initial().tiles[0] as object).sort())
   })
 
   it("unknownEngineKeyTest: EngineState・部隊・タイルに知らない項目があれば、黙って捨てずに例外にする", () => {

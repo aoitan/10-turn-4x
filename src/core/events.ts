@@ -1,6 +1,6 @@
 // ドメインイベント（v0.3 逐次行動）。「誰が・どこで・何をしたか」を事実として持つ。
 // 文言は後続の messages.ts がこのログから組み立てる。演出情報はここに入れない。
-import type { PlayerId, TileId, UnitId, VictoryReason, Winner } from "./types.ts"
+import type { PlayerId, TileId, UnitId, VictoryReason, VpBreakdown, Winner } from "./types.ts"
 
 interface EventBase {
   /** ゲーム開始からの通し番号。解決の順序そのもの。 */
@@ -67,11 +67,43 @@ export interface TurnAdvancedEvent extends EventBase {
   readonly nextPlayer: PlayerId
 }
 
+export interface FirstArrivalIncomeGrantedEvent extends EventBase {
+  readonly kind: "FirstArrivalIncomeGranted"
+  readonly player: PlayerId
+  readonly tileId: TileId
+  readonly unitId: UnitId
+  readonly amount: number
+  readonly newTreasury: number
+}
+
+export interface StableProductionCollectedEvent extends EventBase {
+  readonly kind: "StableProductionCollected"
+  readonly player: PlayerId
+  readonly connectedCount: number
+  readonly enclaveCount: number
+  readonly connectedTileIds: readonly TileId[]
+  readonly enclaveTileIds: readonly TileId[]
+  readonly totalAmount: number
+  readonly newTreasury: number
+}
+
+export interface UnitAutoHealedEvent extends EventBase {
+  readonly kind: "UnitAutoHealed"
+  readonly unitId: UnitId
+  readonly owner: PlayerId
+  readonly tileId: TileId
+  readonly amount: number
+  readonly newHp: number
+}
+
 export interface GameEndedEvent extends EventBase {
   readonly kind: "GameEnded"
   readonly winner: Winner
   readonly victoryReason: VictoryReason
   readonly territoryCounts: Readonly<Record<PlayerId, number>>
+  readonly connectedCounts?: Readonly<Record<PlayerId, number>>
+  readonly treasury?: Readonly<Record<PlayerId, number>>
+  readonly vpBreakdown?: Readonly<Record<PlayerId, VpBreakdown>>
 }
 
 export type GameEvent =
@@ -82,6 +114,9 @@ export type GameEvent =
   | TilesCapturedAtTurnEndEvent
   | PlayerTurnEndedEvent
   | TurnAdvancedEvent
+  | FirstArrivalIncomeGrantedEvent
+  | StableProductionCollectedEvent
+  | UnitAutoHealedEvent
   | GameEndedEvent
 
 export const GAME_EVENT_KINDS = [
@@ -92,6 +127,9 @@ export const GAME_EVENT_KINDS = [
   "TilesCapturedAtTurnEnd",
   "PlayerTurnEnded",
   "TurnAdvanced",
+  "FirstArrivalIncomeGranted",
+  "StableProductionCollected",
+  "UnitAutoHealed",
   "GameEnded",
 ] as const satisfies readonly GameEvent["kind"][]
 

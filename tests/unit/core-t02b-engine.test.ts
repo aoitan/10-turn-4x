@@ -40,8 +40,8 @@ describe("createInitialState", () => {
       id: "B1", owner: "B", pos: 5, hp: 4, mp: 0, actedThisTurn: false, hasMovedThisTurn: false,
       visitedThisTurn: [], stationedAtTurnStart: 5,
     })
-    expect(s.tiles[3]).toEqual({ id: 3, terrain: "Land", owner: "A", traffic: 0, hasRoad: false })
-    expect(s.tiles[0]).toEqual({ id: 0, terrain: "Sea", owner: null, traffic: 0, hasRoad: false })
+    expect(s.tiles[3]).toEqual({ id: 3, terrain: "Land", owner: "A", traffic: 0, hasRoad: false, harvestedThisTurn: false })
+    expect(s.tiles[0]).toEqual({ id: 0, terrain: "Sea", owner: null, traffic: 0, hasRoad: false, harvestedThisTurn: false })
     expect(Object.isFrozen(s)).toBe(true)
     expect(Object.isFrozen(s.units.A0)).toBe(true)
   })

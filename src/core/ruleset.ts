@@ -19,6 +19,24 @@ export interface RuleConfig {
   readonly seaPassable: boolean
   /** 消滅した部隊の位置。 */
   readonly offBoardTileId: TileId
+  /** 初期国庫（2倍整数スケール）。 */
+  readonly initialTreasury: number
+  /** 補給接続した自領1マスあたりの収入。 */
+  readonly connectedIncome: number
+  /** 飛び地1マスあたりの収入。 */
+  readonly enclaveIncome: number
+  /** 初到達ボーナス収入。 */
+  readonly firstArrivalIncome: number
+  /** 自動回復量（2倍整数スケール）。 */
+  readonly healAmount: number
+  /** 経済勝利に必要な接続マス数。 */
+  readonly economicVictoryTiles: number
+  /** 経済勝利に必要な国庫。 */
+  readonly economicVictoryTreasury: number
+  readonly vpPerConnectedTile: number
+  readonly vpPerEnclaveTile: number
+  readonly vpPerTreasury: number
+  readonly vpPerDefeat: number
 }
 
 export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
@@ -30,6 +48,17 @@ export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
   roadThreshold: 2,
   seaPassable: false,
   offBoardTileId: -1,
+  initialTreasury: 0,
+  connectedIncome: 2,
+  enclaveIncome: 1,
+  firstArrivalIncome: 1,
+  healAmount: 1,
+  economicVictoryTiles: 8,
+  economicVictoryTreasury: 36,
+  vpPerConnectedTile: 4,
+  vpPerEnclaveTile: 2,
+  vpPerTreasury: 1,
+  vpPerDefeat: 4,
 })
 
 const POSITIVE_INTEGER_KEYS = [
@@ -39,6 +68,20 @@ const POSITIVE_INTEGER_KEYS = [
   "moveLimit",
   "maxTurns",
   "roadThreshold",
+  "economicVictoryTiles",
+  "economicVictoryTreasury",
+] as const
+
+const NON_NEGATIVE_INTEGER_KEYS = [
+  "initialTreasury",
+  "connectedIncome",
+  "enclaveIncome",
+  "firstArrivalIncome",
+  "healAmount",
+  "vpPerConnectedTile",
+  "vpPerEnclaveTile",
+  "vpPerTreasury",
+  "vpPerDefeat",
 ] as const
 
 /** 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。 */
@@ -52,6 +95,11 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
   for (const key of POSITIVE_INTEGER_KEYS) {
     if (!Number.isInteger(merged[key]) || merged[key] < 1) {
       throw new RangeError(`RuleConfig.${key} は1以上の整数でなければならない: ${String(merged[key])}`)
+    }
+  }
+  for (const key of NON_NEGATIVE_INTEGER_KEYS) {
+    if (!Number.isInteger(merged[key]) || merged[key] < 0) {
+      throw new RangeError(`RuleConfig.${key} は0以上の整数でなければならない: ${String(merged[key])}`)
     }
   }
   if (typeof merged.seaPassable !== "boolean") {

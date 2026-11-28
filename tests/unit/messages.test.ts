@@ -45,6 +45,19 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
   },
   PlayerTurnEnded: { ...base, kind: "PlayerTurnEnded", player: "A" },
   TurnAdvanced: { ...base, kind: "TurnAdvanced", nextTurn: 3, nextPlayer: "B" },
+  FirstArrivalIncomeGranted: { ...base, kind: "FirstArrivalIncomeGranted", player: "A", tileId: 11, unitId: "A0", amount: 1, newTreasury: 1 },
+  StableProductionCollected: {
+    ...base,
+    kind: "StableProductionCollected",
+    player: "A",
+    connectedCount: 2,
+    enclaveCount: 1,
+    connectedTileIds: [3, 2],
+    enclaveTileIds: [11],
+    totalAmount: 5,
+    newTreasury: 5,
+  },
+  UnitAutoHealed: { ...base, kind: "UnitAutoHealed", unitId: "A0", owner: "A", tileId: 3, amount: 1, newHp: 4 },
   GameEnded: { ...base, kind: "GameEnded", winner: "TimeUp", victoryReason: "TimeUp", territoryCounts: { A: 5, B: 4 } },
 }
 
