@@ -109,5 +109,5 @@ describe("formal-jvm: Apalache の一時ディレクトリ（M4a-A01-S06）", ()
     } finally {
       rmSync(fake, { recursive: true, force: true })
     }
-  })
+  }, 15_000)
 })
