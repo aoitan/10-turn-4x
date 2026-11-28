@@ -3,7 +3,7 @@
 import type { GameEvent } from "../core/events.ts"
 import type { EngineState } from "../core/engine.ts"
 import { countOwnedTiles } from "../core/victory.ts"
-import type { CommandRejectionReason, PlayerId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
+import type { CommandRejectionReason, FacilityType, PlayerId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
@@ -89,6 +89,17 @@ export function formatWinner(winner: Winner): string {
 
 const FACILITY_TEXT = { Economic: "経済施設", Science: "科学施設", Defense: "防衛施設" } as const
 
+/** 建設ボタンの文言。例: 経済施設(6)。費用は設定から渡す。 */
+export function formatBuildButtonLabel(facility: FacilityType, cost: number): string {
+  return `${FACILITY_TEXT[facility]}(${cost})`
+}
+
+/** 徴兵ボタンの文言。候補が複数なら候補数、候補がなく実行できるなら不発を添える。 */
+export function formatRecruitButtonLabel(cost: number, candidates: readonly TileId[], misfireReady: boolean): string {
+  const note = candidates.length >= 2 ? `・候補${candidates.length}マス` : misfireReady ? "・不発" : ""
+  return `徴兵(${cost})${note}`
+}
+
 const DEFEAT_CAUSE_TEXT = { MeleeFirstStrike: "近接戦闘の先制ダメージ", MeleeCounter: "近接戦闘の反撃ダメージ" } as const
 
 /** 決着の理由。引き分けは「首都の同時陥落・経済の同時達成・VP の完全同点」のどれでも同じ理由にそろえる（M3-05）。 */
@@ -109,9 +120,26 @@ export function formatVictoryReason(reason: VictoryReason): string {
   }
 }
 
-/** VP の内訳を1行にする。例: VP合計29（接続16・飛地2・資金7・撃破4）。 */
+/**
+ * VP の内訳を1行にする。例: VP合計29（接続16・飛地2・資金7・撃破4）。
+ * 施設・科学・遺跡（M4a）は非ゼロのときだけ追記し、ゼロなら M3 と同じ表記にそろえる。
+ */
 export function formatVpBreakdown(vp: VpBreakdown): string {
-  return `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}）`
+  const extras = [
+    ...(vp.facilities !== 0 ? [`施設${vp.facilities}`] : []),
+    ...(vp.science !== 0 ? [`科学${vp.science}`] : []),
+    ...(vp.ruinsExplored !== 0 ? [`遺跡${vp.ruinsExplored}`] : []),
+  ]
+  const tail = extras.length === 0 ? "" : `・${extras.join("・")}`
+  return `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}${tail}）`
+}
+
+/** VP の内訳を、ゼロの項目も含めて7項目すべて並べる（状態パネル用）。 */
+export function formatVpBreakdownFull(vp: VpBreakdown): string {
+  return (
+    `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}` +
+    `・施設${vp.facilities}・科学${vp.science}・遺跡${vp.ruinsExplored}）`
+  )
 }
 
 /** 経済勝利の進捗。例: 接続 3 / 8・資金 12 / 36。 */
@@ -148,6 +176,23 @@ function formatVpDetail(event: Extract<GameEvent, { readonly kind: "GameEnded" }
   return `。内訳 A:${formatVpBreakdown(vpBreakdown.A)} / B:${formatVpBreakdown(vpBreakdown.B)}${tie === "" ? "" : `。${tie}`}`
 }
 
+/** 近接戦闘の会心・地形・施設の補正を、非ゼロのときだけ括弧書きにする。 */
+function formatMeleeModifiers(event: Extract<GameEvent, { readonly kind: "MeleeCombatResolved" }>): string {
+  const parts = [
+    ...(event.isCritical === true ? ["会心"] : []),
+    ...(event.hillBonus !== undefined && event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),
+    ...(event.forestReduction !== undefined && event.forestReduction !== 0 ? [`森-${event.forestReduction}`] : []),
+    ...(event.defenseReduction !== undefined && event.defenseReduction !== 0 ? [`防衛施設-${event.defenseReduction}`] : []),
+  ]
+  return parts.length === 0 ? "" : `（${parts.join("・")}）`
+}
+
+/** 科学の増分を、正のときだけ「、科学+n（科学m）」にする。 */
+function formatScienceGain(amount: number | undefined, total: number | undefined): string {
+  if (amount === undefined || amount <= 0) return ""
+  return `、科学+${amount}${total === undefined ? "" : `（科学${total}）`}`
+}
+
 /** 1つのイベントを事実だけの短い文にする。 */
 export function formatEventMessage(event: GameEvent): string {
   switch (event.kind) {
@@ -159,7 +204,7 @@ export function formatEventMessage(event: GameEvent): string {
     case "MeleeCombatResolved": {
       const attack =
         `近接戦闘: ${event.attackerId}が${formatTile(event.targetTile)}の${event.defenderId}を攻撃。` +
-        `先制ダメージ${event.attackerDamageDealt}。`
+        `先制ダメージ${event.attackerDamageDealt}${formatMeleeModifiers(event)}。`
       if (event.defenderDied) {
         const enter = event.attackerEntered ? `${event.attackerId}が${formatTile(event.targetTile)}へ進入` : "進入なし"
         return `${attack}反撃なし（${event.defenderId}が撃破された）。${enter}`
@@ -183,9 +228,9 @@ export function formatEventMessage(event: GameEvent): string {
           }の領有から奪取。${event.unitId}が滞在）`
         : `開拓: ${formatPlayer(event.player)}が${formatTile(event.tileId)}を領有（中立から。${event.unitId}が滞在）`
     case "FirstArrivalIncomeGranted":
-      return `先着ボーナス: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で+${event.amount}（所持資金${event.newTreasury}。${event.unitId}が先着）`
+      return `先着ボーナス: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で+${event.amount}${formatScienceGain(event.scienceAmount, event.newScience)}（所持資金${event.newTreasury}。${event.unitId}が先着）`
     case "StableProductionCollected":
-      return `安定生産: ${formatPlayer(event.player)}が接続${event.connectedCount}・飛び地${event.enclaveCount}から+${event.totalAmount}（所持資金${event.newTreasury}）`
+      return `安定生産: ${formatPlayer(event.player)}が接続${event.connectedCount}・飛び地${event.enclaveCount}から+${event.totalAmount}${formatScienceGain(event.scienceAmount, event.newScience)}（所持資金${event.newTreasury}）`
     case "UnitAutoHealed":
       return `自動回復: ${event.unitId}（${formatPlayer(event.owner)}）が${formatTile(event.tileId)}でHP+${event.amount}（HP${event.newHp}）`
     case "FacilityBuilt":
@@ -225,6 +270,13 @@ export type UiHint =
   | { readonly kind: "NoUnitAtTile"; readonly tile: TileId }
   | { readonly kind: "NotReachable"; readonly tile: TileId }
   | { readonly kind: "Locked" }
+  /** 建設ボタンを押したが、建設する部隊が選ばれていない。 */
+  | { readonly kind: "BuildNeedUnit" }
+  /** 徴兵の候補マスが複数ある。マスを選ばせる。 */
+  | { readonly kind: "RecruitChoose"; readonly tiles: readonly TileId[] }
+  | { readonly kind: "RecruitNotCandidate"; readonly tile: TileId }
+  /** 候補マスがなく、徴兵すると不発になる。 */
+  | { readonly kind: "RecruitMisfireReady" }
 
 export function formatInputHint(hint: UiHint): string {
   switch (hint.kind) {
@@ -236,6 +288,14 @@ export function formatInputHint(hint: UiHint): string {
       return `${formatTile(hint.tile)}へは1歩で動けず、攻撃もできない（確認するには無制限入力テストモード）`
     case "Locked":
       return "決着済みのため盤面は操作できない。最初からやり直す"
+    case "BuildNeedUnit":
+      return "建設する自軍部隊（まだ歩いていない部隊）を先に選ぶ。建設先は部隊のいる自国の陸マス"
+    case "RecruitChoose":
+      return `徴兵の配置先を選ぶ（${hint.tiles.map(formatTile).join("・")}。もう一度「徴兵」で先頭の${formatTile(hint.tiles[0] ?? 0)}、Esc で取りやめ）`
+    case "RecruitNotCandidate":
+      return `${formatTile(hint.tile)}は徴兵の候補ではない（募の印があるマスを選ぶ。確認するには無制限入力テストモード）`
+    case "RecruitMisfireReady":
+      return "配置先がないため、徴兵は不発（資金と科学の小ボーナスになる）"
     default:
       return assertNever(hint)
   }
@@ -245,6 +305,7 @@ export function formatInputHint(hint: UiHint): string {
 export type SystemMessage =
   | { readonly kind: "BoardSelected"; readonly label: string }
   | { readonly kind: "GameRestarted"; readonly label: string }
+  | { readonly kind: "SeaModeChanged"; readonly enabled: boolean; readonly label: string }
 
 export function formatSystemMessage(message: SystemMessage): string {
   switch (message.kind) {
@@ -252,6 +313,10 @@ export function formatSystemMessage(message: SystemMessage): string {
       return `盤面「${message.label}」を選んだ。最初から始める`
     case "GameRestarted":
       return `盤面「${message.label}」を最初からやり直し`
+    case "SeaModeChanged":
+      return message.enabled
+        ? `海へ進入可（航路テスト）にして、盤面「${message.label}」を最初から始める`
+        : `海は進入不可に戻して、盤面「${message.label}」を最初から始める`
     default:
       return assertNever(message)
   }
@@ -266,8 +331,8 @@ export function formatGameStatusSummary(state: EngineState): string {
   const turn =
     state.status === "Finished"
       ? `ターン${state.turn}/${state.config.maxTurns}`
-      : `ターン${state.turn}/${state.config.maxTurns} ｜ ${formatPlayer(state.activePlayer)}の手番 ｜ 行動枠${state.remainingSlots}`
-  return `${turn} ｜ ${decision} ｜ 領土数 A:${territory.A} B:${territory.B}`
+      : `ターン${state.turn}/${state.config.maxTurns} ｜ ${formatPlayer(state.activePlayer)}の手番 ｜ 行動枠${state.remainingSlots}/${state.maxSlotsThisTurn}`
+  return `${turn} ｜ ${decision} ｜ 領土数 A:${territory.A} B:${territory.B} ｜ 科学 A:${state.science.A} B:${state.science.B}`
 }
 
 export interface KeyGuideRow {

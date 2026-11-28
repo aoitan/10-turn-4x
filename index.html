@@ -52,15 +52,18 @@
       textarea { width: 100%; min-height: 4.5em; font: inherit; }
       #memo-output { width: 100%; min-height: 8em; margin-top: 8px; }
       .bottom { padding: 0 16px 16px; }
+      .actions button { min-height: 32px; }
+      button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #111827; outline-offset: 2px; }
       .note { font-size: 12px; color: #57534e; }
     </style>
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M3 補給・経済）</h1>
+      <h1>10ターン4X ルール確認版（M4a 国内地形・施設・徴兵）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
+      <label><input type="checkbox" id="sea-passable" /> 海へ進入可（航路テスト）</label>
       <button id="restart" type="button">最初からやり直す</button>
       <span id="status" role="status" aria-live="polite"></span>
     </header>
@@ -91,7 +94,14 @@
             <button id="end-turn" type="button">手番終了</button>
             <button id="deselect" type="button">選択解除 (Esc)</button>
           </div>
-          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、14種の拒否理由の文言を確認する）</label>
+          <div class="actions" role="group" aria-label="施設の建設と徴兵">
+            <button id="build-economic" type="button">経済施設</button>
+            <button id="build-science" type="button">科学施設</button>
+            <button id="build-defense" type="button">防衛施設</button>
+            <button id="recruit" type="button">徴兵</button>
+          </div>
+          <p class="note">建設は、まだ歩いていない部隊を選び、その部隊がいる自国の陸マスに建てる。徴兵は、首都とその隣の接続した自領の空きマスに新部隊を出す（候補がなければ不発）。</p>
+          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、20種の拒否理由の文言を確認する）</label>
           <h3>キー操作ガイド</h3>
           <ul id="key-guide" class="legend"></ul>
           <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は、移動力が残る限り続けて動ける（1歩止めは Esc または同じ部隊を再クリック）。</p>

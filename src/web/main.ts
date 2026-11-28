@@ -1,7 +1,9 @@
 // ブラウザの画面。DOM の取得とイベントの配線だけを行い、規則と状態遷移は controller.ts / keyboard.ts に任せる。
 // 文言は messages.ts、盤面の SVG は board.ts にある。
 import { getBoardPreset } from "../core/map-graph.ts"
-import type { TileId } from "../core/types.ts"
+import { getFacilityCost } from "../core/ruleset.ts"
+import { FACILITY_TYPES } from "../core/types.ts"
+import type { FacilityType, TileId } from "../core/types.ts"
 import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml } from "./board.ts"
 import {
   SELECTABLE_BOARDS,
@@ -11,10 +13,13 @@ import {
   clickOrActivateTile,
   createAppState,
   deselectUnit,
+  buildFacilityForSelection,
   endCurrentTurn,
   restartGame,
   selectBoard,
+  toggleSeaPassable,
   toggleUncheckedMode,
+  triggerRecruit,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
 import { focusedTileIdOf, handleBoardKeyFocus, isBoardFocus } from "./focus.ts"
@@ -22,6 +27,8 @@ import { parseBoardKey } from "./keyboard.ts"
 import {
   EMPTY_MEMO,
   KEY_GUIDE,
+  formatBuildButtonLabel,
+  formatRecruitButtonLabel,
   MEMO_FIELDS,
   formatGameStatusSummary,
   formatInputHint,
@@ -49,6 +56,13 @@ const logEl = element("log")
 const uncheckedEl = element<HTMLInputElement>("unchecked")
 const endTurnButton = element<HTMLButtonElement>("end-turn")
 const deselectButton = element<HTMLButtonElement>("deselect")
+const seaPassableEl = element<HTMLInputElement>("sea-passable")
+const recruitButton = element<HTMLButtonElement>("recruit")
+const buildButtons: Readonly<Record<FacilityType, HTMLButtonElement>> = {
+  Economic: element<HTMLButtonElement>("build-economic"),
+  Science: element<HTMLButtonElement>("build-science"),
+  Defense: element<HTMLButtonElement>("build-defense"),
+}
 
 let app: AppState = createAppState()
 let memo: WorkMemo = EMPTY_MEMO
@@ -87,8 +101,17 @@ function render(): void {
   hintEl.textContent = app.hint === null ? "" : formatInputHint(app.hint)
   rejectionEl.textContent = app.lastRejection ?? ""
   uncheckedEl.checked = app.uncheckedMode
+  seaPassableEl.checked = app.seaPassable
   endTurnButton.disabled = !actions.endTurn
   deselectButton.disabled = !actions.deselect
+  for (const facility of FACILITY_TYPES) {
+    const button = buildButtons[facility]
+    button.textContent = formatBuildButtonLabel(facility, getFacilityCost(app.game.config, facility))
+    button.disabled = !actions.canBuild[facility]
+  }
+  recruitButton.textContent = formatRecruitButtonLabel(app.game.config.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
+  recruitButton.disabled = !actions.canRecruit
+  recruitButton.setAttribute("aria-pressed", String(app.recruiting))
   renderLog()
 }
 
@@ -133,6 +156,11 @@ boardSelect.addEventListener("change", () => {
 })
 element("restart").addEventListener("click", () => setApp(restartGame(app)))
 uncheckedEl.addEventListener("change", () => setApp(toggleUncheckedMode(app)))
+seaPassableEl.addEventListener("change", () => setApp(toggleSeaPassable(app), false))
+for (const facility of FACILITY_TYPES) {
+  buildButtons[facility].addEventListener("click", () => setApp(buildFacilityForSelection(app, facility), false))
+}
+recruitButton.addEventListener("click", () => setApp(triggerRecruit(app), false))
 endTurnButton.addEventListener("click", () => setApp(endCurrentTurn(app)))
 deselectButton.addEventListener("click", () => setApp(deselectUnit(app)))
 

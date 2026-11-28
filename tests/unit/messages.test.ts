@@ -15,7 +15,10 @@ import {
   formatInputHint,
   formatRejectionReason,
   formatSystemMessage,
+  formatBuildButtonLabel,
+  formatRecruitButtonLabel,
   formatVpBreakdown,
+  formatVpBreakdownFull,
   formatVictoryReason,
   formatWinner,
 } from "../../src/web/messages.ts"
@@ -353,5 +356,109 @@ describe("M3 用語の整合（docs/glossary.md）", () => {
     expect(glossary).toContain("M4")
     expect(glossary).not.toContain("収入・生産・補給接続の経済効果・施設建設UI")
     expect(glossary).not.toContain("時間切れ（`TimeUp`")
+  })
+})
+
+// ---- M4a-T04: 拡張 VP・行動枠・科学・会心/地形・海トグル・建設/徴兵ヒント・用語集 ----
+describe("M4a の文言（M4a-T04）", () => {
+  const vp = (patch: Record<string, number>) => ({ connectedTiles: 8, enclaveTiles: 0, treasury: 4, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 12, ...patch })
+
+  it("vpExtrasTest: 施設・科学・遺跡が非ゼロのときだけ内訳に追記し、ゼロなら M3 互換の表記", () => {
+    expect(formatVpBreakdown(vp({}))).toBe("VP合計12（接続8・飛地0・資金4・撃破0）")
+    const text = formatVpBreakdown(vp({ facilities: 3, science: 5, ruinsExplored: 3, total: 23 }))
+    expect(text).toBe("VP合計23（接続8・飛地0・資金4・撃破0・施設3・科学5・遺跡3）")
+    expect(formatVpBreakdown(vp({ science: 2, total: 14 }))).toContain("科学2")
+    expect(formatVpBreakdown(vp({ science: 2, total: 14 }))).not.toContain("施設")
+  })
+
+  it("vpBreakdownFullTest: formatVpBreakdownFull は7項目を常に並べる", () => {
+    expect(formatVpBreakdownFull(vp({}))).toBe("VP合計12（接続8・飛地0・資金4・撃破0・施設0・科学0・遺跡0）")
+  })
+
+  it("statusSlotsAndScienceTest: 行動枠は残り/上限、科学は A・B を1行に出す", () => {
+    const game = createInitialState("grid4x5_hex")
+    const text = formatGameStatusSummary(game)
+    expect(text).toContain(`行動枠${game.remainingSlots}/${game.maxSlotsThisTurn}`)
+    expect(text).toContain("科学 A:0 B:0")
+    const science = formatGameStatusSummary({ ...game, science: { A: 3, B: 5 } } as typeof game)
+    expect(science).toContain("科学 A:3 B:5")
+  })
+
+  it("meleeM4aTest: 会心・丘・森・防衛施設は非ゼロのときだけ追記する", () => {
+    const melee = (patch: Record<string, unknown>): string => formatEventMessage({ ...EVENTS.MeleeCombatResolved, ...patch } as GameEvent)
+    const plain = melee({})
+    for (const word of ["会心", "丘", "森", "防衛"]) expect(plain, word).not.toContain(word)
+    expect(melee({ isCritical: true })).toContain("会心")
+    expect(melee({ hillBonus: 1 })).toContain("丘+1")
+    expect(melee({ forestReduction: 1 })).toContain("森-1")
+    expect(melee({ defenseReduction: 1 })).toContain("防衛施設-1")
+    expect(melee({ isCritical: false, hillBonus: 0, forestReduction: 0, defenseReduction: 0 })).toBe(plain)
+    const defeated = melee({ defenderDied: true, attackerEntered: true, defenderCounterDamage: 0, isCritical: true })
+    expect(defeated).toContain("会心")
+  })
+
+  it("scienceIncomeTest: 先着ボーナス・安定生産は科学増分が正のときだけ書く", () => {
+    const first = EVENTS.FirstArrivalIncomeGranted as Extract<GameEvent, { kind: "FirstArrivalIncomeGranted" }>
+    expect(formatEventMessage(first)).not.toContain("科学")
+    expect(formatEventMessage({ ...first, scienceAmount: 0, newScience: 4 } as GameEvent)).not.toContain("科学")
+    expect(formatEventMessage({ ...first, scienceAmount: 1, newScience: 4 } as GameEvent)).toContain("科学+1（科学4）")
+    const stable = EVENTS.StableProductionCollected as Extract<GameEvent, { kind: "StableProductionCollected" }>
+    expect(formatEventMessage(stable)).not.toContain("科学")
+    expect(formatEventMessage({ ...stable, scienceAmount: 2, newScience: 6 } as GameEvent)).toContain("科学+2（科学6）")
+  })
+
+  it("seaModeMessageTest: 海進入のログ文言（ON/OFF）", () => {
+    const on = formatSystemMessage({ kind: "SeaModeChanged", enabled: true, label: "7×7" })
+    const off = formatSystemMessage({ kind: "SeaModeChanged", enabled: false, label: "7×7" })
+    expect(on).toContain("海へ進入可")
+    expect(on).toContain("7×7")
+    expect(off).toContain("進入不可")
+    expect(on).not.toBe(off)
+  })
+
+  it("buildRecruitHintTest: 建設・徴兵のヒントに文言がある", () => {
+    expect(formatInputHint({ kind: "RecruitChoose", tiles: [5, 0] })).toContain("マス5")
+    expect(formatInputHint({ kind: "RecruitChoose", tiles: [5, 0] })).toContain("マス0")
+    expect(formatInputHint({ kind: "RecruitNotCandidate", tile: 7 })).toContain("マス7")
+    expect(formatInputHint({ kind: "BuildNeedUnit" }).length).toBeGreaterThan(3)
+    expect(formatInputHint({ kind: "RecruitMisfireReady" })).toContain("不発")
+  })
+
+  it("buttonLabelsTest: 建設ボタンは費用、徴兵ボタンは費用と候補数・不発を出す", () => {
+    expect(formatBuildButtonLabel("Economic", 6)).toBe("経済施設(6)")
+    expect(formatBuildButtonLabel("Science", 7)).toBe("科学施設(7)")
+    expect(formatBuildButtonLabel("Defense", 5)).toBe("防衛施設(5)")
+    expect(formatRecruitButtonLabel(8, [0], false)).toBe("徴兵(8)")
+    expect(formatRecruitButtonLabel(8, [5, 0], false)).toBe("徴兵(8)・候補2マス")
+    expect(formatRecruitButtonLabel(8, [], true)).toBe("徴兵(8)・不発")
+    expect(formatRecruitButtonLabel(8, [], false)).toBe("徴兵(8)")
+  })
+
+  it("allRejectionReasonsTest: 全20種の拒否理由が互いに異なる日本語で、画面文に変換できる", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(20)
+    const texts = COMMAND_REJECTION_REASONS.map((reason) => formatRejectionReason(reason))
+    expect(new Set(texts).size).toBe(20)
+    for (const [i, reason] of COMMAND_REJECTION_REASONS.entries()) {
+      expect(texts[i], reason).toMatch(/[ぁ-んァ-ヶ一-龠]/)
+      expect(formatCommandRejection(reason, "詳細")).toBe(`操作を拒否: ${texts[i]}（詳細）`)
+    }
+  })
+
+  it("allEvents16Test: 全16種のイベントに、種別ごとに異なる頭の語がある", () => {
+    expect(GAME_EVENT_KINDS).toHaveLength(16)
+    const heads = GAME_EVENT_KINDS.map((kind) => formatEventMessage(EVENTS[kind]).split(/[:：]/)[0])
+    expect(new Set(heads).size).toBeGreaterThanOrEqual(15)
+  })
+
+  it("m4aGlossaryTest: M4a の用語・全拒否理由・全イベントが用語集にあり、M4b 以降へ更新されている", () => {
+    const glossary = readFileSync(new URL("../../docs/glossary.md", import.meta.url), "utf8")
+    for (const word of [
+      "森", "丘", "資源", "遺跡", "経済施設", "科学施設", "防衛施設", "徴兵", "不発", "行動枠", "科学", "会心", "シード",
+      "海へ進入可", "航路テスト", "施設・科学・遺跡", "新・行動済", "募", "M4b 以降",
+    ]) expect(glossary, word).toContain(word)
+    for (const reason of COMMAND_REJECTION_REASONS) expect(glossary, reason).toContain(reason)
+    for (const kind of GAME_EVENT_KINDS) expect(glossary, kind).toContain(kind)
+    expect(glossary).not.toContain("## M4 以降（未実装）")
+    expect(glossary).not.toContain("施設建設UI・徴兵・追加研究")
   })
 })

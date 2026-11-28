@@ -1,14 +1,14 @@
 // 盤面を SVG の文字列にする（仮アート：色＋形/記号）。DOM に触れないので、単体テストで内容を確かめられる。
 // 描画位置は MapGraph.layoutMeta だけから決める（pointy-top ヘクス）。エンジンのロジックは参照しない。
-import { getAvailableAttacks, getAvailableMoves } from "../core/engine.ts"
+import { getAvailableAttacks, getAvailableMoves, getAvailableRecruitTiles } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
 import type { MapGraph } from "../core/map-graph.ts"
-import type { PlayerId, TileId, UnitId } from "../core/types.ts"
-import { PLAYER_IDS } from "../core/types.ts"
+import type { FacilityType, LandFeature, PlayerId, TileId, UnitId } from "../core/types.ts"
+import { FACILITY_TYPES, PLAYER_IDS } from "../core/types.ts"
 import { evaluateCapitalFall } from "../core/victory.ts"
 import { unitAt } from "../core/validation.ts"
 import type { AppState, EconomyHud, EconomyHudRow } from "./controller.ts"
-import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatVpBreakdown } from "./messages.ts"
+import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 120
@@ -83,6 +83,8 @@ export interface BoardView {
   readonly moves: readonly TileId[]
   /** 選択部隊が攻撃できるマス。 */
   readonly attacks: readonly TileId[]
+  /** 徴兵の配置先を選んでいる間の候補マス。選択待ちでなければ空。 */
+  readonly recruitTiles: readonly TileId[]
 }
 
 export function buildBoardView(app: AppState): BoardView {
@@ -94,7 +96,22 @@ export function buildBoardView(app: AppState): BoardView {
     cursorTile: app.cursorTile,
     moves: selecting ? getAvailableMoves(game, selectedUnitId) : [],
     attacks: selecting ? getAvailableAttacks(game, selectedUnitId) : [],
+    recruitTiles: app.recruiting && game.status === "Playing" ? getAvailableRecruitTiles(game) : [],
   }
+}
+
+/**
+ * 攻撃の予測先制ダメージ（会心を含まない通常値）。表示だけに使い、実際の結果はエンジンが決める。
+ * 式はエンジンの先制ダメージと同じ: 攻撃力＋丘（動かず滞在）−森−防衛施設、最低1。
+ */
+export function predictFirstStrikeDamage(game: EngineState, attackerId: UnitId, targetTile: TileId): number {
+  const { config } = game
+  const { graph } = game.board
+  const attacker = game.units[attackerId]
+  const hill = attacker.pos === attacker.stationedAtTurnStart && graph.getLandFeature(attacker.pos) === "Hill" ? config.hillAttackBonus : 0
+  const forest = graph.getTerrain(targetTile) === "Land" && graph.getLandFeature(targetTile) === "Forest" ? config.forestDefenseReduction : 0
+  const defense = game.tiles[targetTile]?.facilities.includes("Defense") === true ? config.defenseFacilityReduction : 0
+  return Math.max(1, config.attackPower + hill - forest - defense)
 }
 
 const fmt = (n: number): string => (Math.round(n * 10) / 10).toString()
@@ -108,6 +125,14 @@ export function buildHexPolygonPoints(cx: number, cy: number, radius: number): s
 }
 
 const TERRAIN_NAME = { Land: "陸", Sea: "海", Mountain: "山" } as const
+/** 陸マスの特徴の画面記号（色だけに頼らない）。遺跡は探索済みで表記が変わる。 */
+const FEATURE_LABEL: Readonly<Record<LandFeature, string>> = { Plain: "陸", Forest: "♣森", Hill: "△丘", Resource: "◆資源", Ruins: "☆遺跡" }
+const FEATURE_NAME: Readonly<Record<LandFeature, string>> = { Plain: "平地", Forest: "森", Hill: "丘", Resource: "資源", Ruins: "遺跡" }
+const FACILITY_SHORT: Readonly<Record<FacilityType, string>> = { Economic: "経", Science: "科", Defense: "防" }
+const FACILITY_NAME: Readonly<Record<FacilityType, string>> = { Economic: "経済施設", Science: "科学施設", Defense: "防衛施設" }
+
+/** 施設を固定順（経・科・防）にそろえる。 */
+const orderedFacilities = (facilities: readonly FacilityType[]): FacilityType[] => FACILITY_TYPES.filter((f) => facilities.includes(f))
 const TERRAIN_FILL = { Land: COLOR.land, Sea: COLOR.sea, Mountain: COLOR.mountain } as const
 
 interface TextStyle {
@@ -165,6 +190,10 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const hasRoad = tile?.hasRoad === true
   const harvested = tile?.harvestedThisTurn === true
   // 手番終了時の領有予定: 手番の勢力の部隊が滞在する、自領でない陸マス（V3-02）。
+  const feature: LandFeature = isLand ? (tile?.feature ?? "Plain") : "Plain"
+  const ruinsExplored = tile?.ruinsExplored === true
+  const facilities = isLand ? orderedFacilities(tile?.facilities ?? []) : []
+  const recruitCandidate = view.recruitTiles.includes(id)
   const planned = playing && isLand && unit !== undefined && unit.owner === game.activePlayer && owner !== game.activePlayer
   // 補給接続（M3）: 自領の陸マスは、首都から届けば接続、届かなければ飛び地。
   const supply: "connected" | "enclave" | null = !isLand || owner === null ? null : ctx.connected[owner].has(id) ? "connected" : "enclave"
@@ -185,7 +214,10 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   if (hasRoad) parts.push(ring(shape, 9, COLOR.text, 3, "2 3"))
   if (supply === "enclave") parts.push(ring(shape, 15, stroke, 2.5, "3 4"))
   if (canMove) parts.push(ring(shape, 6, COLOR.move, 3.5), text(cx + 28, cy - 24, 13, "歩", { bold: true, fill: COLOR.move }))
-  if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 28, cy - 24, 13, "攻", { bold: true, fill: COLOR.attack }))
+  const predicted =
+    canAttack && selectedUnit !== undefined ? predictFirstStrikeDamage(game, selectedUnit.id, id) : 0
+  if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 28, cy - 24, 13, `攻(${predicted})`, { bold: true, fill: COLOR.attack }))
+  if (recruitCandidate) parts.push(ring(shape, 11, COLOR.select, 4, "6 3"), text(cx, cy - 24, 13, "募", { bold: true, fill: COLOR.select }))
   if (selected) parts.push(ring(shape, -2, COLOR.select, 6))
   if (isCursor) {
     parts.push(ring(shape, 0, COLOR.cursor, 3), ring(shape, 5, "#ffffff", 2), text(cx - 32, cy - 24, 11, "カーソル", { bold: true }))
@@ -193,8 +225,9 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
 
   // 1行目: マス番号と地形名（記号と文字の両方）。
   const symbol = capital !== undefined ? "★" : terrain === "Sea" ? "〜" : terrain === "Mountain" ? "▲" : ""
+  const featureLabel = feature === "Ruins" && ruinsExplored ? "遺跡済" : FEATURE_LABEL[feature]
   const terrainName =
-    capital !== undefined ? `★首都${capital}` : terrain === "Mountain" ? "▲山" : TERRAIN_NAME[terrain]
+    capital !== undefined ? `★首都${capital}` : terrain === "Mountain" ? "▲山" : isLand ? featureLabel : TERRAIN_NAME[terrain]
   parts.push(text(cx, cy - 35, 12, `#${id} ${terrainName}`, { bold: true }))
   if (terrain === "Sea") {
     parts.push(text(cx, cy - 10, 20, symbol))
@@ -208,9 +241,12 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     const supplyLabel = supply === "connected" ? "接続" : supply === "enclave" ? "◇飛地" : ""
     const harvestLabel = harvested ? "★済" : "未収"
     parts.push(text(cx, cy + 3, 11, `${supplyLabel}${supplyLabel === "" ? "" : " "}${harvestLabel}`, { bold: true, fill: supply === null ? COLOR.text : stroke }))
-    // 4行目: 手番終了での領有予定、または自動回復予定。
-    if (planned) parts.push(text(cx, cy + 16, 11, `終領→${game.activePlayer}`, { bold: true, fill: COLOR[game.activePlayer] }))
-    else if (healAmount > 0) parts.push(text(cx, cy + 16, 11, `回復+${healAmount}`, { bold: true, fill: COLOR.move }))
+    // 4行目: 施設バッジ（左）と、手番終了での領有予定または自動回復予定（右）。片方だけなら中央に置く。
+    const note = planned ? { label: `終領→${game.activePlayer}`, fill: COLOR[game.activePlayer] } : healAmount > 0 ? { label: `回復+${healAmount}`, fill: COLOR.move } : null
+    const badge = facilities.length === 0 ? "" : `[${facilities.map((f) => FACILITY_SHORT[f]).join("・")}]`
+    const both = badge !== "" && note !== null
+    if (badge !== "") parts.push(text(both ? cx - 26 : cx, cy + 16, 11, badge, { bold: true }))
+    if (note !== null) parts.push(text(both ? cx + 30 : cx, cy + 16, 11, note.label, { bold: true, fill: note.fill }))
   }
 
   if (unit !== undefined) {
@@ -225,7 +261,8 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
         : `<polygon data-unit="${unit.id}" points="${fmt(ux)},${fmt(uy - 8)} ${fmt(ux + 7)},${fmt(uy)} ${fmt(ux)},${fmt(uy + 8)} ${fmt(ux - 7)},${fmt(uy)}" fill="${color}"/>`,
     )
     parts.push(text(cx + 4, uy + 4, 12, `${mark}${unit.id} HP:${unit.hp} 移:${unit.mp}`, { bold: true, fill: color }))
-    if (playing && unit.owner === game.activePlayer) {
+    if (unit.newlyRecruited) parts.push(text(cx, uy + 18, 11, "新・行動済", { bold: true, fill: color }))
+    else if (playing && unit.owner === game.activePlayer) {
       parts.push(text(cx, uy + 18, 11, unit.actedThisTurn ? "行動済" : "未行動", { fill: color }))
     }
   }
@@ -233,20 +270,30 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const aria = [
     `マス${id}`,
     capital !== undefined ? `${capital}の首都` : TERRAIN_NAME[terrain],
+    ...(isLand && feature !== "Plain" ? [feature === "Ruins" && ruinsExplored ? "遺跡（探索済み）" : FEATURE_NAME[feature]] : []),
+    ...(facilities.length > 0 ? [`施設:${facilities.map((f) => FACILITY_NAME[f]).join("・")}`] : []),
     owner === null ? "領有なし" : `勢力${owner}の領有`,
     ...(supply === "connected" ? ["接続領土"] : supply === "enclave" ? ["飛び地（補給が届いていない）"] : []),
     ...(isLand ? [`通行${traffic}回`, ...(hasRoad ? ["道路"] : []), harvested ? "今ターン収穫済み" : "未収穫"] : []),
     ...(terrain === "Sea" && hasRoad ? [`航路（通行${traffic}回）`] : []),
     ...(healAmount > 0 ? [`手番末に回復予定（HP+${healAmount}）`] : []),
     ...(unit !== undefined ? [`${unit.id}がいる（HP${unit.hp}、移動力${unit.mp}）`] : []),
+    ...(unit?.newlyRecruited === true ? ["徴兵直後（この手番は行動できない）"] : []),
+    ...(recruitCandidate ? ["徴兵の配置候補"] : []),
     ...(canMove ? ["1歩で移動できる"] : []),
-    ...(canAttack ? ["攻撃できる"] : []),
+    ...(canAttack ? [`攻撃できる（予測先制ダメージ${predicted}）`] : []),
     ...(isCursor ? ["カーソル位置"] : []),
   ].join("、")
   const attrs = [
     `data-tile-id="${id}"`,
     `data-owner="${owner ?? "none"}"`,
     ...(supply !== null ? [`data-supply="${supply}"`] : []),
+    ...(isLand ? [`data-feature="${feature}"`] : []),
+    ...(facilities.length > 0 ? [`data-facilities="${facilities.join(",")}"`] : []),
+    ...(isLand && feature === "Ruins" && ruinsExplored ? ['data-ruins-explored="true"'] : []),
+    ...(recruitCandidate ? ['data-recruit="true"'] : []),
+    ...(unit?.newlyRecruited === true ? ['data-newly-recruited="true"'] : []),
+    ...(canAttack ? [`data-predicted-damage="${predicted}"`] : []),
     ...(harvested ? ['data-harvested="true"'] : []),
     ...(hasRoad ? ['data-road="true"'] : []),
     ...(selected ? ['data-selected="true"'] : []),
@@ -285,10 +332,14 @@ export function describeSelection(game: EngineState, selected: UnitId | null): s
   const unit = game.units[selected]
   const moves = getAvailableMoves(game, selected)
   const attacks = getAvailableAttacks(game, selected)
+  const { critRatePercent, critBonusDamage } = game.config
+  const crit = attacks.length > 0 && critRatePercent > 0 && critBonusDamage > 0 ? ` 会心率${critRatePercent}%（会心で+${critBonusDamage}）` : ""
+  const damage = attacks.length === 0 ? "" : ` 予測先制ダメージ:${attacks.map((t) => `#${t}=${predictFirstStrikeDamage(game, selected, t)}`).join(" ")}`
   return (
     `選択中: ${unit.id}（マス${unit.pos}、HP:${unit.hp}、移動力:${unit.mp}、${unit.actedThisTurn ? "行動済" : "未行動"}）` +
     ` 移動先:${moves.length === 0 ? "なし" : moves.map((t) => `#${t}`).join(" ")}` +
-    ` 攻撃先:${attacks.length === 0 ? "なし" : attacks.map((t) => `#${t}`).join(" ")}`
+    ` 攻撃先:${attacks.length === 0 ? "なし" : attacks.map((t) => `#${t}`).join(" ")}` +
+    `${damage}${crit}`
   )
 }
 
@@ -299,8 +350,18 @@ export interface LegendEntry {
 
 /** 色＋形/記号の対応表。色が見分けにくくても、記号と文字で読めるようにする。 */
 export const LEGEND_ENTRIES: readonly LegendEntry[] = [
-  { symbol: "海 〜", label: "海（進入できない）" },
+  { symbol: "♣森", label: "森（防御側のとき先制ダメージを軽減）" },
+  { symbol: "△丘", label: "丘（動かず滞在した部隊の先制攻撃を加算）" },
+  { symbol: "◆資源", label: "資源（先着・生産が増える陸マス）" },
+  { symbol: "☆遺跡", label: "遺跡（初めて領有すると探索。探索済みは「遺跡済」）" },
+  { symbol: "遺跡済", label: "探索済みの遺跡（もう探索しない）" },
+  { symbol: "海 〜", label: "海（通常は進入できない。「海へ進入可（航路テスト）」を入れると進入でき、通行2回で航路になる）" },
   { symbol: "▲山", label: "山（進入できない）" },
+  { symbol: "[経]", label: "経済施設（収入が増える。複数あれば [経・防] のように並ぶ）" },
+  { symbol: "[科]", label: "科学施設（科学が増える）" },
+  { symbol: "[防]", label: "防衛施設（ここにいる防衛側の被ダメージを軽減。占領で破壊）" },
+  { symbol: "募", label: "徴兵の配置候補マス（「徴兵」で候補が複数のときに枠で強調）" },
+  { symbol: "新・行動済", label: "徴兵されたばかりの部隊。この手番は行動できない" },
   { symbol: "★首都A / ★首都B", label: "首都（領有されると決着）" },
   { symbol: "[A]", label: "勢力Aの領有（青、実線の枠）" },
   { symbol: "[B]", label: "勢力Bの領有（赤、破線の枠）" },
@@ -317,7 +378,8 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
   { symbol: "●A0 HP:4 移:2", label: "勢力Aの部隊（青の円）。HPと残り移動力、行動済／未行動" },
   { symbol: "◆B0 HP:4 移:0", label: "勢力Bの部隊（赤の菱形）" },
   { symbol: "歩", label: "選択中の部隊が1歩で動けるマス（緑の枠）" },
-  { symbol: "攻", label: "選択中の部隊が攻撃できるマス（橙の太枠）" },
+  { symbol: "攻(n)", label: "選択中の部隊が攻撃できるマス（橙の太枠）。n は予測先制ダメージ（会心を除く）" },
+  { symbol: "航路テスト", label: "ヘッダーの「海へ進入可」で、海マスにも進入して航路を試せる（最初からやり直し）" },
   { symbol: "カーソル", label: "キーボードカーソル（黒と白の二重枠）。選択中の部隊は黄の太枠" },
 ]
 
@@ -333,17 +395,22 @@ export function renderLegendHtml(): string {
   return `<ul class="legend">${marks}</ul><h3>キー操作</h3><ul class="legend">${keys}</ul>`
 }
 
-const hudRow = (row: EconomyHudRow, final: boolean): string => {
+const hudRow = (row: EconomyHudRow, final: boolean, active: boolean): string => {
   const mark = row.player === "A" ? "●" : "◆"
   const name = formatPlayer(row.player)
   const progress = `${formatEconomyProgress(row.progress)}${row.progress.achieved ? "（条件達成）" : ""}`
   const items: readonly (readonly [string, string])[] = [
     ["所持資金", String(row.treasury)],
+    ["科学", String(row.science)],
     ["接続領土", `${row.connectedTiles}マス`],
     ["飛び地", `${row.enclaveTiles}マス`],
+    ["施設数", String(row.facilities)],
+    ["遺跡探索", String(row.exploredRuins)],
     ["経済勝利", progress],
     ["撃破数", String(row.defeatedEnemies)],
+    ...(active && !final ? ([["行動枠", `${row.remainingSlots} / ${row.maxSlotsThisTurn}`]] as const) : []),
     [final ? "確定VP" : "見込みVP", formatVpBreakdown(row.vp)],
+    ["VP内訳", formatVpBreakdownFull(row.vp)],
   ]
   const list = items.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")
   return `<div class="hud-card" data-player="${row.player}" role="group" aria-label="${escapeHtml(name)}の状況"><h3>${mark}${escapeHtml(name)}</h3><dl>${list}</dl></div>`
@@ -351,5 +418,6 @@ const hudRow = (row: EconomyHudRow, final: boolean): string => {
 
 /** 勢力ごとの所持資金・接続/飛び地・経済勝利進捗・撃破数・VP 内訳のパネル（文字と記号だけで読める）。 */
 export function renderEconomyHudHtml(hud: EconomyHud): string {
-  return `<div class="hud">${PLAYER_IDS.map((player) => hudRow(hud.rows[player], hud.final)).join("")}</div>`
+  const cards = PLAYER_IDS.map((player) => hudRow(hud.rows[player], hud.final, hud.activePlayer === player)).join("")
+  return `<div class="hud">${cards}</div><p class="note">乱数シード（会心の判定）: ${hud.rows.A.rngSeed}</p>`
 }
