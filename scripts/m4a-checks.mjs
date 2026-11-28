@@ -1,6 +1,6 @@
 // M4a 形式スイート（scripts/run-m4a-quint-suite.mjs）の検査一覧（M4a-T01）。
 //
-// - F4（formal/f4_domestic_combat.qnt・formal/witnesses/f4_witnesses.qnt）: TLC 全探索4・TLC 負例10・Witness 8（深い Witness はガイド付き step）（全探索を目的別に分ける ADR-M4a-01）
+// - F4（formal/f4_domestic_combat.qnt・formal/witnesses/f4_witnesses.qnt）: TLC 全探索4・TLC 負例11・Witness 8（深い Witness はガイド付き step）（全探索を目的別に分ける ADR-M4a-01）
 //   （ADR-M3-01 と同じく BFS（foldl）を含むので Apalache の有界 SMT 検査は対象外。Apalache は型検査と TLA+ 変換だけに使う）
 // TLC はすべて scripts/formal-checks.mjs の executeCheck（quint compile --target=tlaplus → Apalache サーバーへ SIGTERM・close 待ち →
 // Apalache JVM の不在確認 → tlc2.TLC の直接起動）で1本ずつ直列に実行する。Witness は -workers 1（決定的な最短反例）で探し、
@@ -56,6 +56,8 @@ export const M4A_CHECKS = [
     neg("f4_main", "stepSlotsFollowTreasury", [], ["propF4Transitions"])),
   tlcCheck(/** @type {any} */ ("F4"), "f4-tlc-neg-crit-counter-p08", "invF4_P08（stepCritOnCounter: 反撃にクリティカル M4a-02 違反）", "violation",
     neg("f4_main", "stepCritOnCounter", ["invF4_P08_HpAndCombat"])),
+  tlcCheck(/** @type {any} */ ("F4"), "f4-tlc-neg-survive-counter-p08", "invF4_P08（stepSurviveLethalCounter: 致死反撃でも攻撃側が HP1 で残る M4a-A01-S03）", "violation",
+    neg("f4_two_turns", "stepSurviveLethalCounter", ["invF4_P08_HpAndCombat"])),
   tlcCheck(/** @type {any} */ ("F4"), "f4-tlc-neg-thaw-p11", "invF4_P11（stepThawFinished: 決着後状態変更）", "violation",
     neg("f4_main", "stepThawFinished", ["invF4_P11_FinishedFrozen"])),
   tlcCheck(/** @type {any} */ ("F4"), "f4-tlc-neg-stall-p12", "時相 P4-12（stepStallAtLimit: 10T で終わらない）", "violation",

@@ -1,11 +1,11 @@
 // M3 の形式検査1件（TLC 全探索・TLC 負例・Apalache 有界検査・Witness）の定義と実行（M3-A01-S01）。
 // run-m3-quint-suite.mjs・run-f2-checks.mjs・run-f3-checks.mjs が共有する。JVM の起動順は scripts/formal-jvm.mjs の
 // セッションが守る（TLA+ 変換とサーバー停止の完了 → Apalache JVM なしの確認 → tlc2.TLC の直接起動）。
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
-import { checkStaleJava, createJvmSession, realJvmDeps, tlcConfig, tlcJavaArgs } from "./formal-jvm.mjs"
+import { checkStaleJava, createJvmSession, realJvmDeps, runWithSessionTmp, tlcConfig, tlcJavaArgs } from "./formal-jvm.mjs"
 import { parseStrictItfJson } from "./itf-strict.mjs"
 import { classifyResult, classifyTlcDirectResult, parseApalacheDepth, parseTlcStats } from "./quint-output.mjs"
 import { convertTlcTraceText } from "./tlc-trace-to-itf.mjs"
@@ -180,7 +180,7 @@ export const JAVA_EXE = join(JAVA_HOME, "bin/java")
 export const QUINT = join(ROOT, "scripts/quint")
 export const APALACHE_HOME = join(ROOT, ".tools/quint/apalache-dist-0.62.4/apalache")
 export const APALACHE_JAR = join(APALACHE_HOME, "lib/apalache.jar")
-/** Apalache サーバー（apalache-mc server）の JVM。TLC は formal/tlc-f1.json と同じ -Xmx4G・workers 8。 */
+/** Apalache サーバー（apalache.jar server を java で直接起動、apalache-mc と同じ引数）の JVM。TLC は formal/tlc-f1.json と同じ -Xmx4G・workers 8。 */
 export const APALACHE_JVM_ARGS = "-Xmx8G"
 export const TLC_HEAP = "-Xmx4G"
 export const TLC_WORKERS = 8
@@ -205,13 +205,14 @@ export const tlcText = (t) => (t ? `生成 ${t.generated}・distinct ${t.distinc
 export async function runChecksSerially(checks, { logDir, tmpPrefix, timeoutMs }) {
   mkdirSync(logDir, { recursive: true })
   checkStaleJava()
-  const session = createJvmSession(realJvmDeps({ root: ROOT, quint: QUINT, java: JAVA_EXE, apalacheBin: join(APALACHE_HOME, "bin/apalache-mc"), env: FORMAL_ENV, timeoutMs }))
-  const tmp = mkdtempSync(join(ROOT, tmpPrefix))
-  /** @type {CheckContext} */
-  const ctx = { session, tmp, compiled: new Map(), jar: APALACHE_JAR, workers: TLC_WORKERS, heap: TLC_HEAP, root: ROOT }
-  /** @type {(CheckResult & { check: Check })[]} */
-  const results = []
-  try {
+  // Apalache サーバーの java.io.tmpdir と子プロセス（Quint・Apalache・TLC）の TMPDIR をセッション管理下の tmp/os-tmp にし、OS の TMPDIR に
+  // SANY… を残さない。終了時は Apalache の JVM がないことを確かめて（残っていれば止めて終了を待って）から tmp ごと削除する（M4a-A01-S06）。
+  return runWithSessionTmp({ parent: ROOT, prefix: tmpPrefix, env: FORMAL_ENV, stopLeftovers: checkStaleJava }, async ({ tmp, osTmp, env }) => {
+    const session = createJvmSession(realJvmDeps({ root: ROOT, quint: QUINT, java: JAVA_EXE, apalacheJar: APALACHE_JAR, apalacheTmp: osTmp, env, timeoutMs }))
+    /** @type {CheckContext} */
+    const ctx = { session, tmp, compiled: new Map(), jar: APALACHE_JAR, workers: TLC_WORKERS, heap: TLC_HEAP, root: ROOT }
+    /** @type {(CheckResult & { check: Check })[]} */
+    const results = []
     for (const check of checks) {
       const result = await executeCheck(check, ctx)
       writeFileSync(join(logDir, `${check.id}.log`), result.log)
@@ -219,10 +220,8 @@ export async function runChecksSerially(checks, { logDir, tmpPrefix, timeoutMs }
       const detail = [tlcText(result.tlc), result.note].filter(Boolean).join(" ")
       console.log(`${result.ok ? "OK" : "NG"} ${check.id} 期待=${check.expected} exit=${result.status} ${result.ms}ms ${detail}`)
     }
-  } finally {
-    rmSync(tmp, { recursive: true, force: true })
-  }
-  return results
+    return results
+  })
 }
 
 /** @param {string[]} argv @param {Check[]} checks ID の接頭辞で絞る（指定なしは全件） */

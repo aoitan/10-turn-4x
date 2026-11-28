@@ -9,8 +9,13 @@
 //   4. Apalache の JVM（java … apalache.jar server、port 8822 の待ち受け）が1つも残っていないことを確かめてから tlc2.TLC を直接起動する。
 //      残っていれば SIGTERM を送って OS の終了通知（macOS は caffeinate -w、Linux は tail --pid）で消えるまで待ち、消えなければ起動しない
 // 待機はすべて子プロセスの close と OS の終了通知で行い、状態を繰り返し調べるポーリングはしない。
+// apalache-mc は mktemp -d -t SANYXXXXXXXXXX で java.io.tmpdir を作り、終了後も消さない（M4a-A01-S06）。macOS の mktemp は -t のとき
+// TMPDIR を渡しても OS の一時領域に作る（M4a-T04-fix1a の実測）ので、apalache-mc を経由せず、同じ JVM 引数（apalacheServerJavaArgs）で
+// java を直接起動して java.io.tmpdir にランナー管理の一時ディレクトリを渡す。runWithSessionTmp がそのディレクトリを作って子プロセスの
+// TMPDIR にもし、Apalache の JVM の停止確認後に成功・失敗を問わず削除する。
 import { spawn, spawnSync } from "node:child_process"
-import { closeSync, openSync, readFileSync } from "node:fs"
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs"
+import { join } from "node:path"
 import { performance } from "node:perf_hooks"
 
 export const APALACHE_PORT = 8822
@@ -20,7 +25,7 @@ const TLC_STACK = "-Xss515m"
 /** @typedef {{ pid: number, command: string }} JavaProcess */
 /** @typedef {{ status: number | null, signal: NodeJS.Signals | null, out: string, ms: number, stdout?: string }} ExecResult */
 /** @typedef {{ stdoutFile?: string }} ExecOptions */
-/** @typedef {{ pid: number, child?: import("node:child_process").ChildProcess, closed?: Promise<{ code: number | null, signal: NodeJS.Signals | null }>, output?: () => string }} ServerHandle */
+/** @typedef {{ pid: number, child?: import("node:child_process").ChildProcess, closed?: Promise<{ code: number | null, signal: NodeJS.Signals | null }>, output?: () => string, command?: string }} ServerHandle */
 
 // ===== 設定・引数（純粋関数） =====
 
@@ -64,6 +69,23 @@ export function tlcJavaArgs({ jar, tla, cfg, dir, workers, heap, dumpTrace }) {
   ]
 }
 
+/** apalache-mc 0.62.4 と同じ G1 の既定（JVM_GC_ARGS が空のとき）。 */
+const APALACHE_GC_ARGS = ["-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=600000", "-XX:+G1PeriodicGCInvokesConcurrent"]
+
+/**
+ * Apalache サーバーを java で直接起動する引数。apalache-mc 0.62.4 の exec 行（互換オプション・JVM_ARGS（-Xmx がなければ -Xmx4096m）・
+ * G1 の既定・-Djava.io.tmpdir・-jar apalache.jar）と同じ並びで、java.io.tmpdir だけをセッション管理下の tmpDir にする（M4a-A01-S06）。
+ * @param {{ jar: string, jvmArgs: string, compat: boolean, tmpDir: string, port: number }} spec
+ */
+export function apalacheServerJavaArgs({ jar, jvmArgs, compat, tmpDir, port }) {
+  const jvm = jvmArgs.split(/\s+/).filter(Boolean)
+  if (!jvm.some((a) => a.startsWith("-Xmx") || a.startsWith("-XX:MaxRAMPercentage"))) jvm.push("-Xmx4096m")
+  return [
+    ...(compat ? ["--sun-misc-unsafe-memory-access=allow"] : []), ...jvm, ...APALACHE_GC_ARGS,
+    `-Djava.io.tmpdir=${tmpDir}`, "-jar", jar, "server", `--port=${port}`,
+  ]
+}
+
 /** quint compile の標準出力から TLA+ のモジュールを切り出す。 @param {string} raw @param {string} main */
 export function extractTlaModule(raw, main) {
   const start = raw.search(/^-+ MODULE \S+ -+/m)
@@ -72,6 +94,34 @@ export function extractTlaModule(raw, main) {
   const module = tla.match(/^-+ MODULE (\S+) -+/m)?.[1]
   if (module !== main) throw new Error(`TLA+ のモジュール名 ${module} が ${main} ではありません`)
   return tla
+}
+
+// ===== 一時ディレクトリ（M4a-A01-S06） =====
+
+/** TMPDIR だけをセッションの一時ディレクトリに置き換えた env（元の env は変えない）。 @param {NodeJS.ProcessEnv} env @param {string} dir */
+export const sessionTmpEnv = (env, dir) => ({ ...env, TMPDIR: dir })
+
+/**
+ * parent の下にセッションの一時ディレクトリ tmp と、子プロセスの TMPDIR にする osTmp（tmp/os-tmp）を作って fn を実行する。
+ * 終了時は成功・失敗を問わず、stopLeftovers（残った Apalache の JVM を止めて終了を待つ）の後に tmp ごと削除する。
+ * @template T
+ * @param {{ parent: string, prefix: string, env: NodeJS.ProcessEnv, stopLeftovers: () => void }} spec
+ * @param {(ctx: { tmp: string, osTmp: string, env: NodeJS.ProcessEnv }) => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function runWithSessionTmp({ parent, prefix, env, stopLeftovers }, fn) {
+  const tmp = mkdtempSync(join(parent, prefix))
+  const osTmp = join(tmp, "os-tmp")
+  try {
+    mkdirSync(osTmp)
+    return await fn({ tmp, osTmp, env: sessionTmpEnv(env, osTmp) })
+  } finally {
+    try {
+      stopLeftovers()
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  }
 }
 
 // ===== プロセスの一覧 =====
@@ -188,7 +238,7 @@ export function startApalacheServer({ command, args, cwd, env, timeoutMs = 120_0
       if (!ready && READY.test(text)) {
         ready = true
         clearTimeout(timer)
-        resolve({ pid: /** @type {number} */ (child.pid), child, closed, output: () => text })
+        resolve({ pid: /** @type {number} */ (child.pid), child, closed, output: () => text, command: [command, ...args].join(" ") })
       }
     }
     child.stdout.on("data", onData)
@@ -244,7 +294,7 @@ export function createJvmSession(deps) {
     const tlc = deps.tlcProcesses()
     if (tlc.length > 0) throw new Error(`tlc2.TLC が動いているので Apalache サーバーを起動しません:\n${tlc.map((p) => `${p.pid} ${p.command}`).join("\n")}`)
     const server = await deps.startServer()
-    log.push(`# Apalache サーバー（pid ${server.pid}）を起動`)
+    log.push(`# Apalache サーバー（pid ${server.pid}）を起動${server.command === undefined ? "" : `: ${server.command}`}`)
     try {
       return await fn(() => server.output?.() ?? "")
     } finally {
@@ -303,15 +353,20 @@ export function createJvmSession(deps) {
 }
 
 /**
- * 実プロセス用の依存。Apalache サーバーは apalache-mc server（exec で java に置き換わるので pid は JVM）を子として起動する。
- * @param {{ root: string, quint: string, java: string, apalacheBin: string, env: NodeJS.ProcessEnv, timeoutMs: number }} spec
+ * 実プロセス用の依存。Apalache サーバーは apalache-mc と同じ JVM 引数で java を直接子として起動し（pid は JVM）、java.io.tmpdir を
+ * apalacheTmp（runWithSessionTmp の osTmp）にする（M4a-A01-S06）。互換オプションは apalache-mc と同じく java で受け付けるか確かめて付ける。
+ * @param {{ root: string, quint: string, java: string, apalacheJar: string, apalacheTmp: string, env: NodeJS.ProcessEnv, timeoutMs: number }} spec
  * @returns {JvmDeps}
  */
-export function realJvmDeps({ root, quint, java, apalacheBin, env, timeoutMs }) {
+export function realJvmDeps({ root, quint, java, apalacheJar, apalacheTmp, env, timeoutMs }) {
   return {
     quint,
     java,
-    startServer: () => startApalacheServer({ command: apalacheBin, args: ["server", `--port=${APALACHE_PORT}`], cwd: root, env }),
+    startServer: () => {
+      const compat = spawnSync(java, ["--sun-misc-unsafe-memory-access=allow", "-version"], { cwd: root, env, stdio: "ignore" }).status === 0
+      const args = apalacheServerJavaArgs({ jar: apalacheJar, jvmArgs: env["JVM_ARGS"] ?? "", compat, tmpDir: apalacheTmp, port: APALACHE_PORT })
+      return startApalacheServer({ command: java, args, cwd: root, env })
+    },
     stopServer: (server) => stopApalacheServer(server),
     apalacheProcesses,
     tlcProcesses,

@@ -712,7 +712,8 @@ module f4_machine {
   // 近接攻撃（F1 #2・M4a-02・M4a-03・M4a-04）: 攻撃側が先制（丘・クリティカル・森・防衛施設を反映し最低 1）。防御側が生き残れば
   // 反撃 ATK（バフ・クリティカルなし）。撃破したときだけ攻撃側が進入する。撃破数は倒した側に数える。
   // critOnCounter = true は負例専用（反撃にもクリティカルを乗せてしまう、M4a-02 違反）。
-  action attackWith(id: UnitId, target: TileId, crit: bool, critOnCounter: bool): bool = all {
+  // surviveLethalCounter = true は負例専用（致死反撃でも攻撃側を消滅させず HP を下限1で残す、M4a-A01-S03）。
+  action attackWithFlags(id: UnitId, target: TileId, crit: bool, critOnCounter: bool, surviveLethalCounter: bool): bool = all {
     canAct(id),
     canMeleeAttack(G, units, activePlayer, remainingSlots, id, target),
     critChoices.contains(crit),
@@ -722,14 +723,14 @@ module f4_machine {
       nondet dealt = Set(firstStrikeDamage(CFG, G, a, target, tiles.get(target).defenseFacility, crit)).oneOf()
       val counter = if (critOnCounter and crit) ATK + CFG.critBonus else ATK
       val killed = defHp <= dealt
-      val attackerDies = not(killed) and a.hp <= counter
+      val attackerDies = not(killed) and a.hp <= counter and not(surviveLethalCounter)
       nondet us = Set(UNIT_IDS.mapBy(d =>
         if (d == id) {
           if (killed) {
             ...a, pos: target, mp: 0, actedThisTurn: true, hasMovedThisTurn: true, visitedThisTurn: a.visitedThisTurn.union(Set(target)),
           }
           else if (attackerDies) removed(a)
-          else { ...a, hp: a.hp - counter, mp: 0, actedThisTurn: true }
+          else { ...a, hp: if (a.hp - counter < 1) 1 else a.hp - counter, mp: 0, actedThisTurn: true }
         }
         else if (isEnemyAt(units, a.owner, d, target)) {
           if (killed) removed(units.get(d)) else { ...units.get(d), hp: defHp - dealt }
@@ -758,6 +759,9 @@ module f4_machine {
       })
     },
   }
+
+  action attackWith(id: UnitId, target: TileId, crit: bool, critOnCounter: bool): bool =
+    attackWithFlags(id, target, crit, critOnCounter, false)
 
   action meleeAttackWith(id: UnitId, target: TileId, crit: bool): bool = attackWith(id, target, crit, false)
 
@@ -1043,6 +1047,15 @@ module f4_machine {
   }
   action stepCritOnCounter = any { StepMove, MeleeAttackCritCounter, BuildFacility, Recruit, EndPlayerTurn, stayFinished }
 
+  // 致死反撃の生存: 反撃で HP が尽きる攻撃側を消滅させず、HP1 で攻撃元に残す（撃破数も増えない）→ P4-08・propF4Transitions。
+  action MeleeAttackSurviveLethalCounter = {
+    nondet id = PLOTTABLE.oneOf()
+    nondet target = G.tiles.oneOf()
+    nondet crit = critChoices.oneOf()
+    attackWithFlags(id, target, crit, false, true)
+  }
+  action stepSurviveLethalCounter = any { StepMove, MeleeAttackSurviveLethalCounter, BuildFacility, Recruit, EndPlayerTurn, stayFinished }
+
   // 決着後状態変更: 決着後に資金を書き換える → P4-11。
   action stepThawFinished = any { StepMove, MeleeAttack, BuildFacility, Recruit, EndPlayerTurn, stayWith(true) }
 
@@ -1169,6 +1182,7 @@ module f4_machine {
 
   // P4-08: HP の範囲と自動回復、近接の先制ダメージ式（M4a-02・M4a-03・M4a-04）。要約に残した攻撃前の値から、
   // 先制 = max(1, ATK ＋ 丘 ＋ クリティカル − 森 − 防衛) と反撃 = ATK（クリティカル・バフなし）を独立に計算し直して比べる。
+  // 反撃で攻撃前 HP が尽きる攻撃側は HP0・盤外・stationedAtTurnStart も盤外・newlyRecruited なしの消滅状態になる。
   val invF4_P08_HpAndCombat = and {
     UNIT_IDS.forall(id => and { 0 <= units.get(id).hp, units.get(id).hp <= INITIAL_HP }),
     (TRACK_SNAPSHOT and la.kind == MeleeAttackAction) implies {
@@ -1188,6 +1202,11 @@ module f4_machine {
           units.get(d).owner != la.player, isAt(units.get(d), la.toTile), units.get(d).hp == la.preDefenderHp - want,
         }),
         (not(la.killed) and a.hp > ATK) implies units.get(la.unit).hp == a.hp - ATK,
+        // 致死反撃（M4a-A01-S03）: 先制で撃破できず攻撃前 HP が反撃以下なら、攻撃側は消滅する（撃破数の +1 は P4-09 が照合する）。
+        (not(la.killed) and a.hp <= ATK) implies {
+          val u = units.get(la.unit)
+          and { u.hp == 0, u.pos == OFF_BOARD, u.stationedAtTurnStart == OFF_BOARD, not(u.newlyRecruited) }
+        },
       }
     },
     afterEnd implies la.healed.forall(id => and {
@@ -1279,6 +1298,7 @@ module f4_machine {
   val freshMap: UnitId -> bool = UNIT_IDS.mapBy(id => units.get(id).newlyRecruited)
   val mpMap: UnitId -> int = UNIT_IDS.mapBy(id => units.get(id).mp)
   val actedMap: UnitId -> bool = UNIT_IDS.mapBy(id => units.get(id).actedThisTurn)
+  val aliveMap: UnitId -> bool = UNIT_IDS.mapBy(id => isAlive(units.get(id)))
 
   // ---- 手番終了の精算を、endWith とは別に生の前状態から計算する ----
   // 手番の勢力の生存部隊がいる陸マス。
@@ -1334,6 +1354,15 @@ module f4_machine {
   pure def keepsTrue(before: TileId -> bool, after: TileId -> bool): bool = before.keys().forall(t => before.get(t) implies after.get(t))
   pure def hpNonIncreasing(dep: UnitId -> bool, before: UnitId -> int, after: UnitId -> int): bool =
     dep.keys().forall(id => dep.get(id) implies after.get(id) <= before.get(id))
+  // 手番の勢力の部隊が手番中のステップの前後とも生存しているなら、HP は変わらないか、反撃 ATK だけ減って1以上残る
+  // （反撃で HP が尽きるなら消滅しなければならない。M4a-A01-S03）。
+  pure def ownHpAfterCounterOk(
+    p: PlayerId, atk: int, aliveB: UnitId -> bool, aliveA: UnitId -> bool, before: UnitId -> int, after: UnitId -> int
+  ): bool =
+    before.keys().forall(id => and { playerOf(id) == p, aliveB.get(id), aliveA.get(id) } implies or {
+      after.get(id) == before.get(id),
+      and { after.get(id) == before.get(id) - atk, after.get(id) >= 1 },
+    })
   pure def noneFresh(q: PlayerId, after: UnitId -> bool): bool = after.keys().forall(id => playerOf(id) == q implies not(after.get(id)))
 
   // 手番中のステップの、施設・徴兵・不発・資金・科学の検査（下の 1. の後半）。前後の値をすべて引数で受け取る。
@@ -1368,7 +1397,7 @@ module f4_machine {
   }
 
   //   1. 同じ手番の中のステップでは、領有・収穫済み・遺跡・探索数・行動枠の上限（D-05）が変わらず、盤上の部隊の HP は増えず、
-  //      施設は減らない。施設が増えるのは1マス1カテゴリだけで、そのマスに歩く前の部隊がいて（D-08）自国陸マスであり、
+  //      施設は減らない。手番の勢力の生存し続ける部隊の HP は不変か反撃 ATK だけ減って1以上（反撃で尽きれば消滅する）。施設が増えるのは1マス1カテゴリだけで、そのマスに歩く前の部隊がいて（D-08）自国陸マスであり、
   //      手番の勢力の資金がその施設の費用だけ即時に減る。徴兵は1体だけ、出現マスは候補のうち首都優先・次いで最小 ID、
   //      新部隊は移動力0・行動済み・newlyRecruited で、徴兵費だけ資金が減る。部隊が何も変わらず行動枠だけ減るステップは不発で、
   //      候補に空きがなく、資金と科学が小ボーナスだけ増える（徴兵費は消費しない）。それ以外の資金・科学は変わらず、相手の資金・科学も変わらない。
@@ -1385,6 +1414,7 @@ module f4_machine {
         next(ownerMap) == ownerMap, next(harvestMap) == harvestMap, next(ruinsMap) == ruinsMap,
         next(exploredRuinsCount) == exploredRuinsCount, next(maxSlotsThisTurn) == maxSlotsThisTurn,
         hpNonIncreasing(deployedMap, hpMap, next(hpMap)),
+        ownHpAfterCounterOk(activePlayer, ATK, aliveMap, next(aliveMap), hpMap, next(hpMap)),
         keepsTrue(ecoMap, next(ecoMap)), keepsTrue(sciMap, next(sciMap)), keepsTrue(defMap, next(defMap)),
         inTurnStepOk(CFG, activePlayer, BOARD.capitals.get(activePlayer), readyTiles, freeRecruitTiles, ownerMap,
           facMap, next(facMap), ecoMap, next(ecoMap), sciMap, next(sciMap), defMap, next(defMap),
@@ -1579,6 +1609,13 @@ module f4_mbt {
     init.then(stepMoveWith("A1", 2)).then(stepMoveWith("A1", 3)).then(EndPlayerTurn)
       .then(stepMoveWith("B1", 9)).then(attackWith("B1", 3, true, true))
       .expect(and { hpOf("B1") == 1, not(invF4_P08_HpAndCombat) })
+  // 致死反撃の生存（M4a-A01-S03）: T2 に HP2 の A1 が森 4 の B1 を非会心で攻撃し、反撃2 でも A1 が HP1 で 3 に残る壊れた遷移。
+  run surviveLethalCounterIsRejectedTest =
+    init.then(stepMoveWith("A1", 2)).then(stepMoveWith("A1", 3)).then(EndPlayerTurn)
+      .then(stepMoveWith("B1", 4)).then(meleeAttackWith("B1", 3, false)).then(EndPlayerTurn)
+      .expect(and { hpOf("A1") == 2, allInvariants })
+      .then(attackWithFlags("A1", 4, false, false, true))
+      .expect(and { hpOf("A1") == 1, posOf("A1") == 3, defeatedEnemyCount.get("B") == 0, not(invF4_P08_HpAndCombat) })
   run thawIsRejectedTest =
     init.then(4.reps(_ => EndPlayerTurn)).then(stayWith(true)).expect(not(invF4_P11_FinishedFrozen))
 }
@@ -1626,6 +1663,24 @@ module f4_two_turns {
       .then(stepMoveWith("A1", 7)).then(EndPlayerTurn)
       .then(stepMoveWith("B1", 2)).then(stepMoveWith("B1", 1)).then(EndPlayerTurn)
       .expect(and { tiles.get(1).owner == Some("B"), not(tiles.get(1).defenseFacility), lastAction.defenseDestroyed == Set(1), allInvariants })
+
+  // 致死反撃（M4a-A01-S03）: T1 に B1 が 4 から 3 の A1 を非会心で攻撃して A1 は HP2（B1 は反撃で HP2、B の手番末に接続自国領 4 で回復して HP3）。
+  // T2 に A1 が森 4 の B1 を非会心で攻撃すると先制1（B1 は HP2 で生存）・反撃2 で A1 が消滅し、B の撃破数が1になる。
+  run lethalCounterTest =
+    init.then(stepMoveWith("A1", 2)).then(stepMoveWith("A1", 3)).then(EndPlayerTurn)
+      .then(stepMoveWith("B1", 4)).then(meleeAttackWith("B1", 3, false)).then(EndPlayerTurn)
+      .expect(and { units.get("A1").hp == 2, units.get("A1").pos == 3, allInvariants })
+      .then(meleeAttackWith("A1", 4, false))
+      .expect(and {
+        units.get("A1").hp == 0, units.get("A1").pos == OFF_BOARD, units.get("B1").hp == 2, defeatedEnemyCount.get("B") == 1, lastAction.dealt == 1, allInvariants,
+      })
+
+  // 負例: 同じ経路で致死反撃なのに攻撃側が HP1 で 3 に残る壊れた遷移は P4-08 が拒否する。
+  run surviveLethalCounterIsRejectedTest =
+    init.then(stepMoveWith("A1", 2)).then(stepMoveWith("A1", 3)).then(EndPlayerTurn)
+      .then(stepMoveWith("B1", 4)).then(meleeAttackWith("B1", 3, false)).then(EndPlayerTurn)
+      .then(attackWithFlags("A1", 4, false, false, true))
+      .expect(and { units.get("A1").hp == 1, units.get("A1").pos == 3, defeatedEnemyCount.get("B") == 0, not(invF4_P08_HpAndCombat) })
 }
 
 // 2ターン・A1 と A2 だけを操作・A だけが徴兵・クリティカルなし。A0 は首都 0 に留まるので、A1 が 1 を空けると候補は 1 だけになる。
@@ -1647,7 +1702,11 @@ module f4_recruit {
 // 10ターン・正式 VP 決着の縮約（ADR-V3-M1-01 の Option A+B: 要約なし・通行回数を閾値で頭打ち）。ADR-M4a-01 により操作できる部隊と徴兵を
 // なくし、毎手番すぐ手番を終える（A1 だけを操作する設定は施設を無効にしても 6.7分で 41万 distinct・深さ22・待ち行列14万と収まらなかった）。
 // 10T の B 手番末の VP 決着（科学・首都科学・資源の安定生産を含む）と、weakFair のもとで必ず決着すること（P4-12）、
-// 10T で終わらない停留の負例を時相で拒否することを確かめる。10T の盤上の操作の網羅は f4_mbt のシミュレーションと M4a-T03 の MBT で行う。
+// 10T で終わらない停留の負例を時相で拒否することを確かめる。10T の盤上の操作（移動・攻撃・建設・徴兵）を伴う遷移は、現行 F4 の
+// TLC・シミュレーション・MBT のいずれでも検査していない未検証範囲である（f4_mbt は MAX_TURNS = 2、補完の f4_combat_mbt は 3、
+// Witness の最長は f4_witnesses_facility の 4。M4a-A01-S05）。
+// TRACK_SNAPSHOT = false のため、要約を使う不変条件の部分（P4-03・P4-06〜P4-08・P4-10 の afterEnd／建設・攻撃の要約の検査、
+// P4-09 の (afterEnd and status == Playing) implies ecoW == NoWinner の経済勝利の分岐）はこのインスタンスでは常に真になる。
 module f4_ten_turns {
   import f4_types.*
   import f4_rules.*

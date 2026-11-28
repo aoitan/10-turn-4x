@@ -228,6 +228,29 @@ describe("偽造（規則で説明できない・ITF として不正）", () => 
     expectRejected("W4-08", states, "説明できません")
   })
 
+  it("surviveLethalCounterTest: 致死反撃（HP2 の A1 が森の B1 へ先制1・反撃2）なのに A1 が HP1 で攻撃元に残る状態列は説明できない", () => {
+    // T1: A1 が 1→2→3、B1 が 10→4 から 3 を非会心で攻撃（A1 は HP2）。T2: A1 が森 4 の B1 を非会心で攻撃する。
+    const ops: Op[] = ["A1>2", "A1>3", "end", "B1>4", "B1*3", "end", "A1*4"]
+    const states = play("f4_witnesses_main", ops)
+    const last = states.length - 1
+    const key = (name: string) => Object.keys(states[last] as ItfState).find((k) => k.endsWith(`::${name}`)) as string
+    const real = (states[last] as ItfState)
+    expect(entry(real[key("units")], "A1").hp["#bigint"]).toBe("0")
+    expect(entry(real[key("defeatedEnemyCount")], "B")["#bigint"]).toBe("1")
+    // 壊れた遷移（stepSurviveLethalCounter と同じ）: A1 は HP1 で 3 に残り、B の撃破数も増えない。
+    const forged = structuredClone(states)
+    const f = forged[last] as ItfState
+    const prevA1 = entry((states[last - 1] as ItfState)[key("units")], "A1")
+    const a1 = entry(f[key("units")], "A1")
+    Object.assign(a1, structuredClone(prevA1))
+    a1.hp["#bigint"] = "1"
+    a1.mp["#bigint"] = "0"
+    a1.actedThisTurn = true
+    setInt(f[key("defeatedEnemyCount")], "B", 0)
+    expect(() => checkF4Witness("W4-01", states)).toThrow("事象が反例の状態遷移で確認できません")
+    expectRejected("W4-01", forged, "説明できません")
+  })
+
   it("firstArrivalWithFacilityTest: 資金の偽装（先着に施設の産出を足す）は説明できない", () => {
     const states = statesOf("W4-02")
     const last = states.length - 1
@@ -321,5 +344,12 @@ describe("M4a スイートの検査一覧（scripts/m4a-checks.mjs）", () => {
   it("suiteNegativeTest: 指示書の4負例（移動後建設・防衛残存・遺跡二重・徴兵同T行動）を含む", () => {
     const steps = M4A_CHECKS.filter((c: any) => c.kind === "tlc" && c.expected === "violation").map((c: any) => c.tlc.step)
     expect(steps).toEqual(expect.arrayContaining(["stepBuildAfterMove", "stepKeepDefenseOnCapture", "stepDoubleRuins", "stepRecruitActsSameTurn"]))
+  })
+
+  it("suiteSurviveCounterTest: 致死反撃の生存（M4a-A01-S03）を f4_two_turns の P4-08 で違反として検出する負例がある", () => {
+    const c = M4A_CHECKS.find((x: any) => x.id === "f4-tlc-neg-survive-counter-p08") as any
+    expect(c).toBeDefined()
+    expect(c.expected).toBe("violation")
+    expect(c.tlc).toMatchObject({ file: F4, main: "f4_two_turns", step: "stepSurviveLethalCounter", invariants: ["invF4_P08_HpAndCombat"], temporal: [] })
   })
 })

@@ -63,6 +63,6 @@ module f4_combat_mbt {
 
   action rushStep = any { RushMove, CombatAttack, RushEnd, stayFinished }
 
-  // 何もせずに手番を終え続ける（2T の B 手番末に同点 Draw。f4_main の turnLimitDrawTest と同じ経路）。
+  // 何もせずに手番を終え続ける（このモデルの MAX_TURNS = 3 により、3T の B 手番末に同点 Draw。f4_main の turnLimitDrawTest の 3T 版）。
   action idleStep = any { EndPlayerTurn, stayFinished }
 }

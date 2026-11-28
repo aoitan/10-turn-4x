@@ -2,9 +2,9 @@
 
 `node scripts/run-m4a-quint-suite.mjs` の出力です。手で編集しません。
 
-- 開始: 2026-11-28T19:35:11.676Z
-- 終了: 2026-11-28T19:40:57.794Z（検査の所要合計 5.4分（321022ms）、直列）
-- 総合結果: **PASS**（22/22）
+- 開始: 2026-11-28T21:35:21.587Z
+- 終了: 2026-11-28T21:40:16.380Z（検査の所要合計 4.5分（271597ms）、直列）
+- 総合結果: **PASS**（23/23）
 - Apalache の JVM: -Xmx8G（TLA+ 変換のサーバー）、TLC: tlc2.TLC を直接起動（-Xmx4G・workers 8。Witness は workers 1）
 
 ## バージョン
@@ -26,7 +26,7 @@
 | formal/f1_turn_types_tests.qnt | cdd3c51b77de52a2bd6f6af501f0c1da2e6b6e2056fd3c5b75d73e585975277c |
 | formal/f2_road_supply.qnt | 8eb25f2d0f5df53bf65c1c75caceef62d5925d362371fa458b605f904a4cd9db |
 | formal/f3_economy_turn.qnt | eebccb550846f54b2d41d60d4daf36a0fbce215dba7d694484457e27bf015c6e |
-| formal/f4_domestic_combat.qnt | a0b24d9aacc9791f293ed74194b6edafed7c60a82be1ea3c136088f118b9ee9c |
+| formal/f4_domestic_combat.qnt | 7410d7cebed60ac00f948c0fc19b7c1b62088483f6ad301a3b45157152192c15 |
 | formal/poc_minimal.qnt | 10e027e01cf6eb43cc78b68b5387d355af7dee126cfaf6521e2db2b0f06a6f49 |
 | formal/toolchain-smoke.qnt | 6fd611d340ec4a382fe92cc61111a380765f24fd42513afc3e36b36c28d74c7b |
 | formal/witnesses/f0_witnesses.qnt | 9157bca3184bef5efbec3c3df1bdc2fad63ed17cb22a4865456be8a0d7c8c008 |
@@ -42,28 +42,29 @@
 
 | ID | 系 | 種類 | 対象 | 期待 | 判定 | 終了コード | 所要 | TLC generated | TLC distinct | TLC深さ | TLC残り | 補足 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| f4-tlc-main | F4 | tlc | 1T・全6部隊・徴兵・会心: P4-01〜P4-12（allInvariants）＋時相 propF4Transitions | 成功 | OK | 0 | 50.6秒（50650ms） | 144978 | 85116 | 14 | 0 | — |
-| f4-tlc-two-turns | F4 | tlc | 2T・A1/B1・会心: allInvariants＋時相 propF4Transitions | 成功 | OK | 0 | 42.3秒（42289ms） | 118861 | 77769 | 14 | 0 | — |
-| f4-tlc-recruit | F4 | tlc | 2T・A1/A2・A の徴兵: allInvariants＋時相 propF4Transitions | 成功 | OK | 0 | 30.8秒（30790ms） | 70963 | 33751 | 17 | 0 | — |
-| f4-tlc-ten-turns | F4 | tlc | allInvariants（要約なしで有効な部分）＋時相 propF4Transitions・propF4_P12_EventuallyFinished（weakFair） | 成功 | OK | 0 | 7.8秒（7750ms） | 23 | 22 | 22 | 0 | — |
-| f4-tlc-neg-build-after-move-p07 | F4 | tlc | invF4_P07（stepBuildAfterMove: 移動後建設 D-08 違反） | 違反 | OK | 12 | 7.3秒（7285ms） | 143 | 114 | 6 | 79 | — |
-| f4-tlc-neg-build-after-move-temporal | F4 | tlc | 時相 propF4Transitions（stepBuildAfterMove: 移動後建設 D-08 違反） | 違反 | OK | 13 | 7.6秒（7575ms） | 67 | 53 | 5 | 43 | — |
-| f4-tlc-neg-keep-defense-temporal | F4 | tlc | 時相 propF4Transitions（stepKeepDefenseOnCapture: 占領後も防衛施設が残る M4a-04 違反） | 違反 | OK | 13 | 14.4秒（14389ms） | 25687 | 20483 | 11 | 12406 | — |
-| f4-tlc-neg-double-ruins-p10 | F4 | tlc | invF4_P10（stepDoubleRuins: 遺跡の探索ボーナス再発動 M4a-07 違反） | 違反 | OK | 12 | 8.1秒（8132ms） | 3281 | 2683 | 10 | 1865 | — |
-| f4-tlc-neg-recruit-acts-p02 | F4 | tlc | invF4_P02（stepRecruitActsSameTurn: 徴兵した手番に行動 D-09 違反） | 違反 | OK | 12 | 7.5秒（7452ms） | 65 | 48 | 5 | 31 | — |
-| f4-tlc-neg-recruit-acts-temporal | F4 | tlc | 時相 propF4Transitions（stepRecruitActsSameTurn: 徴兵した部隊が同じ手番に移動 D-09 違反） | 違反 | OK | 13 | 7.5秒（7481ms） | 25 | 20 | 4 | 7 | — |
-| f4-tlc-neg-slots-follow-temporal | F4 | tlc | 時相 propF4Transitions（stepSlotsFollowTreasury: 手番中に行動枠の上限が変わる D-05 違反） | 違反 | OK | 13 | 7.7秒（7733ms） | 68 | 52 | 5 | 43 | — |
-| f4-tlc-neg-crit-counter-p08 | F4 | tlc | invF4_P08（stepCritOnCounter: 反撃にクリティカル M4a-02 違反） | 違反 | OK | 12 | 8.2秒（8205ms） | 1095 | 907 | 7 | 680 | — |
-| f4-tlc-neg-thaw-p11 | F4 | tlc | invF4_P11（stepThawFinished: 決着後状態変更） | 違反 | OK | 12 | 8.0秒（7975ms） | 1279 | 1080 | 7 | 819 | — |
-| f4-tlc-neg-stall-p12 | F4 | tlc | 時相 P4-12（stepStallAtLimit: 10T で終わらない） | 違反 | OK | 13 | 7.8秒（7772ms） | 21 | 20 | 20 | 0 | — |
-| f4-witness-W4-01 | F4 | witness | not_W4_01_terrainBuffs | 違反 | OK | 12 | 21.9秒（21856ms） | 68607 | 45132 | 11 | 30350 | 反例11状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A22・B15・科学 A6・B7、A1 1→2 / A0 0→1 / A0 1→7 / 手番終了(A) / B1 10→9 / B1 9→8 / 手番終了(B) / 攻撃 A1→8（3） / 手番終了(A) / 攻撃 B1→7（1）（固定フィクスチャと同一） |
-| f4-witness-W4-02 | F4 | witness | not_W4_02_defenseClampAndCaptureDestroy | 違反 | OK | 12 | 23.8秒（23782ms） | 64920 | 59101 | 17 | 11962 | 反例17状態（f4_witnesses_facility）、T4 Finished/WinnerB/VpVictory、資金 A32・B36・科学 A12・B16、A1 1→7 / 手番終了(A) / B1 10→9 / B1 9→8 / 手番終了(B) / 建設 A1@7 Defense / 手番終了(A) / 攻撃 B1→7（1） / 手番終了(B) / 建設 A1@7 Economic / 手番終了(A) / 手番終了(B) / A1 7→2 / 手番終了(A) / B1 8→7 / 手番終了(B)（固定フィクスチャと同一） |
-| f4-witness-W4-03 | F4 | witness | not_W4_03_stackedFacilityProduction | 違反 | OK | 12 | 9.2秒（9165ms） | 177 | 175 | 6 | 118 | 反例6状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A12・B10・科学 A8・B3、建設 A0@0 Economic / 手番終了(A) / 手番終了(B) / 建設 A0@0 Science / 手番終了(A)（固定フィクスチャと同一） |
-| f4-witness-W4-04 | F4 | witness | not_W4_04_recruitThenActNextTurn | 違反 | OK | 12 | 9.4秒（9363ms） | 626 | 490 | 6 | 345 | 反例6状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A7・B10・科学 A3・B3、A1 1→2 / 徴兵 A2@1 / 手番終了(A) / 手番終了(B) / A2 1→7（固定フィクスチャと同一） |
-| f4-witness-W4-05 | F4 | witness | not_W4_05_recruitMisfire | 違反 | OK | 12 | 9.0秒（8954ms） | 10 | 10 | 2 | 8 | 反例2状態（f4_witnesses_main）、T1 Playing/NoWinner/NoReason、資金 A6・B4・科学 A2・B0、徴兵不発（固定フィクスチャと同一） |
-| f4-witness-W4-06 | F4 | witness | not_W4_06_slotBonusFixedInTurn | 違反 | OK | 12 | 9.2秒（9196ms） | 11 | 11 | 4 | 5 | 反例4状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A12・B10・科学 A5・B3、徴兵不発 / 手番終了(A) / 手番終了(B)（固定フィクスチャと同一） |
-| f4-witness-W4-07 | F4 | witness | not_W4_07_resourceAndRuinsOnce | 違反 | OK | 12 | 13.9秒（13898ms） | 26730 | 17756 | 10 | 11918 | 反例10状態（f4_witnesses_main）、T3 Playing/NoWinner/NoReason、資金 A24・B19・科学 A10・B6、A1 1→2 / A1 2→3 / 手番終了(A) / B1 10→4 / 手番終了(B) / A1 3→2 / 手番終了(A) / B1 4→3 / 手番終了(B)（固定フィクスチャと同一） |
-| f4-witness-W4-08 | F4 | witness | not_W4_08_critFirstStrikeOnly | 違反 | OK | 12 | 9.3秒（9330ms） | 205 | 167 | 6 | 96 | 反例6状態（f4_witnesses_crit）、T1 Playing/NoWinner/NoReason、資金 A15・B4・科学 A7・B0、A1 1→2 / A1 2→3 / 手番終了(A) / B1 10→4 / 攻撃 B1→3（3・会心）（固定フィクスチャと同一） |
+| f4-tlc-main | F4 | tlc | 1T・全6部隊・徴兵・会心: P4-01〜P4-12（allInvariants）＋時相 propF4Transitions | 成功 | OK | 0 | 34.5秒（34465ms） | 144978 | 85116 | 14 | 0 | — |
+| f4-tlc-two-turns | F4 | tlc | 2T・A1/B1・会心: allInvariants＋時相 propF4Transitions | 成功 | OK | 0 | 29.6秒（29594ms） | 118861 | 77769 | 14 | 0 | — |
+| f4-tlc-recruit | F4 | tlc | 2T・A1/A2・A の徴兵: allInvariants＋時相 propF4Transitions | 成功 | OK | 0 | 22.8秒（22788ms） | 70963 | 33751 | 17 | 0 | — |
+| f4-tlc-ten-turns | F4 | tlc | allInvariants（要約なしで有効な部分）＋時相 propF4Transitions・propF4_P12_EventuallyFinished（weakFair） | 成功 | OK | 0 | 7.4秒（7438ms） | 23 | 22 | 22 | 0 | — |
+| f4-tlc-neg-build-after-move-p07 | F4 | tlc | invF4_P07（stepBuildAfterMove: 移動後建設 D-08 違反） | 違反 | OK | 12 | 6.9秒（6939ms） | 131 | 103 | 6 | 69 | — |
+| f4-tlc-neg-build-after-move-temporal | F4 | tlc | 時相 propF4Transitions（stepBuildAfterMove: 移動後建設 D-08 違反） | 違反 | OK | 13 | 7.0秒（7029ms） | 87 | 70 | 6 | 54 | — |
+| f4-tlc-neg-keep-defense-temporal | F4 | tlc | 時相 propF4Transitions（stepKeepDefenseOnCapture: 占領後も防衛施設が残る M4a-04 違反） | 違反 | OK | 13 | 9.9秒（9890ms） | 15481 | 12614 | 11 | 8082 | — |
+| f4-tlc-neg-double-ruins-p10 | F4 | tlc | invF4_P10（stepDoubleRuins: 遺跡の探索ボーナス再発動 M4a-07 違反） | 違反 | OK | 12 | 7.4秒（7357ms） | 1790 | 1456 | 9 | 1037 | — |
+| f4-tlc-neg-recruit-acts-p02 | F4 | tlc | invF4_P02（stepRecruitActsSameTurn: 徴兵した手番に行動 D-09 違反） | 違反 | OK | 12 | 6.8秒（6848ms） | 67 | 51 | 5 | 34 | — |
+| f4-tlc-neg-recruit-acts-temporal | F4 | tlc | 時相 propF4Transitions（stepRecruitActsSameTurn: 徴兵した部隊が同じ手番に移動 D-09 違反） | 違反 | OK | 13 | 6.8秒（6849ms） | 25 | 20 | 4 | 7 | — |
+| f4-tlc-neg-slots-follow-temporal | F4 | tlc | 時相 propF4Transitions（stepSlotsFollowTreasury: 手番中に行動枠の上限が変わる D-05 違反） | 違反 | OK | 13 | 6.9秒（6859ms） | 68 | 52 | 5 | 43 | — |
+| f4-tlc-neg-crit-counter-p08 | F4 | tlc | invF4_P08（stepCritOnCounter: 反撃にクリティカル M4a-02 違反） | 違反 | OK | 12 | 7.1秒（7097ms） | 769 | 636 | 8 | 487 | — |
+| f4-tlc-neg-survive-counter-p08 | F4 | tlc | invF4_P08（stepSurviveLethalCounter: 致死反撃でも攻撃側が HP1 で残る M4a-A01-S03） | 違反 | OK | 12 | 7.0秒（6966ms） | 572 | 480 | 9 | 338 | — |
+| f4-tlc-neg-thaw-p11 | F4 | tlc | invF4_P11（stepThawFinished: 決着後状態変更） | 違反 | OK | 12 | 7.3秒（7301ms） | 1085 | 905 | 7 | 695 | — |
+| f4-tlc-neg-stall-p12 | F4 | tlc | 時相 P4-12（stepStallAtLimit: 10T で終わらない） | 違反 | OK | 13 | 7.0秒（7004ms） | 21 | 20 | 20 | 0 | — |
+| f4-witness-W4-01 | F4 | witness | not_W4_01_terrainBuffs | 違反 | OK | 12 | 20.2秒（20224ms） | 68607 | 45132 | 11 | 30350 | 反例11状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A22・B15・科学 A6・B7、A1 1→2 / A0 0→1 / A0 1→7 / 手番終了(A) / B1 10→9 / B1 9→8 / 手番終了(B) / 攻撃 A1→8（3） / 手番終了(A) / 攻撃 B1→7（1）（固定フィクスチャと同一） |
+| f4-witness-W4-02 | F4 | witness | not_W4_02_defenseClampAndCaptureDestroy | 違反 | OK | 12 | 22.2秒（22163ms） | 64920 | 59101 | 17 | 11962 | 反例17状態（f4_witnesses_facility）、T4 Finished/WinnerB/VpVictory、資金 A32・B36・科学 A12・B16、A1 1→7 / 手番終了(A) / B1 10→9 / B1 9→8 / 手番終了(B) / 建設 A1@7 Defense / 手番終了(A) / 攻撃 B1→7（1） / 手番終了(B) / 建設 A1@7 Economic / 手番終了(A) / 手番終了(B) / A1 7→2 / 手番終了(A) / B1 8→7 / 手番終了(B)（固定フィクスチャと同一） |
+| f4-witness-W4-03 | F4 | witness | not_W4_03_stackedFacilityProduction | 違反 | OK | 12 | 8.4秒（8401ms） | 177 | 175 | 6 | 118 | 反例6状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A12・B10・科学 A8・B3、建設 A0@0 Economic / 手番終了(A) / 手番終了(B) / 建設 A0@0 Science / 手番終了(A)（固定フィクスチャと同一） |
+| f4-witness-W4-04 | F4 | witness | not_W4_04_recruitThenActNextTurn | 違反 | OK | 12 | 8.5秒（8546ms） | 626 | 490 | 6 | 345 | 反例6状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A7・B10・科学 A3・B3、A1 1→2 / 徴兵 A2@1 / 手番終了(A) / 手番終了(B) / A2 1→7（固定フィクスチャと同一） |
+| f4-witness-W4-05 | F4 | witness | not_W4_05_recruitMisfire | 違反 | OK | 12 | 8.3秒（8281ms） | 10 | 10 | 2 | 8 | 反例2状態（f4_witnesses_main）、T1 Playing/NoWinner/NoReason、資金 A6・B4・科学 A2・B0、徴兵不発（固定フィクスチャと同一） |
+| f4-witness-W4-06 | F4 | witness | not_W4_06_slotBonusFixedInTurn | 違反 | OK | 12 | 8.4秒（8375ms） | 11 | 11 | 4 | 5 | 反例4状態（f4_witnesses_main）、T2 Playing/NoWinner/NoReason、資金 A12・B10・科学 A5・B3、徴兵不発 / 手番終了(A) / 手番終了(B)（固定フィクスチャと同一） |
+| f4-witness-W4-07 | F4 | witness | not_W4_07_resourceAndRuinsOnce | 違反 | OK | 12 | 12.8秒（12793ms） | 26730 | 17756 | 10 | 11918 | 反例10状態（f4_witnesses_main）、T3 Playing/NoWinner/NoReason、資金 A24・B19・科学 A10・B6、A1 1→2 / A1 2→3 / 手番終了(A) / B1 10→4 / 手番終了(B) / A1 3→2 / 手番終了(A) / B1 4→3 / 手番終了(B)（固定フィクスチャと同一） |
+| f4-witness-W4-08 | F4 | witness | not_W4_08_critFirstStrikeOnly | 違反 | OK | 12 | 8.4秒（8390ms） | 205 | 167 | 6 | 96 | 反例6状態（f4_witnesses_crit）、T1 Playing/NoWinner/NoReason、資金 A15・B4・科学 A7・B0、A1 1→2 / A1 2→3 / 手番終了(A) / B1 10→4 / 攻撃 B1→3（3・会心）（固定フィクスチャと同一） |
 
 ## Witness ITF
 
@@ -90,6 +91,7 @@
 | F4 f4_recruit | 4（A1・A2、A の徴兵） | 1〜7 / B: 1 | 2〜8 | 2 | TLC 全探索（深さ 17） |
 | F4 f4_ten_turns | 4（操作なし） | 1 | 2 | 10 | TLC 全探索（深さ 22、weakFair 時相込み） |
 | F4 MBT・シミュレーション f4_mbt | 6（全部・徴兵 A/B・会心あり） | 1〜7 | 2〜14 | 2 | quint run --mbt（TLC 全探索はしない。ADR-M4a-01） |
+| F4 MBT 補完 f4_combat_mbt（tests/mbt/models/f4_combat_mbt.qnt） | 6（全部・徴兵なし・会心あり） | 1〜7 | 2〜14 | 3 | quint run --mbt（ガイド付き combatStep・rushStep・idleStep。TLC 全探索はしない） |
 | F4 Witness W4-01・W4-03〜W4-07（f4_witnesses_main） | 4（A0・A1・A2・B1） | 1〜7 | 2〜14 | 3 | 反例の長さ W4-01: 10ステップ、W4-03: 5ステップ、W4-04: 5ステップ、W4-05: 1ステップ、W4-06: 3ステップ、W4-07: 9ステップ |
 | F4 Witness W4-02（f4_witnesses_facility） | 2（A1・B1） | 1〜3 | 2〜6 | 4 | 反例の長さ W4-02: 16ステップ |
 | F4 Witness W4-08（f4_witnesses_crit） | 2（A1・B1、会心あり） | 1〜3 | 2〜6 | 1 | 反例の長さ W4-08: 5ステップ |
@@ -100,11 +102,20 @@
 - F4 は状態数を抑えるため遷移前の写し（pre*）を要約に持たない。遷移前後の比較（手番中の領有・収穫・遺跡・行動枠上限の不変、建設の歩く前条件と即時費用、
   徴兵の出現マスと費用、不発の不消費と小ボーナス、手番終了の精算（先着は地形基礎のみ・遺跡は1回・防衛施設だけ占領破壊・施設込みの安定生産）、
   次手番の行動枠上限、決着後の凍結）は時相性質 propF4Transitions が生の前後状態から検査する。近接の先制ダメージ式（丘・森・防衛・会心・最低1、反撃は ATK）は
-  要約に残した攻撃前の最小限の値から不変条件 P4-08 が検査する（TRACK_SNAPSHOT = true の f4_main と Witness）。
+  要約に残した攻撃前の最小限の値から不変条件 P4-08 が検査する（TRACK_SNAPSHOT = true の f4_main・f4_two_turns・f4_recruit・f4_mbt と Witness）。
+  致死反撃（先制で撃破できず攻撃前 HP が反撃以下）では、P4-08 が攻撃側の消滅（HP0・盤外・stationedAtTurnStart も盤外・newlyRecruited なし）を要求し、
+  propF4Transitions も手番中のステップで生存し続ける手番側の部隊の HP が不変か反撃 ATK だけ減って1以上であることを生の前後状態から検査する（M4a-A01-S03）。
+  負例 f4-tlc-neg-survive-counter-p08 は f4_two_turns でこの違反を検出する（f4_main の1T では致死反撃に届かないので f4_two_turns で行う）。
 - 全探索は目的別の4インスタンスに分ける（ADR-M4a-01）: f4_main（1T・全6部隊・徴兵・会心）、f4_two_turns（2T・A1/B1・徴兵なし・会心）、f4_recruit（2T・A1/A2・A の徴兵）、
   f4_ten_turns（10T・操作なし）。2T・全6部隊の f4_mbt は、徴兵なし・4部隊でも5分で 75万 distinct・待ち行列増加中と10分以内に収まらないため全探索せず、MBT とシミュレーションに使う。
-  未網羅の組み合わせ: 2T 目の徴兵と戦闘の同時発生、A0・B0・B2 が2T 目に動く経路、10T の盤上操作。これらは f4_mbt のシミュレーション（allInvariants）と M4a-T03 の MBT 照合で補う。
+  全探索していない組み合わせ: 2T 目の徴兵と戦闘の同時発生、A0・B0・B2 が2T 目に動く経路。これらは f4_mbt のシミュレーション（allInvariants）と M4a-T03 の MBT 照合で補う。
+- 10T の盤上操作（移動・攻撃・建設・徴兵）を伴う遷移は、現行 F4 の TLC・シミュレーション・MBT のいずれでも検査していない未検証範囲である。f4_ten_turns は操作なし、
+  f4_mbt は MAX_TURNS = 2、補完の f4_combat_mbt は 3、Witness の最長は f4_witnesses_facility の 4。formal:simulate:f4 の f4_ten_turns（--max-steps=50）も手番終了と決着後の自己ループだけである（M4a-A01-S05）。
 - 設定は F4_MODEL_CONFIG（初期資金4・施設4・徴兵4・行動枠の閾値 {6, 12}・経済勝利 接続5/資金20、その他の単価・配点は M4a 既定値）。M4a 既定値との換算は docs/handoffs/tasks/M4a-T01-report.md。
-- f4_ten_turns は要約なし（TRACK_SNAPSHOT = false）なので、要約を使う不変条件の部分（P4-03・P4-06〜P4-08・P4-10 の afterEnd／建設・攻撃の要約の検査）は真になる。
+- f4_ten_turns は要約なし（TRACK_SNAPSHOT = false）なので、要約を使う不変条件の部分（P4-03・P4-06〜P4-08・P4-10 の afterEnd／建設・攻撃の要約の検査、
+  P4-09 の (afterEnd and status == Playing) implies ecoW == NoWinner の経済勝利の分岐）は常に真になる。
 - 徴兵の予備は1陣営1体（1陣営3体の ID 枠、MAX_UNITS_PER_PLAYER = 3）。予備を使い切った後に候補が空いていても徴兵はできない（不発は候補が埋まっているときだけ）。
-- TS との照合（MBT）は M4a-T03 で、通行回数を頭打ちしないインスタンス（f4_main・f4_witnesses_*）だけで行う。
+- TS との照合（MBT）は M4a-T03 で、通行回数を頭打ちしないインスタンスだけで行う。トレース生成器 scripts/generate-f4-traces.mjs が通常トレースに使うのは
+  f4_mbt（固定・新規各50本）と f4_combat_mbt（combatStep 30本・rushStep 20本・idleStep 1本）で、これに Witness（f4_witnesses_main・f4_witnesses_facility・f4_witnesses_crit の固定8本）を加える。
+- Apalache サーバーは apalache-mc を経由せず同じ JVM 引数で java を直接起動し、java.io.tmpdir と子プロセスの TMPDIR をスイートの一時ディレクトリ（.tmp-m4a-suite-*/os-tmp）にする。
+  スイート終了時に Apalache の JVM がないことを確かめてから一時ディレクトリごと削除し、OS の TMPDIR に SANY* を残さない（M4a-A01-S06）。

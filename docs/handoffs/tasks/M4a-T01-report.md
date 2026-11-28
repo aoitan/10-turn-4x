@@ -150,7 +150,7 @@ Red は実装前に確認した。`npx vitest run tests/unit/f4-domestic-witness
 - **未網羅として残る範囲**: 次の組み合わせは全探索していない。`f4_mbt` のシミュレーション（allInvariants）と、M4a-T03 の MBT 照合で補う。
   - 2T 目の徴兵と戦闘の同時発生
   - A0・B0・B2 が2T 目に動く経路
-  - 10T の盤上の操作
+- **未検証の範囲**（M4a-T04-fix1a で訂正。M4a-A01-S05）: 10T の盤上の操作を伴う遷移は、TLC・シミュレーション・MBT のいずれでも検査していない。`f4_mbt` は `MAX_TURNS = 2`、補完の `f4_combat_mbt` は 3、Witness の最長は 4 であり、`f4_ten_turns` は操作なしである。
 
 ## 8. 制約・次回確認すること
 
