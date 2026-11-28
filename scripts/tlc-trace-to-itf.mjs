@@ -5,6 +5,7 @@
 // Variant（`{ tagName: payload }`）を `{ tag, value }` へ損失なく変換する。
 // - convertTlcTraceToItf: `formal/witnesses/f1_turn_witnesses.qnt`（`f1_turn_machine` の 11 変数）
 // - convertF2TlcTraceToItf: `formal/witnesses/f2_witnesses.qnt`（`f2_supply_machine` の 13 変数、ADR-M3-01）
+// - convertF3TlcTraceToItf: `formal/witnesses/f3_witnesses.qnt`（`f3_economy_machine` の 15 変数、ADR-M3-01）
 
 const INTEGER_TEXT = /^-?\d+$/
 
@@ -323,5 +324,45 @@ export const convertF2TlcTraceToItf = createTlcTraceConverter({
     prevTiles: F2_TILES,
     prevConnected: F2_BY_PLAYER,
     cutTiles: F2_BY_PLAYER,
+  },
+})
+
+// ===== F3（f3_economy_machine、ADR-M3-01） =====
+
+const F3_WINNERS = ["NoWinner", "WinnerA", "WinnerB", "Draw", "TimeUp"]
+const F3_REASONS = ["NoReason", "CapitalFall", "EconomicVictory", "VpVictory"]
+const F3_UNIT = strictRecord({ hp: tlcInt, mp: tlcInt, owner: toItfStr, pos: tlcInt, turnStartPos: tlcInt })
+const F3_UNITS = strKeyMap(F3_UNIT)
+const F3_TILES = intKeyMap(strictRecord({ harvested: toItfBool, owner: toItfOwner }))
+const F3_INT_BY_PLAYER = strKeyMap(tlcInt)
+const F3_STATUS = (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, STATUSES, w)
+const F3_WINNER = (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, F3_WINNERS, w)
+const F3_REASON = (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, F3_REASONS, w)
+
+/** F3（f3_economy_machine の 15 変数）。 */
+export const convertF3TlcTraceToItf = createTlcTraceConverter({
+  machine: "f3_economy_machine",
+  vars: {
+    turn: tlcInt,
+    activePlayer: toItfStr,
+    status: F3_STATUS,
+    winner: F3_WINNER,
+    victoryReason: F3_REASON,
+    units: F3_UNITS,
+    tiles: F3_TILES,
+    treasury: F3_INT_BY_PLAYER,
+    defeats: F3_INT_BY_PLAYER,
+    connected: F2_BY_PLAYER,
+    firstArrivalCountThisTurn: intKeyMap(tlcInt),
+    turnIncomeLedger: strKeyMap(intKeyMap(strictRecord({ first: tlcInt, stable: tlcInt }))),
+    turnStartTreasury: F3_INT_BY_PLAYER,
+    frozen: strictRecord({
+      turn: tlcInt, activePlayer: toItfStr, status: F3_STATUS, winner: F3_WINNER, victoryReason: F3_REASON,
+      units: F3_UNITS, tiles: F3_TILES, treasury: F3_INT_BY_PLAYER, defeats: F3_INT_BY_PLAYER,
+    }),
+    lastSettlement: strictRecord({
+      player: toItfStr, captured: intSet, priorFirst: intKeyMap(tlcInt), first: intKeyMap(tlcInt), stable: intKeyMap(tlcInt),
+      heal: strKeyMap(tlcInt), treasuryBefore: tlcInt,
+    }),
   },
 })
