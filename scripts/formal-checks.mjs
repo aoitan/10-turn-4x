@@ -15,7 +15,7 @@ import { convertTlcTraceText } from "./tlc-trace-to-itf.mjs"
 /**
  * @typedef {{ name: string, file: string, main: string, invariant: string, path: string, workers: number,
  *   convert: (raw: unknown) => { states: Record<string, any>[] }, check: (name: string, text: string) => string,
- *   fixture?: string }} WitnessSpec
+ *   fixture?: string, step?: string }} WitnessSpec
  * @typedef {{ id: string, family: Family, kind: "tlc" | "apalache" | "witness", expected: "pass" | "violation",
  *   property: string, tlc?: TlcSpec, args?: string[], witness?: WitnessSpec }} Check
  * @typedef {{ ok: boolean, status: number | null, ms: number, log: string, tlc?: ReturnType<typeof parseTlcStats>,
@@ -97,7 +97,8 @@ async function runTlc(check, ctx, log) {
 
 /**
  * Witness: 否定の不変条件の最短反例を TLC で探し、-dumpTrace json を厳格 ITF へ変換して独立チェッカーで確かめる。
- * 同じ main の Witness は TLA+ 変換を共有する（変換後の TLA+ には main の否定の不変条件がすべて残る）。
+ * 同じ main（と step）の Witness は TLA+ 変換を共有する（変換後の TLA+ には main の否定の不変条件がすべて残る）。
+ * step を指定した Witness（M4a-T01）は、その action を遷移関係として最短反例を探す（step の部分関係なので反例は元のモデルでも到達可能）。
  * @param {Check} check @param {CheckContext} ctx @param {string[]} log @returns {Promise<CheckResult>}
  */
 async function runWitness(check, ctx, log) {
@@ -107,17 +108,17 @@ async function runWitness(check, ctx, log) {
   mkdirSync(dirname(dest), { recursive: true })
   rmSync(dest, { force: true })
   let compileMs = 0
-  const key = `${w.file}#${w.main}`
+  const key = w.step === undefined ? `${w.file}#${w.main}` : `${w.file}#${w.main}#${w.step}`
   if (!ctx.compiled.has(key)) {
-    const dir = join(ctx.tmp, "compiled", w.main)
+    const dir = join(ctx.tmp, "compiled", w.step === undefined ? w.main : `${w.main}-${w.step}`)
     mkdirSync(dir, { recursive: true })
-    const { tla, ms } = await ctx.session.compileTla({ file: w.file, main: w.main, invariants: [w.invariant], temporal: [] }, log, join(dir, "_raw.tla"))
+    const { tla, ms } = await ctx.session.compileTla({ file: w.file, main: w.main, ...(w.step === undefined ? {} : { step: w.step }), invariants: [w.invariant], temporal: [] }, log, join(dir, "_raw.tla"))
     const tlaPath = join(dir, `${w.main}.tla`)
     writeFileSync(tlaPath, tla)
     ctx.compiled.set(key, { tlaPath, ms })
     compileMs = ms
   } else {
-    log.push(`# TLA+ 変換は ${w.main} の既存の結果を使う（Apalache サーバーは起動しない）`)
+    log.push(`# TLA+ 変換は ${w.main}${w.step === undefined ? "" : `（${w.step}）`} の既存の結果を使う（Apalache サーバーは起動しない）`)
   }
   const { tlaPath } = /** @type {{ tlaPath: string }} */ (ctx.compiled.get(key))
   if (!readFileSync(tlaPath, "utf8").includes(`\n${w.invariant} ==`)) throw new Error(`${tlaPath} に ${w.invariant} がありません`)

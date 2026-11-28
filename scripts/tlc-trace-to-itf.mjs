@@ -7,6 +7,7 @@
 // - convertF2TlcTraceToItf: `formal/witnesses/f2_witnesses.qnt`（`f2_supply_machine` の 13 変数、ADR-M3-01）
 // - convertF3TlcTraceToItf: `formal/witnesses/f3_witnesses.qnt`（`f3_economy_machine` の 15 変数、ADR-M3-01）
 // - convertF0TlcTraceToItf: `formal/witnesses/f0_witnesses.qnt`（`f0_mvp_machine` の 16 変数、M3-T03 / ADR-M3-01）
+// - convertF4TlcTraceToItf: `formal/witnesses/f4_witnesses.qnt`（`f4_machine` の 19 変数、M4a-T01）
 // 生テキストからの変換は convertTlcTraceText を使う（JSON メンバーの重複を JSON.parse の上書きより前に拒否する。M3-A01-S03）。
 
 import { parseStrictJson } from "./itf-strict.mjs"
@@ -426,6 +427,67 @@ export const convertF0TlcTraceToItf = createTlcTraceConverter({
     }),
     frozen: (v, w) => ({ "#set": expectArray(v, w).map((item, i) => strictRecord(F0_OBSERVED)(item, `${w}[${i}]`)) }),
     history: strictRecord({ cut: F0_SET_BY_PLAYER, cutIncome: F0_SET_BY_PLAYER, killEnter: strSet, endedAfterKill: toItfBool }),
+  },
+})
+
+// ===== F4（f4_machine、M4a-T01） =====
+
+const F4_WINNERS = ["NoWinner", "WinnerA", "WinnerB", "Draw"]
+const F4_ACTION_KINDS = [
+  "NoAction", "StepMoveAction", "MeleeAttackAction", "BuildFacilityAction", "RecruitAction", "EndPlayerTurnAction", "StayFinishedAction",
+]
+const F4_FACILITY_KINDS = ["NoFacility", "EconomicFacility", "ScienceFacility", "DefenseFacility"]
+const F4_RECRUIT_OUTCOMES = ["NoRecruit", "RecruitPlaced", "RecruitMisfired"]
+const F4_UNIT = strictRecord({
+  actedThisTurn: toItfBool, deployed: toItfBool, hasMovedThisTurn: toItfBool, hp: tlcInt, mp: tlcInt, newlyRecruited: toItfBool,
+  owner: toItfStr, pos: tlcInt, stationedAtTurnStart: tlcInt, visitedThisTurn: intSet,
+})
+const F4_TILES = intKeyMap(strictRecord({
+  defenseFacility: toItfBool, economicFacility: toItfBool, harvestedThisTurn: toItfBool, hasRoad: toItfBool, owner: toItfOwner,
+  ruinsExplored: toItfBool, scienceFacility: toItfBool, traffic: tlcInt,
+}))
+const F4_VP_RECORD = strictRecord({
+  connectedTiles: tlcInt, defeatedEnemies: tlcInt, enclaveTiles: tlcInt, facilities: tlcInt, ruins: tlcInt, science: tlcInt,
+  total: tlcInt, treasury: tlcInt,
+})
+/** @param {unknown} v @param {string} w */
+const F4_VP = (v, w) => toItfVariant(v, ["NoVp", "VpOf"], (payload, where) => (where.endsWith(".NoVp") ? toItfUnit(payload, where) : strKeyMap(F4_VP_RECORD)(payload, where)), w)
+const F4_OBSERVED = {
+  turn: tlcInt,
+  activePlayer: toItfStr,
+  phase: F0_PHASE,
+  remainingSlots: tlcInt,
+  maxSlotsThisTurn: tlcInt,
+  status: F0_STATUS,
+  winner: (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, F4_WINNERS, w),
+  victoryReason: F0_REASON,
+  units: strKeyMap(F4_UNIT),
+  tiles: F4_TILES,
+  treasury: F0_INT_BY_PLAYER,
+  science: F0_INT_BY_PLAYER,
+  exploredRuinsCount: F0_INT_BY_PLAYER,
+  connectedTiles: F0_SET_BY_PLAYER,
+  defeatedEnemyCount: F0_INT_BY_PLAYER,
+  vpBreakdown: F4_VP,
+}
+
+/** F4（f4_machine の 19 変数: 観測16＋lastAction・frozen・history）。 */
+export const convertF4TlcTraceToItf = createTlcTraceConverter({
+  machine: "f4_machine",
+  vars: {
+    ...F4_OBSERVED,
+    lastAction: strictRecord({
+      kind: (v, w) => toItfEnum(v, F4_ACTION_KINDS, w), player: toItfStr, unit: toItfStr, fromTile: tlcInt, toTile: tlcInt,
+      facility: (v, w) => toItfEnum(v, F4_FACILITY_KINDS, w), recruit: (v, w) => toItfEnum(v, F4_RECRUIT_OUTCOMES, w),
+      crit: toItfBool, dealt: tlcInt, taken: tlcInt, killed: toItfBool, preAttacker: F4_UNIT, preDefenderHp: tlcInt,
+      preTargetDefense: toItfBool, captured: intSet, firstArrival: intSet, stableConnected: intSet, stableEnclave: intSet,
+      healed: strSet, ruinsExplored: intSet, defenseDestroyed: intSet,
+    }),
+    frozen: (v, w) => ({ "#set": expectArray(v, w).map((item, i) => strictRecord(F4_OBSERVED)(item, `${w}[${i}]`)) }),
+    history: strictRecord({
+      hillBonusAttack: toItfBool, forestReducedAttack: toItfBool, defenseClampAttack: toItfBool, recruited: strSet,
+      recruitedActed: toItfBool, crossSlots: F0_INT_BY_PLAYER, resourceScience: toItfBool, ruinsRecapturedNoBonus: toItfBool,
+    }),
   },
 })
 
