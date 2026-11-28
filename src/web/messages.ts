@@ -3,7 +3,7 @@
 import type { GameEvent } from "../core/events.ts"
 import type { EngineState } from "../core/engine.ts"
 import { countOwnedTiles } from "../core/victory.ts"
-import type { CommandRejectionReason, PlayerId, TileId, VictoryReason, Winner } from "../core/types.ts"
+import type { CommandRejectionReason, PlayerId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
@@ -95,6 +95,45 @@ export function formatVictoryReason(reason: VictoryReason): string {
   }
 }
 
+/** VP の内訳を1行にする。例: VP合計29（接続16・飛地2・資金7・撃破4）。 */
+export function formatVpBreakdown(vp: VpBreakdown): string {
+  return `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}）`
+}
+
+/** 経済勝利の進捗。例: 接続 3 / 8・資金 12 / 36。 */
+export function formatEconomyProgress(progress: {
+  readonly connected: number
+  readonly connectedTarget: number
+  readonly treasury: number
+  readonly treasuryTarget: number
+}): string {
+  return `接続 ${progress.connected} / ${progress.connectedTarget}・資金 ${progress.treasury} / ${progress.treasuryTarget}`
+}
+
+/** 10ターン決着の決め手（VP合計 → 接続領土数 → 所持資金）。VP 勝利と VP 完全同点のときだけ書く。 */
+function formatTieBreak(event: Extract<GameEvent, { readonly kind: "GameEnded" }>): string {
+  const { vpBreakdown, connectedCounts, treasury } = event
+  if (vpBreakdown === undefined) return ""
+  if (event.victoryReason === "VpVictory") {
+    if (vpBreakdown.A.total !== vpBreakdown.B.total) return "決め手: VP合計"
+    if (connectedCounts !== undefined && connectedCounts.A !== connectedCounts.B) return "決め手: 接続領土数（VP同点）"
+    return "決め手: 所持資金（VP・接続領土数が同点）"
+  }
+  if (event.victoryReason === "Draw" && vpBreakdown.A.total === vpBreakdown.B.total) {
+    const sameConnected = connectedCounts === undefined || connectedCounts.A === connectedCounts.B
+    const sameTreasury = treasury === undefined || treasury.A === treasury.B
+    if (sameConnected && sameTreasury) return "完全同点（VP・接続領土数・所持資金がすべて同じ）"
+  }
+  return ""
+}
+
+function formatVpDetail(event: Extract<GameEvent, { readonly kind: "GameEnded" }>): string {
+  const { vpBreakdown } = event
+  if (vpBreakdown === undefined) return ""
+  const tie = formatTieBreak(event)
+  return `。内訳 A:${formatVpBreakdown(vpBreakdown.A)} / B:${formatVpBreakdown(vpBreakdown.B)}${tie === "" ? "" : `。${tie}`}`
+}
+
 /** 1つのイベントを事実だけの短い文にする。 */
 export function formatEventMessage(event: GameEvent): string {
   switch (event.kind) {
@@ -130,9 +169,9 @@ export function formatEventMessage(event: GameEvent): string {
           }の領有から奪取。${event.unitId}が滞在）`
         : `開拓: ${formatPlayer(event.player)}が${formatTile(event.tileId)}を領有（中立から。${event.unitId}が滞在）`
     case "FirstArrivalIncomeGranted":
-      return `初到達の収入: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で+${event.amount}（国庫${event.newTreasury}。${event.unitId}）`
+      return `先着ボーナス: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で+${event.amount}（所持資金${event.newTreasury}。${event.unitId}が先着）`
     case "StableProductionCollected":
-      return `定期収入: ${formatPlayer(event.player)}が接続${event.connectedCount}・飛び地${event.enclaveCount}から+${event.totalAmount}（国庫${event.newTreasury}）`
+      return `安定生産: ${formatPlayer(event.player)}が接続${event.connectedCount}・飛び地${event.enclaveCount}から+${event.totalAmount}（所持資金${event.newTreasury}）`
     case "UnitAutoHealed":
       return `自動回復: ${event.unitId}（${formatPlayer(event.owner)}）が${formatTile(event.tileId)}でHP+${event.amount}（HP${event.newHp}）`
     case "PlayerTurnEnded":
@@ -141,12 +180,14 @@ export function formatEventMessage(event: GameEvent): string {
       return `ターン${event.nextTurn}の${formatPlayer(event.nextPlayer)}の手番に進む`
     case "GameEnded": {
       const reason = formatVictoryReason(event.victoryReason)
-      const treasury = event.treasury === undefined ? "" : `。国庫 A:${event.treasury.A} / B:${event.treasury.B}`
-      const vp = event.vpBreakdown === undefined ? "" : `。VP A:${event.vpBreakdown.A.total} / B:${event.vpBreakdown.B.total}`
+      const connected =
+        event.connectedCounts === undefined ? "" : `。接続領土 A:${event.connectedCounts.A} / B:${event.connectedCounts.B}`
+      const treasury = event.treasury === undefined ? "" : `。所持資金 A:${event.treasury.A} / B:${event.treasury.B}`
+      const vp = event.vpBreakdown === undefined ? "" : `。VP A:${event.vpBreakdown.A.total} / B:${event.vpBreakdown.B.total}${formatVpDetail(event)}`
       return (
         `決着: ${formatWinner(event.winner)}` +
         (reason === "" ? "" : `（${reason}）`) +
-        `。領土数 A:${event.territoryCounts.A} / B:${event.territoryCounts.B}${treasury}${vp}`
+        `。領土数 A:${event.territoryCounts.A} / B:${event.territoryCounts.B}${connected}${treasury}${vp}`
       )
     }
     default:

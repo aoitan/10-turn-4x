@@ -143,3 +143,52 @@ describe("shouldIgnoreBoardKey / interpretBoardKey（フォーム要素の保護
     }
   })
 })
+
+// ---- M3-T04: grid7x7_hex（49マス・7行×7列 odd-r） ----
+describe("grid7x7_hex のカーソル移動", () => {
+  const { graph } = BOARD_PRESETS.grid7x7_hex
+
+  it("sevenSizeTest: 49マス・odd-r で奇数行が右へ半マスずれる", () => {
+    expect(graph.tileIds).toHaveLength(49)
+    expect(graph.layoutMeta.get(7)!.x - graph.layoutMeta.get(0)!.x).toBeCloseTo(0.5, 5)
+    expect(graph.layoutMeta.get(14)!.x - graph.layoutMeta.get(0)!.x).toBeCloseTo(0, 5)
+  })
+
+  it("sevenNeighborsTest: 偶数行の中央マス17と奇数行の中央マス24で、QEZC が odd-r の隣接へ動く", () => {
+    // 偶数行(r=2): 17=(2,3) の上は (1,2)=9・(1,3)=10、下は (3,2)=23・(3,3)=24。
+    expect([moveHexCursor(graph, 17, "NW"), moveHexCursor(graph, 17, "NE")]).toEqual([9, 10])
+    expect([moveHexCursor(graph, 17, "SW"), moveHexCursor(graph, 17, "SE")]).toEqual([23, 24])
+    // 奇数行(r=3): 24=(3,3) の上は (2,3)=17・(2,4)=18、下は (4,3)=31・(4,4)=32。
+    expect([moveHexCursor(graph, 24, "NW"), moveHexCursor(graph, 24, "NE")]).toEqual([17, 18])
+    expect([moveHexCursor(graph, 24, "SW"), moveHexCursor(graph, 24, "SE")]).toEqual([31, 32])
+    expect(moveHexCursor(graph, 24, "Left")).toBe(23)
+    expect(moveHexCursor(graph, 24, "Right")).toBe(25)
+  })
+
+  it("sevenUpDownTest: 上下キーは斜め2方向のうち左側（タイルIDが小さい側）へ動く", () => {
+    expect(moveHexCursor(graph, 24, "Up")).toBe(17)
+    expect(moveHexCursor(graph, 24, "Down")).toBe(31)
+    expect(moveHexCursor(graph, 17, "Up")).toBe(9)
+    expect(moveHexCursor(graph, 17, "Down")).toBe(23)
+  })
+
+  it("sevenCornersTest: 7×7 の4隅と上下端で盤外へは出ず、現在のマスを保つ", () => {
+    expect(moveHexCursor(graph, 0, "Left")).toBe(0)
+    expect(moveHexCursor(graph, 0, "NW")).toBe(0)
+    expect(moveHexCursor(graph, 6, "Right")).toBe(6)
+    expect(moveHexCursor(graph, 48, "SE")).toBe(48)
+    expect(moveHexCursor(graph, 48, "Down")).toBe(48)
+  })
+
+  it("sevenWasdQezcTest: WASD と QEZC は矢印・斜め方向と同じマスへ動く", () => {
+    const via = (key: string, from: number): number => {
+      const action = parseBoardKey(key)
+      return action?.kind === "Move" ? moveHexCursor(graph, from, action.direction) : -1
+    }
+    expect(via("w", 24)).toBe(via("ArrowUp", 24))
+    expect(via("s", 24)).toBe(via("ArrowDown", 24))
+    expect(via("a", 24)).toBe(23)
+    expect(via("d", 24)).toBe(25)
+    expect([via("q", 24), via("e", 24), via("z", 24), via("c", 24)]).toEqual([17, 18, 31, 32])
+  })
+})

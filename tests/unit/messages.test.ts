@@ -10,9 +10,11 @@ import {
   formatCommandRejection,
   formatEventMessage,
   formatGameStatusSummary,
+  formatEconomyProgress,
   formatInputHint,
   formatRejectionReason,
   formatSystemMessage,
+  formatVpBreakdown,
   formatVictoryReason,
   formatWinner,
 } from "../../src/web/messages.ts"
@@ -138,7 +140,7 @@ describe("formatEventMessage（8種のイベント）", () => {
     const vp = formatEventMessage(EVENTS.GameEnded)
     expect(vp).toContain("勢力Bの勝利（10ターン終了時の得点勝利）")
     expect(vp).toContain("領土数 A:5 / B:4")
-    expect(vp).toContain("国庫 A:7 / B:9")
+    expect(vp).toContain("所持資金 A:7 / B:9")
     expect(vp).toContain("VP A:25 / B:29")
     const a = formatEventMessage({ ...EVENTS.GameEnded, winner: "WinnerA", victoryReason: "CapitalFall" } as GameEvent)
     expect(a).toContain("勢力Aの勝利（首都陥落）")
@@ -229,5 +231,121 @@ describe("決着・状態・ヒント・システム", () => {
     expect(formatSystemMessage({ kind: "BoardSelected", label: "4×5" })).toContain("4×5")
     expect(formatSystemMessage({ kind: "GameRestarted", label: "4×5" })).toContain("やり直")
     expect(() => formatSystemMessage({ kind: "Bogus" } as never)).toThrow()
+  })
+})
+
+// ---- M3-T04: 補給・経済・VP の文言 ----
+const GAME_ENDED_VP: GameEvent = EVENTS.GameEnded
+
+describe("M3 のイベント文言（先着・安定生産・自動回復）", () => {
+  it("firstArrivalTest: 先着ボーナスは勢力・マス・加算額・所持資金・部隊を書く", () => {
+    const text = formatEventMessage(EVENTS.FirstArrivalIncomeGranted)
+    expect(text).toContain("先着ボーナス")
+    expect(text).toContain("勢力A")
+    expect(text).toContain("マス11")
+    expect(text).toContain("+1")
+    expect(text).toContain("所持資金1")
+    expect(text).toContain("A0")
+  })
+
+  it("stableProductionTest: 安定生産は接続数・飛び地数・合計・所持資金を書く", () => {
+    const text = formatEventMessage(EVENTS.StableProductionCollected)
+    expect(text).toContain("安定生産")
+    expect(text).toContain("接続2")
+    expect(text).toContain("飛び地1")
+    expect(text).toContain("+5")
+    expect(text).toContain("所持資金5")
+  })
+
+  it("autoHealTest: 自動回復は部隊・マス・回復量・回復後HPを書く", () => {
+    const text = formatEventMessage(EVENTS.UnitAutoHealed)
+    expect(text).toContain("自動回復")
+    expect(text).toContain("A0")
+    expect(text).toContain("マス3")
+    expect(text).toContain("HP+1")
+    expect(text).toContain("HP4")
+  })
+})
+
+describe("M3 の決着・VP 内訳文言", () => {
+  const ended = (patch: Record<string, unknown>): string => formatEventMessage({ ...GAME_ENDED_VP, ...patch } as GameEvent)
+
+  it("vpBreakdownTest: formatVpBreakdown は接続・飛地・資金・撃破・合計を並べる", () => {
+    const text = formatVpBreakdown({ connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 4, total: 29 })
+    expect(text).toBe("VP合計29（接続16・飛地2・資金7・撃破4）")
+  })
+
+  it("economyProgressTest: 経済勝利進捗は接続 X / 8・資金 Y / 36 の形", () => {
+    expect(formatEconomyProgress({ connected: 3, connectedTarget: 8, treasury: 12, treasuryTarget: 36 })).toBe("接続 3 / 8・資金 12 / 36")
+  })
+
+  it("vpVictoryTest: VP 勝利は内訳と決め手（VP合計）を書く", () => {
+    const text = ended({})
+    expect(text).toContain("勢力Bの勝利（10ターン終了時の得点勝利）")
+    expect(text).toContain("A:VP合計25（接続16・飛地2・資金7・撃破0）")
+    expect(text).toContain("B:VP合計29（接続16・飛地0・資金9・撃破4）")
+    expect(text).toContain("決め手: VP合計")
+    expect(text).toContain("接続領土 A:4 / B:4")
+  })
+
+  it("tieBreakTest: VP が同点なら接続領土数、さらに同じなら所持資金が決め手", () => {
+    const tied = (a: number, b: number) => ({
+      A: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, total: a },
+      B: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, total: b },
+    })
+    expect(ended({ vpBreakdown: tied(10, 10), connectedCounts: { A: 5, B: 3 }, winner: "WinnerA" })).toContain("決め手: 接続領土数（VP同点）")
+    expect(
+      ended({ vpBreakdown: tied(10, 10), connectedCounts: { A: 4, B: 4 }, treasury: { A: 2, B: 6 }, winner: "WinnerB" }),
+    ).toContain("決め手: 所持資金（VP・接続領土数が同点）")
+  })
+
+  it("vpDrawTest: VP・接続領土数・所持資金がすべて同じなら完全同点の引き分け", () => {
+    const same = { connectedTiles: 8, enclaveTiles: 0, treasury: 3, defeatedEnemies: 0, total: 11 }
+    const text = ended({
+      winner: "Draw",
+      victoryReason: "Draw",
+      vpBreakdown: { A: same, B: same },
+      connectedCounts: { A: 4, B: 4 },
+      treasury: { A: 3, B: 3 },
+    })
+    expect(text).toContain("引き分け")
+    expect(text).toContain("完全同点")
+  })
+
+  it("economicVictoryTest: 経済勝利は理由を書き、VP の決め手は書かない", () => {
+    const text = ended({ winner: "WinnerA", victoryReason: "EconomicVictory", connectedCounts: { A: 8, B: 3 }, treasury: { A: 36, B: 4 } })
+    expect(text).toContain("勢力Aの勝利（経済勝利）")
+    expect(text).toContain("所持資金 A:36 / B:4")
+    expect(text).not.toContain("決め手")
+  })
+
+  it("capitalFallTest: 首都陥落は理由を書き、VP の決め手は書かない", () => {
+    const text = ended({ winner: "WinnerA", victoryReason: "CapitalFall" })
+    expect(text).toContain("首都陥落")
+    expect(text).not.toContain("決め手")
+  })
+})
+
+describe("M3 用語の整合（docs/glossary.md）", () => {
+  const glossary = readFileSync(new URL("../../docs/glossary.md", import.meta.url), "utf8")
+
+  it("glossaryM3TermsTest: M3 の用語と画面記号が用語集にある", () => {
+    for (const word of [
+      "接続", "飛び地", "航路", "先着ボーナス", "安定生産", "harvestedThisTurn", "自動回復",
+      "経済勝利", "10ターン", "VP", "撃破数", "grid7x7_hex", "鏡映", "所持資金", "◇飛地", "★済", "未収", "回復+1",
+    ]) {
+      expect(glossary, word).toContain(word)
+    }
+  })
+
+  it("glossaryEventsTest: 全イベント種別と全勝敗理由が用語集にある", () => {
+    for (const kind of GAME_EVENT_KINDS) expect(glossary, kind).toContain(kind)
+    for (const reason of ["CapitalFall", "EconomicVictory", "VpVictory", "Draw"]) expect(glossary, reason).toContain(reason)
+  })
+
+  it("glossaryBoundaryTest: M4 以降の境界が維持され、M2 の「未実装」記述は残っていない", () => {
+    expect(glossary).toContain("M4")
+    expect(glossary).not.toContain("収入・生産・補給接続の経済効果・施設建設UI")
+    expect(glossary).not.toContain("時間切れ（`TimeUp`")
   })
 })

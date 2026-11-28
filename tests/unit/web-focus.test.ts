@@ -1,7 +1,7 @@
 // src/web/focus.ts の単体テスト（V3-T04-fix1 Luna Minor 2）。
 // Esc で選択解除と DOM フォーカス解放が起き、その後も document のキー操作が続くことを、フェイク DOM で確かめる。
 import { describe, expect, it } from "vitest"
-import { applyBoardKey, clickOrActivateTile, createAppState } from "../../src/web/controller.ts"
+import { applyBoardKey, clickOrActivateTile, createAppState, endCurrentTurn, selectBoard } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
 import { handleBoardKeyFocus, isBoardFocus } from "../../src/web/focus.ts"
 import type { FocusHost } from "../../src/web/focus.ts"
@@ -96,5 +96,31 @@ describe("Esc のフォーカス解放", () => {
     expect(dom.active).toBeNull()
     state = press(dom, state, " ")
     expect(state.selectedUnitId).toBe(unit.id)
+  })
+})
+
+describe("7×7 盤面でのフォーカス解放（M3-T04）", () => {
+  it("sevenEscapeBlurTest: 7×7 でも Esc は選択を解除して DOM フォーカスを手放し、その後キーが効く", () => {
+    const dom = fakeDom()
+    let state = selectBoard(createAppState(), "grid7x7_hex")
+    state = press(dom, state, "Enter")
+    expect(state.selectedUnitId).toBe("A0")
+    state = press(dom, state, "Escape")
+    expect(state.selectedUnitId).toBeNull()
+    expect(dom.active).toBeNull()
+    expect(dom.blurCalls).toBe(1)
+    expect(state.cursorTile).toBe(3)
+    state = press(dom, state, "ArrowRight")
+    expect(state.cursorTile).toBe(4)
+    expect(dom.active).toBe(dom.board)
+  })
+
+  it("sevenEscapeAfterFinishTest: 決着後も Esc と移動キーは例外にならずカーソルだけ動く", () => {
+    const dom = fakeDom()
+    let state = selectBoard(createAppState(), "grid7x7_hex")
+    for (let i = 0; i < 20; i++) state = endCurrentTurn(state)
+    expect(state.game.status).toBe("Finished")
+    expect(() => press(dom, state, "Escape")).not.toThrow()
+    expect(press(dom, state, "Enter").selectedUnitId).toBeNull()
   })
 })

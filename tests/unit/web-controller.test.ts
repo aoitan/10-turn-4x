@@ -4,8 +4,10 @@ import { createInitialState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS } from "../../src/core/map-graph.ts"
 import { DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { UnitId } from "../../src/core/types.ts"
+import { computeVpBreakdown } from "../../src/core/victory.ts"
 import {
   SELECTABLE_BOARDS,
+  buildEconomyHud,
   applyBoardKey,
   availableActions,
   clickOrActivateTile,
@@ -37,8 +39,8 @@ function finish(app: AppState): AppState {
 }
 
 describe("盤面の選択と開始状態", () => {
-  it("selectableBoardsTest: 切り替えられるのはヘクス3盤面で、既定は4x5", () => {
-    expect(SELECTABLE_BOARDS).toEqual(["grid4x5_hex", "grid2x4_hex", "grid3x3_hex"])
+  it("selectableBoardsTest: 切り替えられるのはヘクス4盤面で、既定は4x5", () => {
+    expect(SELECTABLE_BOARDS).toEqual(["grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"])
     expect(createAppState().boardId).toBe("grid4x5_hex")
   })
 
@@ -285,5 +287,123 @@ describe("moveCursor / applyBoardKey", () => {
     const done = finish(createAppState())
     expect(applyBoardKey(done, "ArrowRight").state.game).toBe(done.game)
     expect(applyBoardKey(done, "Enter").state.game).toBe(done.game)
+  })
+})
+
+// ---- M3-T04: 経済 HUD と 7×7 操作 ----
+describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破数・VP）", () => {
+  it("hudInitialTest: 開始直後は資金0・接続3・飛地0・撃破0、VP は接続×4", () => {
+    const hud = buildEconomyHud(createAppState("grid7x7_hex").game)
+    expect(hud.final).toBe(false)
+    for (const player of ["A", "B"] as const) {
+      const row = hud.rows[player]
+      expect(row.player).toBe(player)
+      expect(row.treasury).toBe(0)
+      expect(row.connectedTiles).toBe(3)
+      expect(row.enclaveTiles).toBe(0)
+      expect(row.defeatedEnemies).toBe(0)
+      expect(row.progress).toEqual({ connected: 3, connectedTarget: 8, treasury: 0, treasuryTarget: 36, achieved: false })
+      expect(row.vp).toEqual({ connectedTiles: 12, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, total: 12 })
+    }
+  })
+
+  it("hudMatchesCoreTest: 手番終了後の HUD はエンジンの資金・撃破数・computeVpBreakdown と一致する", () => {
+    let app = createAppState("grid4x5_hex")
+    app = endCurrentTurn(click(app, 5, 11))
+    app = endCurrentTurn(app)
+    const { game } = app
+    const hud = buildEconomyHud(game)
+    const vp = computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config)
+    for (const player of ["A", "B"] as const) {
+      expect(hud.rows[player].treasury).toBe(game.treasury[player])
+      expect(hud.rows[player].vp).toEqual(vp[player])
+      expect(hud.rows[player].defeatedEnemies).toBe(game.defeatedEnemyCount[player])
+      expect(hud.rows[player].connectedTiles).toBe(game.connectedTiles[player].length)
+    }
+    expect(game.treasury.A).toBeGreaterThan(0)
+  })
+
+  it("hudEnclaveTest: 接続していない自領は飛び地に数え、VP の飛地欄に入る", () => {
+    const base = createAppState("grid4x5_hex").game
+    const tiles = { ...base.tiles, 17: { ...base.tiles[17], owner: "A" as const } }
+    const hud = buildEconomyHud({ ...base, tiles })
+    expect(hud.rows.A.enclaveTiles).toBe(1)
+    expect(hud.rows.A.connectedTiles).toBe(3)
+    expect(hud.rows.A.vp.enclaveTiles).toBe(2)
+  })
+
+  it("hudAchievedTest: 接続8以上かつ資金36以上で経済勝利の条件達成と表示する", () => {
+    const base = createAppState("grid7x7_hex").game
+    const ids = Array.from({ length: 8 }, (_, i) => i)
+    const hud = buildEconomyHud({ ...base, connectedTiles: { A: ids, B: base.connectedTiles.B }, treasury: { A: 36, B: 0 } })
+    expect(hud.rows.A.progress.achieved).toBe(true)
+    expect(hud.rows.B.progress.achieved).toBe(false)
+    const short = buildEconomyHud({ ...base, connectedTiles: { A: ids, B: base.connectedTiles.B }, treasury: { A: 35, B: 0 } })
+    expect(short.rows.A.progress.achieved).toBe(false)
+  })
+
+  it("hudFinalTest: 決着後は決着時の VP 内訳（game.vpBreakdown）を確定値として返す", () => {
+    const app = finish(createAppState("grid7x7_hex"))
+    expect(app.game.status).toBe("Finished")
+    const hud = buildEconomyHud(app.game)
+    expect(hud.final).toBe(true)
+    expect(app.game.vpBreakdown).not.toBeNull()
+    expect(hud.rows.A.vp).toEqual(app.game.vpBreakdown!.A)
+    expect(hud.rows.B.vp).toEqual(app.game.vpBreakdown!.B)
+  })
+})
+
+describe("grid7x7_hex の操作", () => {
+  it("sevenCreateTest: 7×7 を選ぶと A0 のマス3にカーソルがあり、49マス・10ターンで始まる", () => {
+    const app = selectBoard(createAppState(), "grid7x7_hex")
+    expect(app.boardId).toBe("grid7x7_hex")
+    expect(Object.keys(app.game.tiles)).toHaveLength(49)
+    expect(app.cursorTile).toBe(3)
+    expect(app.log.at(-1)?.text).toContain("7×7")
+  })
+
+  it("sevenKeysTest: 矢印・WASD・QEZC・Enter・Space・Esc が 7×7 で働く", () => {
+    let app = selectBoard(createAppState(), "grid7x7_hex")
+    const press = (key: string): void => {
+      const result = applyBoardKey(app, key, "BODY")
+      expect(result.handled, key).toBe(true)
+      app = result.state
+    }
+    press("ArrowDown")
+    expect(app.cursorTile).toBe(9)
+    press("w")
+    expect(app.cursorTile).toBe(2)
+    app = { ...app, cursorTile: 3 }
+    for (const key of ["a", "d", "q", "e", "z", "c", "ArrowLeft", "ArrowRight"]) press(key)
+    app = { ...app, cursorTile: 3 }
+    press("Enter")
+    expect(app.selectedUnitId).toBe("A0")
+    press("Escape")
+    expect(app.selectedUnitId).toBeNull()
+    press(" ")
+    expect(app.selectedUnitId).toBe("A0")
+  })
+
+  it("sevenMoveTest: 7×7 で A0 が1歩動き、移動候補外は拒否せず案内だけ出る", () => {
+    let app = click(selectBoard(createAppState(), "grid7x7_hex"), 3)
+    expect(app.selectedUnitId).toBe("A0")
+    app = click(app, 10)
+    expect(app.game.units.A0.pos).toBe(3)
+    expect(app.hint).not.toBeNull()
+    app = click(app, 4)
+    expect(app.game.units.A0.pos).toBe(4)
+  })
+
+  it("sevenFinishedLockTest: 10ターンの得点決着後は操作できず、案内と HUD が確定値になる", () => {
+    const app = finish(selectBoard(createAppState(), "grid7x7_hex"))
+    expect(app.game.status).toBe("Finished")
+    expect(app.game.victoryReason).toMatch(/VpVictory|Draw/)
+    expect(availableActions(app)).toEqual({ endTurn: false, deselect: false, canControlBoard: false })
+    const locked = click(app, 3)
+    expect(locked.selectedUnitId).toBeNull()
+    expect(locked.hint).toEqual({ kind: "Locked" })
+    expect(locked.game).toBe(app.game)
+    expect(endCurrentTurn(app)).toBe(app)
+    expect(app.log.at(-1)?.text).toContain("VP")
   })
 })

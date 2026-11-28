@@ -2,11 +2,12 @@
 // 文言は messages.ts、盤面の SVG は board.ts にある。
 import { getBoardPreset } from "../core/map-graph.ts"
 import type { TileId } from "../core/types.ts"
-import { buildBoardView, describeSelection, renderBoardSvg, renderLegendHtml } from "./board.ts"
+import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml } from "./board.ts"
 import {
   SELECTABLE_BOARDS,
   applyBoardKey,
   availableActions,
+  buildEconomyHud,
   clickOrActivateTile,
   createAppState,
   deselectUnit,
@@ -40,6 +41,7 @@ const boardSelect = element<HTMLSelectElement>("board-select")
 const statusEl = element("status")
 const turnLabelEl = element("turn-label")
 const boardEl = element("board")
+const economyHudEl = element("economy-hud")
 const selectionEl = element("selection")
 const hintEl = element("hint")
 const rejectionEl = element("rejection")
@@ -80,6 +82,7 @@ function render(): void {
   turnLabelEl.textContent = app.game.status === "Playing" ? formatPlayerTurnLabel(app.game.turn, app.game.activePlayer) : "決着済み"
   boardSelect.value = app.boardId
   boardEl.innerHTML = renderBoardSvg(buildBoardView(app))
+  economyHudEl.innerHTML = renderEconomyHudHtml(buildEconomyHud(app.game))
   selectionEl.textContent = describeSelection(app.game, app.selectedUnitId)
   hintEl.textContent = app.hint === null ? "" : formatInputHint(app.hint)
   rejectionEl.textContent = app.lastRejection ?? ""

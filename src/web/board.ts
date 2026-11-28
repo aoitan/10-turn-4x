@@ -6,11 +6,11 @@ import type { MapGraph } from "../core/map-graph.ts"
 import type { PlayerId, TileId, UnitId } from "../core/types.ts"
 import { PLAYER_IDS } from "../core/types.ts"
 import { unitAt } from "../core/validation.ts"
-import type { AppState } from "./controller.ts"
-import { KEY_GUIDE } from "./messages.ts"
+import type { AppState, EconomyHud, EconomyHudRow } from "./controller.ts"
+import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatVpBreakdown } from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
-const CELL = 110
+const CELL = 120
 const MARGIN = 20
 
 const COLOR = {
@@ -124,13 +124,19 @@ function ring(shape: TileShape, inset: number, stroke: string, width: number, da
   return `<polygon points="${buildHexPolygonPoints(shape.cx, shape.cy, shape.radius - inset)}" fill="none" stroke="${stroke}" stroke-width="${width}"${extra}/>`
 }
 
-function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<TileId, PlayerId>): string {
+interface RenderContext {
+  readonly capitalOf: ReadonlyMap<TileId, PlayerId>
+  /** 勢力ごとの補給接続マス。 */
+  readonly connected: Readonly<Record<PlayerId, ReadonlySet<TileId>>>
+}
+
+function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): string {
   const { game } = view
   const { graph } = game.board
   const { id, cx, cy } = shape
   const terrain = graph.getTerrain(id)
   const tile = game.tiles[id]
-  const capital = capitalOf.get(id)
+  const capital = ctx.capitalOf.get(id)
   const owner = tile?.owner ?? null
   const isLand = terrain === "Land"
   const playing = game.status === "Playing"
@@ -142,44 +148,62 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
   const unit = unitAt(game, id)
   const traffic = tile?.traffic ?? 0
   const hasRoad = tile?.hasRoad === true
+  const harvested = tile?.harvestedThisTurn === true
   // 手番終了時の領有予定: 手番の勢力の部隊が滞在する、自領でない陸マス（V3-02）。
   const planned = playing && isLand && unit !== undefined && unit.owner === game.activePlayer && owner !== game.activePlayer
+  // 補給接続（M3）: 自領の陸マスは、首都から届けば接続、届かなければ飛び地。
+  const supply: "connected" | "enclave" | null = !isLand || owner === null ? null : ctx.connected[owner].has(id) ? "connected" : "enclave"
+  // 手番末の自動回復予定（M3）: 手番側の負傷部隊が、手番側の接続自領にいる。
+  const healAmount =
+    playing && isLand && unit !== undefined && unit.owner === game.activePlayer && unit.hp > 0 && unit.hp < game.config.initialHp && supply === "connected" && owner === unit.owner
+      ? Math.min(game.config.initialHp, unit.hp + game.config.healAmount) - unit.hp
+      : 0
 
   const fill = owner === "A" ? COLOR.ownerFillA : owner === "B" ? COLOR.ownerFillB : TERRAIN_FILL[terrain]
   const stroke = owner === "A" ? COLOR.A : owner === "B" ? COLOR.B : COLOR.neutralStroke
-  const strokeWidth = owner === null ? 1.5 : 4
+  const strokeWidth = owner === null ? 1.5 : supply === "enclave" ? 3 : 5
   const dash = owner === "B" ? ' stroke-dasharray="9 5"' : ""
   const parts: string[] = [
     `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
   ]
-  // 道路は太線の縁取りでも示す（色に頼らない）。
+  // 道路は太線の縁取りでも示す（色に頼らない）。飛び地は内側の破線の縁取りで接続と区別する。
   if (hasRoad) parts.push(ring(shape, 9, COLOR.text, 3, "2 3"))
-  if (canMove) parts.push(ring(shape, 6, COLOR.move, 3.5), text(cx + 26, cy - 22, 13, "歩", { bold: true, fill: COLOR.move }))
-  if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 26, cy - 22, 13, "攻", { bold: true, fill: COLOR.attack }))
+  if (supply === "enclave") parts.push(ring(shape, 15, stroke, 2.5, "3 4"))
+  if (canMove) parts.push(ring(shape, 6, COLOR.move, 3.5), text(cx + 28, cy - 24, 13, "歩", { bold: true, fill: COLOR.move }))
+  if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 28, cy - 24, 13, "攻", { bold: true, fill: COLOR.attack }))
   if (selected) parts.push(ring(shape, -2, COLOR.select, 6))
   if (isCursor) {
-    parts.push(ring(shape, 0, COLOR.cursor, 3), ring(shape, 5, "#ffffff", 2), text(cx - 30, cy - 22, 11, "カーソル", { bold: true }))
+    parts.push(ring(shape, 0, COLOR.cursor, 3), ring(shape, 5, "#ffffff", 2), text(cx - 32, cy - 24, 11, "カーソル", { bold: true }))
   }
 
   // 1行目: マス番号と地形名（記号と文字の両方）。
   const symbol = capital !== undefined ? "★" : terrain === "Sea" ? "〜" : terrain === "Mountain" ? "▲" : ""
   const terrainName =
     capital !== undefined ? `★首都${capital}` : terrain === "Mountain" ? "▲山" : TERRAIN_NAME[terrain]
-  parts.push(text(cx, cy - 31, 12, `#${id} ${terrainName}`, { bold: true }))
-  if (terrain === "Sea") parts.push(text(cx, cy - 8, 20, symbol))
+  parts.push(text(cx, cy - 35, 12, `#${id} ${terrainName}`, { bold: true }))
+  if (terrain === "Sea") {
+    parts.push(text(cx, cy - 10, 20, symbol))
+    if (hasRoad) parts.push(text(cx, cy + 5, 13, `航路 通:${traffic}`, { bold: true }))
+  }
   if (isLand) {
     // 2行目: 領有ラベル・通行回数・道。
     const ownerLabel = owner === null ? "・" : `[${owner}]`
-    parts.push(text(cx, cy - 8, 13, `${ownerLabel} 通:${traffic}${hasRoad ? " 道" : ""}`))
-    if (planned) parts.push(text(cx, cy + 6, 11, `終領→${game.activePlayer}`, { bold: true, fill: COLOR[game.activePlayer] }))
+    parts.push(text(cx, cy - 12, 13, `${ownerLabel} 通:${traffic}${hasRoad ? " 道" : ""}`))
+    // 3行目: 接続/飛び地と収穫状況（色に頼らず記号と文字で）。
+    const supplyLabel = supply === "connected" ? "接続" : supply === "enclave" ? "◇飛地" : ""
+    const harvestLabel = harvested ? "★済" : "未収"
+    parts.push(text(cx, cy + 3, 11, `${supplyLabel}${supplyLabel === "" ? "" : " "}${harvestLabel}`, { bold: true, fill: supply === null ? COLOR.text : stroke }))
+    // 4行目: 手番終了での領有予定、または自動回復予定。
+    if (planned) parts.push(text(cx, cy + 16, 11, `終領→${game.activePlayer}`, { bold: true, fill: COLOR[game.activePlayer] }))
+    else if (healAmount > 0) parts.push(text(cx, cy + 16, 11, `回復+${healAmount}`, { bold: true, fill: COLOR.move }))
   }
 
   if (unit !== undefined) {
     const isA = unit.owner === "A"
     const color = isA ? COLOR.A : COLOR.B
     const mark = isA ? "●" : "◆"
-    const ux = cx - 38
-    const uy = cy + 20
+    const ux = cx - 40
+    const uy = cy + 27
     parts.push(
       isA
         ? `<circle data-unit="${unit.id}" cx="${fmt(ux)}" cy="${fmt(uy)}" r="6" fill="${color}"/>`
@@ -187,7 +211,7 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
     )
     parts.push(text(cx + 4, uy + 4, 12, `${mark}${unit.id} HP:${unit.hp} 移:${unit.mp}`, { bold: true, fill: color }))
     if (playing && unit.owner === game.activePlayer) {
-      parts.push(text(cx, uy + 20, 11, unit.actedThisTurn ? "行動済" : "未行動", { fill: color }))
+      parts.push(text(cx, uy + 18, 11, unit.actedThisTurn ? "行動済" : "未行動", { fill: color }))
     }
   }
 
@@ -195,7 +219,10 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
     `マス${id}`,
     capital !== undefined ? `${capital}の首都` : TERRAIN_NAME[terrain],
     owner === null ? "領有なし" : `勢力${owner}の領有`,
-    ...(isLand ? [`通行${traffic}回`, ...(hasRoad ? ["道路"] : [])] : []),
+    ...(supply === "connected" ? ["接続領土"] : supply === "enclave" ? ["飛び地（補給が届いていない）"] : []),
+    ...(isLand ? [`通行${traffic}回`, ...(hasRoad ? ["道路"] : []), harvested ? "今ターン収穫済み" : "未収穫"] : []),
+    ...(terrain === "Sea" && hasRoad ? [`航路（通行${traffic}回）`] : []),
+    ...(healAmount > 0 ? [`手番末に回復予定（HP+${healAmount}）`] : []),
     ...(unit !== undefined ? [`${unit.id}がいる（HP${unit.hp}、移動力${unit.mp}）`] : []),
     ...(canMove ? ["1歩で移動できる"] : []),
     ...(canAttack ? ["攻撃できる"] : []),
@@ -204,6 +231,8 @@ function renderTile(shape: TileShape, view: BoardView, capitalOf: ReadonlyMap<Ti
   const attrs = [
     `data-tile-id="${id}"`,
     `data-owner="${owner ?? "none"}"`,
+    ...(supply !== null ? [`data-supply="${supply}"`] : []),
+    ...(harvested ? ['data-harvested="true"'] : []),
     ...(hasRoad ? ['data-road="true"'] : []),
     ...(selected ? ['data-selected="true"'] : []),
     ...(canMove ? ['data-move="true"'] : []),
@@ -222,10 +251,15 @@ export function renderBoardSvg(view: BoardView): string {
   const { game } = view
   const layout = computeBoardLayout(game.board.graph)
   const capitalOf = new Map<TileId, PlayerId>(PLAYER_IDS.map((player) => [game.board.capitals[player], player]))
-  const tiles = layout.tiles.map((shape) => renderTile(shape, view, capitalOf)).join("")
+  const connected = {
+    A: new Set<TileId>(game.connectedTiles.A),
+    B: new Set<TileId>(game.connectedTiles.B),
+  }
+  const tiles = layout.tiles.map((shape) => renderTile(shape, view, { capitalOf, connected })).join("")
+  // 幅・高さは持たせず viewBox だけにして、CSS（width:100%）で盤面全体を見切れなく縮尺する。
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" ` +
-    `role="group" aria-label="盤面" font-family="system-ui, sans-serif">${tiles}</svg>`
+    `preserveAspectRatio="xMidYMid meet" role="group" aria-label="盤面" font-family="system-ui, sans-serif">${tiles}</svg>`
   )
 }
 
@@ -257,7 +291,13 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
   { symbol: "・", label: "領有なし（手番終了時に自軍部隊が滞在していれば領有）" },
   { symbol: "終領→A", label: "手番終了で領有される予定（自軍部隊が滞在中の非自領マス）" },
   { symbol: "通:N", label: "通行回数（N回通った）" },
-  { symbol: "道", label: "道路（通行回数が2回に達した。太い点線の縁取り）" },
+  { symbol: "道", label: "道路（通行回数が2回に達した陸。太い点線の縁取り）" },
+  { symbol: "航路", label: "航路（通行回数が2回に達した海。海は領有されない）" },
+  { symbol: "接続", label: "首都と補給接続した自領（太い実線の枠）" },
+  { symbol: "◇飛地", label: "補給が届かない自領＝飛び地（細い枠と内側の破線）" },
+  { symbol: "★済", label: "今ターン収穫済みの陸マス（先着ボーナスか安定生産を済ませた）" },
+  { symbol: "未収", label: "今ターンまだ収穫していない陸マス" },
+  { symbol: "回復+1", label: "手番末に自動回復する予定（接続した自領にいる手番側の負傷部隊）" },
   { symbol: "●A0 HP:4 移:2", label: "勢力Aの部隊（青の円）。HPと残り移動力、行動済／未行動" },
   { symbol: "◆B0 HP:4 移:0", label: "勢力Bの部隊（赤の菱形）" },
   { symbol: "歩", label: "選択中の部隊が1歩で動けるマス（緑の枠）" },
@@ -275,4 +315,25 @@ export function renderLegendHtml(): string {
   const marks = LEGEND_ENTRIES.map((entry) => row(entry.symbol, entry.label)).join("")
   const keys = KEY_GUIDE.map((entry) => row(entry.keys, entry.action)).join("")
   return `<ul class="legend">${marks}</ul><h3>キー操作</h3><ul class="legend">${keys}</ul>`
+}
+
+const hudRow = (row: EconomyHudRow, final: boolean): string => {
+  const mark = row.player === "A" ? "●" : "◆"
+  const name = formatPlayer(row.player)
+  const progress = `${formatEconomyProgress(row.progress)}${row.progress.achieved ? "（条件達成）" : ""}`
+  const items: readonly (readonly [string, string])[] = [
+    ["所持資金", String(row.treasury)],
+    ["接続領土", `${row.connectedTiles}マス`],
+    ["飛び地", `${row.enclaveTiles}マス`],
+    ["経済勝利", progress],
+    ["撃破数", String(row.defeatedEnemies)],
+    [final ? "確定VP" : "見込みVP", formatVpBreakdown(row.vp)],
+  ]
+  const list = items.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")
+  return `<div class="hud-card" data-player="${row.player}" role="group" aria-label="${escapeHtml(name)}の状況"><h3>${mark}${escapeHtml(name)}</h3><dl>${list}</dl></div>`
+}
+
+/** 勢力ごとの所持資金・接続/飛び地・経済勝利進捗・撃破数・VP 内訳のパネル（文字と記号だけで読める）。 */
+export function renderEconomyHudHtml(hud: EconomyHud): string {
+  return `<div class="hud">${PLAYER_IDS.map((player) => hudRow(hud.rows[player], hud.final)).join("")}</div>`
 }

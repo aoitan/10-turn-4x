@@ -1,4 +1,4 @@
-// src/web の依存境界と M2-v0.3 の範囲を、ソースの走査で確かめる（V3-T04）。
+// src/web の依存境界と M3 の範囲を、ソースの走査で確かめる（V3-T04）。
 // src/core から src/web への依存ゼロは core-purity.test.ts も見ている。
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
@@ -29,12 +29,12 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["音（BGM・SE）", /\bAudioContext\b|\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
   ["霧", /\bfog\b|fogOfWar/i],
-  ["補給・接続", /\bsupply\b|connected(?:Territory)?\b|exclave/i],
   ["施設・徴兵・研究・技術伝播", /\bfacility\b|\bconscript|\bresearch\b|techSpread/i],
+  // 補給・接続・先着・安定生産・収入・VP は M3（M3-T04）でスコープに入った。ここは M4 以降だけを禁止する。
   // VP は M3-01 で 10T の正式決着（M3-05）としてスコープに入ったので、決着文言に VP 合計を出してよい（M3-T02b）。
   // M3-T02a でイベント種別名（FirstArrivalIncomeGranted 等）が messages.ts の網羅 switch に入るため、種別名は除外。
-  ["先着・安定生産", /firstArrival(?!IncomeGranted)|stableProduction(?!Collected)|firstComeBonus/i],
-  ["収入・生産・長距離・クリティカル", /\bincome\b|\bproduction\b|longRange|critical/i],
+  ["長距離・クリティカル・地形バフ", /longRange|critical|terrainBuff|forestBuff|hillBuff/i],
+  ["施設建設・徴兵・技術ツリーの UI", /buildFacility|recruit|techTree|conscription/i],
   ["AI", /\bAiPlayer\b|\bcomputerPlayer\b|\bminimax\b/i],
 ]
 
@@ -62,7 +62,7 @@ describe("src/web の境界", () => {
       }
     })
 
-    it(`outOfScopeTest: ${file} に BGM・SE・M3 以降の機能は含まれない`, () => {
+    it(`outOfScopeTest: ${file} に BGM・SE・M4 以降の機能は含まれない`, () => {
       const code = read(file)
       const hits = OUT_OF_SCOPE.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
       expect(hits).toEqual([])
@@ -79,5 +79,35 @@ describe("src/web の境界", () => {
       const code = stripComments(readFileSync(new URL(name, coreDir), "utf8"))
       expect(code, `${name} が src/web を import している`).not.toMatch(/from\s+["'][^"']*\/web\//)
     }
+  })
+})
+
+describe("src/web の M3 範囲（M3-T04）", () => {
+  it("m3WebUsesCoreTest: 経済・VP の数値は src/core の公開関数から取り、web 側で再実装しない", () => {
+    const controller = read("controller.ts")
+    expect(controller).toMatch(/computeVpBreakdown/)
+    expect(controller).toMatch(/countConnectedAndEnclave/)
+    expect(controller).toMatch(/from\s+["']\.\.\/core\/victory\.ts["']/)
+    expect(controller).toMatch(/from\s+["']\.\.\/core\/supply\.ts["']/)
+  })
+
+  it("m3NoCoreMutationTest: web は core の状態を書き換えず、core 側に web 依存を逆流させない", () => {
+    for (const file of PURE_FILES) {
+      expect(read(file), file).not.toMatch(/\.(treasury|connectedTiles|defeatedEnemyCount)\s*(\[[^\]]+\])?\s*=[^=]/)
+    }
+    const coreDir = new URL("../../src/core/", import.meta.url)
+    for (const name of readdirSync(coreDir).filter((file) => file.endsWith(".ts"))) {
+      expect(stripComments(readFileSync(new URL(name, coreDir), "utf8")), name).not.toMatch(/web\/(board|controller|focus|keyboard|main|messages)/)
+    }
+  })
+
+  it("m3NoM4UiTest: index.html に施設建設・徴兵・研究・霧・AI・音の UI はない", () => {
+    const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
+    expect(html).not.toMatch(/施設建設|徴兵|技術ツリー|研究開始|<audio|BGM|効果音/)
+    expect(html).toContain('id="economy-hud"')
+  })
+
+  it("itfRegressionsEmptyTest: tests/regressions/itf/ は .gitkeep だけを持つ", () => {
+    expect(readdirSync(new URL("../regressions/itf/", import.meta.url)).sort()).toEqual([".gitkeep"])
   })
 })

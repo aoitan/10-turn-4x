@@ -11,16 +11,18 @@ import {
 import type { CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
-import type { BoardId, PlayerId, TileId, UnitId } from "../core/types.ts"
+import { countConnectedAndEnclave } from "../core/supply.ts"
+import type { BoardId, PlayerId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
 import { UNIT_IDS } from "../core/types.ts"
 import { unitAt } from "../core/validation.ts"
+import { computeVpBreakdown } from "../core/victory.ts"
 import { interpretBoardKey, moveHexCursor } from "./keyboard.ts"
 import type { Direction } from "./keyboard.ts"
 import { formatCommandRejection, formatEventMessage, formatSystemMessage } from "./messages.ts"
 import type { SystemMessage, UiHint } from "./messages.ts"
 
-/** 画面から切り替えられる固定盤面。既定は 4×5。 */
-export const SELECTABLE_BOARDS = ["grid4x5_hex", "grid2x4_hex", "grid3x3_hex"] as const satisfies readonly BoardId[]
+/** 画面から切り替えられる固定盤面。既定は 4×5。7×7 は M3 の内海・半島型。 */
+export const SELECTABLE_BOARDS = ["grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"] as const satisfies readonly BoardId[]
 
 export type LogTone = "system" | "event" | "rejection"
 
@@ -213,4 +215,61 @@ export function applyBoardKey(state: AppState, key: string, tagName?: string): K
     case "Deselect":
       return { state: deselectUnit(state), handled: true }
   }
+}
+
+/** 経済勝利の進捗（接続領土と所持資金が、それぞれ必要数にどこまで届いたか）。 */
+export interface EconomyProgress {
+  readonly connected: number
+  readonly connectedTarget: number
+  readonly treasury: number
+  readonly treasuryTarget: number
+  /** 両方の条件を満たしている。 */
+  readonly achieved: boolean
+}
+
+/** 勢力ごとの状態パネルの内容（M3）。数値はすべて src/core の公開関数と状態から求め、ここでは再実装しない。 */
+export interface EconomyHudRow {
+  readonly player: PlayerId
+  readonly treasury: number
+  /** 接続した自領の陸マス数。 */
+  readonly connectedTiles: number
+  /** 飛び地の陸マス数。 */
+  readonly enclaveTiles: number
+  readonly defeatedEnemies: number
+  readonly progress: EconomyProgress
+  /** 進行中は見込み、決着後は決着時の確定値。 */
+  readonly vp: VpBreakdown
+}
+
+export interface EconomyHud {
+  readonly rows: Readonly<Record<PlayerId, EconomyHudRow>>
+  /** true なら vp は決着時の確定値。 */
+  readonly final: boolean
+}
+
+/** 資金・接続/飛び地・経済勝利進捗・撃破数・VP 内訳の表示用データ。状態は読むだけ。 */
+export function buildEconomyHud(game: EngineState): EconomyHud {
+  const vp = game.vpBreakdown ?? computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config)
+  const row = (player: PlayerId): EconomyHudRow => {
+    const { connected, enclave } = countConnectedAndEnclave(game.tiles, game.connectedTiles[player], player)
+    const progress: EconomyProgress = {
+      connected: game.connectedTiles[player].length,
+      connectedTarget: game.config.economicVictoryTiles,
+      treasury: game.treasury[player],
+      treasuryTarget: game.config.economicVictoryTreasury,
+      achieved:
+        game.connectedTiles[player].length >= game.config.economicVictoryTiles &&
+        game.treasury[player] >= game.config.economicVictoryTreasury,
+    }
+    return {
+      player,
+      treasury: game.treasury[player],
+      connectedTiles: connected,
+      enclaveTiles: enclave,
+      defeatedEnemies: game.defeatedEnemyCount[player],
+      progress,
+      vp: vp[player],
+    }
+  }
+  return { rows: { A: row("A"), B: row("B") }, final: game.vpBreakdown !== null }
 }

@@ -29,6 +29,14 @@
       button:disabled { opacity: 0.45; cursor: not-allowed; }
       button[aria-pressed="true"] { background: #fef3c7; border-color: #f59e0b; border-width: 2px; }
       .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      .hud { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+      .hud-card { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+      .hud-card[data-player="A"] { border-left: 6px solid var(--a); }
+      .hud-card[data-player="B"] { border-left: 6px dashed var(--b); }
+      .hud-card h3 { margin: 0 0 4px; }
+      .hud-card dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; font-size: 13px; }
+      .hud-card dt { font-weight: bold; }
+      .hud-card dd { margin: 0; }
       #hint { min-height: 1.5em; font-size: 13px; color: #44403c; }
       #rejection { margin: 4px 0; min-height: 1.5em; color: #7f1d1d; font-size: 13px; }
       #rejection:not(:empty) { background: #fee2e2; border: 1px solid var(--b); border-radius: 6px; padding: 4px 8px; }
@@ -49,7 +57,7 @@
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版</h1>
+      <h1>10ターン4X ルール確認版（M3 補給・経済）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
@@ -61,6 +69,10 @@
         <section aria-labelledby="board-title">
           <h2 id="board-title">盤面</h2>
           <div id="board"></div>
+        </section>
+        <section aria-labelledby="economy-title">
+          <h2 id="economy-title">状況（所持資金・接続領土・経済勝利・VP）</h2>
+          <div id="economy-hud" role="region" aria-live="polite" aria-label="勢力ごとの経済状況"></div>
         </section>
         <section aria-labelledby="legend-title">
           <h2 id="legend-title">凡例（色＋形/記号）</h2>
