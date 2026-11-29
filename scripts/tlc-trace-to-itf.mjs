@@ -8,6 +8,7 @@
 // - convertF3TlcTraceToItf: `formal/witnesses/f3_witnesses.qnt`（`f3_economy_machine` の 15 変数、ADR-M3-01）
 // - convertF0TlcTraceToItf: `formal/witnesses/f0_witnesses.qnt`（`f0_mvp_machine` の 16 変数、M3-T03 / ADR-M3-01）
 // - convertF4TlcTraceToItf: `formal/witnesses/f4_witnesses.qnt`（`f4_machine` の 19 変数、M4a-T01）
+// - convertF5TlcTraceToItf: `formal/witnesses/f5_witnesses.qnt`（`f5_machine` の 21 変数、M4b-T01）
 // 生テキストからの変換は convertTlcTraceText を使う（JSON メンバーの重複を JSON.parse の上書きより前に拒否する。M3-A01-S03）。
 
 import { parseStrictJson } from "./itf-strict.mjs"
@@ -487,6 +488,47 @@ export const convertF4TlcTraceToItf = createTlcTraceConverter({
     history: strictRecord({
       hillBonusAttack: toItfBool, forestReducedAttack: toItfBool, defenseClampAttack: toItfBool, recruited: strSet,
       recruitedActed: toItfBool, crossSlots: F0_INT_BY_PLAYER, resourceScience: toItfBool, ruinsRecapturedNoBonus: toItfBool,
+    }),
+  },
+})
+
+// ===== F5（f5_machine、M4b-T01） =====
+
+const F5_REASONS = ["NoReason", "CapitalFall", "EconomicVictory", "VpVictory", "ScienceVictory", "DrawResult"]
+const F5_ACTION_KINDS = [
+  "NoAction", "StepMoveAction", "MeleeAttackAction", "RangedAttackAction", "BuildFacilityAction", "RecruitAction", "UnlockTechAction",
+  "AdditionalResearchAction", "EndPlayerTurnAction", "StayFinishedAction",
+]
+const F5_VP_RECORD = strictRecord({
+  connectedTiles: tlcInt, defeatedEnemies: tlcInt, enclaveTiles: tlcInt, facilities: tlcInt, ruins: tlcInt, science: tlcInt,
+  techs: tlcInt, total: tlcInt, treasury: tlcInt,
+})
+/** @param {unknown} v @param {string} w */
+const F5_VP = (v, w) => toItfVariant(v, ["NoVp", "VpOf"], (payload, where) => (where.endsWith(".NoVp") ? toItfUnit(payload, where) : strKeyMap(F5_VP_RECORD)(payload, where)), w)
+const F5_OBSERVED = {
+  ...F4_OBSERVED,
+  victoryReason: (/** @type {unknown} */ v, /** @type {string} */ w) => toItfEnum(v, F5_REASONS, w),
+  vpBreakdown: F5_VP,
+  techs: strKeyMap(strSet),
+  techFirstUnlockedTurn: strKeyMap(tlcInt),
+}
+
+/** F5（f5_machine の 21 変数: 観測18＋lastAction・frozen・history）。 */
+export const convertF5TlcTraceToItf = createTlcTraceConverter({
+  machine: "f5_machine",
+  vars: {
+    ...F5_OBSERVED,
+    lastAction: strictRecord({
+      kind: (v, w) => toItfEnum(v, F5_ACTION_KINDS, w), player: toItfStr, unit: toItfStr, fromTile: tlcInt, toTile: tlcInt,
+      facility: (v, w) => toItfEnum(v, F4_FACILITY_KINDS, w), recruit: (v, w) => toItfEnum(v, F4_RECRUIT_OUTCOMES, w), tech: toItfStr,
+      crit: toItfBool, fumble: toItfBool, dealt: tlcInt, taken: tlcInt, killed: toItfBool, preAttacker: F4_UNIT, preDefenderHp: tlcInt,
+      preTargetDefense: toItfBool, captured: intSet, firstArrival: intSet, stableConnected: intSet, stableEnclave: intSet,
+      healed: strSet, ruinsExplored: intSet, defenseDestroyed: intSet, spread: strSet, capitalDefenseGranted: toItfBool,
+    }),
+    frozen: (v, w) => ({ "#set": expectArray(v, w).map((item, i) => strictRecord(F5_OBSERVED)(item, `${w}[${i}]`)) }),
+    history: strictRecord({
+      unlockGrant: strSet, mountainShot: strSet, counterExchange: toItfBool, researchNormal: toItfBool, researchFumble: toItfBool,
+      blockedDefense: strSet, blockedRanged: strSet, defenseAfterBlock: strSet, rangedAfterBlock: strSet,
     }),
   },
 })
