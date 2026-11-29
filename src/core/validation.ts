@@ -1,7 +1,7 @@
 // 逐次ターンの行動の検証（v0.3）。formal/f1_turn_movement.qnt の canCommand / canStepMove / canMeleeAttack に、
 // 拒否の理由を加えたもの。状態は読むだけで書き換えない。
 import type { BoardPreset } from "./map-graph.ts"
-import { getFacilityCost } from "./ruleset.ts"
+import { getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type {
   BoardId,
@@ -10,6 +10,7 @@ import type {
   GameStatus,
   Phase,
   PlayerId,
+  TechId,
   TileId,
   TileState,
   TurnUnit,
@@ -18,6 +19,7 @@ import type {
   VpBreakdown,
   Winner,
 } from "./types.ts"
+import { SPREADABLE_TECHS } from "./types.ts"
 import { isFinished } from "./victory.ts"
 
 /** エンジンが扱う状態（formal の状態変数に、盤面・設定・イベント通し番号を加えたもの）。凍結して扱う。 */
@@ -46,7 +48,7 @@ export interface EngineState {
   readonly exploredRuinsCount: Readonly<Record<PlayerId, number>>
   /** 次に徴兵する部隊の添字（初期 2。A2, A3, …）。 */
   readonly nextUnitSeq: Readonly<Record<PlayerId, number>>
-  /** 決定論 PRNG の状態（近接攻撃ごとに1回進める）。 */
+  /** 決定論 PRNG の状態（近接攻撃・追加研究ごとに1回進める。長距離攻撃は進めない）。 */
   readonly rngState: number
   /** 補給接続した自領マス（昇順、M3-04）。初期状態と毎操作の後に再計算する。 */
   readonly connectedTiles: Readonly<Record<PlayerId, readonly TileId[]>>
@@ -54,6 +56,10 @@ export interface EngineState {
   readonly defeatedEnemyCount: Readonly<Record<PlayerId, number>>
   /** 決着時の VP 内訳。進行中は null。決着の理由によらず、決着した時点の値を必ず持ち、GameEnded と一致する。 */
   readonly vpBreakdown: Readonly<Record<PlayerId, VpBreakdown>> | null
+  /** 勢力ごとの取得技術（M4b-01。TECH_IDS の順・重複なし）。 */
+  readonly techs: Readonly<Record<PlayerId, readonly TechId[]>>
+  /** 技術ごとの世界初解禁ターン（M4b-03）。未解禁は null。 */
+  readonly techFirstUnlockedTurn: Readonly<Record<TechId, number | null>>
   /** 次に発行するイベントの seq。 */
   readonly nextSeq: number
 }
@@ -86,6 +92,21 @@ export function unitAt(state: EngineState, tile: TileId): TurnUnit | undefined {
   return Object.values(state.units).find((unit) => isAlive(unit) && unit.pos === tile)
 }
 
+/** 勢力がその技術を取得済みか。 */
+export function hasTech(state: EngineState, player: PlayerId, tech: TechId): boolean {
+  return state.techs[player].includes(tech)
+}
+
+/** 勢力が海へ進入できるか（航海技術、または確認用トグル seaPassable。トグルは技術を足さない、M4b-07）。 */
+export function canEnterSea(state: EngineState, player: PlayerId): boolean {
+  return state.config.seaPassable || hasTech(state, player, "Navigation")
+}
+
+/** 部隊の勢力がそのマスへ進入できるか（陸、または航海技術のある勢力の海）。 */
+function canEnterTile(state: EngineState, unit: TurnUnit, tile: TileId): boolean {
+  return state.board.graph.isPassableFor(tile, state.config, hasTech(state, unit.owner, "Navigation"))
+}
+
 function playingRejection(state: EngineState): CommandRejection | null {
   if (isFinished(state)) return reject("GameFinished", `決着済み（${state.winner}）`)
   if (state.phase !== "PlayerTurn") return reject("WrongPhase", `現在は ${state.phase}`)
@@ -116,6 +137,29 @@ function commandRejection(state: EngineState, unitId: UnitId): CommandRejection 
   return null
 }
 
+/**
+ * 歩く前の部隊だけができる行動（建設・長距離攻撃）の共通の前提（formal isReady）。手番の勢力の生存部隊で、徴兵した手番でなく、
+ * 行動枠が残り、未行動・未移動・移動力満タン。歩いた後・行動済みは movedReason で拒否する。
+ */
+function readyActorRejection(
+  state: EngineState,
+  unitId: UnitId,
+  movedReason: "MovedBeforeBuild" | "MovedBeforeRangedAttack",
+): CommandRejection | null {
+  const playing = playingRejection(state)
+  if (playing !== null) return playing
+  const unit = Object.hasOwn(state.units, unitId) ? state.units[unitId] : undefined
+  if (unit === undefined) return reject("NotOwnUnit", `部隊 ${unitId} は存在しない`)
+  if (unit.owner !== state.activePlayer) return reject("NotOwnUnit", `${unitId} は ${state.activePlayer} の部隊ではない`)
+  if (!isAlive(unit)) return reject("UnitDefeated", `${unitId} は消滅している`)
+  if (unit.newlyRecruited) return reject("NewlyRecruited", `${unitId} は徴兵した手番なので行動できない`)
+  if (!unit.actedThisTurn && state.remainingSlots < 1) return reject("NoActionSlot", "行動枠が残っていない")
+  if (unit.actedThisTurn || unit.hasMovedThisTurn || unit.mp < state.config.moveLimit) {
+    return reject(movedReason, `${unitId} はこの手番に行動済み`)
+  }
+  return null
+}
+
 /** 1歩の移動（canStepMove）。隣接する通行可能・非占有で、この手番に訪問していないマス（V3-Q3）。 */
 export function validateStepMove(state: EngineState, unitId: UnitId, toTile: TileId): CommandValidation {
   const commandIssue = commandRejection(state, unitId)
@@ -124,7 +168,7 @@ export function validateStepMove(state: EngineState, unitId: UnitId, toTile: Til
   const unit = state.units[unitId]
   if (!graph.hasTile(toTile)) return reject("InvalidTileId", `マス ${toTile} は盤面にない`)
   if (!graph.isAdjacent(unit.pos, toTile)) return reject("NotAdjacent", `${unit.pos} と ${toTile} は隣接しない`)
-  if (!graph.isPassable(toTile, state.config)) return reject("ImpassableTerrain", `マス ${toTile} は通行できない`)
+  if (!canEnterTile(state, unit, toTile)) return reject("ImpassableTerrain", `マス ${toTile} は通行できない`)
   const occupant = unitAt(state, toTile)
   if (occupant !== undefined) {
     return occupant.owner === unit.owner
@@ -135,7 +179,10 @@ export function validateStepMove(state: EngineState, unitId: UnitId, toTile: Til
   return ACCEPTED
 }
 
-/** 近接攻撃（canMeleeAttack）。隣接マスに敵の生存部隊がいる。 */
+/**
+ * 近接攻撃（canMeleeAttack）。隣接マスに敵の生存部隊がいて、撃破時に進入できるマス（海なら航海技術、M4b-07①）。
+ * 進入の判定は敵の確認の後に行い、空の海・山は従来どおり NoEnemyAtTarget にする。
+ */
 export function validateMeleeAttack(state: EngineState, unitId: UnitId, targetTile: TileId): CommandValidation {
   const commandIssue = commandRejection(state, unitId)
   if (commandIssue !== null) return commandIssue
@@ -146,6 +193,60 @@ export function validateMeleeAttack(state: EngineState, unitId: UnitId, targetTi
   const occupant = unitAt(state, targetTile)
   if (occupant === undefined) return reject("NoEnemyAtTarget", `マス ${targetTile} に敵がいない`)
   if (occupant.owner === unit.owner) return reject("FriendlyOccupied", `マス ${targetTile} は味方 ${occupant.id}`)
+  if (!canEnterTile(state, unit, targetTile)) return reject("ImpassableTerrain", `マス ${targetTile} へ進入できない`)
+  return ACCEPTED
+}
+
+/**
+ * 長距離攻撃（M4b-05、formal rangedFlags）。歩く前の部隊が、戦闘技術（rangedRequiresCombatTech）のもとで、
+ * グラフ距離ちょうど2（山越し・海越し可）の敵の生存部隊を撃つ。進入しないので、海の敵も航海技術なしで撃てる。
+ */
+export function validateRangedAttack(state: EngineState, unitId: UnitId, targetTile: TileId): CommandValidation {
+  const actorIssue = readyActorRejection(state, unitId, "MovedBeforeRangedAttack")
+  if (actorIssue !== null) return actorIssue
+  const unit = state.units[unitId]
+  if (state.config.rangedRequiresCombatTech && !hasTech(state, unit.owner, "Combat")) {
+    return reject("RangedTechRequired", `${unit.owner} は戦闘技術を解禁していない`)
+  }
+  const { graph } = state.board
+  if (!graph.hasTile(targetTile)) return reject("InvalidTileId", `マス ${targetTile} は盤面にない`)
+  if (!graph.isDistanceTwo(unit.pos, targetTile)) return reject("NotInRangedRange", `${unit.pos} と ${targetTile} は距離2でない`)
+  const occupant = unitAt(state, targetTile)
+  if (occupant === undefined) return reject("NoEnemyAtTarget", `マス ${targetTile} に敵がいない`)
+  if (occupant.owner === unit.owner) return reject("FriendlyOccupied", `マス ${targetTile} は味方 ${occupant.id}`)
+  return ACCEPTED
+}
+
+/**
+ * 技術の解禁（M4b-01・M4b-02、formal unlockFlags）。行動枠は使わない。中世は先行3系統の取得数が medievalRequiredTechs 以上。
+ */
+export function validateUnlockTech(state: EngineState, tech: TechId): CommandValidation {
+  const playing = playingRejection(state)
+  if (playing !== null) return playing
+  if (!state.config.techEnabled) return reject("TechDisabled", "技術が無効なルール設定")
+  const p = state.activePlayer
+  if (hasTech(state, p, tech)) return reject("TechAlreadyUnlocked", `${p} は ${tech} を解禁済み`)
+  if (tech === "Medieval") {
+    const owned = SPREADABLE_TECHS.filter((t) => hasTech(state, p, t)).length
+    if (owned < state.config.medievalRequiredTechs) {
+      return reject("TechPrerequisiteNotMet", `先行技術 ${owned} 系統が前提 ${state.config.medievalRequiredTechs} に足りない`)
+    }
+  }
+  const cost = getTechCost(state.config, tech)
+  if (state.science[p] < cost) return reject("InsufficientScience", `科学 ${state.science[p]} が ${tech} の ${cost} に足りない`)
+  return ACCEPTED
+}
+
+/** 追加研究（M4b-04、formal researchWith）。行動枠1と資金 additionalResearchCost。 */
+export function validateAdditionalResearch(state: EngineState): CommandValidation {
+  const playing = playingRejection(state)
+  if (playing !== null) return playing
+  if (!state.config.techEnabled) return reject("TechDisabled", "技術が無効なルール設定")
+  if (state.remainingSlots < 1) return reject("NoActionSlot", "行動枠が残っていない")
+  const treasury = state.treasury[state.activePlayer]
+  if (treasury < state.config.additionalResearchCost) {
+    return reject("InsufficientTreasury", `資金 ${treasury} が追加研究費 ${state.config.additionalResearchCost} に足りない`)
+  }
   return ACCEPTED
 }
 
@@ -154,22 +255,17 @@ export function validateMeleeAttack(state: EngineState, unitId: UnitId, targetTi
  * 滞在する自国陸マスに、未建設の種類を、行動枠と資金があるときだけ建てられる。
  */
 export function validateBuildFacility(state: EngineState, unitId: UnitId, facility: FacilityType): CommandValidation {
-  const playing = playingRejection(state)
-  if (playing !== null) return playing
-  const unit = Object.hasOwn(state.units, unitId) ? state.units[unitId] : undefined
-  if (unit === undefined) return reject("NotOwnUnit", `部隊 ${unitId} は存在しない`)
-  if (unit.owner !== state.activePlayer) return reject("NotOwnUnit", `${unitId} は ${state.activePlayer} の部隊ではない`)
-  if (!isAlive(unit)) return reject("UnitDefeated", `${unitId} は消滅している`)
-  if (unit.newlyRecruited) return reject("NewlyRecruited", `${unitId} は徴兵した手番なので行動できない`)
-  if (!unit.actedThisTurn && state.remainingSlots < 1) return reject("NoActionSlot", "行動枠が残っていない")
-  if (unit.actedThisTurn || unit.hasMovedThisTurn || unit.mp < state.config.moveLimit) {
-    return reject("MovedBeforeBuild", `${unitId} はこの手番に行動済み`)
-  }
+  const actorIssue = readyActorRejection(state, unitId, "MovedBeforeBuild")
+  if (actorIssue !== null) return actorIssue
+  const unit = state.units[unitId]
   const tile = state.tiles[unit.pos]
   if (tile === undefined || tile.terrain !== "Land" || tile.owner !== state.activePlayer) {
     return reject("NotOwnedLandForBuild", `マス ${unit.pos} は ${state.activePlayer} の陸マスではない`)
   }
   if (tile.facilities.includes(facility)) return reject("FacilityAlreadyBuilt", `マス ${unit.pos} に ${facility} は建設済み`)
+  if (facility === "Defense" && state.config.defenseRequiresCombatTech && !hasTech(state, state.activePlayer, "Combat")) {
+    return reject("DefenseTechRequired", `${state.activePlayer} は戦闘技術を解禁していない`)
+  }
   const cost = getFacilityCost(state.config, facility)
   if (state.treasury[state.activePlayer] < cost) {
     return reject("InsufficientTreasury", `資金 ${state.treasury[state.activePlayer]} が建設費 ${cost} に足りない`)
@@ -233,4 +329,11 @@ export function getAvailableMoves(state: EngineState, unitId: UnitId): readonly 
 export function getAvailableAttacks(state: EngineState, unitId: UnitId): readonly TileId[] {
   if (commandRejection(state, unitId) !== null) return []
   return state.board.graph.neighbors(state.units[unitId].pos).filter((t) => validateMeleeAttack(state, unitId, t).ok)
+}
+
+/** UI のハイライト用: 長距離攻撃できるマス（昇順）。 */
+export function getAvailableRangedTargets(state: EngineState, unitId: UnitId): readonly TileId[] {
+  const unit = Object.hasOwn(state.units, unitId) ? state.units[unitId] : undefined
+  if (unit === undefined || !isAlive(unit)) return []
+  return state.board.graph.tilesAtDistanceTwo(unit.pos).filter((t) => validateRangedAttack(state, unitId, t).ok)
 }

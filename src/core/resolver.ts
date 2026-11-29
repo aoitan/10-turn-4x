@@ -6,12 +6,12 @@ import { applyAutoHeal, collectStableProduction, grantFirstArrivalIncome, resetH
 import type { Science, Treasury } from "./economy.ts"
 import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
 import { rollPercent } from "./rng.ts"
-import { getFacilityCost } from "./ruleset.ts"
+import { getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
-import type { FacilityType, PlayerId, TileId, TileState, TurnUnit, UnitId, VpBreakdown } from "./types.ts"
-import { FACILITY_TYPES, PLAYER_IDS, otherPlayer, sortedUnitIds } from "./types.ts"
-import { computeActionSlots, getAvailableRecruitTiles, isAlive, unitAt } from "./validation.ts"
+import type { FacilityType, PlayerId, TechId, TileId, TileState, TurnUnit, UnitId, VpBreakdown } from "./types.ts"
+import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, otherPlayer, sortedUnitIds } from "./types.ts"
+import { computeActionSlots, getAvailableRecruitTiles, hasTech, isAlive, unitAt } from "./validation.ts"
 import type { EngineState } from "./validation.ts"
 import {
   computeVpBreakdown,
@@ -71,6 +71,8 @@ export function freezeState(state: EngineState): EngineState {
   deepFreeze(state.connectedTiles)
   deepFreeze(state.defeatedEnemyCount)
   deepFreeze(state.vpBreakdown)
+  deepFreeze(state.techs)
+  deepFreeze(state.techFirstUnlockedTurn)
   return Object.freeze(state)
 }
 
@@ -160,6 +162,30 @@ function entered(tiles: TileTable, tileId: TileId, config: RuleConfig, log: Even
 
 function supplyOf(state: EngineState, tiles: TileTable, units: UnitTable): EngineState["connectedTiles"] {
   return recomputeAllSupply(state.board.graph, tiles, units, state.board.capitals)
+}
+
+// ---- 技術（M4b） ----
+
+type TechTable = EngineState["techs"]
+
+/** 技術を足した取得一覧（TECH_IDS の順・重複なし）。 */
+function withTech(owned: readonly TechId[], tech: TechId): TechId[] {
+  return TECH_IDS.filter((t) => t === tech || owned.includes(t))
+}
+
+/**
+ * 戦闘技術の首都自動防衛（M4b-02・M4b-03）。首都が自領で防衛施設がなければ、費用0で防衛施設を FACILITY_TYPES の順に足す。
+ * 首都が中立・敵領、または設置済みなら変えない。
+ */
+export function grantCapitalDefenseIfEligible(
+  tiles: TileTable,
+  player: PlayerId,
+  capitalId: TileId,
+): { readonly tiles: TileTable; readonly granted: boolean } {
+  const capital = tiles[capitalId]
+  if (capital === undefined || capital.owner !== player || capital.facilities.includes("Defense")) return { tiles, granted: false }
+  const facilities = FACILITY_TYPES.filter((f) => f === "Defense" || capital.facilities.includes(f))
+  return { tiles: { ...tiles, [capitalId]: { ...capital, facilities } }, granted: true }
 }
 
 // ---- 手番中の操作 ----
@@ -254,6 +280,173 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
       connectedTiles: supplyOf(state, tiles, units),
       defeatedEnemyCount,
       rngState: critRoll.nextState,
+      nextSeq: log.nextSeq,
+    }),
+    events: Object.freeze(log.events),
+  }
+}
+
+/**
+ * 長距離攻撃（formal rangedFlags、M4b-05）。先制 = max(1, rangedAttackPower ＋ 丘 − 目標の森 − 目標の防衛施設)、クリティカルなし
+ * （PRNG は進めない）。撃破しても進入せず、通行回数・訪問・移動済みは変えない。目標が生き残り、目標マスに防衛施設があるときだけ
+ * 長距離反撃 max(1, rangedCounterPower − 攻撃側の森 − 攻撃側の防衛施設)。反撃で HP が尽きた攻撃側は消滅する。
+ */
+export function resolveRangedAttack(state: EngineState, unitId: UnitId, targetTile: TileId): Resolution {
+  const { config } = state
+  const log = new EventLog(state.nextSeq, state.turn)
+  const { graph } = state.board
+  const attacker = state.units[unitId]
+  const defender = unitAt(state, targetTile) as TurnUnit
+  const isForest = (tile: TileId): boolean => graph.getTerrain(tile) === "Land" && graph.getLandFeature(tile) === "Forest"
+  const hasDefense = (tile: TileId): boolean => state.tiles[tile].facilities.includes("Defense")
+  const hillBonus =
+    attacker.pos === attacker.stationedAtTurnStart && graph.getLandFeature(attacker.pos) === "Hill" ? config.hillAttackBonus : 0
+  const forestReduction = isForest(targetTile) ? config.forestDefenseReduction : 0
+  const defenseReduction = hasDefense(targetTile) ? config.defenseFacilityReduction : 0
+  const firstStrikeDamage = Math.max(1, config.rangedAttackPower + hillBonus - forestReduction - defenseReduction)
+  const killed = defender.hp <= firstStrikeDamage
+  const countered = !killed && hasDefense(targetTile)
+  const attackerForestReduction = countered && isForest(attacker.pos) ? config.forestDefenseReduction : 0
+  const attackerDefenseReduction = countered && hasDefense(attacker.pos) ? config.defenseFacilityReduction : 0
+  const counterDamage = countered ? Math.max(1, config.rangedCounterPower - attackerForestReduction - attackerDefenseReduction) : 0
+  const attackerHp = attacker.hp - counterDamage
+  const attackerDied = attackerHp <= 0
+
+  const nextAttacker = attackerDied ? removedUnit(attacker, config) : { ...attacker, hp: attackerHp, mp: 0, actedThisTurn: true }
+  const nextDefender = killed ? removedUnit(defender, config) : { ...defender, hp: defender.hp - firstStrikeDamage }
+
+  log.push({
+    kind: "RangedCombatResolved",
+    attackerId: unitId,
+    defenderId: defender.id,
+    fromTile: attacker.pos,
+    targetTile,
+    attackerDamageDealt: firstStrikeDamage,
+    defenderCounterDamage: counterDamage,
+    attackerDied,
+    defenderDied: killed,
+    hillBonus,
+    forestReduction,
+    defenseReduction,
+    attackerForestReduction,
+    attackerDefenseReduction,
+  })
+  if (killed) {
+    log.push({ kind: "UnitDefeated", unitId: defender.id, owner: defender.owner, atTile: targetTile, cause: "RangedFirstStrike" })
+  } else if (attackerDied) {
+    log.push({ kind: "UnitDefeated", unitId, owner: attacker.owner, atTile: attacker.pos, cause: "RangedCounter" })
+  }
+  const units = { ...state.units, [unitId]: nextAttacker, [defender.id]: nextDefender }
+  const victor = killed ? attacker.owner : attackerDied ? defender.owner : null
+  const defeatedEnemyCount =
+    victor === null ? state.defeatedEnemyCount : { ...state.defeatedEnemyCount, [victor]: state.defeatedEnemyCount[victor] + 1 }
+
+  return {
+    state: freezeState({
+      ...state,
+      remainingSlots: slotsAfter(state, unitId),
+      units,
+      // 撃破で補給の遮断が解ける・攻撃側の消滅で遮断が解けることがある（M3-04）。
+      connectedTiles: supplyOf(state, state.tiles, units),
+      defeatedEnemyCount,
+      nextSeq: log.nextSeq,
+    }),
+    events: Object.freeze(log.events),
+  }
+}
+
+/**
+ * 技術の解禁（formal unlockFlags、M4b-01・M4b-02）。行動枠は使わず、科学を即時に引く。世界初解禁ターンが未記録なら今のターンを記録する。
+ * 戦闘技術は首都の自動防衛を行う。中世は即時に ScienceVictory で決着する（PlayerTurnEnded は出さない）。
+ */
+export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution {
+  const { config } = state
+  const log = new EventLog(state.nextSeq, state.turn)
+  const p = state.activePlayer
+  const cost = getTechCost(config, tech)
+  const newScience = state.science[p] - cost
+  const science = { ...state.science, [p]: newScience }
+  const techs: TechTable = { ...state.techs, [p]: withTech(state.techs[p], tech) }
+  const techFirstUnlockedTurn =
+    state.techFirstUnlockedTurn[tech] === null ? { ...state.techFirstUnlockedTurn, [tech]: state.turn } : state.techFirstUnlockedTurn
+  const grant =
+    tech === "Combat" ? grantCapitalDefenseIfEligible(state.tiles, p, state.board.capitals[p]) : { tiles: state.tiles, granted: false }
+  const tiles = grant.tiles
+  log.push({ kind: "TechUnlocked", player: p, tech, cost, newScience, capitalDefenseGranted: grant.granted })
+
+  if (tech === "Medieval") {
+    const vpBreakdown = computeVpBreakdown(tiles, state.connectedTiles, state.treasury, state.defeatedEnemyCount, config, {
+      science,
+      exploredRuinsCount: state.exploredRuinsCount,
+      techs,
+    })
+    const winner = p === "A" ? "WinnerA" : "WinnerB"
+    log.push({
+      kind: "GameEnded",
+      winner,
+      victoryReason: "ScienceVictory",
+      territoryCounts: countOwnedTiles(tiles),
+      connectedCounts: Object.fromEntries(PLAYER_IDS.map((q) => [q, state.connectedTiles[q].length])) as Record<PlayerId, number>,
+      treasury: { ...state.treasury },
+      vpBreakdown,
+    })
+    return {
+      state: freezeState({
+        ...state,
+        phase: "GameOver",
+        remainingSlots: 0,
+        maxSlotsThisTurn: 0,
+        status: "Finished",
+        winner,
+        victoryReason: "ScienceVictory",
+        units: mapUnits(state.units, restUnit),
+        tiles,
+        science,
+        techs,
+        techFirstUnlockedTurn,
+        vpBreakdown,
+        nextSeq: log.nextSeq,
+      }),
+      events: Object.freeze(log.events),
+    }
+  }
+  return {
+    state: freezeState({
+      ...state,
+      tiles,
+      science,
+      techs,
+      techFirstUnlockedTurn,
+      // 自動防衛は補給に影響しないが、毎操作後の再計算の約束（M3-04）にそろえる。
+      connectedTiles: supplyOf(state, tiles, state.units),
+      nextSeq: log.nextSeq,
+    }),
+    events: Object.freeze(log.events),
+  }
+}
+
+/**
+ * 追加研究（formal researchWith、M4b-04）。行動枠1と資金を使い、決定論 PRNG を1回進めてファンブルを判定する。
+ * 通常は additionalResearchSuccessScience、ファンブルは additionalResearchFumbleScience の科学を得る。上限 maxSlotsThisTurn は変えない。
+ */
+export function resolveAdditionalResearch(state: EngineState): Resolution {
+  const { config } = state
+  const log = new EventLog(state.nextSeq, state.turn)
+  const p = state.activePlayer
+  const cost = config.additionalResearchCost
+  const newTreasury = state.treasury[p] - cost
+  const roll = rollPercent(state.rngState, config.researchFumbleRatePercent)
+  const isFumble = roll.hit
+  const scienceGained = isFumble ? config.additionalResearchFumbleScience : config.additionalResearchSuccessScience
+  const newScience = state.science[p] + scienceGained
+  log.push({ kind: "AdditionalResearchCompleted", player: p, cost, scienceGained, isFumble, newTreasury, newScience })
+  return {
+    state: freezeState({
+      ...state,
+      remainingSlots: state.remainingSlots - 1,
+      treasury: { ...state.treasury, [p]: newTreasury },
+      science: { ...state.science, [p]: newScience },
+      rngState: roll.nextState,
       nextSeq: log.nextSeq,
     }),
     events: Object.freeze(log.events),
@@ -440,7 +633,7 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
     treasury,
     state.defeatedEnemyCount,
     state.config,
-    { science, exploredRuinsCount },
+    { science, exploredRuinsCount, techs: state.techs },
   )
   log.push({ kind: "PlayerTurnEnded", player: state.activePlayer })
   log.push({
@@ -478,8 +671,9 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
  * 手番終了（EndPlayerTurn、M3-05）:
  *   ① 領有確定＋先着ボーナス → ② 両勢力の補給接続の再計算 → ③ 首都陥落（決着ならここで終了。生産・回復しない）
  *   → ④ 安定生産 → ⑤ 接続自国領での自動回復 → ⑥ 経済勝利（同時達成は Draw）
- *   → ⑦ B 手番かつ turn >= maxTurns なら正式 VP 決着 → ⑧ 未決着なら手番交代（B の後は turn + 1・収穫済み解除）。
- * イベントは 領有・先着 → 安定生産 → 自動回復 → PlayerTurnEnded → GameEnded か TurnAdvanced の順。
+ *   → ⑦ B 手番かつ turn >= maxTurns なら正式 VP 決着 → ⑧ 未決着なら手番交代（B の後は turn + 1・収穫済み解除）と
+ *   次の勢力への技術伝播（M4b-03。戦闘技術なら首都の自動防衛）。④は内政技術の上乗せ、③⑥⑦の VP は技術 VP を含む。
+ * イベントは 領有・先着 → 安定生産 → 自動回復 → PlayerTurnEnded → GameEnded か TurnAdvanced（→ TechSpread）の順。
  */
 export function resolveEndPlayerTurn(state: EngineState): Resolution {
   const { config, activePlayer, turn } = state
@@ -504,6 +698,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
     log,
     captured.science,
     state.board.capitals[activePlayer],
+    hasTech(state, activePlayer, "Domestic"),
   )
   const science = produced.science ?? captured.science
   // ⑤
@@ -528,7 +723,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
     activePlayer,
     turn,
     config,
-    { science, exploredRuinsCount: captured.exploredRuinsCount },
+    { science, exploredRuinsCount: captured.exploredRuinsCount, techs: state.techs },
   )
   if (vp.status === "Finished") return finish(state, settled, vp, log)
 
@@ -538,6 +733,24 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
   const turnAdvances = activePlayer === "B"
   const nextTurn = turnAdvances ? turn + 1 : turn
   log.push({ kind: "TurnAdvanced", nextTurn, nextPlayer })
+  // 収穫済みの解除を先に行い、その上に伝播の自動防衛を重ねる（付与した防衛施設を消さない）。
+  let tiles: TileTable = turnAdvances ? resetHarvestedForNewTurn(produced.tiles) : produced.tiles
+  let nextTechs = state.techs[nextPlayer]
+  if (config.techEnabled) {
+    // 次の勢力の手番開始の技術伝播（formal spreadOf、M4b-03）。イベントは TurnAdvanced の後、同じ log（終了した手番のターン）に積む。
+    for (const t of SPREADABLE_TECHS) {
+      const firstTurn = state.techFirstUnlockedTurn[t]
+      if (nextTechs.includes(t) || firstTurn === null || nextTurn < firstTurn + config.techSpreadDelayTurns) continue
+      nextTechs = withTech(nextTechs, t)
+      let capitalDefenseGranted = false
+      if (t === "Combat") {
+        const grant = grantCapitalDefenseIfEligible(tiles, nextPlayer, state.board.capitals[nextPlayer])
+        tiles = grant.tiles
+        capitalDefenseGranted = grant.granted
+      }
+      log.push({ kind: "TechSpread", player: nextPlayer, tech: t, firstUnlockedTurn: firstTurn, capitalDefenseGranted })
+    }
+  }
   // 次の勢力の行動枠上限は、その時点の所持金から固定する（D-05）。
   const nextSlots = computeActionSlots(produced.treasury[nextPlayer], config)
   return {
@@ -548,8 +761,9 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
       remainingSlots: nextSlots,
       maxSlotsThisTurn: nextSlots,
       units: mapUnits(units, (unit) => (unit.owner === nextPlayer ? startUnit(unit, config) : restUnit(unit))),
-      tiles: turnAdvances ? resetHarvestedForNewTurn(produced.tiles) : produced.tiles,
+      tiles,
       treasury: produced.treasury,
+      techs: nextTechs === state.techs[nextPlayer] ? state.techs : { ...state.techs, [nextPlayer]: nextTechs },
       science,
       exploredRuinsCount: captured.exploredRuinsCount,
       connectedTiles,

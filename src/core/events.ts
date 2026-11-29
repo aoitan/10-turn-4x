@@ -51,7 +51,7 @@ export interface UnitDefeatedEvent extends EventBase {
   readonly unitId: UnitId
   readonly owner: PlayerId
   readonly atTile: TileId
-  readonly cause: "MeleeFirstStrike" | "MeleeCounter"
+  readonly cause: "MeleeFirstStrike" | "MeleeCounter" | "RangedFirstStrike" | "RangedCounter"
 }
 
 export interface TilesCapturedAtTurnEndEvent extends EventBase {

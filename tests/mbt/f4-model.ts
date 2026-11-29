@@ -3,13 +3,13 @@
 //
 // - BOARD_2X6_F4 は TS の盤面プリセットにないので、BoardPreset をここで組み立てて createInitialState の第3引数に渡す
 //   （boardId は型のためのラベルで、規則は board だけを読む）。
-// - F4_MODEL_CONFIG は M4a の既定値（DEFAULT_RULE_CONFIG）に、モデル用に縮めた8項目と MAX_TURNS を重ねた RuleConfig になる。
+// - F4_MODEL_CONFIG は M4a の値（M4A_RULE_CONFIG。M4b で DEFAULT_RULE_CONFIG が M4b 値になったため固定する）に、モデル用に縮めた8項目と MAX_TURNS を重ねた RuleConfig になる。
 //   会心は形式モデルでは非決定なので、既定の critRatePercent は 0 にしておき、照合時に1回の攻撃だけ 0 か 100 に差し替える。
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { buildHexGrid } from "../../src/core/map-graph.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+import { M4A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import type { BoardId, LandFeature, PlayerId, Terrain, TileId } from "../../src/core/types.ts"
 
@@ -105,7 +105,7 @@ export const F4_MODEL_RULE_OVERRIDES: Partial<RuleConfig> = Object.freeze({
 
 /** インスタンスの RuleConfig。会心は照合時に1回ずつ差し替えるので、ここでは 0（会心なし）。 */
 export function f4RuleConfig(maxTurns: number): RuleConfig {
-  return createRuleConfig({ ...F4_MODEL_RULE_OVERRIDES, maxTurns, critRatePercent: 0 })
+  return createRuleConfig({ ...M4A_RULE_CONFIG, ...F4_MODEL_RULE_OVERRIDES, maxTurns, critRatePercent: 0 })
 }
 
 export interface F4Instance {

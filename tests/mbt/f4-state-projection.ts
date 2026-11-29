@@ -114,6 +114,8 @@ export const F4_MODEL_STATE_KEYS = [
 export const F4_MODEL_AUXILIARY_KEYS = ["lastAction", "frozen", "history"] as const
 /** モデルに対応する変数のない、エンジン内部専用の項目。 */
 export const F4_ENGINE_ONLY_KEYS = ["boardId", "board", "config", "nextSeq", "rngState", "nextUnitSeq"] as const
+/** M4b で足した技術の項目。F4 には技術がないので、未取得・未解禁（空）であることだけを確かめて射影には含めない。 */
+export const F4_M4B_STATE_KEYS = ["techs", "techFirstUnlockedTurn"] as const
 
 const UNIT_FIELDS = [
   "owner", "pos", "hp", "mp", "actedThisTurn", "hasMovedThisTurn", "visitedThisTurn", "stationedAtTurnStart", "newlyRecruited",
@@ -399,7 +401,10 @@ function engineReason(reason: VictoryReason): string {
 
 /** エンジンの状態を、モデルの観測16変数と同じ正規化表現にする。 */
 export function projectF4EngineState(state: EngineState): F4State {
-  requireExactKeys(Object.keys(state), [...F4_MODEL_STATE_KEYS, ...F4_ENGINE_ONLY_KEYS], "EngineState")
+  requireExactKeys(Object.keys(state), [...F4_MODEL_STATE_KEYS, ...F4_ENGINE_ONLY_KEYS, ...F4_M4B_STATE_KEYS], "EngineState")
+  if (Object.values(state.techs).some((owned) => owned.length > 0) || Object.values(state.techFirstUnlockedTurn).some((t) => t !== null)) {
+    throw new F4ProjectionError("EngineState.techs: F4 に技術はないが、取得・解禁の記録がある")
+  }
   const ids = Object.keys(state.units)
   const outside = ids.filter((id) => !(F4_UNIT_IDS as readonly string[]).includes(id))
   if (outside.length > 0) throw new F4ProjectionError(`EngineState.units: 形式モデルの部隊 ID 枠の外の部隊があります: ${outside.join(", ")}`)

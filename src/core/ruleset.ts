@@ -163,8 +163,16 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   vpPerTech: 0,
 })
 
-/** 既定値。TODO(M4b-T02b): techEnabled 等の M4b フラグを有効化する（T02a 暫定は M4a と同値）。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = M4A_RULE_CONFIG
+/** 既定値（M4b）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...M4A_RULE_CONFIG,
+  techEnabled: true,
+  defenseRequiresCombatTech: true,
+  rangedRequiresCombatTech: true,
+  domesticFacilityBonus: 1,
+  researchFumbleRatePercent: 15,
+  vpPerTech: 5,
+})
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
 export const M3_RULE_CONFIG: RuleConfig = Object.freeze({

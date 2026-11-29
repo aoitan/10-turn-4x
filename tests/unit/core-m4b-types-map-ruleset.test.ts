@@ -73,8 +73,17 @@ describe("ruleset: M4b 設定", () => {
     expect(Object.isFrozen(M4A_RULE_CONFIG)).toBe(true)
   })
 
-  it("DEFAULT_RULE_CONFIG は T02a 暫定で M4a と同値、M3 は M4a 基準で M3 値を保つ", () => {
-    expect(DEFAULT_RULE_CONFIG).toEqual(M4A_RULE_CONFIG)
+  it("DEFAULT_RULE_CONFIG は M4a に M4b の6切替を重ねた値（T02b で有効化）、M3 は M4a 基準で M3 値を保つ", () => {
+    expect(DEFAULT_RULE_CONFIG).toEqual({
+      ...M4A_RULE_CONFIG,
+      techEnabled: true,
+      defenseRequiresCombatTech: true,
+      rangedRequiresCombatTech: true,
+      domesticFacilityBonus: 1,
+      researchFumbleRatePercent: 15,
+      vpPerTech: 5,
+    })
+    expect(Object.isFrozen(DEFAULT_RULE_CONFIG)).toBe(true)
     expect(M3_RULE_CONFIG).toMatchObject({ slotsPerTurn: 2, techEnabled: false, combatTechCost: 6, vpPerScience: 0, critRatePercent: 0 })
   })
 

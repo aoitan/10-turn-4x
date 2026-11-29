@@ -16,9 +16,13 @@ import {
 } from "../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS, isMirrorSymmetric } from "../../src/core/map-graph.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+import { M4A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { FACILITY_TYPES, otherPlayer, sortedUnitIds } from "../../src/core/types.ts"
 import type { BoardId, PlayerId, TileId, TileState, TurnUnit, UnitCommand, UnitId } from "../../src/core/types.ts"
+
+/** M4a の回帰として、M4A_RULE_CONFIG（M4b の切替をすべて無効）に上書きを重ねた設定。 */
+const m4aConfig = (overrides: Partial<RuleConfig> = {}): RuleConfig => createRuleConfig({ ...M4A_RULE_CONFIG, ...overrides })
 
 const NUM_RUNS = 100
 const SYMMETRIC: readonly BoardId[] = (Object.keys(BOARD_PRESETS) as BoardId[]).filter((id) => isMirrorSymmetric(BOARD_PRESETS[id]))
@@ -165,7 +169,7 @@ const choicesArb = fc.array(fc.integer({ min: -1, max: 1000 }), { minLength: 1, 
 const gameArb = (boards: readonly BoardId[]) =>
   fc.record({ boardId: fc.constantFrom(...boards), config: configArb, choices: choicesArb })
 type Game = { readonly boardId: BoardId; readonly config: Parameters<typeof createRuleConfig>[0]; readonly choices: number[] }
-const start = (g: Game): EngineState => createInitialState(g.boardId, createRuleConfig(g.config))
+const start = (g: Game): EngineState => createInitialState(g.boardId, m4aConfig(g.config))
 
 describe("M4a のランダム操作列の不変条件", () => {
   it("全盤面で、補給接続・不スタッキング・枠の上限・資金と科学の非負・海山の非施設・遺跡の単調性が全操作で成り立つ", () => {
@@ -187,7 +191,7 @@ describe("M4a のランダム操作列の不変条件", () => {
     for (const boardId of ALL_BOARDS) {
       for (let seed = 0; seed < 150; seed++) {
         const choices = Array.from({ length: 160 }, (_, i) => (seed % 6 === 0 && i % 7 === 6 ? -1 : ((seed * 7919 + i * 104729) >>> 3) % 997))
-        const config = createRuleConfig({
+        const config = m4aConfig({
           initialTreasury: 8 + (seed % 23),
           critRatePercent: seed % 2 === 0 ? 60 : 0,
           maxTurns: 3 + (seed % 4),
@@ -290,7 +294,7 @@ describe("鏡映対称盤面での M4a 状態の対称性", () => {
   it("初期状態を写すと自分自身に重なる（資金・科学・遺跡・施設・RNG 状態）", () => {
     for (const boardId of SYMMETRIC) {
       for (const initialTreasury of [0, 13]) {
-        const s = createInitialState(boardId, createRuleConfig({ initialTreasury, initialScience: 3 }))
+        const s = createInitialState(boardId, m4aConfig({ initialTreasury, initialScience: 3 }))
         expect(m4aView(mirrorState(s))).toEqual(m4aView(s))
       }
     }

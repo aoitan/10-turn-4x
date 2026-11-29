@@ -21,7 +21,7 @@ import type { GameEvent } from "../../src/core/events.ts"
 import { buildHexGrid, getBoardPreset } from "../../src/core/map-graph.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
 import { initRngState, nextRngUint32 } from "../../src/core/rng.ts"
-import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { recomputeAllSupply } from "../../src/core/supply.ts"
 import type { FacilityType, PlayerId, TileId, TileState, TurnUnit, UnitId } from "../../src/core/types.ts"
@@ -46,8 +46,9 @@ const BOARD_2X6: BoardPreset = {
   mirrorMap: null,
 }
 
+/** M4a の回帰として、M4A_RULE_CONFIG（M4b の切替をすべて無効）に上書きを重ねた設定で始める。 */
 const init = (overrides: Partial<RuleConfig> = {}): EngineState =>
-  createInitialState("grid2x4_hex", createRuleConfig(overrides), BOARD_2X6)
+  createInitialState("grid2x4_hex", createRuleConfig({ ...M4A_RULE_CONFIG, ...overrides }), BOARD_2X6)
 
 interface UnitPatch {
   readonly pos?: TileId

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { createInitialState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS } from "../../src/core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { getAvailableMoves, getAvailableRecruitTiles } from "../../src/core/engine.ts"
 import { FACILITY_TYPES } from "../../src/core/types.ts"
 import type { UnitId } from "../../src/core/types.ts"
@@ -456,6 +456,8 @@ describe("DOM フォーカスのマスを起点にした操作（M3-A01-R01）",
 /** 手番の資金などを差し替える（状態は読み取り専用なのでコピーして置き換える）。 */
 const withGame = (app: AppState, patch: Record<string, unknown>): AppState => ({ ...app, game: { ...app.game, ...patch } as AppState["game"] })
 const rich = (app: AppState, treasury = 30): AppState => withGame(app, { treasury: { A: treasury, B: treasury } })
+/** M4a 互換（戦闘技術なしで防衛施設を建てられる）の 4x5 盤で始めたアプリ状態。M4a の建設の回帰に使う。 */
+const m4aApp = (): AppState => ({ ...createAppState("grid4x5_hex"), game: createInitialState("grid4x5_hex", M4A_RULE_CONFIG) })
 
 describe("海進入トグル（M4a-T04）", () => {
   it("configForStateTest: false は M4a 既定、true は seaPassable だけが違う", () => {
@@ -517,7 +519,7 @@ describe("施設の建設（D-08）", () => {
 
   it("buildTest: 首都の部隊で3種を建て、費用が引かれ、部隊は選択解除される", () => {
     for (const facility of FACILITY_TYPES) {
-      const app = click(rich(createAppState()), 5)
+      const app = click(rich(m4aApp()), 5)
       const next = buildFacilityForSelection(app, facility)
       expect(next.game.tiles[5].facilities).toContain(facility)
       expect(next.game.treasury.A).toBe(30 - 6)
@@ -528,11 +530,11 @@ describe("施設の建設（D-08）", () => {
   })
 
   it("buildRejectTest: 通常モードでも資金不足・建設済みはエンジンの拒否文言を出す", () => {
-    const before = click(createAppState(), 5)
+    const before = click(m4aApp(), 5)
     const poor = buildFacilityForSelection(before, "Economic")
     expect(poor.lastRejection).toContain("所持資金が足りない")
     expect(poor.game).toBe(before.game)
-    const built = buildFacilityForSelection(click(rich(createAppState()), 5), "Defense")
+    const built = buildFacilityForSelection(click(rich(m4aApp()), 5), "Defense")
     const nextRound = endCurrentTurn(endCurrentTurn(built))
     const again = buildFacilityForSelection(click(nextRound, 5), "Defense")
     expect(again.lastRejection).toContain("建設済み")
@@ -678,8 +680,10 @@ describe("availableActions（M4a-T04）", () => {
   it("canBuildTest: 選択中の部隊と資金で建設ボタンの活性が決まる", () => {
     const none = availableActions(rich(createAppState()))
     expect(none.canBuild).toEqual({ Economic: false, Science: false, Defense: false })
-    expect(availableActions(click(rich(createAppState()), 5)).canBuild).toEqual({ Economic: true, Science: true, Defense: true })
-    expect(availableActions(click(createAppState(), 5)).canBuild).toEqual({ Economic: false, Science: false, Defense: false })
+    expect(availableActions(click(rich(m4aApp()), 5)).canBuild).toEqual({ Economic: true, Science: true, Defense: true })
+    expect(availableActions(click(m4aApp(), 5)).canBuild).toEqual({ Economic: false, Science: false, Defense: false })
+    // M4b 既定では、戦闘技術なしの防衛施設は建てられない（DefenseTechRequired）。
+    expect(availableActions(click(rich(createAppState()), 5)).canBuild).toEqual({ Economic: true, Science: true, Defense: false })
   })
 
   it("canBuildUncheckedTest: 無制限モードでは進行中なら常に押せる", () => {

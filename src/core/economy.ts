@@ -44,6 +44,7 @@ type StableConfig = Pick<RuleConfig, "connectedIncome" | "enclaveIncome"> &
       | "economicFacilityEnclaveIncome"
       | "scienceFacilityOutput"
       | "scienceFacilityEnclaveOutput"
+      | "domesticFacilityBonus"
     >
   >
 
@@ -57,26 +58,40 @@ export function firstArrivalScienceOf(tile: TileState, config: FirstArrivalConfi
   return tile.feature === "Resource" ? (config.resourceFirstArrivalScience ?? 0) : 0
 }
 
-/** 安定生産の資金（formal stableTreasuryOf）: 基礎＋資源＋経済施設。接続／飛び地で単価を分ける。 */
-export function stableTreasuryOf(tile: TileState, connected: boolean, config: StableConfig): number {
+/** 内政技術による施設の上乗せ（M4b-02。陸マスの施設だけ、接続・飛び地とも同じ）。 */
+function domesticBonusOf(tile: TileState, facility: "Economic" | "Science", config: StableConfig, hasDomesticTech: boolean): number {
+  return hasDomesticTech && tile.terrain === "Land" && tile.facilities.includes(facility) ? (config.domesticFacilityBonus ?? 0) : 0
+}
+
+/**
+ * 安定生産の資金（formal stableTreasuryOf）: 基礎＋資源＋経済施設（内政技術なら +domesticFacilityBonus）。
+ * 接続／飛び地で単価を分ける。
+ */
+export function stableTreasuryOf(tile: TileState, connected: boolean, config: StableConfig, hasDomesticTech = false): number {
   const base = connected ? config.connectedIncome : config.enclaveIncome
   const resource =
     tile.feature === "Resource" ? ((connected ? config.resourceBonusTreasury : config.resourceEnclaveBonusTreasury) ?? 0) : 0
   const facility = tile.facilities.includes("Economic")
     ? ((connected ? config.economicFacilityIncome : config.economicFacilityEnclaveIncome) ?? 0)
     : 0
-  return base + resource + facility
+  return base + resource + facility + domesticBonusOf(tile, "Economic", config, hasDomesticTech)
 }
 
-/** 安定生産の科学（formal stableScienceOf）: 接続中の自軍首都＋資源＋科学施設。 */
-export function stableScienceOf(tile: TileState, connected: boolean, isCapital: boolean, config: StableConfig): number {
+/** 安定生産の科学（formal stableScienceOf）: 接続中の自軍首都＋資源＋科学施設（内政技術なら +domesticFacilityBonus）。 */
+export function stableScienceOf(
+  tile: TileState,
+  connected: boolean,
+  isCapital: boolean,
+  config: StableConfig,
+  hasDomesticTech = false,
+): number {
   const capital = isCapital && connected ? (config.capitalScienceIncome ?? 0) : 0
   const resource =
     tile.feature === "Resource" ? ((connected ? config.resourceScienceConnected : config.resourceScienceEnclave) ?? 0) : 0
   const facility = tile.facilities.includes("Science")
     ? ((connected ? config.scienceFacilityOutput : config.scienceFacilityEnclaveOutput) ?? 0)
     : 0
-  return capital + resource + facility
+  return capital + resource + facility + domesticBonusOf(tile, "Science", config, hasDomesticTech)
 }
 
 /**
@@ -112,7 +127,7 @@ export function grantFirstArrivalIncome(
 
 /**
  * ④ 安定生産。手番勢力の未収穫の自国陸マスを昇順に、接続（connectedIncome）と飛び地（enclaveIncome）へ分けて精算し、
- * 対象マスをすべて収穫済みにする。
+ * 対象マスをすべて収穫済みにする。hasDomesticTech なら経済・科学施設に内政技術の上乗せを足す（先着には足さない、C-03）。
  */
 export function collectStableProduction(
   tiles: TileTable,
@@ -123,6 +138,7 @@ export function collectStableProduction(
   log: EventSink,
   science?: Science,
   capital?: TileId,
+  hasDomesticTech = false,
 ): EconomyResult {
   const connected = new Set(connectedTiles[activePlayer])
   const connectedTileIds: TileId[] = []
@@ -136,8 +152,8 @@ export function collectStableProduction(
     if (tile.owner !== activePlayer || tile.terrain !== "Land" || tile.harvestedThisTurn) continue
     const isConnected = connected.has(id)
     ;(isConnected ? connectedTileIds : enclaveTileIds).push(id)
-    totalAmount += stableTreasuryOf(tile, isConnected, config)
-    scienceAmount += stableScienceOf(tile, isConnected, id === capital, config)
+    totalAmount += stableTreasuryOf(tile, isConnected, config, hasDomesticTech)
+    scienceAmount += stableScienceOf(tile, isConnected, id === capital, config, hasDomesticTech)
     next[id] = { ...tile, harvestedThisTurn: true }
   }
   if (science === undefined) scienceAmount = 0

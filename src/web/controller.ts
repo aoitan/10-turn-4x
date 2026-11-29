@@ -72,7 +72,7 @@ export interface AvailableActions {
   readonly recruitMisfireReady: boolean
 }
 
-/** M4a の既定設定に、海へ進入可かどうかだけを重ねた設定。 */
+/** 既定設定（M4b）に、海へ進入可かどうかだけを重ねた設定。 */
 export function configForState(seaPassable: boolean): RuleConfig {
   return seaPassable ? createRuleConfig({ seaPassable: true }) : DEFAULT_RULE_CONFIG
 }

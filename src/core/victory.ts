@@ -2,16 +2,18 @@
 // 引き分けは勝者 Draw・理由 Draw にそろえる（首都の同時陥落・経済の同時達成・VP の完全同点）。
 import type { RuleConfig } from "./ruleset.ts"
 import { countConnectedAndEnclave } from "./supply.ts"
-import type { GameStatus, PlayerId, TileId, TileState, VictoryReason, VpBreakdown, Winner } from "./types.ts"
+import type { GameStatus, PlayerId, TechId, TileId, TileState, VictoryReason, VpBreakdown, Winner } from "./types.ts"
 
 type TileTable = Readonly<Record<TileId, TileState>>
 type ConnectedTiles = Readonly<Record<PlayerId, readonly TileId[]>>
 type Treasury = Readonly<Record<PlayerId, number>>
 
-/** VP の M4a 加点に使う勢力ごとの値（省略時は 0）。 */
+/** VP の M4a・M4b 加点に使う勢力ごとの値（省略時は 0）。 */
 export interface VpExtras {
   readonly science: Readonly<Record<PlayerId, number>>
   readonly exploredRuinsCount: Readonly<Record<PlayerId, number>>
+  /** 取得技術（M4b-06。中世も含む）。省略時は 0 個。 */
+  readonly techs?: Readonly<Record<PlayerId, readonly TechId[]>>
 }
 
 const NO_EXTRAS: VpExtras = Object.freeze({
@@ -20,7 +22,7 @@ const NO_EXTRAS: VpExtras = Object.freeze({
 })
 
 type VpConfig = Pick<RuleConfig, "vpPerConnectedTile" | "vpPerEnclaveTile" | "vpPerTreasury" | "vpPerDefeat"> &
-  Partial<Pick<RuleConfig, "vpPerFacility" | "vpPerScience" | "vpPerRuins">>
+  Partial<Pick<RuleConfig, "vpPerFacility" | "vpPerScience" | "vpPerRuins" | "vpPerTech">>
 
 /** 勢力が領有する陸マスの施設の数（formal facilitiesOf）。 */
 export function countOwnedFacilities(tiles: TileTable, player: PlayerId): number {
@@ -76,7 +78,7 @@ export function evaluateEconomicVictory(
 
 /**
  * 正式 VP の内訳（M3-03・M4a-07、formal vpRecordOf）。接続自領×vpPerConnectedTile ＋ 飛び地×vpPerEnclaveTile ＋ 国庫×vpPerTreasury
- * ＋ 撃破数×vpPerDefeat ＋ 施設数×vpPerFacility ＋ 科学×vpPerScience ＋ 遺跡探索数×vpPerRuins。
+ * ＋ 撃破数×vpPerDefeat ＋ 施設数×vpPerFacility ＋ 科学×vpPerScience ＋ 遺跡探索数×vpPerRuins ＋ 取得技術数×vpPerTech（M4b-06）。
  * 飛び地は「領有する陸マスのうち connectedTiles に含まれないもの」。
  */
 export function computeVpBreakdown(
@@ -97,7 +99,7 @@ export function computeVpBreakdown(
       facilities: countOwnedFacilities(tiles, p) * (config.vpPerFacility ?? 0),
       science: extras.science[p] * (config.vpPerScience ?? 0),
       ruinsExplored: extras.exploredRuinsCount[p] * (config.vpPerRuins ?? 0),
-      techs: 0, // TODO(M4b-T02b): 取得技術数 × vpPerTech
+      techs: (extras.techs?.[p].length ?? 0) * (config.vpPerTech ?? 0),
     }
     const total =
       breakdown.connectedTiles +

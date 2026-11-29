@@ -1,6 +1,6 @@
 // 画面に出す文言をここに集約する。文体は「事実だけを短く」。用語は docs/glossary.md に従う。
 // 他のファイルに文言ロジックを散らさない。
-import type { GameEvent } from "../core/events.ts"
+import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
 import type { EngineState } from "../core/engine.ts"
 import { countOwnedTiles } from "../core/victory.ts"
 import type { CommandRejectionReason, FacilityType, PlayerId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
@@ -116,7 +116,12 @@ export function formatRecruitButtonLabel(cost: number, candidates: readonly Tile
   return `徴兵(${cost})${note}`
 }
 
-const DEFEAT_CAUSE_TEXT = { MeleeFirstStrike: "近接戦闘の先制ダメージ", MeleeCounter: "近接戦闘の反撃ダメージ" } as const
+const DEFEAT_CAUSE_TEXT = {
+  MeleeFirstStrike: "近接戦闘の先制ダメージ",
+  MeleeCounter: "近接戦闘の反撃ダメージ",
+  RangedFirstStrike: "長距離先制",
+  RangedCounter: "防衛施設の長距離反撃",
+} as const satisfies Record<UnitDefeatedEvent["cause"], string>
 
 /** 決着の理由。引き分けは「首都の同時陥落・経済の同時達成・VP の完全同点」のどれでも同じ理由にそろえる（M3-05）。 */
 export function formatVictoryReason(reason: VictoryReason): string {

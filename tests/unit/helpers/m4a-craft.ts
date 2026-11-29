@@ -2,14 +2,14 @@
 import { createInitialState } from "../../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../../src/core/engine.ts"
 import type { GameEvent } from "../../../src/core/events.ts"
-import { createRuleConfig } from "../../../src/core/ruleset.ts"
+import { M4A_RULE_CONFIG, createRuleConfig } from "../../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../../src/core/ruleset.ts"
 import { recomputeAllSupply } from "../../../src/core/supply.ts"
 import type { FacilityType, PlayerId, TileId, TileState, TurnUnit, UnitId } from "../../../src/core/types.ts"
 
-/** 7×7 の既定盤面で、設定を一部だけ上書きした初期状態。 */
+/** 7×7 の既定盤面で、M4a 互換の設定（M4A_RULE_CONFIG）を一部だけ上書きした初期状態。M4a の回帰に使う。 */
 export const init7 = (overrides: Partial<RuleConfig> = {}): EngineState =>
-  createInitialState("grid7x7_hex", createRuleConfig(overrides))
+  createInitialState("grid7x7_hex", createRuleConfig({ ...M4A_RULE_CONFIG, ...overrides }))
 
 export interface UnitPatch {
   readonly pos?: TileId

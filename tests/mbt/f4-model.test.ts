@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { attackUnit, createInitialState, endPlayerTurn, recruitUnit, stepUnit } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M4A_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import {
   F4_BOARD,
@@ -65,9 +65,9 @@ describe("BOARD_2X6_F4 と F4_MODEL_CONFIG の照合（ソースの定数と TS 
     expect(config.seaPassable).toBe(false)
   })
 
-  it("f4DefaultConfigSourceTest: F4_M4A_DEFAULT_CONFIG を換算表で写すと DEFAULT_RULE_CONFIG と一致する", () => {
+  it("f4DefaultConfigSourceTest: F4_M4A_DEFAULT_CONFIG を換算表で写すと M4A_RULE_CONFIG と一致する", () => {
     const values = ruleValuesOf(parseConfigRecord(blockOf(MODEL, "pure val F4_M4A_DEFAULT_CONFIG: F4Config = {")))
-    expect(pick(DEFAULT_RULE_CONFIG, Object.keys(values))).toEqual(values)
+    expect(pick(M4A_RULE_CONFIG, Object.keys(values))).toEqual(values)
   })
 
   it("f4ModelConfigSourceTest: F4_MODEL_CONFIG（既定値＋縮めた8項目）を換算表で写すと f4RuleConfig と一致する（会心は照合時に差し替え）", () => {

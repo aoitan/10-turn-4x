@@ -1,5 +1,6 @@
 // 公開ファサード（v0.3 逐次ターン）。UI と形式モデルの照合テストは、ここの関数だけで状態を進める。
-// 1操作 = formal/f4_domestic_combat.qnt の1ステップ（StepMove / MeleeAttack / BuildFacility / Recruit / EndPlayerTurn）。
+// 1操作 = formal/f4_domestic_combat.qnt の1ステップ（StepMove / MeleeAttack / BuildFacility / Recruit / EndPlayerTurn）、
+// M4b は formal/f5_tech_ranged.qnt の RangedAttack / UnlockTech / AdditionalResearch を加える。
 //
 // 結果の方針:
 //   - stepUnit / attackUnit / buildFacility / recruitUnit / endPlayerTurn / applyCommand は例外を投げない。規則上の拒否（決着後を含む）は
@@ -15,11 +16,14 @@ import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import {
   freezeState,
+  resolveAdditionalResearch,
   resolveBuildFacility,
   resolveEndPlayerTurn,
   resolveMeleeAttack,
+  resolveRangedAttack,
   resolveRecruitUnit,
   resolveStepMove,
+  resolveUnlockTech,
   startUnit,
 } from "./resolver.ts"
 import type { Resolution } from "./resolver.ts"
@@ -28,20 +32,24 @@ import type {
   CommandRejectionReason,
   FacilityType,
   Phase,
+  TechId,
   TileId,
   TileState,
   TurnUnit,
   UnitCommand,
   UnitId,
 } from "./types.ts"
-import { PLAYER_IDS, UNIT_IDS, playerOf } from "./types.ts"
+import { PLAYER_IDS, TECH_IDS, UNIT_IDS, playerOf } from "./types.ts"
 import {
   computeActionSlots,
+  validateAdditionalResearch,
   validateBuildFacility,
   validateEndPlayerTurn,
   validateMeleeAttack,
+  validateRangedAttack,
   validateRecruitUnit,
   validateStepMove,
+  validateUnlockTech,
 } from "./validation.ts"
 import type { CommandValidation, EngineState } from "./validation.ts"
 import { assertNotFinished } from "./victory.ts"
@@ -49,15 +57,21 @@ import { assertNotFinished } from "./victory.ts"
 export type { CommandRejection, CommandValidation, EngineState } from "./validation.ts"
 export {
   canBuildFacility,
+  canEnterSea,
   computeActionSlots,
   getAvailableAttacks,
   getAvailableMoves,
+  getAvailableRangedTargets,
   getAvailableRecruitTiles,
+  hasTech,
+  validateAdditionalResearch,
   validateBuildFacility,
   validateEndPlayerTurn,
   validateMeleeAttack,
+  validateRangedAttack,
   validateRecruitUnit,
   validateStepMove,
+  validateUnlockTech,
 } from "./validation.ts"
 
 /** 1操作の結果。events はこの操作で起きたことだけを持つ。拒否なら state は入力そのもの。 */
@@ -108,7 +122,8 @@ function assertBoard(board: BoardPreset, config: RuleConfig): void {
   const occupied = new Set<TileId>()
   for (const id of UNIT_IDS) {
     const pos = initialUnits[id]
-    if (!graph.isPassable(pos, config)) throw new RangeError(`${id} の初期位置 ${pos} は進入できないマス`)
+    // 初期は技術なしなので、海へは seaPassable のときだけ置ける（isPassableFor と同じ判定）。
+    if (!graph.isPassableFor(pos, config, false)) throw new RangeError(`${id} の初期位置 ${pos} は進入できないマス`)
     if (occupied.has(pos)) throw new RangeError(`${id} の初期位置 ${pos} が他の部隊と重なる`)
     occupied.add(pos)
   }
@@ -181,6 +196,8 @@ export function createInitialState(
     connectedTiles: recomputeAllSupply(board.graph, tiles, units, board.capitals),
     defeatedEnemyCount: { A: 0, B: 0 },
     vpBreakdown: null,
+    techs: { A: [], B: [] },
+    techFirstUnlockedTurn: Object.fromEntries(TECH_IDS.map((t) => [t, null])) as Record<TechId, number | null>,
     nextSeq: 0,
   })
 }
@@ -210,7 +227,22 @@ export function endPlayerTurn(state: EngineState): CommandResult {
   return run(state, validateEndPlayerTurn(state), () => resolveEndPlayerTurn(state))
 }
 
-/** UnitCommand を stepUnit / attackUnit / buildFacility / recruitUnit に振り分ける。 */
+/** 距離2の敵への長距離攻撃（M4b-05）。 */
+export function rangedAttackUnit(state: EngineState, unitId: UnitId, targetTile: TileId): CommandResult {
+  return run(state, validateRangedAttack(state, unitId, targetTile), () => resolveRangedAttack(state, unitId, targetTile))
+}
+
+/** 技術の解禁（M4b-01。行動枠0、中世は即時の科学勝利）。 */
+export function unlockTech(state: EngineState, tech: TechId): CommandResult {
+  return run(state, validateUnlockTech(state, tech), () => resolveUnlockTech(state, tech))
+}
+
+/** 追加研究（M4b-04）。 */
+export function additionalResearch(state: EngineState): CommandResult {
+  return run(state, validateAdditionalResearch(state), () => resolveAdditionalResearch(state))
+}
+
+/** UnitCommand を各操作に振り分ける。 */
 export function applyCommand(state: EngineState, command: UnitCommand): CommandResult {
   switch (command.kind) {
     case "StepMove":
@@ -222,9 +254,10 @@ export function applyCommand(state: EngineState, command: UnitCommand): CommandR
     case "Recruit":
       return recruitUnit(state, command.targetTile)
     case "RangedAttack":
+      return rangedAttackUnit(state, command.unitId, command.targetTile)
     case "UnlockTech":
+      return unlockTech(state, command.tech)
     case "AdditionalResearch":
-      // TODO(M4b-T02b): 技術・長距離攻撃の本体実装。T02a では技術無効として拒否する。
-      return { ok: false, state, reason: "TechDisabled", detail: `${command.kind} は未実装（M4b-T02b）`, events: NO_EVENTS }
+      return additionalResearch(state)
   }
 }
