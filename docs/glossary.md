@@ -65,6 +65,14 @@
 | `InsufficientTreasury` | 所持資金が足りない |
 | `InvalidRecruitTile` | 徴兵できないマス |
 | `NewlyRecruited` | 徴兵されたばかりの部隊はこの手番に行動できない |
+| `TechDisabled` | 技術が無効なルール設定 |
+| `TechAlreadyUnlocked` | 取得済みの技術 |
+| `TechPrerequisiteNotMet` | 前提技術が足りない |
+| `InsufficientScience` | 科学が足りない |
+| `DefenseTechRequired` | 防衛施設には戦闘技術が必要 |
+| `RangedTechRequired` | 長距離攻撃には戦闘技術が必要 |
+| `MovedBeforeRangedAttack` | 歩く前の部隊だけが長距離攻撃できる |
+| `NotInRangedRange` | 長距離攻撃の射程（距離2）外 |
 
 ## 補給・経済（M3）
 
@@ -98,6 +106,7 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 | `FacilityBuilt` / `FacilityDestroyed` | 建設・施設破壊（M4a） |
 | `UnitRecruited` / `RecruitMisfired` | 徴兵・徴兵不発（M4a） |
 | `RuinsExplored` | 遺跡探索（M4a） |
+| `RangedCombatResolved` / `TechUnlocked` / `TechSpread` / `AdditionalResearchCompleted` | 長距離攻撃・技術取得・技術伝播・追加研究（M4b。文言は M4b-T04 で仕上げる） |
 | `PlayerTurnEnded` / `TurnAdvanced` | 手番終了・次の手番 |
 | `GameEnded` | 決着（勝者・理由・領土数・接続領土・所持資金・VP 内訳・決め手） |
 
@@ -177,7 +186,7 @@ M4a の数値は試作パラメータ（`RuleConfig`）。実装は `src/core`�
 | 首都陥落 | 自勢力の首都が相手に領有されること。手番終了時の領有の確定で判定し、陥落した側の負け |
 | 敵首都通過非陥落 | 敵首都を通っただけでは陥落しない。滞在して手番を終えたときだけ領有が移る |
 | 引き分け（`Draw`） | 両方の首都が同時に陥落、両者が同時に経済勝利を達成、または10ターン末の VP・接続領土数・所持資金がすべて同じとき |
-| 勝敗理由（`victoryReason`） | `CapitalFall`（首都陥落）・`EconomicVictory`（経済勝利）・`VpVictory`（10ターン終了時の得点勝利）・`Draw`（同時達成または完全同点）。進行中は `None` |
+| 勝敗理由（`victoryReason`） | `CapitalFall`（首都陥落）・`EconomicVictory`（経済勝利）・`VpVictory`（10ターン終了時の得点勝利）・`ScienceVictory`（科学勝利。M4b）・`Draw`（同時達成または完全同点）。進行中は `None` |
 | 引き分け理由の対応（`M3-A01-S05`） | `winner = Draw` のとき、統合モデル `F0`・TS 実装・画面は引き分け専用の理由（形式モデルは `DrawResult`、TS・画面は `Draw`）を返す。F3 縮約モデルだけは、判定経路の `EconomicVictory`（同時経済勝利、`W3-05`）または `VpVictory`（10T の VP 判定、`W3-06`）を理由として保持する。`W3-06` の述語（`w06`）は `Finished`・`VpVictory`・上限ターンだけを要求して勝者を限定しないため、`Draw` と勝者あり（`WinnerA` 等）の VP 決着の双方を許容する。現行の保存版および再生成版の `artifacts/m3-witnesses/W3-06.itf.json` は `Draw / VpVictory`（T10 終了、資金 A20・B20）である（ITF は探索が返した経路なので、将来の再生成でも特定の勝者だけが出るとは限らない）。`Draw / VpVictory` は `tenTurnsVpDrawTest`（`f3_economy_turn.qnt`）と `w06Test`（`witnesses/f3_witnesses.qnt`）で、`WinnerA / VpVictory` を満たす別経路の例は `tenTurnsVpWinTest`（`f3_economy_turn.qnt`）と `w06WinTest`（`witnesses/f3_witnesses.qnt`）で確かめる。F3 の ITF を TS と直接照合する場合は、この差を前提にして理由を対応表で読み替える |
 | `TimeUp`（旧・時間切れ）は廃止 | M3 で、10ターン目の決着は VP 判定（`VpVictory` または `Draw`）に置き換わった（`M3-05`） |
 

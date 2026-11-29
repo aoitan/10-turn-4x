@@ -24,6 +24,12 @@ export interface MapGraph {
   getLandFeature(id: TileId): LandFeature
   /** 陸は通行可、山は不可、海は config.seaPassable。存在しないタイルは不可。 */
   isPassable(id: TileId, config: RuleConfig): boolean
+  /** 全タイル辺を辿った最短距離がちょうど 2 か（山・海越しを含む）。 */
+  isDistanceTwo(a: TileId, b: TileId): boolean
+  /** 距離ちょうど 2 の全タイルを昇順で返す。存在しないタイルは空。 */
+  tilesAtDistanceTwo(id: TileId): readonly TileId[]
+  /** 陸は常に可、海は config.seaPassable か canEnterSea のとき可、山・存在しないタイルは不可。 */
+  isPassableFor(id: TileId, config: RuleConfig, canEnterSea: boolean): boolean
 }
 
 export interface GridSpec {
@@ -96,6 +102,10 @@ function createGraph(
   const landFeatures = new Map<TileId, LandFeature>(tileIds.map((id) => [id, featureList?.[id] ?? "Plain"]))
   const layoutMeta = new Map<TileId, LayoutCoord>(tileIds.map((id) => [id, layoutList[id]]))
   const noNeighbors: readonly TileId[] = Object.freeze([])
+  const isAdjacent = (a: TileId, b: TileId): boolean => edgeKeys.has(`${Math.min(a, b)},${Math.max(a, b)}`)
+  const isDistanceTwo = (a: TileId, b: TileId): boolean =>
+    hasTile(a) && hasTile(b) && a !== b && !isAdjacent(a, b) && neighborLists[a].some((mid) => isAdjacent(mid, b))
+  const distanceTwoLists = tileIds.map((id) => Object.freeze(tileIds.filter((other) => isDistanceTwo(id, other))))
 
   return Object.freeze({
     tileIds,
@@ -105,7 +115,14 @@ function createGraph(
     layoutMeta,
     hasTile,
     neighbors: (id: TileId) => (hasTile(id) ? neighborLists[id] : noNeighbors),
-    isAdjacent: (a: TileId, b: TileId) => edgeKeys.has(`${Math.min(a, b)},${Math.max(a, b)}`),
+    isAdjacent,
+    isDistanceTwo,
+    tilesAtDistanceTwo: (id: TileId) => (hasTile(id) ? distanceTwoLists[id] : noNeighbors),
+    isPassableFor: (id: TileId, config: RuleConfig, canEnterSea: boolean) => {
+      const found = terrain.get(id)
+      if (found === undefined) return false
+      return found === "Land" || (found === "Sea" && (config.seaPassable || canEnterSea))
+    },
     getTerrain: (id: TileId) => {
       const found = terrain.get(id)
       if (found === undefined) throw new RangeError(`存在しないタイルの地形は取得できない: ${String(id)}`)

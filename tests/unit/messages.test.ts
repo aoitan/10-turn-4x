@@ -69,6 +69,10 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
   UnitRecruited: { ...base, kind: "UnitRecruited", player: "A", unitId: "A2", tileId: 9, cost: 8, newTreasury: 2 },
   RecruitMisfired: { ...base, kind: "RecruitMisfired", player: "A", treasuryBonus: 2, scienceBonus: 2, newTreasury: 6, newScience: 2 },
   RuinsExplored: { ...base, kind: "RuinsExplored", player: "A", tileId: 7, unitId: "A0", treasuryBonus: 4, scienceBonus: 4, newTreasury: 9, newScience: 4 },
+  RangedCombatResolved: { ...base, kind: "RangedCombatResolved", attackerId: "A0", defenderId: "B0", fromTile: 3, targetTile: 9, attackerDamageDealt: 2, defenderCounterDamage: 0, attackerDied: false, defenderDied: false, hillBonus: 0, forestReduction: 0, defenseReduction: 0, attackerForestReduction: 0, attackerDefenseReduction: 0 },
+  TechUnlocked: { ...base, kind: "TechUnlocked", player: "A", tech: "Combat", cost: 6, newScience: 0, capitalDefenseGranted: true },
+  TechSpread: { ...base, kind: "TechSpread", player: "B", tech: "Combat", firstUnlockedTurn: 3, capitalDefenseGranted: false },
+  AdditionalResearchCompleted: { ...base, kind: "AdditionalResearchCompleted", player: "A", cost: 4, scienceGained: 4, isFumble: false, newTreasury: 2, newScience: 4 },
   UnitAutoHealed: { ...base, kind: "UnitAutoHealed", unitId: "A0", owner: "A", tileId: 3, amount: 1, newHp: 4 },
   GameEnded: {
     ...base,
@@ -79,8 +83,8 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
     connectedCounts: { A: 4, B: 4 },
     treasury: { A: 7, B: 9 },
     vpBreakdown: {
-      A: { connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 25 },
-      B: { connectedTiles: 16, enclaveTiles: 0, treasury: 9, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, total: 29 },
+      A: { connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 25 },
+      B: { connectedTiles: 16, enclaveTiles: 0, treasury: 9, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 29 },
     },
   },
 }
@@ -168,15 +172,15 @@ describe("formatEventMessage（8種のイベント）", () => {
   })
 })
 
-describe("拒否理由（20種）", () => {
-  it("allReasonsTest: 20種すべてに短い日本語文言があり、互いに異なる", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(20)
+describe("拒否理由（28種）", () => {
+  it("allReasonsTest: 28種すべてに短い日本語文言があり、互いに異なる", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(28)
     const texts = COMMAND_REJECTION_REASONS.map(formatRejectionReason)
     for (const text of texts) {
       expect(text).toMatch(/[ぁ-んァ-ン一-龥]/)
       expect(text.length).toBeLessThan(40)
     }
-    expect(new Set(texts).size).toBe(20)
+    expect(new Set(texts).size).toBe(28)
   })
 
   it("glossaryMatchTest: 文言は docs/glossary.md の拒否理由の表と一致する", () => {
@@ -280,7 +284,7 @@ describe("M3 の決着・VP 内訳文言", () => {
   const ended = (patch: Record<string, unknown>): string => formatEventMessage({ ...GAME_ENDED_VP, ...patch } as GameEvent)
 
   it("vpBreakdownTest: formatVpBreakdown は接続・飛地・資金・撃破・合計を並べる", () => {
-    const text = formatVpBreakdown({ connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, total: 29 })
+    const text = formatVpBreakdown({ connectedTiles: 16, enclaveTiles: 2, treasury: 7, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 29 })
     expect(text).toBe("VP合計29（接続16・飛地2・資金7・撃破4）")
   })
 
@@ -349,7 +353,7 @@ describe("M3 用語の整合（docs/glossary.md）", () => {
 
   it("glossaryEventsTest: 全イベント種別と全勝敗理由が用語集にある", () => {
     for (const kind of GAME_EVENT_KINDS) expect(glossary, kind).toContain(kind)
-    for (const reason of ["CapitalFall", "EconomicVictory", "VpVictory", "Draw"]) expect(glossary, reason).toContain(reason)
+    for (const reason of ["CapitalFall", "EconomicVictory", "VpVictory", "ScienceVictory", "Draw"]) expect(glossary, reason).toContain(reason)
   })
 
   it("glossaryBoundaryTest: M4 以降の境界が維持され、M2 の「未実装」記述は残っていない", () => {
@@ -361,7 +365,7 @@ describe("M3 用語の整合（docs/glossary.md）", () => {
 
 // ---- M4a-T04: 拡張 VP・行動枠・科学・会心/地形・海トグル・建設/徴兵ヒント・用語集 ----
 describe("M4a の文言（M4a-T04）", () => {
-  const vp = (patch: Record<string, number>) => ({ connectedTiles: 8, enclaveTiles: 0, treasury: 4, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 12, ...patch })
+  const vp = (patch: Record<string, number>) => ({ connectedTiles: 8, enclaveTiles: 0, treasury: 4, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 12, ...patch })
 
   it("vpExtrasTest: 施設・科学・遺跡が非ゼロのときだけ内訳に追記し、ゼロなら M3 互換の表記", () => {
     expect(formatVpBreakdown(vp({}))).toBe("VP合計12（接続8・飛地0・資金4・撃破0）")
@@ -434,20 +438,20 @@ describe("M4a の文言（M4a-T04）", () => {
     expect(formatRecruitButtonLabel(8, [], false)).toBe("徴兵(8)")
   })
 
-  it("allRejectionReasonsTest: 全20種の拒否理由が互いに異なる日本語で、画面文に変換できる", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(20)
+  it("allRejectionReasonsTest: 全28種の拒否理由が互いに異なる日本語で、画面文に変換できる", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(28)
     const texts = COMMAND_REJECTION_REASONS.map((reason) => formatRejectionReason(reason))
-    expect(new Set(texts).size).toBe(20)
+    expect(new Set(texts).size).toBe(28)
     for (const [i, reason] of COMMAND_REJECTION_REASONS.entries()) {
       expect(texts[i], reason).toMatch(/[ぁ-んァ-ヶ一-龠]/)
       expect(formatCommandRejection(reason, "詳細")).toBe(`操作を拒否: ${texts[i]}（詳細）`)
     }
   })
 
-  it("allEvents16Test: 全16種のイベントに、種別ごとに異なる頭の語がある", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(16)
+  it("allEvents20Test: 全20種のイベントに、種別ごとに異なる頭の語がある", () => {
+    expect(GAME_EVENT_KINDS).toHaveLength(20)
     const heads = GAME_EVENT_KINDS.map((kind) => formatEventMessage(EVENTS[kind]).split(/[:：]/)[0])
-    expect(new Set(heads).size).toBeGreaterThanOrEqual(15)
+    expect(new Set(heads).size).toBeGreaterThanOrEqual(19)
   })
 
   it("m4aGlossaryTest: M4a の用語・全拒否理由・全イベントが用語集にあり、M4b 以降へ更新されている", () => {

@@ -130,7 +130,7 @@ export const UNIT_FIELDS = [
 /** M4a で足した項目。F0（M3 形式）の射影には含めず、キー検査だけ許容する。F4 の射影は M4a-T03 で足す。 */
 const M4A_UNIT_KEYS = ["newlyRecruited"] as const
 const M4A_TILE_KEYS = ["feature", "ruinsExplored", "facilities"] as const
-const M4A_VP_KEYS = ["facilities", "science", "ruinsExplored"] as const
+const M4A_VP_KEYS = ["facilities", "science", "ruinsExplored", "techs"] as const
 const M4A_STATE_KEYS = ["maxSlotsThisTurn", "science", "exploredRuinsCount", "nextUnitSeq", "rngState"] as const
 const ENGINE_UNIT_KEYS = [...UNIT_FIELDS, "id", ...M4A_UNIT_KEYS] as const
 
@@ -151,6 +151,7 @@ export const VICTORY_REASON_TO_MODEL: Readonly<Record<VictoryReason, string>> = 
   CapitalFall: "CapitalFall",
   EconomicVictory: "EconomicVictory",
   VpVictory: "VpVictory",
+  ScienceVictory: "ScienceVictory",
   Draw: "DrawResult",
 }
 

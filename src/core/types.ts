@@ -18,6 +18,12 @@ export type LandFeature = (typeof LAND_FEATURES)[number]
 export const FACILITY_TYPES = ["Economic", "Science", "Defense"] as const
 export type FacilityType = (typeof FACILITY_TYPES)[number]
 
+/** 技術4種（M4b）。Medieval は前提技術数で解禁する終端技術。 */
+export const TECH_IDS = ["Combat", "Navigation", "Domestic", "Medieval"] as const
+export type TechId = (typeof TECH_IDS)[number]
+/** 他勢力へ伝播する技術（Medieval は伝播しない）。 */
+export const SPREADABLE_TECHS = ["Combat", "Navigation", "Domestic"] as const satisfies readonly TechId[]
+
 export type TileId = number
 
 /** 消滅した部隊の位置。f1_turn_types.qnt の OFF_BOARD と一致させる。 */
@@ -35,6 +41,7 @@ export type VictoryReason =
   | "CapitalFall"
   | "EconomicVictory"
   | "VpVictory"
+  | "ScienceVictory"
   | "Draw"
 
 /** VP の内訳（M3-04。値は2倍整数スケール設定の合算）。 */
@@ -46,6 +53,7 @@ export interface VpBreakdown {
   readonly facilities: number
   readonly science: number
   readonly ruinsExplored: number
+  readonly techs: number
   readonly total: number
 }
 
@@ -96,6 +104,9 @@ export type UnitCommand =
   | { readonly kind: "MeleeAttack"; readonly unitId: UnitId; readonly targetTile: TileId }
   | { readonly kind: "BuildFacility"; readonly unitId: UnitId; readonly facility: FacilityType }
   | { readonly kind: "Recruit"; readonly targetTile?: TileId }
+  | { readonly kind: "RangedAttack"; readonly unitId: UnitId; readonly targetTile: TileId }
+  | { readonly kind: "UnlockTech"; readonly tech: TechId }
+  | { readonly kind: "AdditionalResearch" }
 
 /** コマンドを拒否する理由。T04 の文言網羅テストの基準になる。 */
 export const COMMAND_REJECTION_REASONS = [
@@ -119,6 +130,14 @@ export const COMMAND_REJECTION_REASONS = [
   "InsufficientTreasury",
   "InvalidRecruitTile",
   "NewlyRecruited",
+  "TechDisabled",
+  "TechAlreadyUnlocked",
+  "TechPrerequisiteNotMet",
+  "InsufficientScience",
+  "DefenseTechRequired",
+  "RangedTechRequired",
+  "MovedBeforeRangedAttack",
+  "NotInRangedRange",
 ] as const
 export type CommandRejectionReason = (typeof COMMAND_REJECTION_REASONS)[number]
 

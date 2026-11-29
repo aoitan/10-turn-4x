@@ -125,7 +125,7 @@ const TILE_FIELDS = [
 ] as const satisfies readonly (keyof F4Tile)[]
 const ENGINE_TILE_KEYS = ["id", "terrain", "feature", "owner", "traffic", "hasRoad", "harvestedThisTurn", "ruinsExplored", "facilities"] as const
 const VP_FIELDS = ["connectedTiles", "enclaveTiles", "treasury", "defeatedEnemies", "facilities", "science", "ruins", "total"] as const
-const ENGINE_VP_KEYS = ["connectedTiles", "enclaveTiles", "treasury", "defeatedEnemies", "facilities", "science", "ruinsExplored", "total"] as const
+const ENGINE_VP_KEYS = ["connectedTiles", "enclaveTiles", "treasury", "defeatedEnemies", "facilities", "science", "ruinsExplored", "techs", "total"] as const
 const SUMMARY_KEYS = [
   "kind", "player", "unit", "fromTile", "toTile", "facility", "recruit", "crit", "dealt", "taken", "killed",
   "captured", "firstArrival", "stableConnected", "stableEnclave", "healed", "ruinsExplored", "defenseDestroyed",

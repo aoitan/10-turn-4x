@@ -312,7 +312,7 @@ describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破
       expect(row.enclaveTiles).toBe(0)
       expect(row.defeatedEnemies).toBe(0)
       expect(row.progress).toEqual({ connected: 3, connectedTarget: 8, treasury: 0, treasuryTarget: 36, achieved: false })
-      expect(row.vp).toEqual({ connectedTiles: 12, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 12 })
+      expect(row.vp).toEqual({ connectedTiles: 12, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 12 })
     }
   })
 

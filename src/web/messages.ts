@@ -34,6 +34,14 @@ const REJECTION_TEXT: Readonly<Record<CommandRejectionReason, string>> = {
   InsufficientTreasury: "所持資金が足りない",
   InvalidRecruitTile: "徴兵できないマス",
   NewlyRecruited: "徴兵されたばかりの部隊はこの手番に行動できない",
+  TechDisabled: "技術が無効なルール設定",
+  TechAlreadyUnlocked: "取得済みの技術",
+  TechPrerequisiteNotMet: "前提技術が足りない",
+  InsufficientScience: "科学が足りない",
+  DefenseTechRequired: "防衛施設には戦闘技術が必要",
+  RangedTechRequired: "長距離攻撃には戦闘技術が必要",
+  MovedBeforeRangedAttack: "歩く前の部隊だけが長距離攻撃できる",
+  NotInRangedRange: "長距離攻撃の射程（距離2）外",
 }
 
 /** 拒否理由の短い文言（docs/glossary.md の拒否理由の表と一致させる）。 */
@@ -59,6 +67,14 @@ export function formatRejectionReason(reason: CommandRejectionReason): string {
     case "InsufficientTreasury":
     case "InvalidRecruitTile":
     case "NewlyRecruited":
+    case "TechDisabled":
+    case "TechAlreadyUnlocked":
+    case "TechPrerequisiteNotMet":
+    case "InsufficientScience":
+    case "DefenseTechRequired":
+    case "RangedTechRequired":
+    case "MovedBeforeRangedAttack":
+    case "NotInRangedRange":
       return REJECTION_TEXT[reason]
     default:
       return assertNever(reason)
@@ -115,6 +131,8 @@ export function formatVictoryReason(reason: VictoryReason): string {
       return "経済勝利"
     case "VpVictory":
       return "10ターン終了時の得点勝利"
+    case "ScienceVictory":
+      return "科学勝利"
     default:
       return assertNever(reason)
   }
@@ -243,6 +261,14 @@ export function formatEventMessage(event: GameEvent): string {
       return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
     case "RuinsExplored":
       return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索）`
+    case "RangedCombatResolved":
+      return `長距離攻撃: ${event.attackerId}が${formatTile(event.fromTile)}から${formatTile(event.targetTile)}の${event.defenderId}へ（与ダメージ${event.attackerDamageDealt}・反撃${event.defenderCounterDamage}）`
+    case "TechUnlocked":
+      return `技術取得: ${formatPlayer(event.player)}が${event.tech}を取得（費用${event.cost}・科学${event.newScience}）`
+    case "TechSpread":
+      return `技術伝播: ${formatPlayer(event.player)}に${event.tech}が伝わった`
+    case "AdditionalResearchCompleted":
+      return `追加研究: ${formatPlayer(event.player)}が科学+${event.scienceGained}${event.isFumble ? "（失敗）" : ""}（費用${event.cost}・所持資金${event.newTreasury}・科学${event.newScience}）`
     case "PlayerTurnEnded":
       return `手番終了: ${formatPlayer(event.player)}`
     case "TurnAdvanced":

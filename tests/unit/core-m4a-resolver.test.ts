@@ -463,9 +463,10 @@ describe("拡張 VP（M4a-07）", () => {
       facilities: 6,
       science: 7,
       ruinsExplored: 6,
+      techs: 0,
       total: 8 + 5 + 4 + 6 + 7 + 6,
     })
-    expect(vp.B).toMatchObject({ facilities: 3, science: 2, ruinsExplored: 0, total: 8 + 3 + 2 })
+    expect(vp.B).toMatchObject({ facilities: 3, science: 2, ruinsExplored: 0, techs: 0, total: 8 + 3 + 2 })
   })
 
   it("10T 決着の VP 内訳は科学・遺跡を含む", () => {

@@ -1,6 +1,6 @@
 // ドメインイベント（v0.3 逐次行動）。「誰が・どこで・何をしたか」を事実として持つ。
 // 文言は後続の messages.ts がこのログから組み立てる。演出情報はここに入れない。
-import type { FacilityType, PlayerId, TileId, UnitId, VictoryReason, VpBreakdown, Winner } from "./types.ts"
+import type { FacilityType, PlayerId, TechId, TileId, UnitId, VictoryReason, VpBreakdown, Winner } from "./types.ts"
 
 interface EventBase {
   /** ゲーム開始からの通し番号。解決の順序そのもの。 */
@@ -165,6 +165,50 @@ export interface RuinsExploredEvent extends EventBase {
   readonly newScience: number
 }
 
+export interface RangedCombatResolvedEvent extends EventBase {
+  readonly kind: "RangedCombatResolved"
+  readonly attackerId: UnitId
+  readonly defenderId: UnitId
+  readonly fromTile: TileId
+  readonly targetTile: TileId
+  readonly attackerDamageDealt: number
+  readonly defenderCounterDamage: number
+  readonly attackerDied: boolean
+  readonly defenderDied: boolean
+  readonly hillBonus: number
+  readonly forestReduction: number
+  readonly defenseReduction: number
+  readonly attackerForestReduction: number
+  readonly attackerDefenseReduction: number
+}
+
+export interface TechUnlockedEvent extends EventBase {
+  readonly kind: "TechUnlocked"
+  readonly player: PlayerId
+  readonly tech: TechId
+  readonly cost: number
+  readonly newScience: number
+  readonly capitalDefenseGranted: boolean
+}
+
+export interface TechSpreadEvent extends EventBase {
+  readonly kind: "TechSpread"
+  readonly player: PlayerId
+  readonly tech: TechId
+  readonly firstUnlockedTurn: number
+  readonly capitalDefenseGranted: boolean
+}
+
+export interface AdditionalResearchCompletedEvent extends EventBase {
+  readonly kind: "AdditionalResearchCompleted"
+  readonly player: PlayerId
+  readonly cost: number
+  readonly scienceGained: number
+  readonly isFumble: boolean
+  readonly newTreasury: number
+  readonly newScience: number
+}
+
 export type GameEvent =
   | UnitSteppedEvent
   | MeleeCombatResolvedEvent
@@ -181,6 +225,10 @@ export type GameEvent =
   | UnitRecruitedEvent
   | RecruitMisfiredEvent
   | RuinsExploredEvent
+  | RangedCombatResolvedEvent
+  | TechUnlockedEvent
+  | TechSpreadEvent
+  | AdditionalResearchCompletedEvent
   | GameEndedEvent
 
 /** seq と turn を除いたイベント本体（kind ごとに分配する）。解決関数はこれを EventSink へ渡す。 */
@@ -207,6 +255,10 @@ export const GAME_EVENT_KINDS = [
   "UnitRecruited",
   "RecruitMisfired",
   "RuinsExplored",
+  "RangedCombatResolved",
+  "TechUnlocked",
+  "TechSpread",
+  "AdditionalResearchCompleted",
   "GameEnded",
 ] as const satisfies readonly GameEvent["kind"][]
 

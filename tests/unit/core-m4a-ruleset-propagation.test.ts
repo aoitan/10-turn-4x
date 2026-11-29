@@ -207,7 +207,7 @@ describe("建設・徴兵・VP の設定の伝播", () => {
 describe("設定の網羅と検証", () => {
   it("DEFAULT_RULE_CONFIG の M4a 追加キーをすべて個別に確かめている", () => {
     const keys = Object.keys(DEFAULT_RULE_CONFIG)
-    const m4aKeys = keys.slice(keys.indexOf("vpPerDefeat") + 1)
+    const m4aKeys = keys.slice(keys.indexOf("vpPerDefeat") + 1, keys.indexOf("techEnabled"))
     expect(m4aKeys.length).toBeGreaterThanOrEqual(30)
     expect(m4aKeys.filter((k) => !covered.has(k))).toEqual([])
   })

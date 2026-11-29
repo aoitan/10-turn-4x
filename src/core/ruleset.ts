@@ -1,6 +1,6 @@
 // 試作パラメータ。ロジック側にマジックナンバーを直書きせず、ここから受け取る。
 // HP と攻撃力は2倍整数スケール（HP4＝表示2、攻撃2＝表示1、決定 #8）。
-import type { FacilityType, TileId } from "./types.ts"
+import type { FacilityType, TechId, TileId } from "./types.ts"
 
 export interface RuleConfig {
   /** 部隊の初期HP（2倍整数スケール）。 */
@@ -72,10 +72,29 @@ export interface RuleConfig {
   readonly vpPerFacility: number
   readonly vpPerScience: number
   readonly vpPerRuins: number
+  // ---- M4b ----
+  readonly techEnabled: boolean
+  readonly defenseRequiresCombatTech: boolean
+  readonly rangedRequiresCombatTech: boolean
+  readonly combatTechCost: number
+  readonly navigationTechCost: number
+  readonly domesticTechCost: number
+  readonly medievalTechCost: number
+  /** Medieval 解禁に必要な取得済み技術数（0..3）。 */
+  readonly medievalRequiredTechs: number
+  readonly techSpreadDelayTurns: number
+  readonly domesticFacilityBonus: number
+  readonly additionalResearchCost: number
+  readonly additionalResearchSuccessScience: number
+  readonly additionalResearchFumbleScience: number
+  readonly researchFumbleRatePercent: number
+  readonly rangedAttackPower: number
+  readonly rangedCounterPower: number
+  readonly vpPerTech: number
 }
 
-/** M4a の既定値（docs/m4a-domestic-terrain-plan.md §2）。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
+/** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
+export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   initialHp: 4,
   attackPower: 2,
   slotsPerTurn: 3,
@@ -125,11 +144,31 @@ export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
   vpPerFacility: 3,
   vpPerScience: 1,
   vpPerRuins: 3,
+  techEnabled: false,
+  defenseRequiresCombatTech: false,
+  rangedRequiresCombatTech: false,
+  combatTechCost: 6,
+  navigationTechCost: 6,
+  domesticTechCost: 6,
+  medievalTechCost: 10,
+  medievalRequiredTechs: 2,
+  techSpreadDelayTurns: 2,
+  domesticFacilityBonus: 0,
+  additionalResearchCost: 4,
+  additionalResearchSuccessScience: 4,
+  additionalResearchFumbleScience: 2,
+  researchFumbleRatePercent: 0,
+  rangedAttackPower: 2,
+  rangedCounterPower: 2,
+  vpPerTech: 0,
 })
+
+/** 既定値。TODO(M4b-T02b): techEnabled 等の M4b フラグを有効化する（T02a 暫定は M4a と同値）。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = M4A_RULE_CONFIG
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
 export const M3_RULE_CONFIG: RuleConfig = Object.freeze({
-  ...DEFAULT_RULE_CONFIG,
+  ...M4A_RULE_CONFIG,
   slotsPerTurn: 2,
   treasurySlotThresholds: Object.freeze([]),
   initialScience: 0,
@@ -170,6 +209,20 @@ export function getFacilityCost(config: RuleConfig, facility: FacilityType): num
   }
 }
 
+/** 技術ごとの習得コスト。 */
+export function getTechCost(config: RuleConfig, tech: TechId): number {
+  switch (tech) {
+    case "Combat":
+      return config.combatTechCost
+    case "Navigation":
+      return config.navigationTechCost
+    case "Domestic":
+      return config.domesticTechCost
+    case "Medieval":
+      return config.medievalTechCost
+  }
+}
+
 const POSITIVE_INTEGER_KEYS = [
   "initialHp",
   "attackPower",
@@ -179,6 +232,8 @@ const POSITIVE_INTEGER_KEYS = [
   "roadThreshold",
   "economicVictoryTiles",
   "economicVictoryTreasury",
+  "rangedAttackPower",
+  "rangedCounterPower",
 ] as const
 
 const NON_NEGATIVE_INTEGER_KEYS = [
@@ -219,7 +274,19 @@ const NON_NEGATIVE_INTEGER_KEYS = [
   "vpPerFacility",
   "vpPerScience",
   "vpPerRuins",
+  "combatTechCost",
+  "navigationTechCost",
+  "domesticTechCost",
+  "medievalTechCost",
+  "techSpreadDelayTurns",
+  "domesticFacilityBonus",
+  "additionalResearchCost",
+  "additionalResearchSuccessScience",
+  "additionalResearchFumbleScience",
+  "vpPerTech",
 ] as const
+
+const BOOLEAN_KEYS = ["techEnabled", "defenseRequiresCombatTech", "rangedRequiresCombatTech"] as const
 
 /** 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。 */
 export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfig {
@@ -241,6 +308,23 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
   }
   if (!Number.isInteger(merged.critRatePercent) || merged.critRatePercent < 0 || merged.critRatePercent > 100) {
     throw new RangeError(`RuleConfig.critRatePercent は0〜100の整数でなければならない: ${String(merged.critRatePercent)}`)
+  }
+  if (
+    !Number.isInteger(merged.researchFumbleRatePercent) ||
+    merged.researchFumbleRatePercent < 0 ||
+    merged.researchFumbleRatePercent > 100
+  ) {
+    throw new RangeError(
+      `RuleConfig.researchFumbleRatePercent は0〜100の整数でなければならない: ${String(merged.researchFumbleRatePercent)}`,
+    )
+  }
+  if (!Number.isInteger(merged.medievalRequiredTechs) || merged.medievalRequiredTechs < 0 || merged.medievalRequiredTechs > 3) {
+    throw new RangeError(`RuleConfig.medievalRequiredTechs は0〜3の整数でなければならない: ${String(merged.medievalRequiredTechs)}`)
+  }
+  for (const key of BOOLEAN_KEYS) {
+    if (typeof merged[key] !== "boolean") {
+      throw new RangeError(`RuleConfig.${key} は真偽値でなければならない: ${String(merged[key])}`)
+    }
   }
   const thresholds = merged.treasurySlotThresholds
   if (!Array.isArray(thresholds)) {

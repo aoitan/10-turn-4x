@@ -29,11 +29,12 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["音（BGM・SE）", /\bAudioContext\b|\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
   ["霧", /\bfog\b|fogOfWar/i],
-  ["研究・技術伝播", /\bresearch\b|techSpread|techTree|technologyTree/i],
+  ["研究・技術伝播", /\bresearch\b|techSpread(?![":])|techTree|technologyTree/i],
   // 補給・接続・先着・安定生産・収入・VP は M3（M3-T04）でスコープに入った。ここは M4 以降だけを禁止する。
   // VP は M3-01 で 10T の正式決着（M3-05）としてスコープに入ったので、決着文言に VP 合計を出してよい（M3-T02b）。
+  // M4b-T02a: 技術・長距離攻撃のイベント種別名・拒否理由名（"..." や ...: の形）は網羅 switch のために許容する。
   // M3-T02a でイベント種別名（FirstArrivalIncomeGranted 等）が messages.ts の網羅 switch に入るため、種別名は除外。
-  ["長距離攻撃・遠距離ユニット", /longRange|rangedAttack|artillery/i],
+  ["長距離攻撃・遠距離ユニット", /longRange|rangedAttack(?![":])|artillery/i],
   ["AI", /\bAiPlayer\b|\bcomputerPlayer\b|\bminimax\b/i],
 ]
 

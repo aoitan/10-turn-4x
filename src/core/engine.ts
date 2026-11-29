@@ -221,5 +221,10 @@ export function applyCommand(state: EngineState, command: UnitCommand): CommandR
       return buildFacility(state, command.unitId, command.facility)
     case "Recruit":
       return recruitUnit(state, command.targetTile)
+    case "RangedAttack":
+    case "UnlockTech":
+    case "AdditionalResearch":
+      // TODO(M4b-T02b): 技術・長距離攻撃の本体実装。T02a では技術無効として拒否する。
+      return { ok: false, state, reason: "TechDisabled", detail: `${command.kind} は未実装（M4b-T02b）`, events: NO_EVENTS }
   }
 }

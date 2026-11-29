@@ -97,6 +97,7 @@ export function computeVpBreakdown(
       facilities: countOwnedFacilities(tiles, p) * (config.vpPerFacility ?? 0),
       science: extras.science[p] * (config.vpPerScience ?? 0),
       ruinsExplored: extras.exploredRuinsCount[p] * (config.vpPerRuins ?? 0),
+      techs: 0, // TODO(M4b-T02b): 取得技術数 × vpPerTech
     }
     const total =
       breakdown.connectedTiles +
@@ -105,7 +106,8 @@ export function computeVpBreakdown(
       breakdown.defeatedEnemies +
       breakdown.facilities +
       breakdown.science +
-      breakdown.ruinsExplored
+      breakdown.ruinsExplored +
+      breakdown.techs
     return { ...breakdown, total }
   }
   return { A: of("A"), B: of("B") }

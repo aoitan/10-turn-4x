@@ -119,7 +119,7 @@ describe("projectEngineState", () => {
 
   it("victoryReasonTest: 勝敗理由は表記だけを1対1で写し（None→NoReason、Draw→DrawResult）、勝者は変えない", () => {
     expect(VICTORY_REASON_TO_MODEL).toEqual({
-      None: "NoReason", CapitalFall: "CapitalFall", EconomicVictory: "EconomicVictory", VpVictory: "VpVictory", Draw: "DrawResult",
+      None: "NoReason", CapitalFall: "CapitalFall", EconomicVictory: "EconomicVictory", VpVictory: "VpVictory", ScienceVictory: "ScienceVictory", Draw: "DrawResult",
     })
     let s = initial()
     for (let i = 0; i < 4; i++) s = ok(endPlayerTurn(s))
@@ -171,7 +171,7 @@ describe("projectEngineState", () => {
     connectedTiles: [{ connectedTiles: { A: [3], B: [4, 5] } }, "connectedTiles.A"],
     defeatedEnemyCount: [{ defeatedEnemyCount: { A: 0, B: 1 } }, "defeatedEnemyCount.B"],
     vpBreakdown: [
-      { vpBreakdown: { A: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 8 }, B: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 8 } } },
+      { vpBreakdown: { A: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 8 }, B: { connectedTiles: 8, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 8 } } },
       "vpBreakdown",
     ],
   }

@@ -59,9 +59,9 @@ describe("types: 定数と UnitId", () => {
     expect(sortedUnitIds(units)).toEqual(["A0", "A1", "A2", "A10", "B0", "B1"])
   })
 
-  it("COMMAND_REJECTION_REASONS は20種で、M4a の6種を含む", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(20)
-    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(20)
+  it("COMMAND_REJECTION_REASONS は28種（M4a 20種＋M4b 8種）で、M4a の6種を含む", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(28)
+    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(28)
     for (const reason of [
       "MovedBeforeBuild",
       "NotOwnedLandForBuild",
@@ -75,7 +75,7 @@ describe("types: 定数と UnitId", () => {
   })
 
   it("VpBreakdown は新内訳を持てる（型検査）", () => {
-    const vp: VpBreakdown = { connectedTiles: 0, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 3, science: 1, ruinsExplored: 3, total: 7 }
+    const vp: VpBreakdown = { connectedTiles: 0, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 3, science: 1, ruinsExplored: 3, techs: 0, total: 7 }
     expect(vp.facilities + vp.science + vp.ruinsExplored).toBe(7)
   })
 })
@@ -244,9 +244,9 @@ describe("rng: 純粋な32bit PRNG", () => {
 })
 
 describe("events: M4a のイベント", () => {
-  it("GAME_EVENT_KINDS は16種で、新5種を含む", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(16)
-    expect(new Set(GAME_EVENT_KINDS).size).toBe(16)
+  it("GAME_EVENT_KINDS は20種（M4b 追加4種込み）で、M4a の新5種を含む", () => {
+    expect(GAME_EVENT_KINDS).toHaveLength(20)
+    expect(new Set(GAME_EVENT_KINDS).size).toBe(20)
     for (const kind of ["FacilityBuilt", "FacilityDestroyed", "UnitRecruited", "RecruitMisfired", "RuinsExplored"]) {
       expect(GAME_EVENT_KINDS).toContain(kind)
     }

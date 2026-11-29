@@ -239,8 +239,8 @@ describe("victory.ts の判定", () => {
   it("computeVpBreakdown: 接続×4・飛び地×2・資金×1・撃破×4 の内訳と合計", () => {
     const s = craft(base, { owners: { 2: "A", 4: "A" } })
     const vp = computeVpBreakdown(s.tiles, { A: [0, 1, 2], B: [6, 7] }, { A: 5, B: 3 }, { A: 1, B: 2 }, s.config)
-    expect(vp.A).toEqual({ connectedTiles: 12, enclaveTiles: 2, treasury: 5, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, total: 23 })
-    expect(vp.B).toEqual({ connectedTiles: 8, enclaveTiles: 0, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 19 })
+    expect(vp.A).toEqual({ connectedTiles: 12, enclaveTiles: 2, treasury: 5, defeatedEnemies: 4, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 23 })
+    expect(vp.B).toEqual({ connectedTiles: 8, enclaveTiles: 0, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 19 })
   })
 
   describe("evaluateTurnLimitVp（VP → 接続領土数 → 所持資金 → Draw）", () => {
@@ -429,7 +429,7 @@ describe("EndPlayerTurn の解決順序（M3-05）", () => {
     expect(afterA.status).toBe("Playing")
     const { state, events } = ok(endPlayerTurn(afterA))
     expect(state).toMatchObject({ status: "Finished", phase: "GameOver", winner: "Draw", victoryReason: "Draw", turn: 1, activePlayer: "B" })
-    const vp = { connectedTiles: 8, enclaveTiles: 0, treasury: 4, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, total: 12 }
+    const vp = { connectedTiles: 8, enclaveTiles: 0, treasury: 4, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 12 }
     expect(state.vpBreakdown).toEqual({ A: vp, B: vp })
     const ended = events.at(-1)
     expect(ended).toMatchObject({

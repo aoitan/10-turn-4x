@@ -261,6 +261,11 @@ function mirrorCommand(s: EngineState, c: Command): Command {
       return { ...c, unitId: swapUnit(c.unitId) }
     case "Recruit":
       return c.targetTile === undefined ? c : { ...c, targetTile: mirror.get(c.targetTile) as number }
+    case "RangedAttack":
+      return { ...c, unitId: swapUnit(c.unitId), targetTile: mirror.get(c.targetTile) as number }
+    case "UnlockTech":
+    case "AdditionalResearch":
+      return c
   }
 }
 

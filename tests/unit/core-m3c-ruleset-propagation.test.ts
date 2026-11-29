@@ -136,24 +136,24 @@ describe("vpPerConnectedTile / vpPerEnclaveTile / vpPerTreasury / vpPerDefeat", 
     return r.state.vpBreakdown?.A
   }
   it("既定の係数では 接続4＋飛び地2＋国庫3＋撃破8 = 17", () => {
-    expect(vpA({})).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 17 })
+    expect(vpA({})).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 17 })
   })
   it("vpPerConnectedTile は接続領土の項だけを変える", () => {
-    expect(vpA({ vpPerConnectedTile: 9 })).toEqual({ connectedTiles: 9, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 22 })
+    expect(vpA({ vpPerConnectedTile: 9 })).toEqual({ connectedTiles: 9, enclaveTiles: 2, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 22 })
   })
   it("vpPerEnclaveTile は飛び地の項だけを変える", () => {
-    expect(vpA({ vpPerEnclaveTile: 5 })).toEqual({ connectedTiles: 4, enclaveTiles: 5, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 20 })
+    expect(vpA({ vpPerEnclaveTile: 5 })).toEqual({ connectedTiles: 4, enclaveTiles: 5, treasury: 3, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 20 })
   })
   it("vpPerTreasury は所持資金の項だけを変える", () => {
-    expect(vpA({ vpPerTreasury: 3 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 9, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, total: 23 })
+    expect(vpA({ vpPerTreasury: 3 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 9, defeatedEnemies: 8, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 23 })
   })
   it("vpPerDefeat は撃破数の項だけを変える", () => {
-    expect(vpA({ vpPerDefeat: 7 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 14, facilities: 0, science: 0, ruinsExplored: 0, total: 23 })
+    expect(vpA({ vpPerDefeat: 7 })).toEqual({ connectedTiles: 4, enclaveTiles: 2, treasury: 3, defeatedEnemies: 14, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 23 })
   })
   it("4つを同時に変えても各項に正しく掛かり、GameEnded の VP 内訳と一致する", () => {
     const overrides = { vpPerConnectedTile: 3, vpPerEnclaveTile: 5, vpPerTreasury: 2, vpPerDefeat: 7 }
     const r = endPlayerTurn(finalTurn(overrides))
-    expect(r.state.vpBreakdown?.A).toEqual({ connectedTiles: 3, enclaveTiles: 5, treasury: 6, defeatedEnemies: 14, facilities: 0, science: 0, ruinsExplored: 0, total: 28 })
+    expect(r.state.vpBreakdown?.A).toEqual({ connectedTiles: 3, enclaveTiles: 5, treasury: 6, defeatedEnemies: 14, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 28 })
     expect(r.state.vpBreakdown?.B).toMatchObject({ connectedTiles: 6, total: 6 })
     expect(r.state).toMatchObject({ status: "Finished", winner: "WinnerA", victoryReason: "VpVictory" })
     const ended = eventsOfKind(r.events, "GameEnded")[0]
