@@ -1,22 +1,47 @@
 # M4a-A01 独立最終監査
 
-**総合判定 `REQUEST_CHANGES`**
+**総合判定 `APPROVE`**
 
-未解決の指摘は Blocker 0件 / Major 0件 / Minor 1件 / Question 0件。S01・S02・S03・S04・S06 は解消。S05 は 10T・MBT の主要な記述が修正された一方、検証レポートの探索条件に記載漏れと数値の不整合が残る。
+未解決の指摘は Blocker 0件 / Major 0件 / Minor 0件 / Question 0件。`M4a-A01-S01`〜`S06` は全件 `RESOLVED`。**Step 6 の最終確認へ移行可。**
 
-監査対象は `fb398262e96c6b8855322aa8c5c2442fa2e984d6`（実装修正の最終コミット `ab58cdc`）。v0.2 の設計スナップショットを参照し、v0.3 の逐次手番への移行と M4a の確定判断を適用した。対象のコミットを `git archive` で OS の一時領域に展開し、依存物とローカルツールも複製して実行した。 [再監査指示書](M4a-A01-reaudit2-brief.md) [v0.2 設計](../../spec/game-design-v0.2.md) [確定判断](../../decisions/decision-log.md#L131) [M4a 計画](../../m4a-domestic-terrain-plan.md)
+最終監査対象は `a44c767c22ff5b71e6ad0b7d0f86dce3efbfa1ba`。比較元は Reaudit 2 の `fb398262e96c6b8855322aa8c5c2442fa2e984d6`、S05 の修正は `996287d`。v0.2 の設計スナップショットを参照し、v0.3 の逐次手番への移行と M4a の確定判断を適用した。両再監査の実行は、対象コミットを `git archive` で作業ツリー外へ展開し、依存物とローカルツールを複製した隔離コピーで行った。 [Reaudit 3 指示書](M4a-A01-reaudit3-brief.md) [fix3 報告](../tasks/M4a-T04-fix3-report.md) [v0.2 設計](../../spec/game-design-v0.2.md) [確定判断](../../decisions/decision-log.md#L131) [M4a 計画](../../m4a-domestic-terrain-plan.md)
 
-## Pass 1・Pass 2・Reaudit 2 の統合
+## Pass 1・Pass 2・Reaudit 2・Reaudit 3 の統合
 
 | 監査 | 対象 | 結果 |
 |---|---|---|
 | Pass 1（Sol） | 実装 `432653c` | `REQUEST_CHANGES`。Major 3件（S01–S03）、Minor 3件（S04–S06）。TLC 22/22 と F0/F4 の照合を実行し、致死反撃を壊した遷移が修正前の P4-08 と時相性質を通過することを実証。 |
 | Pass 2（Luna） | `29b7279`、実装は `432653c` と同一 | Pass 2 の範囲で `PASS`、指摘0件。拒否理由20種・イベント16種、用語、コアの純粋性、M4a の境界、TS・MBT を検証。 |
-| Reaudit 2 | `fb39826` | 実 Chrome 3画面、Quint/TLC、F0/F4 MBT、ビルド、SHA-256 と OS の一時領域を独立確認。S05 の報告記載1件が残る。 |
+| Reaudit 2 | `fb39826`、実装修正の最終コミット `ab58cdc` | `REQUEST_CHANGES`。実 Chrome 3画面、Quint/TLC、F0/F4 MBT、ビルド、SHA-256 と OS の一時領域を独立確認。S01–S04・S06 を解消し、S05 の報告記載1件が残った。 [指示書](M4a-A01-reaudit2-brief.md) |
+| Reaudit 3（差分限定） | `a44c767` | `APPROVE`。生成元、保存済みレポート、独立再生成結果を TLA+ と MBT の実設定に照合。S05 解消、形式検証23/23 PASS、SHA-256 14/14 一致。 |
 
-Pass 1 のコア実験と Pass 2 の対象を今回の差分と照合した。`432653c..fb39826` で `src/core/` と用語集は差分0件。現行の拒否理由・イベントの網羅テスト、コアの純粋性、M4a ルール・境界のテストを含めて再実行した。長期の形式探索範囲は ADR-M4a-01 の分割、ブラウザの10Tは個別操作列の確認として扱う。 [Pass 1](M4a-A01-sol-report.md) [Pass 2](M4a-A01-luna-report.md) [fix1a](../tasks/M4a-T04-fix1a-report.md) [fix1b](../tasks/M4a-T04-fix1b-report.md) [fix2a](../tasks/M4a-T04-fix2a-report.md) [fix2b](../tasks/M4a-T04-fix2b-report.md)
+`432653c..a44c767` で `src/core/` と用語集の差分は0件。Reaudit 2 では拒否理由とイベントの網羅テスト、コアの純粋性、M4a ルールと境界のテストを再実行した。形式探索範囲は ADR-M4a-01 の分割に従う。Chrome の10Tの計測は個別の操作列に基づく。 [Pass 1](M4a-A01-sol-report.md) [Pass 2](M4a-A01-luna-report.md) [fix1a](../tasks/M4a-T04-fix1a-report.md) [fix1b](../tasks/M4a-T04-fix1b-report.md) [fix2a](../tasks/M4a-T04-fix2a-report.md) [fix2b](../tasks/M4a-T04-fix2b-report.md)
 
-## 実 Chrome の計測
+## 指摘台帳
+
+| ID | 元の重大度 | 最終状態 | 解消確認と根拠 |
+|---|---|---|---|
+| `M4a-A01-S01` | Major | `RESOLVED` | Reaudit 2 の実 Chrome 3画面で Tab のフォーカス・表示・入力の一致、ドラッグ離脱後の復帰、盤面のスクロールを確認。 [入力配線](../../../src/web/main.ts#L70) [ポインター処理](../../../src/web/focus.ts#L79) |
+| `M4a-A01-S02` | Major | `RESOLVED` | Reaudit 2 の実 Chrome 3画面でラベルの交差0件・六角境界外0件、マス詳細の更新を確認。 [SVG 描画](../../../src/web/board.ts#L213) [マス詳細](../../../src/web/controller.ts#L197) |
+| `M4a-A01-S03` | Major | `RESOLVED` | Reaudit 2 で致死反撃の変異を P4-08 と時相性質がそれぞれ拒否。Reaudit 3 でも同じ不変条件の負例が終了値12。 [P4-08](../../../formal/f4_domestic_combat.qnt#L1186) [負例](../../../scripts/m4a-checks.mjs#L59) |
+| `M4a-A01-S04` | Minor | `RESOLVED` | Reaudit 2 の実 Chrome 3画面で操作後のフォーカス移動を8経路確認し、`BODY` への脱落0件。 [ボタン操作](../../../src/web/main.ts#L108) [フォーカス選択](../../../src/web/focus.ts#L62) |
+| `M4a-A01-S05` | Minor | `RESOLVED` | Reaudit 2 で10Tと MBT の範囲を照合。Reaudit 3 で操作可能部隊数9行と `f4_combat_mbt` の P4-08 有効化を照合。 [生成元](../../../scripts/run-m4a-quint-suite.mjs#L111) [生成済みレポート](../reports/m4a-verification.md#L82) [トレース生成器](../../../scripts/generate-f4-traces.mjs#L43) |
+| `M4a-A01-S06` | Minor | `RESOLVED` | Reaudit 2 で JVM 終了・一時領域の削除・反復テストを確認。Reaudit 3 のスイート前後も OS 一時領域の `SANY*` の集合が一致。 [JVM 管理](../../../scripts/formal-jvm.mjs#L80) [回帰テスト](../../../tests/unit/formal-jvm-tmpdir.test.ts#L14) |
+
+## Reaudit 3 の差分スコープ
+
+`git diff --exit-code fb39826..a44c767 -- src/ index.html formal/ tests/` は出力なし、終了値0。全体の `git diff --name-status` と `--stat` は下記6ファイルで一致し、`git diff --check` は終了値0。検査定義、JVM ランナー、F4 トレース生成器、`package.json`、M3 検証レポートも差分0件。
+
+| Git 状態 | パス |
+|---|---|
+| 変更 | [scripts/run-m4a-quint-suite.mjs](../../../scripts/run-m4a-quint-suite.mjs) |
+| 変更 | [docs/handoffs/reports/m4a-verification.md](../reports/m4a-verification.md) |
+| 追加 | [docs/handoffs/audits/M4a-A01-audit-report.md](M4a-A01-audit-report.md)（Reaudit 2 の結果を記録した `fc726ce`） |
+| 追加 | [docs/handoffs/audits/M4a-A01-reaudit3-brief.md](M4a-A01-reaudit3-brief.md) |
+| 追加 | [docs/handoffs/tasks/M4a-T04-fix3.md](../tasks/M4a-T04-fix3.md) |
+| 追加 | [docs/handoffs/tasks/M4a-T04-fix3-report.md](../tasks/M4a-T04-fix3-report.md) |
+
+## 実 Chrome の計測（Reaudit 2）
 
 Google Chrome 158.0.8127.89 headless、DSF 1、ブラウザ倍率100%。隔離コピーの Vite 本番ビルドを localhost で配信し、CDP の実キーボード・マウス入力を送った。盤面プリセットは画面の `select` に設定して `change` を発火した。ゲーム状態への注入は0件、ページの実行時例外は0件。矩形の座標はビューポート左上基準の CSS px。盤面の可視矩形は `#board` のクライアント矩形と `visualViewport` の共通範囲とし、境界比較の丸め許容は0.1px。
 
@@ -76,13 +101,27 @@ P4-08 は攻撃前の HP が反撃以下で防衛側が生き残る場合、攻�
 
 TS の公開 API でも、7×7 の T4 B に防衛施設付き首都 `#3` を `#10` の B0 が攻撃して反撃を受け、HP2 で次の B 手番まで残る操作列を構成した。T5 に再攻撃すると先制1、反撃2、B0 は HP0・盤外、A の撃破数は1。`UnitDefeated` の理由は `MeleeCounter`。同じ初期シードと操作列を2回実行してイベント列と状態全体が一致した。 [TS の近接解決](../../../src/core/resolver.ts#L194)
 
-### S05 — 部分解消、報告記載の修正が必要（Minor 1件）
+### S05 — 解消（Minor）
 
-修正済みの範囲を生成 TLA+、実行設定、ITF と照合した。`f4_main` の1Tでは同一マスの異種重ね置き・占領時の防衛破壊を網羅対象から外し、複数ターンの検査と W4-02・W4-03 が補う。`f4_ten_turns` の TLA+ は `MAX_TURNS = 10`、`PLOTTABLE = {}`、徴兵なし、`TRACK_SNAPSHOT = FALSE`。有効な `propF4Transitions` と弱公平性付き P4-12 で手番終了だけの決着を検査する。P4-09 の進行中の経済勝利判定を含め、要約に依存する部分はこの設定で非活性。通常の F4 MBT は `f4_mbt` の2T、戦闘補完は `f4_combat_mbt` の3Tで `idleStep` は3T の B 手番末に引き分け。Witness の上限は4T。操作付き10Tは F4 の TLC・シミュレーション・MBT の範囲外と記載されている。 [F4 設定](../../../formal/f4_domestic_combat.qnt#L1623) [補完モデル](../../../tests/mbt/models/f4_combat_mbt.qnt#L10) [T01 訂正](../tasks/M4a-T01-report.md) [検証レポート](../reports/m4a-verification.md)
+Reaudit 2 で10Tと MBT の範囲を生成 TLA+、実行設定、ITF と照合した。`f4_main` の1Tで対象外となる同一マスの異種重ね置き・占領時の防衛破壊は、複数ターンの検査と W4-02・W4-03 が補う。`f4_ten_turns` は `MAX_TURNS = 10`、`PLOTTABLE = {}`、`RECRUITERS = {}`、`TRACK_SNAPSHOT = FALSE`。`propF4Transitions` と弱公平性付き P4-12 で手番終了だけの決着を検査する。P4-09 の進行中の経済勝利判定を含む要約依存部分はこの設定で非活性。通常の MBT は2T、戦闘補完は3Tで `idleStep` は3Tの B 手番末に引き分け、Witness は最大4T。操作付き10Tは F4 の TLC・シミュレーション・MBT の範囲外と記載されている。 [F4 10T 設定](../../../formal/f4_domestic_combat.qnt#L1712) [補完モデル](../../../tests/mbt/models/f4_combat_mbt.qnt#L10) [T01 訂正](../tasks/M4a-T01-report.md) [検証レポート](../reports/m4a-verification.md#L100)
 
-残件は同じ生成レポートのインスタンス情報。ステップ換算表の「部隊（操作できる）」欄が `f4_two_turns`・`f4_recruit`・`f4_ten_turns` をいずれも4と表示する。実際に生成された TLA+ の `PLOTTABLE` は順に `{"A1","B1"}`、`{"A1","A2"}`、`{}` で、操作できる部隊 ID 数は **2・2・0**。また P4-08 の要約検査が有効なインスタンスの列挙から `f4_combat_mbt` が抜けている。同モデルも `TRACK_SNAPSHOT = true` で、生成器は `--invariant=allInvariants` を付けて実行する。探索範囲の読み取りに影響するため、生成元で操作可能 ID 数を明示し、P4-08 の列挙に補完モデルを加えてレポートを再生成すること。今回実行した TLC と MBT の成否に影響はない。 [操作数表の生成元](../../../scripts/run-m4a-quint-suite.mjs#L111) [P4-08 の列挙](../../../scripts/run-m4a-quint-suite.mjs#L129) [F4 MBT 生成器](../../../scripts/generate-f4-traces.mjs#L43)
+Reaudit 2 の残件は、`f4_two_turns`・`f4_recruit`・`f4_ten_turns` の操作可能部隊数がいずれも4と記載されていたことと、P4-08 の要約検査対象に `f4_combat_mbt` が欠けていたこと。Reaudit 3 でランナーの差分が3つの数値と P4-08 の列挙1行の修正であることを確認した。正規4件と Witness 8件では TLC 入力の生成 TLA+ を採取し、全9行について Quint のインスタンス引数と、生成元・保存済みレポート・独立再生成レポートの「部隊（操作できる）」欄を照合した。 [換算表の生成元](../../../scripts/run-m4a-quint-suite.mjs#L111) [換算表](../reports/m4a-verification.md#L87)
 
-### F4 完全探索・負例・Witness
+| インスタンス | 実際の `PLOTTABLE` | 換算表の部隊数 | `TRACK_SNAPSHOT` |
+|---|---|---:|---|
+| [`f4_main`](../../../formal/f4_domestic_combat.qnt#L1630) | `UNIT_IDS`（A0・A1・A2・B0・B1・B2） | 6 | `true` |
+| [`f4_two_turns`](../../../formal/f4_domestic_combat.qnt#L1653) | `Set("A1", "B1")` | **2** | `true` |
+| [`f4_recruit`](../../../formal/f4_domestic_combat.qnt#L1690) | `Set("A1", "A2")` | **2** | `true` |
+| [`f4_ten_turns`](../../../formal/f4_domestic_combat.qnt#L1712) | `Set()`（TLA+ の `{}`） | **0** | `false` |
+| [`f4_mbt`](../../../formal/f4_domestic_combat.qnt#L1464) | `UNIT_IDS` | 6 | `true` |
+| [`f4_combat_mbt`](../../../tests/mbt/models/f4_combat_mbt.qnt#L9) | `UNIT_IDS` | 6 | `true` |
+| [`f4_witnesses_main`](../../../formal/witnesses/f4_witnesses.qnt#L19) | `Set("A0", "A1", "A2", "B1")` | 4 | `true` |
+| [`f4_witnesses_facility`](../../../formal/witnesses/f4_witnesses.qnt#L133) | `Set("A1", "B1")` | 2 | `true` |
+| [`f4_witnesses_crit`](../../../formal/witnesses/f4_witnesses.qnt#L182) | `Set("A1", "B1")` | 2 | `true` |
+
+`invF4_P08_HpAndCombat` の攻撃要約の照合は `TRACK_SNAPSHOT` と近接攻撃を条件とし、`allInvariants` に含まれる。`f4_combat_mbt` は `TRACK_SNAPSHOT = true` の `f4_machine` を読み込み、生成器が `combatStep`・`rushStep`・`idleStep` のすべてに `--invariant=allInvariants` を渡す。保存済みと再生成の両レポートで P4-08 の対象に補完モデルを含む。Witness の run テストは `allInvariants` を評価し、TLC での Witness 生成は各 `not_W4_*` を不変条件に指定して到達経路を抽出する。 [P4-08](../../../formal/f4_domestic_combat.qnt#L1186) [allInvariants](../../../formal/f4_domestic_combat.qnt#L1276) [検証レポート](../reports/m4a-verification.md#L102) [生成器](../../../scripts/generate-f4-traces.mjs#L43) [Witness の検査定義](../../../scripts/m4a-checks.mjs#L65)
+
+### F4 完全探索・負例・Witness（Reaudit 2）
 
 `node scripts/run-m4a-quint-suite.mjs` は 23/23 件が期待どおり、終了値0。2026-11-29 11:49:12〜11:54:16 JST、実経過5分04秒。Node 24.19.0、Quint 0.34.0、ローカル Java 21.0.13.1、Apalache 0.62.4。Apalache サーバーによる TLA+ 変換 → SIGTERM と子プロセスの `close` → JVM 不在確認 → `tlc2.TLC` の順を生ログで照合した。全探索と通常負例は TLC 8 workers、Witness は1 worker。 [検査定義](../../../scripts/m4a-checks.mjs) [検査ランナー](../../../scripts/formal-checks.mjs#L205)
 
@@ -97,9 +136,12 @@ TS の公開 API でも、7×7 の T4 B に防衛施設付き首都 `#3` を `#1
 
 ### M1〜M3 不変境界
 
-現物の `formal/` を再帰列挙し、全14本は保存済み M4a 検証レポートのパス集合・SHA-256 と一致。M1〜M3 の12本は M3 検証レポート、`v0.3-m3-approved`（`4947bbc`）の Git blob、隔離コピーの各ファイルと一致。追加2本は `formal/f4_domestic_combat.qnt` が `cd5d43dcb1fed61fbdc0d6ab7404ca2f537791b2b3159b17483f7af748cea836`、`formal/witnesses/f4_witnesses.qnt` が `0270fb760e0307590921872db11c8b8f74d3e808046004b184da502f7eccd5ff`。 [M3 の SHA-256](../reports/m3-verification.md#L19) [M4a の SHA-256](../reports/m4a-verification.md#L19)
+Reaudit 3 で `formal/` の `.qnt` を再帰列挙し、全14本のパスと実ファイルの SHA-256 が `fb39826`・`a44c767` の Git blob、隔離コピー、保存済み M4a 検証レポートと独立再生成版で一致した。うち12本は `v0.3-m3-approved`（`4947bbc`）の `.qnt` の全件であり、同タグの Git blob と M3 検証レポートにも一致した。M4a の追加2本は次のとおり。 [M3 の SHA-256](../reports/m3-verification.md#L19) [M4a の SHA-256](../reports/m4a-verification.md#L19)
 
-## TS・Quint・MBT の再実行
+- `formal/f4_domestic_combat.qnt` — `cd5d43dcb1fed61fbdc0d6ab7404ca2f537791b2b3159b17483f7af748cea836`
+- `formal/witnesses/f4_witnesses.qnt` — `0270fb760e0307590921872db11c8b8f74d3e808046004b184da502f7eccd5ff`
+
+## TS・Quint・MBT の再実行（Reaudit 2）
 
 | コマンド | 終了値 | 結果 |
 |---|---:|---|
@@ -114,12 +156,26 @@ TS の公開 API でも、7×7 の T4 B に防衛施設付き首都 `#3` を `#1
 
 ITF の要約と手番も直接集計した。F4 通常トレースで T2 の同じ勢力手番に実際の徴兵と近接攻撃が両方起きたものは固定1/50、新規3/50本。T2 の攻撃は固定1回、新規5回、補完67回。補完51本は `combatStep` 30、`rushStep` 20、`idleStep` 1。最後の1本は6回の手番終了で T3 B の `Draw` に到達した。これらは到達経路の照合で、T2 の操作全体を対象にする探索範囲は上記の TLC 設定に従う。 [F4 トレース生成](../../../scripts/generate-f4-traces.mjs#L71) [F4 の TS 照合](../../../tests/mbt/f4-conformance.test.ts)
 
+## Reaudit 3 の独立再実行
+
+`node scripts/run-m4a-quint-suite.mjs` は2026-11-29 12:14:50.905〜12:21:14.778 JST（実経過6分23.873秒）、終了値0で **23/23 PASS**。Node.js 24.19.0、Quint 0.34.0、Java 21.0.13.1、Apalache 0.62.4 を使った。23件の ID、期待値、終了値、TLC 生ログと JSON 集計を照合した。正規4件は終了値0で待ち0、探索件数と深さは上表および保存済みレポートと一致。負例11件は不変条件違反6件（12）、時相性質違反5件（13）。Witness 8件は到達反例（12）を ITF に変換し、全件で独立 JS チェッカーを通過して固定フィクスチャとバイト一致した。並列探索の負例では反例発見までの探索件数に変動があった。 [保存済みスイート結果](../reports/m4a-verification.md#L38) [検査定義](../../../scripts/m4a-checks.mjs#L34) [Witness チェッカー](../../../scripts/f4-domestic-witness.mjs)
+
+`npm run typecheck` と `npm run quint:check` はともに終了値0。Quint で型検査、run テスト、シミュレーションを実行し、3つの Witness モジュールの run テストも通過した。 [コマンド定義](../../../package.json) [Witness モデル](../../../formal/witnesses/f4_witnesses.qnt)
+
+F4 トレース生成器を `--fresh` で実行し、監査用の一時フックで Quint 子プロセスの引数と終了値を採取した。通常 `f4_mbt` は固定50本（seed `20261129`）、追加50本（再現用に seed `1450481805` を指定）。`f4_combat_mbt` は seed `20261130` で `combatStep` 30本、`rushStep` 20本、`idleStep` 1本。5回の呼び出しすべてで `--invariant=allInvariants` を確認し、終了値0。補完トレースの攻撃要約は `combatStep` で46件、`rushStep` で56件を確認した。`idleStep` は6回の手番終了で T3 B の `Draw` に到達した。 [F4 生成器の引数](../../../scripts/generate-f4-traces.mjs#L43) [F4 生成ジョブ](../../../scripts/generate-f4-traces.mjs#L71)
+
+`F4_FRESH=1` で `vitest run tests/mbt/f4-conformance.test.ts` を実行し、TypeScript との照合は **204/204 PASS**、終了値0。固定・追加・補完のトレースと、固定版・再生成版の Witness を使用した。 [F4 照合テスト](../../../tests/mbt/f4-conformance.test.ts)
+
+`tests/regressions/itf/` は `fb39826`・`a44c767` の Git ツリー、現物の作業ツリー、再実行後の隔離コピーで `.gitkeep` のみ。 [ITF 回帰ディレクトリ](../../../tests/regressions/itf/.gitkeep)
+
 ### S06 — 解消（Minor）
 
-`getconf DARWIN_USER_TEMP_DIR` とシェルの `TMPDIR` が指す OS 領域で、直下の `SANY*` のパス集合をソートして比較した。スイート前1,118件、直後1,118件、必須コマンドと反復試験後1,118件、追加 TLC 実行後1,118件。全時点の名前集合が同一で、新規0件・削除0件。
+Reaudit 2 では `getconf DARWIN_USER_TEMP_DIR` とシェルの `TMPDIR` が指す OS 領域で、直下の `SANY*` のパス集合をソートして比較した。スイート前1,118件、直後1,118件、必須コマンドと反復試験後1,118件、追加 TLC 実行後1,118件。全時点の名前集合が同一で、新規0件・削除0件。
 
 生ログでは Apalache を Java で直接起動してセッションの `os-tmp` を JVM に指定し、TLC には検査ごとの JVM 一時パスを指定していた。`runWithSessionTmp` は成功・失敗とも JVM を確認した後にセッションごと削除する。偽 Java は準備完了の行より前に TERM のトラップを設け、`exec sleep` で置換して標準出力と標準エラーを閉じる。シェルの子がパイプを保持する旧レースの構成が解消され、S06 テストは全体走行と個別10回（各5件）で通過した。 [JVM 引数・一時領域の処理](../../../scripts/formal-jvm.mjs#L80) [直列ランナー](../../../scripts/formal-checks.mjs#L205) [実プロセスを使うテスト](../../../tests/unit/formal-jvm-tmpdir.test.ts#L14)
 
+Reaudit 3 のスイート前後で、OS の `TMPDIR` と `getconf DARWIN_USER_TEMP_DIR` が指す同一領域の `SANY*` は1,118件、`/tmp` は0件。名前集合は双方で一致した。実行ログ上、変換に使った Apalache の終了を確認した後に TLC を起動していた。スイート終了後はセッション一時領域が削除され、ポート8822に待ち受けはなかった。 [JVM の終了確認](../../../scripts/formal-jvm.mjs#L293) [スイートの一時領域](../../../scripts/formal-checks.mjs#L205)
+
 ## 終了条件
 
-S05 の生成元を修正し、再生成した検証レポートを TLA+ の設定と補完 MBT の設定に照合するまで Step 6 の最終確認は保留。実装、形式モデル、既存の監査・検証レポートには変更を加えていない。実作業ツリーの変更は本レポート1ファイル。Chrome と配信サーバー、監査用 JVM の終了を確認し、隔離コピー、ブラウザプロファイル、スクリプト、生成ログと ITF を含む監査用一時ディレクトリを削除した。
+6件の指摘をすべて解消し、Step 6 の最終確認へ移行できる。実 Chrome 3画面の操作結果は、対象ファイルの変更がないことを確認したうえで Reaudit 2 の実測を引き継いだ。Reaudit 3 の作業ツリーの変更は本レポート1ファイル。隔離コピー、採取した TLA+、ログ、ITF を含む監査用一時ディレクトリを検証後に削除した。
