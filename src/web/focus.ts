@@ -50,18 +50,35 @@ export function cursorTileForFocusIn(target: TileHost | null | undefined, cursor
   return id === null || id === cursorTile ? null : id
 }
 
-export type FocusTargetId = "build-economic" | "build-science" | "build-defense" | "recruit" | "deselect" | "end-turn" | "tile" | "restart"
+export type FocusTargetId =
+  | "build-economic"
+  | "build-science"
+  | "build-defense"
+  | "recruit"
+  | "deselect"
+  | "end-turn"
+  | "tile"
+  | "restart"
+  | "tech-combat"
+  | "tech-navigation"
+  | "tech-domestic"
+  | "tech-medieval"
+  | "additional-research"
 
 const BUILD_IDS = ["build-economic", "build-science", "build-defense"] as const
+const TECH_FOCUS_IDS = ["tech-combat", "tech-navigation", "tech-domestic", "tech-medieval"] as const
+const isResearchOrigin = (id: FocusTargetId): boolean => id === "additional-research" || (TECH_FOCUS_IDS as readonly string[]).includes(id)
 
 /**
  * ボタン操作の後にそのボタンが無効になったとき、フォーカスを移す先を決定論的に決める。
  * 優先順: 選択解除は「盤面のカーソルマス」→手番終了、それ以外は「他の施設ボタン→徴兵→手番終了→カーソルマス」。
+ * 技術・追加研究は「他の技術→追加研究→手番終了→カーソルマス」。
  * 最後は常に有効な「最初からやり直す」なので、BODY に落ちない。
  */
 export function pickFocusFallback(origin: FocusTargetId, isEnabled: (id: FocusTargetId) => boolean, tileAvailable: boolean): FocusTargetId {
-  const order: readonly FocusTargetId[] =
-    origin === "deselect" || origin === "end-turn"
+  const order: readonly FocusTargetId[] = isResearchOrigin(origin)
+    ? [...TECH_FOCUS_IDS, "additional-research", "end-turn", "tile", "restart"]
+    : origin === "deselect" || origin === "end-turn"
       ? ["tile", "end-turn", "restart"]
       : [...BUILD_IDS, "recruit", "end-turn", "tile", "restart"]
   const found = order.find((id) => id !== origin && (id === "tile" ? tileAvailable : id === "restart" || isEnabled(id)))

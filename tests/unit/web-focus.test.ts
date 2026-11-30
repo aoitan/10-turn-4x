@@ -349,3 +349,37 @@ describe("computeScrollToReveal（M4a-A01-S01 b / S04）", () => {
     expect(computeScrollToReveal(container, { left: 0, top: 0, right: 50, bottom: 50 })).toEqual({ scrollLeft: 0, scrollTop: 0 })
   })
 })
+
+describe("技術・追加研究ボタンのフォーカス移動（M4b-T04）", () => {
+  const only = (...ids: FocusTargetId[]) => (id: FocusTargetId) => ids.includes(id)
+
+  it("techFocusFallbackTest: 解禁で無効になったら他の技術→追加研究→手番終了→盤面→やり直しの順", () => {
+    expect(pickFocusFallback("tech-combat", only("tech-navigation", "end-turn"), true)).toBe("tech-navigation")
+    expect(pickFocusFallback("tech-medieval", only("additional-research", "end-turn"), true)).toBe("additional-research")
+    expect(pickFocusFallback("tech-domestic", only("end-turn"), true)).toBe("end-turn")
+    expect(pickFocusFallback("tech-combat", only(), true)).toBe("tile")
+    expect(pickFocusFallback("tech-combat", only(), false)).toBe("restart")
+  })
+
+  it("additionalResearchFocusFallbackTest: 追加研究が無効になったら技術→手番終了→盤面", () => {
+    expect(pickFocusFallback("additional-research", only("tech-domestic", "end-turn"), true)).toBe("tech-domestic")
+    expect(pickFocusFallback("additional-research", only("end-turn"), true)).toBe("end-turn")
+    expect(pickFocusFallback("additional-research", only(), true)).toBe("tile")
+  })
+
+  it("techFocusNeverBodyTest: どの組合せでも自分自身や無効な要素は選ばない", () => {
+    const ids: FocusTargetId[] = ["tech-combat", "tech-navigation", "tech-domestic", "tech-medieval", "additional-research", "build-economic", "recruit", "end-turn"]
+    for (const origin of ids) {
+      for (let mask = 0; mask < 256; mask++) {
+        const enabled = ids.filter((_, i) => (mask >> i) & 1)
+        const picked = pickFocusFallback(origin, (id) => enabled.includes(id), mask % 2 === 0)
+        expect(picked).not.toBe(origin)
+        if (picked !== "tile" && picked !== "restart") expect(enabled).toContain(picked)
+      }
+    }
+  })
+
+  it("existingFocusOrderKeptTest: 既存の建設ボタンの順序は変わらない", () => {
+    expect(pickFocusFallback("build-economic", only("tech-combat", "recruit"), true)).toBe("recruit")
+  })
+})

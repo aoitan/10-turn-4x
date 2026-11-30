@@ -3,7 +3,7 @@
 import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
 import type { EngineState } from "../core/engine.ts"
 import { countOwnedTiles } from "../core/victory.ts"
-import type { CommandRejectionReason, FacilityType, PlayerId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
+import type { CommandRejectionReason, FacilityType, PlayerId, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
@@ -116,11 +116,19 @@ export function formatRecruitButtonLabel(cost: number, candidates: readonly Tile
   return `徴兵(${cost})${note}`
 }
 
+const TECH_TEXT = { Combat: "戦闘", Navigation: "航海", Domestic: "内政", Medieval: "中世" } as const satisfies Record<TechId, string>
+
+/** 技術の日本語名（戦闘・航海・内政・中世）。 */
+export function formatTechName(tech: TechId): string {
+  if (!Object.hasOwn(TECH_TEXT, tech)) return assertNever(tech as never)
+  return TECH_TEXT[tech]
+}
+
 const DEFEAT_CAUSE_TEXT = {
   MeleeFirstStrike: "近接戦闘の先制ダメージ",
   MeleeCounter: "近接戦闘の反撃ダメージ",
-  RangedFirstStrike: "長距離先制",
-  RangedCounter: "防衛施設の長距離反撃",
+  RangedFirstStrike: "長距離先制ダメージ",
+  RangedCounter: "防衛施設の長距離反撃ダメージ",
 } as const satisfies Record<UnitDefeatedEvent["cause"], string>
 
 /** 決着の理由。引き分けは「首都の同時陥落・経済の同時達成・VP の完全同点」のどれでも同じ理由にそろえる（M3-05）。 */
@@ -152,16 +160,17 @@ export function formatVpBreakdown(vp: VpBreakdown): string {
     ...(vp.facilities !== 0 ? [`施設${vp.facilities}`] : []),
     ...(vp.science !== 0 ? [`科学${vp.science}`] : []),
     ...(vp.ruinsExplored !== 0 ? [`遺跡${vp.ruinsExplored}`] : []),
+    ...(vp.techs !== 0 ? [`技術${vp.techs}`] : []),
   ]
   const tail = extras.length === 0 ? "" : `・${extras.join("・")}`
   return `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}${tail}）`
 }
 
-/** VP の内訳を、ゼロの項目も含めて7項目すべて並べる（状態パネル用）。 */
+/** VP の内訳を、ゼロの項目も含めて8項目すべて並べる（状態パネル用）。 */
 export function formatVpBreakdownFull(vp: VpBreakdown): string {
   return (
     `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}` +
-    `・施設${vp.facilities}・科学${vp.science}・遺跡${vp.ruinsExplored}）`
+    `・施設${vp.facilities}・科学${vp.science}・遺跡${vp.ruinsExplored}・技術${vp.techs}）`
   )
 }
 
@@ -266,14 +275,37 @@ export function formatEventMessage(event: GameEvent): string {
       return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
     case "RuinsExplored":
       return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索）`
-    case "RangedCombatResolved":
-      return `長距離攻撃: ${event.attackerId}が${formatTile(event.fromTile)}から${formatTile(event.targetTile)}の${event.defenderId}へ（与ダメージ${event.attackerDamageDealt}・反撃${event.defenderCounterDamage}）`
+    case "RangedCombatResolved": {
+      const mods = [
+        ...(event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),
+        ...(event.forestReduction !== 0 ? [`森-${event.forestReduction}`] : []),
+        ...(event.defenseReduction !== 0 ? [`防衛施設-${event.defenseReduction}`] : []),
+      ]
+      const modText = mods.length === 0 ? "" : `（${mods.join("・")}）`
+      const head =
+        `長距離攻撃: ${event.attackerId}が${formatTile(event.fromTile)}から${formatTile(event.targetTile)}の${event.defenderId}を射撃。` +
+        `先制ダメージ${event.attackerDamageDealt}${modText}。`
+      if (event.defenderDied) return `${head}反撃なし（${event.defenderId}が撃破された）。進入なし`
+      if (event.defenderCounterDamage === 0) return `${head}反撃なし。双方生存。進入なし`
+      const counterMods = [
+        ...(event.attackerForestReduction !== 0 ? [`森-${event.attackerForestReduction}`] : []),
+        ...(event.attackerDefenseReduction !== 0 ? [`防衛施設-${event.attackerDefenseReduction}`] : []),
+      ]
+      const counter = `長距離反撃ダメージ${event.defenderCounterDamage}${counterMods.length === 0 ? "" : `（${counterMods.join("・")}）`}。`
+      return event.attackerDied ? `${head}${counter}${event.attackerId}が撃破された。進入なし` : `${head}${counter}双方生存。進入なし`
+    }
     case "TechUnlocked":
-      return `技術取得: ${formatPlayer(event.player)}が${event.tech}を取得（費用${event.cost}・科学${event.newScience}）`
+      return (
+        `技術取得: ${formatPlayer(event.player)}が${formatTechName(event.tech)}を取得（費用${event.cost}・残り科学${event.newScience}）` +
+        (event.capitalDefenseGranted ? "。首都に防衛施設を自動付与" : "")
+      )
     case "TechSpread":
-      return `技術伝播: ${formatPlayer(event.player)}に${event.tech}が伝わった`
+      return (
+        `技術伝播: ${formatPlayer(event.player)}に${formatTechName(event.tech)}が伝わった（ターン${event.firstUnlockedTurn}に世界初解禁）` +
+        (event.capitalDefenseGranted ? "。首都に防衛施設を自動付与" : "")
+      )
     case "AdditionalResearchCompleted":
-      return `追加研究: ${formatPlayer(event.player)}が科学+${event.scienceGained}${event.isFumble ? "（失敗）" : ""}（費用${event.cost}・所持資金${event.newTreasury}・科学${event.newScience}）`
+      return `追加研究: ${formatPlayer(event.player)}が科学+${event.scienceGained}${event.isFumble ? "、失敗（半減）" : ""}（費用${event.cost}・所持資金${event.newTreasury}・科学${event.newScience}）`
     case "PlayerTurnEnded":
       return `手番終了: ${formatPlayer(event.player)}`
     case "TurnAdvanced":
@@ -316,7 +348,7 @@ export function formatInputHint(hint: UiHint): string {
     case "NoUnitAtTile":
       return `${formatTile(hint.tile)}に手番の勢力の部隊はいない。先に自軍部隊を選ぶ`
     case "NotReachable":
-      return `${formatTile(hint.tile)}へは1歩で動けず、攻撃もできない（確認するには無制限入力テストモード）`
+      return `${formatTile(hint.tile)}へは1歩で動けず、近接攻撃も長距離攻撃もできない（確認するには無制限入力テストモード）`
     case "Locked":
       return "決着済みのため盤面は操作できない。最初からやり直す"
     case "BuildNeedUnit":
@@ -415,3 +447,12 @@ export const formatLogLabel = (turn: number, player: PlayerId | null): string =>
 
 /** 「ターン2 勢力Aの手番」。 */
 export const formatPlayerTurnLabel = (turn: number, player: PlayerId): string => `ターン${turn} ${formatPlayer(player)}の手番`
+
+/** 技術ボタンの文言。例: 戦闘(6)。取得済みは「取得済」、伝播予定があれば「ターンnに伝播」を添える。 */
+export function formatTechButtonLabel(tech: TechId, cost: number, unlocked: boolean, spreadTurn: number | null): string {
+  if (unlocked) return `${formatTechName(tech)}（取得済）`
+  return `${formatTechName(tech)}(${cost})${spreadTurn === null ? "" : `・ターン${spreadTurn}に伝播`}`
+}
+
+/** 追加研究ボタンの文言。例: 追加研究(4)。 */
+export const formatResearchButtonLabel = (cost: number): string => `追加研究(${cost})`

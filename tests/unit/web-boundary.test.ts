@@ -25,16 +25,11 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
   ["Math.random", /\bMath\.random\b/],
 ]
 
-// 範囲外（BGM・SE・M4b 以降）が混ざっていないこと。M4a で入った施設・徴兵・地形バフ・会心は範囲内。
+// 範囲外（BGM・SE・霧・AI）が混ざっていないこと。M4a の施設・徴兵・地形バフ・会心と M4b の技術・追加研究・長距離攻撃は範囲内。
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["音（BGM・SE）", /\bAudioContext\b|\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
   ["霧", /\bfog\b|fogOfWar/i],
-  ["研究・技術伝播", /\bresearch\b|techSpread(?![":])|techTree|technologyTree/i],
-  // 補給・接続・先着・安定生産・収入・VP は M3（M3-T04）でスコープに入った。ここは M4 以降だけを禁止する。
-  // VP は M3-01 で 10T の正式決着（M3-05）としてスコープに入ったので、決着文言に VP 合計を出してよい（M3-T02b）。
-  // M4b-T02a: 技術・長距離攻撃のイベント種別名・拒否理由名（"..." や ...: の形）は網羅 switch のために許容する。
-  // M3-T02a でイベント種別名（FirstArrivalIncomeGranted 等）が messages.ts の網羅 switch に入るため、種別名は除外。
-  ["長距離攻撃・遠距離ユニット", /longRange|rangedAttack(?![":])|artillery/i],
+  // M4b-T04: 技術・追加研究・長距離攻撃は M4b の範囲として UI に入った。ここでは霧・AI・音だけを禁止する。
   ["AI", /\bAiPlayer\b|\bcomputerPlayer\b|\bminimax\b/i],
 ]
 
@@ -62,7 +57,7 @@ describe("src/web の境界", () => {
       }
     })
 
-    it(`outOfScopeTest: ${file} に BGM・SE・M4b 以降の機能は含まれない`, () => {
+    it(`outOfScopeTest: ${file} に BGM・SE・霧・AI は含まれない`, () => {
       const code = read(file)
       const hits = OUT_OF_SCOPE.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
       expect(hits).toEqual([])
@@ -101,9 +96,9 @@ describe("src/web の M3 範囲（M3-T04）", () => {
     }
   })
 
-  it("m4bNoUiTest: index.html に技術ツリー・研究・霧・AI・音の UI はない", () => {
+  it("m4bNoUiTest: index.html に霧・AI・音の UI はない（技術パネルは M4b-T04 で入った）", () => {
     const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
-    expect(html).not.toMatch(/技術ツリー|研究開始|<audio|BGM|効果音|霧|対戦AI/)
+    expect(html).not.toMatch(/<audio|BGM|効果音|霧|対戦AI/)
     expect(html).toContain('id="economy-hud"')
   })
 
@@ -155,5 +150,35 @@ describe("src/web の M4a 範囲（M4a-T04）", () => {
     expect(messages).toMatch(/export function formatRecruitButtonLabel/)
     expect(read("main.ts")).toMatch(/formatBuildButtonLabel/)
     expect(read("main.ts")).toMatch(/formatRecruitButtonLabel/)
+  })
+})
+
+describe("src/web の M4b 範囲（M4b-T04）", () => {
+  const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
+
+  it("m4bIndexTechPanelTest: 4技術・追加研究のボタンがあり、要素 ID は重複しない", () => {
+    for (const id of ["tech-combat", "tech-navigation", "tech-domestic", "tech-medieval", "additional-research", "tech-panel"]) expect(html, id).toContain(`id="${id}"`)
+    expect(html).toContain("28種の拒否理由")
+    expect(html).toContain("M4b")
+    expect(html.match(/id="([^"]+)"/g)?.length).toBe(new Set(html.match(/id="([^"]+)"/g)).size)
+  })
+
+  it("m4bMainWiringTest: main.ts が技術・追加研究を controller へ配線し、フォーカス復帰先に加える", () => {
+    const main = read("main.ts")
+    for (const word of ["unlockTechForActivePlayer", "triggerAdditionalResearch", "tech-combat", "additional-research", "techs", "canAdditionalResearch"]) {
+      expect(main, word).toContain(word)
+    }
+  })
+
+  it("m4bWebUsesCoreTest: 長距離・技術の判定は src/core の公開 API から取り、web 側で再実装しない", () => {
+    const controller = read("controller.ts")
+    for (const name of ["rangedAttackUnit", "getAvailableRangedTargets", "unlockTech", "additionalResearch", "validateUnlockTech", "validateAdditionalResearch"]) {
+      expect(controller, name).toMatch(new RegExp(`\\b${name}\\b`))
+    }
+    expect(read("board.ts")).toMatch(/getAvailableRangedTargets/)
+  })
+
+  it("m4bNoCoreMutationTest: web は技術・解禁ターンを書き換えない", () => {
+    for (const file of PURE_FILES) expect(read(file), file).not.toMatch(/\.(techs|techFirstUnlockedTurn)\s*(\[[^\]]+\])?\s*=[^=]/)
   })
 })

@@ -1,6 +1,6 @@
 // 盤面を SVG の文字列にする（仮アート：色＋形/記号）。DOM に触れないので、単体テストで内容を確かめられる。
 // 描画位置は MapGraph.layoutMeta だけから決める（pointy-top ヘクス）。エンジンのロジックは参照しない。
-import { getAvailableAttacks, getAvailableMoves, getAvailableRecruitTiles } from "../core/engine.ts"
+import { getAvailableAttacks, getAvailableMoves, getAvailableRangedTargets, getAvailableRecruitTiles, hasTech } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
 import type { MapGraph } from "../core/map-graph.ts"
 import type { FacilityType, LandFeature, PlayerId, TileId, UnitId } from "../core/types.ts"
@@ -8,7 +8,7 @@ import { FACILITY_TYPES, PLAYER_IDS } from "../core/types.ts"
 import { evaluateCapitalFall } from "../core/victory.ts"
 import { unitAt } from "../core/validation.ts"
 import type { AppState, EconomyHud, EconomyHudRow } from "./controller.ts"
-import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
+import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatTechName, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 160
@@ -28,6 +28,7 @@ const COLOR = {
   select: "#f59e0b",
   move: "#15803d",
   attack: "#ea580c",
+  ranged: "#7c3aed",
   cursor: "#111827",
   text: "#1c1917",
 } as const
@@ -85,6 +86,8 @@ export interface BoardView {
   readonly moves: readonly TileId[]
   /** 選択部隊が攻撃できるマス。 */
   readonly attacks: readonly TileId[]
+  /** 選択部隊が長距離攻撃（距離2）できるマス。 */
+  readonly rangedTargets: readonly TileId[]
   /** 徴兵の配置先を選んでいる間の候補マス。選択待ちでなければ空。 */
   readonly recruitTiles: readonly TileId[]
 }
@@ -98,6 +101,7 @@ export function buildBoardView(app: AppState): BoardView {
     cursorTile: app.cursorTile,
     moves: selecting ? getAvailableMoves(game, selectedUnitId) : [],
     attacks: selecting ? getAvailableAttacks(game, selectedUnitId) : [],
+    rangedTargets: selecting ? getAvailableRangedTargets(game, selectedUnitId) : [],
     recruitTiles: app.recruiting && game.status === "Playing" ? getAvailableRecruitTiles(game) : [],
   }
 }
@@ -114,6 +118,20 @@ export function predictFirstStrikeDamage(game: EngineState, attackerId: UnitId, 
   const forest = graph.getTerrain(targetTile) === "Land" && graph.getLandFeature(targetTile) === "Forest" ? config.forestDefenseReduction : 0
   const defense = game.tiles[targetTile]?.facilities.includes("Defense") === true ? config.defenseFacilityReduction : 0
   return Math.max(1, config.attackPower + hill - forest - defense)
+}
+
+/**
+ * 長距離攻撃の予測先制ダメージ（会心なし）。表示だけに使い、実際の結果はエンジンが決める。
+ * 式: 射撃力＋丘（動かず滞在）−目標の森−目標の防衛施設、最低1。
+ */
+export function predictRangedDamage(game: EngineState, attackerId: UnitId, targetTile: TileId): number {
+  const { config } = game
+  const { graph } = game.board
+  const attacker = game.units[attackerId]
+  const hill = attacker.pos === attacker.stationedAtTurnStart && graph.getLandFeature(attacker.pos) === "Hill" ? config.hillAttackBonus : 0
+  const forest = graph.getTerrain(targetTile) === "Land" && graph.getLandFeature(targetTile) === "Forest" ? config.forestDefenseReduction : 0
+  const defense = game.tiles[targetTile]?.facilities.includes("Defense") === true ? config.defenseFacilityReduction : 0
+  return Math.max(1, config.rangedAttackPower + hill - forest - defense)
 }
 
 const fmt = (n: number): string => (Math.round(n * 10) / 10).toString()
@@ -186,6 +204,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const selected = selectedUnit !== undefined && selectedUnit.pos === id
   const canMove = view.moves.includes(id)
   const canAttack = view.attacks.includes(id)
+  const canRanged = view.rangedTargets.includes(id)
   const isCursor = view.cursorTile === id
   const unit = unitAt(game, id)
   const traffic = tile?.traffic ?? 0
@@ -219,6 +238,11 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const predicted =
     canAttack && selectedUnit !== undefined ? predictFirstStrikeDamage(game, selectedUnit.id, id) : 0
   if (canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 38, cy - 37, 12, `攻(${predicted})`, { bold: true, fill: COLOR.attack }))
+  const predictedRanged = canRanged && selectedUnit !== undefined ? predictRangedDamage(game, selectedUnit.id, id) : 0
+  // 長距離は紫の二重の破線枠と「射(n)」。近接の「攻(n)」と同じ位置に置く（同じマスには両立しない）。
+  if (canRanged) parts.push(ring(shape, 8, COLOR.ranged, 4, "10 4"), ring(shape, 15, COLOR.ranged, 2, "4 3"), text(cx + 38, cy - 37, 12, `射(${predictedRanged})`, { bold: true, fill: COLOR.ranged }))
+  // 防衛施設のある目標は、先制で倒せなければ長距離反撃を受ける。
+  const rangedCounter = canRanged && game.tiles[id]?.facilities.includes("Defense") === true
   if (recruitCandidate) parts.push(ring(shape, 11, COLOR.select, 4, "6 3"), text(cx, cy - 37, 12, "募", { bold: true, fill: COLOR.select }))
   if (selected) parts.push(ring(shape, -2, COLOR.select, 6))
   if (isCursor) {
@@ -284,6 +308,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     ...(recruitCandidate ? ["徴兵の配置候補"] : []),
     ...(canMove ? ["1歩で移動できる"] : []),
     ...(canAttack ? [`攻撃できる（予測先制ダメージ${predicted}）`] : []),
+    ...(canRanged ? [`長距離攻撃できる（予測先制ダメージ${predictedRanged}${rangedCounter ? "、防衛施設のため倒せなければ反撃あり" : "、反撃なし"}）`] : []),
     ...(isCursor ? ["カーソル位置"] : []),
   ].join("、")
   const attrs = [
@@ -296,6 +321,8 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     ...(recruitCandidate ? ['data-recruit="true"'] : []),
     ...(unit?.newlyRecruited === true ? ['data-newly-recruited="true"'] : []),
     ...(canAttack ? [`data-predicted-damage="${predicted}"`] : []),
+    ...(canRanged ? ['data-ranged="true"', `data-predicted-ranged-damage="${predictedRanged}"`] : []),
+    ...(rangedCounter ? ['data-ranged-counter="true"'] : []),
     ...(harvested ? ['data-harvested="true"'] : []),
     ...(hasRoad ? ['data-road="true"'] : []),
     ...(selected ? ['data-selected="true"'] : []),
@@ -338,12 +365,21 @@ export function describeSelection(game: EngineState, selected: UnitId | null): s
   const attacks = getAvailableAttacks(game, selected)
   const { critRatePercent, critBonusDamage } = game.config
   const crit = attacks.length > 0 && critRatePercent > 0 && critBonusDamage > 0 ? ` 会心率${critRatePercent}%（会心で+${critBonusDamage}）` : ""
+  const rangedTargets = getAvailableRangedTargets(game, selected)
+  const rangedDamage = rangedTargets.length === 0 ? "" : ` 予測長距離ダメージ:${rangedTargets.map((t) => `#${t}=${predictRangedDamage(game, selected, t)}`).join(" ")}`
+  const rangedNote =
+    game.config.rangedRequiresCombatTech && !hasTech(game, unit.owner, "Combat")
+      ? " 長距離攻撃: 戦闘技術の解禁が必要"
+      : unit.hasMovedThisTurn
+        ? " 長距離攻撃: 歩いた後は不可"
+        : " 長距離攻撃: 歩く前なら距離2の敵を射(n)で撃てる"
   const damage = attacks.length === 0 ? "" : ` 予測先制ダメージ:${attacks.map((t) => `#${t}=${predictFirstStrikeDamage(game, selected, t)}`).join(" ")}`
   return (
     `選択中: ${unit.id}（マス${unit.pos}、HP:${unit.hp}、移動力:${unit.mp}、${unit.actedThisTurn ? "行動済" : "未行動"}）` +
     ` 移動先:${moves.length === 0 ? "なし" : moves.map((t) => `#${t}`).join(" ")}` +
     ` 攻撃先:${attacks.length === 0 ? "なし" : attacks.map((t) => `#${t}`).join(" ")}` +
-    `${damage}${crit}`
+    ` 射撃先:${rangedTargets.length === 0 ? "なし" : rangedTargets.map((t) => `#${t}`).join(" ")}` +
+    `${damage}${rangedDamage}${crit}${rangedNote}`
   )
 }
 
@@ -383,6 +419,12 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
   { symbol: "◆B0 HP:4 移:0", label: "勢力Bの部隊（赤の菱形）" },
   { symbol: "歩", label: "選択中の部隊が1歩で動けるマス（緑の枠）" },
   { symbol: "攻(n)", label: "選択中の部隊が攻撃できるマス（橙の太枠）。n は予測先制ダメージ（会心を除く）" },
+  { symbol: "射(n)", label: "選択中の部隊が長距離攻撃できる距離2のマス（紫の二重破線枠）。n は予測先制ダメージ。山越し・海越しでも撃て、進入はしない。歩く前の部隊だけ・戦闘技術が必要" },
+  { symbol: "[防] 長距離反撃", label: "防衛施設のある目標は、先制で倒せないと長距離反撃を返す（攻撃側の森・防衛施設で軽減）" },
+  { symbol: "技術", label: "戦闘・航海・内政・中世。科学を払って解禁（行動枠は使わない）。技術1つにつき VP を得る" },
+  { symbol: "追加研究", label: "行動枠1と資金を払って科学を得る。たまに失敗（半減）する" },
+  { symbol: "航路 通:n", label: "海マスは航海技術または「海へ進入可」で進入でき、通行2回で航路（海上の部隊は〜と重ならない位置に部隊の表示が出る）" },
+  { symbol: "科学勝利", label: "中世技術を解禁した勢力の即時勝利" },
   { symbol: "航路テスト", label: "ヘッダーの「海へ進入可」で、海マスにも進入して航路を試せる（最初からやり直し）" },
   { symbol: "カーソル", label: "キーボードカーソル（黒と白の二重枠）。選択中の部隊は黄の太枠" },
 ]
@@ -406,6 +448,7 @@ const hudRow = (row: EconomyHudRow, final: boolean, active: boolean): string => 
   const items: readonly (readonly [string, string])[] = [
     ["所持資金", String(row.treasury)],
     ["科学", String(row.science)],
+    ["解禁技術", row.unlockedTechs.length === 0 ? "なし" : `${row.unlockedTechs.map(formatTechName).join("・")} (${row.unlockedTechs.length})`],
     ["接続領土", `${row.connectedTiles}マス`],
     ["飛び地", `${row.enclaveTiles}マス`],
     ["施設数", String(row.facilities)],

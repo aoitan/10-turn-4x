@@ -1,6 +1,7 @@
 // 画面の状態遷移（純粋ロジック）。DOM に触れず、エンジンの公開操作だけを呼ぶ。
 // 1操作 = エンジンの1操作（stepUnit / attackUnit / endPlayerTurn）。画面は結果を描くだけ。
 import {
+  additionalResearch,
   attackUnit,
   buildFacility,
   canBuildFacility,
@@ -8,20 +9,26 @@ import {
   endPlayerTurn,
   getAvailableAttacks,
   getAvailableMoves,
+  getAvailableRangedTargets,
   getAvailableRecruitTiles,
+  rangedAttackUnit,
   recruitUnit,
   stepUnit,
+  unlockTech,
+  validateAdditionalResearch,
+  validateUnlockTech,
 } from "../core/engine.ts"
 import type { CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import { countConnectedAndEnclave } from "../core/supply.ts"
-import type { BoardId, FacilityType, PlayerId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
-import { FACILITY_TYPES, PLAYER_IDS, sortedUnitIds } from "../core/types.ts"
+import type { BoardId, FacilityType, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
+import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, sortedUnitIds } from "../core/types.ts"
 import { unitAt } from "../core/validation.ts"
 import { computeVpBreakdown, countOwnedFacilities } from "../core/victory.ts"
+import { predictRangedDamage } from "./board.ts"
 import { interpretBoardKey, moveHexCursor } from "./keyboard.ts"
 import type { Direction } from "./keyboard.ts"
 import { formatCommandRejection, formatEventMessage, formatSystemMessage } from "./messages.ts"
@@ -70,6 +77,25 @@ export interface AvailableActions {
   readonly recruitCandidates: readonly TileId[]
   /** 候補がなく、徴兵すると不発になる（資金と行動枠は足りている）。 */
   readonly recruitMisfireReady: boolean
+  /** 技術ごとの状態（技術パネル用）。 */
+  readonly techs: Readonly<Record<TechId, TechStatus>>
+  /** 追加研究ボタンの活性。通常は検証結果、無制限モードは進行中なら常に true。 */
+  readonly canAdditionalResearch: boolean
+}
+
+/** 手番の勢力から見た技術1つの状態。 */
+export interface TechStatus {
+  readonly unlocked: boolean
+  readonly cost: number
+  /** 解禁ボタンの活性。通常は検証結果、無制限モードは進行中なら常に true（未取得でも取得済みでも）。 */
+  readonly canUnlock: boolean
+  /** 前提技術を満たしている（中世のみ意味がある。他は常に true）。 */
+  readonly prereqMet: boolean
+  /** 世界初の解禁ターン。誰も解禁していなければ null。 */
+  readonly firstUnlockedTurn: number | null
+  /** 手番の勢力に伝播するターン。伝播しない（取得済み・未解禁・中世）なら null。 */
+  readonly spreadTurn: number | null
+  readonly spreadTurnsRemaining: number | null
 }
 
 /** 既定設定（M4b）に、海へ進入可かどうかだけを重ねた設定。 */
@@ -89,8 +115,32 @@ export function availableActions(state: AppState): AvailableActions {
   ) as Record<FacilityType, boolean>
   const recruitCandidates = playing ? getAvailableRecruitTiles(game) : []
   const affordable = playing && game.remainingSlots >= 1 && game.treasury[game.activePlayer] >= game.config.recruitCost
+  const player = game.activePlayer
+  const techs = Object.fromEntries(
+    TECH_IDS.map((tech): [TechId, TechStatus] => {
+      const unlocked = game.techs[player].includes(tech)
+      const first = game.techFirstUnlockedTurn[tech]
+      const spreads = !unlocked && first !== null && (SPREADABLE_TECHS as readonly TechId[]).includes(tech)
+      const spreadTurn = spreads ? first + game.config.techSpreadDelayTurns : null
+      const owned = SPREADABLE_TECHS.filter((t) => game.techs[player].includes(t)).length
+      return [
+        tech,
+        {
+          unlocked,
+          cost: getTechCost(game.config, tech),
+          canUnlock: playing && (state.uncheckedMode || validateUnlockTech(game, tech).ok),
+          prereqMet: tech !== "Medieval" || owned >= game.config.medievalRequiredTechs,
+          firstUnlockedTurn: first,
+          spreadTurn,
+          spreadTurnsRemaining: spreadTurn === null ? null : Math.max(0, spreadTurn - game.turn),
+        },
+      ]
+    }),
+  ) as Record<TechId, TechStatus>
   return {
     endTurn: playing,
+    techs,
+    canAdditionalResearch: playing && (state.uncheckedMode || validateAdditionalResearch(game).ok),
     deselect: playing && (state.selectedUnitId !== null || state.recruiting),
     canControlBoard: playing,
     canBuild,
@@ -194,7 +244,7 @@ const DETAIL_FEATURE = { Plain: "平地", Forest: "森", Hill: "丘", Resource: 
 const DETAIL_FACILITY = { Economic: "経済施設", Science: "科学施設", Defense: "防衛施設" } as const
 
 /** カーソルのマスの詳細（通常サイズの本文で読む用）。状態は読むだけで、規則はここで再実装しない。 */
-export function describeTileDetail(game: EngineState, tileId: TileId): TileDetail {
+export function describeTileDetail(game: EngineState, tileId: TileId, selectedUnitId: UnitId | null = null): TileDetail {
   const { graph } = game.board
   const tile = game.tiles[tileId]
   const terrain = graph.getTerrain(tileId)
@@ -221,6 +271,10 @@ export function describeTileDetail(game: EngineState, tileId: TileId): TileDetai
   else {
     const state = unit.newlyRecruited ? "今ターン徴兵（行動できない）" : unit.actedThisTurn ? "行動済" : "未行動"
     rows.push({ label: "部隊", value: `${unit.id}（勢力${unit.owner}、HP${unit.hp}、移動力${unit.mp}、${state}）` })
+    if (terrain === "Sea") rows.push({ label: "海上", value: `部隊が海上にいる（${tile?.hasRoad === true ? "航路化済み。" : ""}進入には航海技術または航路テストが必要）` })
+  }
+  if (selectedUnitId !== null && Object.hasOwn(game.units, selectedUnitId) && getAvailableRangedTargets(game, selectedUnitId).includes(tileId)) {
+    rows.push({ label: "長距離攻撃", value: `${selectedUnitId}から射撃できる（予測先制ダメージ${predictRangedDamage(game, selectedUnitId, tileId)}。進入なし）` })
   }
   return { title: `マス#${tileId}`, rows }
 }
@@ -298,12 +352,34 @@ export function clickOrActivateTile(state: AppState, tileId: TileId): AppState {
   if (ownOccupant !== undefined) return { ...moved, selectedUnitId: ownOccupant.id, lastRejection: null, hint: null }
 
   const isAttack = occupant !== undefined && occupant.owner !== game.activePlayer
+  // 敵のマスは、隣接なら近接、距離2などなら長距離。通常モードは候補にあるものだけ、無制限モードは隣接以外を長距離として試す。
+  const ranged = isAttack && (state.uncheckedMode ? !game.board.graph.neighbors(selected.pos).includes(tileId) : getAvailableRangedTargets(game, selectedId).includes(tileId))
   if (!state.uncheckedMode) {
-    const candidates = isAttack ? getAvailableAttacks(game, selectedId) : getAvailableMoves(game, selectedId)
+    const candidates = ranged ? [tileId] : isAttack ? getAvailableAttacks(game, selectedId) : getAvailableMoves(game, selectedId)
     if (!candidates.includes(tileId)) return { ...moved, lastRejection: null, hint: { kind: "NotReachable", tile: tileId } }
   }
-  const next = applyResult(moved, isAttack ? attackUnit(game, selectedId, tileId) : stepUnit(game, selectedId, tileId))
+  const command = ranged
+    ? rangedAttackUnit(game, selectedId, tileId)
+    : isAttack
+      ? attackUnit(game, selectedId, tileId)
+      : stepUnit(game, selectedId, tileId)
+  const next = applyResult(moved, command)
   return next.game === game ? next : { ...next, selectedUnitId: keepSelection(next.game, selectedId) }
+}
+
+/** 決着したら選択と徴兵選択待ちを外す。 */
+function settle(next: AppState): AppState {
+  return next.game.status === "Finished" ? { ...next, selectedUnitId: null, recruiting: false } : next
+}
+
+/** 技術の解禁（行動枠は使わない）。結果の判定はエンジンに任せる。中世で科学勝利になれば決着する。 */
+export function unlockTechForActivePlayer(state: AppState, tech: TechId): AppState {
+  return settle(applyResult(state, unlockTech(state.game, tech)))
+}
+
+/** 追加研究（行動枠1と資金を使い、科学を得る。ファンブルは半減）。 */
+export function triggerAdditionalResearch(state: AppState): AppState {
+  return settle(applyResult(state, additionalResearch(state.game)))
 }
 
 /** 手番終了。次の手番の最初の部隊へカーソルを移す。 */
@@ -394,6 +470,8 @@ export interface EconomyHudRow {
   readonly defeatedEnemies: number
   /** 科学（M4a-07）。 */
   readonly science: number
+  /** 解禁済みの技術（TECH_IDS の順）。 */
+  readonly unlockedTechs: readonly TechId[]
   /** 領有する陸マスの施設の数。 */
   readonly facilities: number
   /** 探索した遺跡の数。 */
@@ -437,6 +515,7 @@ export function buildEconomyHud(game: EngineState): EconomyHud {
       enclaveTiles: enclave,
       defeatedEnemies: game.defeatedEnemyCount[player],
       science: game.science[player],
+      unlockedTechs: game.techs[player],
       facilities: countOwnedFacilities(game.tiles, player),
       exploredRuins: game.exploredRuinsCount[player],
       maxSlotsThisTurn: game.maxSlotsThisTurn,

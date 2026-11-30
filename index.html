@@ -66,7 +66,7 @@
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M4a 国内地形・施設・徴兵）</h1>
+      <h1>10ターン4X ルール確認版（M4b 技術・追加研究・長距離攻撃）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
@@ -112,7 +112,17 @@
             <button id="recruit" type="button">徴兵</button>
           </div>
           <p class="note">建設は、まだ歩いていない部隊を選び、その部隊がいる自国の陸マスに建てる。徴兵は、首都とその隣の接続した自領の空きマスに新部隊を出す（候補がなければ不発）。</p>
-          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、20種の拒否理由の文言を確認する）</label>
+          <h3 id="tech-title">技術と追加研究</h3>
+          <div class="actions" id="tech-panel" role="group" aria-labelledby="tech-title">
+            <button id="tech-combat" type="button">戦闘</button>
+            <button id="tech-navigation" type="button">航海</button>
+            <button id="tech-domestic" type="button">内政</button>
+            <button id="tech-medieval" type="button">中世</button>
+            <button id="additional-research" type="button">追加研究</button>
+          </div>
+          <ul id="tech-status" class="note"></ul>
+          <p class="note">技術は科学を払って解禁する（行動枠は使わない）。中世は先行3系統のうち2つで解禁でき、解禁すると科学勝利。追加研究は行動枠1と資金で科学を得る（失敗すると半減）。長距離攻撃は、歩く前の部隊で距離2の敵「射(n)」のマスをクリックする。</p>
+          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、28種の拒否理由の文言を確認する）</label>
           <h3>キー操作ガイド</h3>
           <ul id="key-guide" class="legend"></ul>
           <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は、移動力が残る限り続けて動ける（1歩止めは Esc または同じ部隊を再クリック）。</p>

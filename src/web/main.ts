@@ -2,8 +2,8 @@
 // 文言は messages.ts、盤面の SVG は board.ts にある。
 import { getBoardPreset } from "../core/map-graph.ts"
 import { getFacilityCost } from "../core/ruleset.ts"
-import { FACILITY_TYPES } from "../core/types.ts"
-import type { FacilityType, TileId } from "../core/types.ts"
+import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
+import type { FacilityType, TechId, TileId } from "../core/types.ts"
 import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml } from "./board.ts"
 import {
   SELECTABLE_BOARDS,
@@ -21,7 +21,9 @@ import {
   selectBoard,
   toggleSeaPassable,
   toggleUncheckedMode,
+  triggerAdditionalResearch,
   triggerRecruit,
+  unlockTechForActivePlayer,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
 import { PointerFocusGuard, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
@@ -38,6 +40,9 @@ import {
   formatLogLabel,
   formatMemoMarkdown,
   formatPlayerTurnLabel,
+  formatResearchButtonLabel,
+  formatTechButtonLabel,
+  formatTechName,
 } from "./messages.ts"
 import type { WorkMemo } from "./messages.ts"
 
@@ -67,6 +72,16 @@ const buildButtons: Readonly<Record<FacilityType, HTMLButtonElement>> = {
   Science: element<HTMLButtonElement>("build-science"),
   Defense: element<HTMLButtonElement>("build-defense"),
 }
+
+const TECH_BUTTON_ID = { Combat: "tech-combat", Navigation: "tech-navigation", Domestic: "tech-domestic", Medieval: "tech-medieval" } as const satisfies Record<TechId, FocusTargetId>
+const techButtons: Readonly<Record<TechId, HTMLButtonElement>> = {
+  Combat: element<HTMLButtonElement>("tech-combat"),
+  Navigation: element<HTMLButtonElement>("tech-navigation"),
+  Domestic: element<HTMLButtonElement>("tech-domestic"),
+  Medieval: element<HTMLButtonElement>("tech-medieval"),
+}
+const researchButton = element<HTMLButtonElement>("additional-research")
+const techStatusEl = element("tech-status")
 
 let app: AppState = createAppState()
 let memo: WorkMemo = EMPTY_MEMO
@@ -124,6 +139,11 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
     "build-science": buildButtons.Science,
     "build-defense": buildButtons.Defense,
     recruit: recruitButton,
+    "tech-combat": techButtons.Combat,
+    "tech-navigation": techButtons.Navigation,
+    "tech-domestic": techButtons.Domestic,
+    "tech-medieval": techButtons.Medieval,
+    "additional-research": researchButton,
     deselect: deselectButton,
     "end-turn": endTurnButton,
     restart: element<HTMLButtonElement>("restart"),
@@ -156,8 +176,26 @@ function render(): void {
   recruitButton.textContent = formatRecruitButtonLabel(app.game.config.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
   recruitButton.disabled = !actions.canRecruit
   recruitButton.setAttribute("aria-pressed", String(app.recruiting))
+  renderTechPanel(actions)
   renderTileDetail()
   renderLog()
+}
+
+function renderTechPanel(actions: ReturnType<typeof availableActions>): void {
+  const items: string[] = []
+  for (const tech of TECH_IDS) {
+    const status = actions.techs[tech]
+    const button = techButtons[tech]
+    button.textContent = formatTechButtonLabel(tech, status.cost, status.unlocked, status.spreadTurn)
+    button.disabled = !actions.canControlBoard || !(app.uncheckedMode ? true : status.canUnlock)
+    const first = status.firstUnlockedTurn === null ? "未解禁" : `世界初ターン${status.firstUnlockedTurn}`
+    const spread = status.spreadTurn === null ? "" : `、ターン${status.spreadTurn}に伝播（あと${status.spreadTurnsRemaining}）`
+    const prereq = tech === "Medieval" && !status.prereqMet ? "、前提（先行2系統）未達" : ""
+    items.push(`<li>${formatTechName(tech)}: ${status.unlocked ? "取得済" : "未取得"}（費用${status.cost}・${first}${spread}${prereq}）</li>`)
+  }
+  techStatusEl.innerHTML = items.join("")
+  researchButton.textContent = formatResearchButtonLabel(app.game.config.additionalResearchCost)
+  researchButton.disabled = !actions.canAdditionalResearch
 }
 
 function renderTileDetail(): void {
@@ -240,6 +278,10 @@ for (const facility of FACILITY_TYPES) {
     runButtonAction(BUILD_FOCUS_ID[facility], buildButtons[facility], () => buildFacilityForSelection(app, facility)),
   )
 }
+for (const tech of TECH_IDS) {
+  techButtons[tech].addEventListener("click", () => runButtonAction(TECH_BUTTON_ID[tech], techButtons[tech], () => unlockTechForActivePlayer(app, tech)))
+}
+researchButton.addEventListener("click", () => runButtonAction("additional-research", researchButton, () => triggerAdditionalResearch(app)))
 recruitButton.addEventListener("click", () => runButtonAction("recruit", recruitButton, () => triggerRecruit(app)))
 endTurnButton.addEventListener("click", () => runButtonAction("end-turn", endTurnButton, () => endCurrentTurn(app)))
 deselectButton.addEventListener("click", () => runButtonAction("deselect", deselectButton, () => deselectUnit(app)))

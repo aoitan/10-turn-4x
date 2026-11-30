@@ -375,8 +375,8 @@ describe("M4a の文言（M4a-T04）", () => {
     expect(formatVpBreakdown(vp({ science: 2, total: 14 }))).not.toContain("施設")
   })
 
-  it("vpBreakdownFullTest: formatVpBreakdownFull は7項目を常に並べる", () => {
-    expect(formatVpBreakdownFull(vp({}))).toBe("VP合計12（接続8・飛地0・資金4・撃破0・施設0・科学0・遺跡0）")
+  it("vpBreakdownFullTest: formatVpBreakdownFull は8項目（M4b で技術を追加）を常に並べる", () => {
+    expect(formatVpBreakdownFull(vp({}))).toBe("VP合計12（接続8・飛地0・資金4・撃破0・施設0・科学0・遺跡0・技術0）")
   })
 
   it("statusSlotsAndScienceTest: 行動枠は残り/上限、科学は A・B を1行に出す", () => {
@@ -454,11 +454,11 @@ describe("M4a の文言（M4a-T04）", () => {
     expect(new Set(heads).size).toBeGreaterThanOrEqual(19)
   })
 
-  it("m4aGlossaryTest: M4a の用語・全拒否理由・全イベントが用語集にあり、M4b 以降へ更新されている", () => {
+  it("m4aGlossaryTest: M4a の用語・全拒否理由・全イベントが用語集にあり、M4b へ更新されている", () => {
     const glossary = readFileSync(new URL("../../docs/glossary.md", import.meta.url), "utf8")
     for (const word of [
       "森", "丘", "資源", "遺跡", "経済施設", "科学施設", "防衛施設", "徴兵", "不発", "行動枠", "科学", "会心", "シード",
-      "海へ進入可", "航路テスト", "施設・科学・遺跡", "新・行動済", "募", "M4b 以降",
+      "海へ進入可", "航路テスト", "施設・科学・遺跡", "新・行動済", "募", "M4b",
     ]) expect(glossary, word).toContain(word)
     for (const reason of COMMAND_REJECTION_REASONS) expect(glossary, reason).toContain(reason)
     for (const kind of GAME_EVENT_KINDS) expect(glossary, kind).toContain(kind)
