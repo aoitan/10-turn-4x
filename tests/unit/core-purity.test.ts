@@ -30,6 +30,14 @@ describe("src/core の純粋性", () => {
     expect(files).toEqual(expect.arrayContaining(["rng.ts", "supply.ts", "economy.ts", "victory.ts", "resolver.ts"]))
   })
 
+  it("M4b の技術・長距離・追加研究に関わるモジュールも走査対象に含まれ、決定論 PRNG（rng.ts）以外に乱数源がない", () => {
+    expect(files).toEqual(expect.arrayContaining(["engine.ts", "events.ts", "ruleset.ts", "validation.ts", "resolver.ts", "rng.ts"]))
+    const randomUsers = files.filter((file) => /\bMath\.random\b|\bcrypto\./.test(stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))))
+    expect(randomUsers).toEqual([])
+    const resolver = stripComments(readFileSync(new URL("resolver.ts", CORE_DIR), "utf8"))
+    expect(resolver).toMatch(/rollPercent/)
+  })
+
   it("src/core 全体で Math.random・DOM・IO・時刻・src/web 依存がゼロ（rng.ts は決定論 PRNG のみ）", () => {
     const hits = files.flatMap((file) => {
       const code = stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))
