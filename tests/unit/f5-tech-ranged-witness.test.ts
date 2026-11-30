@@ -98,10 +98,11 @@ describe("一覧と設定", () => {
     expect(s.units["A2"]).toMatchObject({ deployed: false, hp: 0, pos: -1 })
   })
 
-  it("instanceMatchesModelTest: チェッカーのインスタンス設定が .qnt の f5_machine の定数（PLOTTABLE など）と一致する", () => {
+  it("instanceMatchesModelTest: チェッカーのインスタンス設定が .qnt の f5_machine の定数（PLOTTABLE など）と一致する（M4b-T03 の補完モデル f5_ranged_mbt を含む）", () => {
     const parsed = {
       ...parseF5Instances(readFileSync(root(F5), "utf8")),
       ...parseF5Instances(readFileSync(root(F5W), "utf8")),
+      ...parseF5Instances(readFileSync(root("tests/mbt/models/f5_ranged_mbt.qnt"), "utf8")),
     }
     expect(Object.keys(parsed).sort()).toEqual(Object.keys(F5_INSTANCES).sort())
     for (const [name, inst] of Object.entries(F5_INSTANCES) as [string, any][]) {

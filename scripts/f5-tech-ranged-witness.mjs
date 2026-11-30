@@ -166,6 +166,8 @@ export const F5_INSTANCES = Object.freeze({
     name: "f5_witnesses_tech", maxTurns: 3, plottable: ["A0", "A1"], recruiters: [], unlockers: PLAYERS, unlockable: TECH_IDS,
     researchers: PLAYERS, allowCrit: false, allowFumble: true, trafficCap: 0,
   },
+  // M4b-T03 の補完トレース（tests/mbt/models/f5_ranged_mbt.qnt）。f5_mbt と同じ定数の f5_machine を import する。
+  f5_ranged_mbt: { name: "f5_ranged_mbt", maxTurns: 3, ...ALL, allowCrit: true, allowFumble: true, trafficCap: 0 },
 })
 
 export const F5_WITNESS_NAMES = Object.freeze(["W5-01", "W5-02", "W5-03", "W5-04", "W5-05", "W5-06", "W5-07", "W5-08"])
