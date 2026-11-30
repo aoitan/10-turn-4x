@@ -424,6 +424,33 @@ describe("M4b スイートの検査一覧（scripts/m4b-checks.mjs）", () => {
     }
   })
 
+  it("suiteSeaTemporalTest: 航海なしの海進入（stepSeaNoNavigation）を P5-10 と propF5Transitions 単独の両方で違反として検出する（M4b-A01 Minor S02）", () => {
+    const cs = negatives.filter((c: any) => c.tlc.step === "stepSeaNoNavigation")
+    expect(cs.some((c: any) => c.tlc.invariants.includes("invF5_P10_TerrainAndNavigation") && c.tlc.temporal.length === 0)).toBe(true)
+    const temporal = M4B_CHECKS.find((c: any) => c.id === "f5-tlc-neg-sea-no-navigation-temporal") as any
+    expect(temporal).toBeDefined()
+    expect(temporal.expected).toBe("violation")
+    expect(temporal.tlc).toMatchObject({ file: F5, main: "f5_navigation", step: "stepSeaNoNavigation", invariants: [], temporal: ["propF5Transitions"] })
+  })
+
+  it("suiteCountTest: M4b スイートは35項目（TLC 正例6・負例21・Witness 8）", () => {
+    expect(M4B_CHECKS).toHaveLength(35)
+    expect(tlc.filter((c: any) => c.expected === "pass")).toHaveLength(6)
+    expect(negatives).toHaveLength(21)
+    expect(M4B_CHECKS.filter((c: any) => c.kind === "witness")).toHaveLength(8)
+  })
+
+  it("inTurnCanEnterTest: inTurnOk は aPos を受け取り、手番内で動いて盤上に残った部隊の行き先に canEnter を要求する（M4b-A01 Minor S02）", () => {
+    const src = readFileSync(root(F5), "utf8")
+    const start = src.indexOf("pure def inTurnOk(")
+    const body = src.slice(start, src.indexOf("pure def scienceFinishOk(", start))
+    expect(body).toMatch(/aPos: UnitId -> TileId/)
+    expect(body).toMatch(/aPos\.get\(id\) != OFF_BOARD/)
+    expect(body).toMatch(/aPos\.get\(id\) != b\.units\.get\(id\)\.pos/)
+    expect(body).toMatch(/canEnter\(k\.cfg, k\.g, b\.techs\.get\(p\), aPos\.get\(id\)\)/)
+    expect(src).toMatch(/inTurn implies inTurnOk\([^)]*aFac, aPos\)/)
+  })
+
   it("stepTableTest: 換算表の「部隊（操作できる）」は .qnt の PLOTTABLE の数と一致する", () => {
     const parsed = { ...parseF5Instances(readFileSync(root(F5), "utf8")), ...parseF5Instances(readFileSync(root(F5W), "utf8")) }
     const rows = renderM4bStepTable({ instances: parsed, depthOf: () => "—", witnessLengths: () => "—" })

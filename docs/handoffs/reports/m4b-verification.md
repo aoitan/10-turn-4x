@@ -2,9 +2,9 @@
 
 `node scripts/run-m4b-quint-suite.mjs` の出力です。手で編集しません。
 
-- 開始: 2026-11-29T19:54:13.885Z
-- 終了: 2026-11-29T20:02:11.402Z（検査の所要合計 7.4分（444925ms）、うち TLC 全探索・負例 5.9分（355276ms）、直列）
-- 総合結果: **PASS**（検査 34/34、OS の TMPDIR の SANY* の増加 0 件、M4a までの .qnt のハッシュ不一致 0 件）
+- 開始: 2026-11-30T04:48:16.728Z
+- 終了: 2026-11-30T04:56:53.046Z（検査の所要合計 8.0分（481240ms）、うち TLC 全探索・負例 6.4分（385194ms）、直列）
+- 総合結果: **PASS**（検査 35/35、OS の TMPDIR の SANY* の増加 0 件、M4a までの .qnt のハッシュ不一致 0 件）
 - Apalache の JVM: -Xmx8G（TLA+ 変換のサーバー）、TLC: tlc2.TLC を直接起動（-Xmx4G・workers 8。Witness は workers 1）
 - OS の TMPDIR（/var/folders/sr/gyjtnpgs6lb8wc87qsm0jzp00000gn/T）の SANY*: スイート前 1121 件・後 1121 件・新規 0 件
 
@@ -28,7 +28,7 @@
 | formal/f2_road_supply.qnt | 8eb25f2d0f5df53bf65c1c75caceef62d5925d362371fa458b605f904a4cd9db | 一致 |
 | formal/f3_economy_turn.qnt | eebccb550846f54b2d41d60d4daf36a0fbce215dba7d694484457e27bf015c6e | 一致 |
 | formal/f4_domestic_combat.qnt | cd5d43dcb1fed61fbdc0d6ab7404ca2f537791b2b3159b17483f7af748cea836 | 一致 |
-| formal/f5_tech_ranged.qnt | 05af944e69a24106fa0ae646c3b88f1917e3d57442adb5842ba1204adfae3728 | M4b で新規 |
+| formal/f5_tech_ranged.qnt | 7e5c0e5b35d87788a023716808d2a470f92ad061f7cc6684a5dd3be9b33551fe | M4b で新規 |
 | formal/poc_minimal.qnt | 10e027e01cf6eb43cc78b68b5387d355af7dee126cfaf6521e2db2b0f06a6f49 | 一致 |
 | formal/toolchain-smoke.qnt | 6fd611d340ec4a382fe92cc61111a380765f24fd42513afc3e36b36c28d74c7b | 一致 |
 | formal/witnesses/f0_witnesses.qnt | 9157bca3184bef5efbec3c3df1bdc2fad63ed17cb22a4865456be8a0d7c8c008 | 一致 |
@@ -45,40 +45,41 @@
 
 | ID | 系 | 種類 | 対象 | 期待 | 判定 | 終了コード | 所要 | TLC generated | TLC distinct | TLC深さ | TLC残り | 補足 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| f5-tlc-ranged-combat | F5 | tlc | 2T・A1/B1・戦闘技術・会心: P5-01〜P5-11（allInvariants）＋時相 propF5Transitions | 成功 | OK | 0 | 16.1秒（16135ms） | 40611 | 24971 | 16 | 0 | — |
-| f5-tlc-tech-spread | F5 | tlc | 3T・操作なし・全4技術・A の追加研究: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 24.0秒（24023ms） | 241042 | 96786 | 18 | 0 | — |
-| f5-tlc-domestic | F5 | tlc | 2T・A0/A1・内政技術: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 13.0秒（12972ms） | 7546 | 4403 | 15 | 0 | — |
-| f5-tlc-navigation | F5 | tlc | 2T・A0/A1・航海技術: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 15.4秒（15400ms） | 32614 | 18702 | 15 | 0 | — |
-| f5-tlc-medieval-victory | F5 | tlc | 2T・操作なし・全4技術・追加研究: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 21.7秒（21714ms） | 183086 | 71551 | 16 | 0 | — |
-| f5-tlc-ten-turns | F5 | tlc | 10T・戦闘技術の解禁と伝播: allInvariants（要約なしで有効な部分）＋時相 propF5Transitions・propF5_P12_EventuallyFinished（weakFair） | 成功 | OK | 0 | 13.0秒（12994ms） | 459 | 410 | 24 | 0 | — |
-| f5-tlc-neg-medieval-prereq-p06 | F5 | tlc | invF5_P06（stepMedievalNoPrereq: 先行2系統未満の中世解禁 M4b-01 違反） | 違反 | OK | 12 | 12.0秒（12024ms） | 250 | 164 | 6 | 103 | — |
-| f5-tlc-neg-medieval-no-victory-p06 | F5 | tlc | invF5_P06（stepMedievalNoVictory: 中世を解禁しても決着しない M4b-02 違反） | 違反 | OK | 12 | 12.2秒（12192ms） | 1558 | 1324 | 8 | 863 | — |
-| f5-tlc-neg-medieval-no-victory-temporal | F5 | tlc | 時相 propF5Transitions（stepMedievalNoVictory: 手番中に中世が増える） | 違反 | OK | 13 | 12.3秒（12278ms） | 955 | 835 | 8 | 547 | — |
-| f5-tlc-neg-spread-early-temporal | F5 | tlc | 時相 propF5Transitions（stepSpreadEarly: 世界初解禁から1ターン後の伝播 M4b-03 違反） | 違反 | OK | 13 | 12.6秒（12612ms） | 119 | 107 | 7 | 51 | — |
-| f5-tlc-neg-ranged-no-tech-p07 | F5 | tlc | invF5_P07（stepRangedNoTech: 戦闘技術なしの長距離攻撃 M4b-05 違反） | 違反 | OK | 12 | 12.1秒（12099ms） | 116 | 99 | 8 | 59 | — |
-| f5-tlc-neg-ranged-no-tech-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedNoTech） | 違反 | OK | 13 | 12.3秒（12313ms） | 147 | 124 | 7 | 78 | — |
-| f5-tlc-neg-defense-no-tech-p07 | F5 | tlc | invF5_P07（stepDefenseNoTech: 戦闘技術なしの防衛施設建設 M4b-02 違反） | 違反 | OK | 12 | 12.3秒（12302ms） | 36 | 30 | 8 | 12 | — |
-| f5-tlc-neg-defense-no-tech-temporal | F5 | tlc | 時相 propF5Transitions（stepDefenseNoTech） | 違反 | OK | 13 | 12.2秒（12214ms） | 32 | 26 | 7 | 10 | — |
-| f5-tlc-neg-ranged-after-move-p07 | F5 | tlc | invF5_P07（stepRangedAfterMove: 移動後の長距離攻撃 M4b-05 違反） | 違反 | OK | 12 | 12.2秒（12174ms） | 461 | 379 | 8 | 244 | — |
-| f5-tlc-neg-ranged-after-move-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedAfterMove） | 違反 | OK | 13 | 12.4秒（12417ms） | 398 | 337 | 7 | 222 | — |
-| f5-tlc-neg-ranged-range-p07 | F5 | tlc | invF5_P07（stepRangedAnyRange: 距離1・3への長距離攻撃 M4b-05 違反） | 違反 | OK | 12 | 12.5秒（12516ms） | 127 | 116 | 7 | 69 | — |
-| f5-tlc-neg-sea-no-navigation-p10 | F5 | tlc | invF5_P10（stepSeaNoNavigation: 航海技術なしの海進入 M4b-02 違反） | 違反 | OK | 12 | 12.3秒（12335ms） | 2 | 2 | 2 | 0 | — |
-| f5-tlc-neg-counter-no-defense-p08 | F5 | tlc | invF5_P08（stepRangedCounterAlways: 防衛施設なしの長距離反撃 M4b-05 違反） | 違反 | OK | 12 | 12.1秒（12096ms） | 260 | 226 | 7 | 149 | — |
-| f5-tlc-neg-counter-no-defense-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedCounterAlways） | 違反 | OK | 13 | 12.4秒（12359ms） | 205 | 178 | 8 | 113 | — |
-| f5-tlc-neg-survive-ranged-counter-p08 | F5 | tlc | invF5_P08（stepRangedSurviveLethal: 致死の長距離反撃でも攻撃側が HP1 で残る） | 違反 | OK | 12 | 13.7秒（13679ms） | 32617 | 22028 | 13 | 4585 | — |
-| f5-tlc-neg-survive-ranged-counter-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedSurviveLethal） | 違反 | OK | 13 | 14.4秒（14444ms） | 29424 | 20334 | 13 | 5546 | — |
-| f5-tlc-neg-survive-melee-counter-p08 | F5 | tlc | invF5_P08（stepMeleeSurviveLethal: 致死の近接反撃でも攻撃側が HP1 で残る M4a-A01-S03） | 違反 | OK | 12 | 13.4秒（13389ms） | 19120 | 13818 | 13 | 6049 | — |
-| f5-tlc-neg-survive-melee-counter-temporal | F5 | tlc | 時相 propF5Transitions（stepMeleeSurviveLethal） | 違反 | OK | 13 | 13.9秒（13866ms） | 18409 | 13274 | 13 | 5984 | — |
-| f5-tlc-neg-thaw-p11 | F5 | tlc | invF5_P11（stepThawFinished: 決着後状態変更） | 違反 | OK | 12 | 12.4秒（12359ms） | 1474 | 1192 | 9 | 786 | — |
-| f5-tlc-neg-stall-p12 | F5 | tlc | 時相 P5-12（stepStallAtLimit: 10T で終わらない） | 違反 | OK | 13 | 12.4秒（12370ms） | 397 | 348 | 22 | 0 | — |
-| f5-witness-W5-01 | F5 | witness | not_W5_01_combatUnlockMountainShot | 違反 | OK | 12 | 14.5秒（14535ms） | 255 | 218 | 6 | 145 | 反例6状態（f5_witnesses_ranged）、T1 Playing/NoWinner/NoReason、資金 A15・B4・科学 A10・B0、A1 1→7 / A1 7→8 / 手番終了(A) / 解禁(B) Combat・首都防衛 / 射撃 B1@10→8（3・山越し）（固定フィクスチャを更新） |
-| f5-witness-W5-02 | F5 | witness | not_W5_02_rangedCounterExchange | 違反 | OK | 12 | 1.6秒（1640ms） | 5719 | 4521 | 9 | 2871 | 反例9状態（f5_witnesses_ranged）、T2 Playing/NoWinner/NoReason、資金 A15・B6・科学 A7・B3、A1 1→7 / A1 7→8 / 解禁(A) Combat・首都防衛 / 手番終了(A) / 解禁(B) Combat・首都防衛 / 建設 B1@10 Defense / 手番終了(B) / 射撃 A1@8→10（1・反撃2・山越し）（固定フィクスチャを更新） |
-| f5-witness-W5-03 | F5 | witness | not_W5_03_navigationSeaRoute | 違反 | OK | 12 | 13.8秒（13823ms） | 102 | 69 | 5 | 40 | 反例5状態（f5_witnesses_tech）、T1 Playing/NoWinner/NoReason、資金 A4・B4・科学 A0・B3、解禁(A) Navigation / A0 0→6 / A0 6→7 / A1 1→6（固定フィクスチャを更新） |
-| f5-witness-W5-04 | F5 | witness | not_W5_04_domesticFacilityBonus | 違反 | OK | 12 | 13.9秒（13881ms） | 313 | 282 | 7 | 169 | 反例7状態（f5_witnesses_tech）、T2 Playing/NoWinner/NoReason、資金 A11・B10・科学 A12・B6、建設 A0@0 Science / 解禁(A) Domestic / 手番終了(A) / 手番終了(B) / 建設 A1@1 Economic / 手番終了(A)（固定フィクスチャを更新） |
-| f5-witness-W5-05 | F5 | witness | not_W5_05_combatSpreadCapitalDefense | 違反 | OK | 12 | 14.2秒（14157ms） | 16 | 16 | 7 | 3 | 反例7状態（f5_witnesses_tech）、T3 Playing/NoWinner/NoReason、資金 A22・B16・科学 A9・B9、解禁(A) Combat・首都防衛 / 手番終了(A) / 手番終了(B) / 手番終了(A) / 手番終了(B) / 手番終了(A)・伝播 Combat（固定フィクスチャを更新） |
-| f5-witness-W5-06 | F5 | witness | not_W5_06_researchNormalAndFumble | 違反 | OK | 12 | 14.5秒（14542ms） | 11 | 11 | 4 | 5 | 反例4状態（f5_witnesses_tech）、T1 Playing/NoWinner/NoReason、資金 A6・B0・科学 A10・B5、追加研究(A) +4 / 手番終了(A) / 追加研究(B) +2・ファンブル（固定フィクスチャを更新） |
-| f5-witness-W5-07 | F5 | witness | not_W5_07_medievalScienceVictory | 違反 | OK | 12 | 15.1秒（15089ms） | 4266 | 3242 | 8 | 2177 | 反例8状態（f5_witnesses_tech）、T2 Finished/WinnerA/ScienceVictory、資金 A2・B10・科学 A3・B6、解禁(A) Combat・首都防衛 / 追加研究(A) +4 / 解禁(A) Navigation / 手番終了(A) / 手番終了(B) / 追加研究(A) +4 / 解禁(A) Medieval・科学勝利（固定フィクスチャを更新） |
-| f5-witness-W5-08 | F5 | witness | not_W5_08_combatBlockedThenUnlocked | 違反 | OK | 12 | 2.0秒（1982ms） | 6138 | 4860 | 9 | 3094 | 反例9状態（f5_witnesses_ranged）、T2 Playing/NoWinner/NoReason、資金 A22・B6・科学 A13・B3、A1 1→7 / A1 7→8 / 手番終了(A) / 解禁(B) Combat・首都防衛 / 射撃 B1@10→8（3・山越し） / 手番終了(B) / 手番終了(A) / 建設 B1@10 Defense（固定フィクスチャを更新） |
+| f5-tlc-ranged-combat | F5 | tlc | 2T・A1/B1・戦闘技術・会心: P5-01〜P5-11（allInvariants）＋時相 propF5Transitions | 成功 | OK | 0 | 16.5秒（16521ms） | 40611 | 24971 | 16 | 0 | — |
+| f5-tlc-tech-spread | F5 | tlc | 3T・操作なし・全4技術・A の追加研究: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 25.5秒（25532ms） | 241042 | 96786 | 18 | 0 | — |
+| f5-tlc-domestic | F5 | tlc | 2T・A0/A1・内政技術: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 13.3秒（13281ms） | 7546 | 4403 | 15 | 0 | — |
+| f5-tlc-navigation | F5 | tlc | 2T・A0/A1・航海技術: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 16.0秒（16015ms） | 32614 | 18702 | 15 | 0 | — |
+| f5-tlc-medieval-victory | F5 | tlc | 2T・操作なし・全4技術・追加研究: allInvariants＋時相 propF5Transitions | 成功 | OK | 0 | 22.6秒（22577ms） | 183086 | 71551 | 16 | 0 | — |
+| f5-tlc-ten-turns | F5 | tlc | 10T・戦闘技術の解禁と伝播: allInvariants（要約なしで有効な部分）＋時相 propF5Transitions・propF5_P12_EventuallyFinished（weakFair） | 成功 | OK | 0 | 13.7秒（13671ms） | 459 | 410 | 24 | 0 | — |
+| f5-tlc-neg-medieval-prereq-p06 | F5 | tlc | invF5_P06（stepMedievalNoPrereq: 先行2系統未満の中世解禁 M4b-01 違反） | 違反 | OK | 12 | 12.5秒（12516ms） | 238 | 157 | 6 | 100 | — |
+| f5-tlc-neg-medieval-no-victory-p06 | F5 | tlc | invF5_P06（stepMedievalNoVictory: 中世を解禁しても決着しない M4b-02 違反） | 違反 | OK | 12 | 13.1秒（13065ms） | 938 | 812 | 8 | 527 | — |
+| f5-tlc-neg-medieval-no-victory-temporal | F5 | tlc | 時相 propF5Transitions（stepMedievalNoVictory: 手番中に中世が増える） | 違反 | OK | 13 | 12.6秒（12639ms） | 1289 | 1114 | 9 | 729 | — |
+| f5-tlc-neg-spread-early-temporal | F5 | tlc | 時相 propF5Transitions（stepSpreadEarly: 世界初解禁から1ターン後の伝播 M4b-03 違反） | 違反 | OK | 13 | 13.3秒（13308ms） | 120 | 105 | 6 | 49 | — |
+| f5-tlc-neg-ranged-no-tech-p07 | F5 | tlc | invF5_P07（stepRangedNoTech: 戦闘技術なしの長距離攻撃 M4b-05 違反） | 違反 | OK | 12 | 12.3秒（12295ms） | 142 | 117 | 8 | 73 | — |
+| f5-tlc-neg-ranged-no-tech-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedNoTech） | 違反 | OK | 13 | 13.2秒（13161ms） | 109 | 93 | 6 | 58 | — |
+| f5-tlc-neg-defense-no-tech-p07 | F5 | tlc | invF5_P07（stepDefenseNoTech: 戦闘技術なしの防衛施設建設 M4b-02 違反） | 違反 | OK | 12 | 12.6秒（12647ms） | 39 | 32 | 8 | 13 | — |
+| f5-tlc-neg-defense-no-tech-temporal | F5 | tlc | 時相 propF5Transitions（stepDefenseNoTech） | 違反 | OK | 13 | 12.3秒（12285ms） | 36 | 30 | 8 | 12 | — |
+| f5-tlc-neg-ranged-after-move-p07 | F5 | tlc | invF5_P07（stepRangedAfterMove: 移動後の長距離攻撃 M4b-05 違反） | 違反 | OK | 12 | 12.6秒（12645ms） | 330 | 281 | 8 | 193 | — |
+| f5-tlc-neg-ranged-after-move-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedAfterMove） | 違反 | OK | 13 | 13.2秒（13226ms） | 422 | 356 | 8 | 236 | — |
+| f5-tlc-neg-ranged-range-p07 | F5 | tlc | invF5_P07（stepRangedAnyRange: 距離1・3への長距離攻撃 M4b-05 違反） | 違反 | OK | 12 | 12.6秒（12614ms） | 154 | 140 | 7 | 89 | — |
+| f5-tlc-neg-sea-no-navigation-p10 | F5 | tlc | invF5_P10（stepSeaNoNavigation: 航海技術なしの海進入 M4b-02 違反） | 違反 | OK | 12 | 12.5秒（12454ms） | 2 | 2 | 2 | 0 | — |
+| f5-tlc-neg-sea-no-navigation-temporal | F5 | tlc | 時相 propF5Transitions（stepSeaNoNavigation: 航海技術なしの海進入。inTurnOk の移動先 canEnter M4b-A01-S02） | 違反 | OK | 13 | 12.3秒（12256ms） | 2 | 2 | 2 | 0 | — |
+| f5-tlc-neg-counter-no-defense-p08 | F5 | tlc | invF5_P08（stepRangedCounterAlways: 防衛施設なしの長距離反撃 M4b-05 違反） | 違反 | OK | 12 | 12.2秒（12223ms） | 304 | 263 | 7 | 172 | — |
+| f5-tlc-neg-counter-no-defense-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedCounterAlways） | 違反 | OK | 13 | 12.8秒（12850ms） | 247 | 215 | 7 | 141 | — |
+| f5-tlc-neg-survive-ranged-counter-p08 | F5 | tlc | invF5_P08（stepRangedSurviveLethal: 致死の長距離反撃でも攻撃側が HP1 で残る） | 違反 | OK | 12 | 14.8秒（14841ms） | 31199 | 21261 | 14 | 5007 | — |
+| f5-tlc-neg-survive-ranged-counter-temporal | F5 | tlc | 時相 propF5Transitions（stepRangedSurviveLethal） | 違反 | OK | 13 | 16.3秒（16307ms） | 30254 | 20706 | 14 | 5185 | — |
+| f5-tlc-neg-survive-melee-counter-p08 | F5 | tlc | invF5_P08（stepMeleeSurviveLethal: 致死の近接反撃でも攻撃側が HP1 で残る M4a-A01-S03） | 違反 | OK | 12 | 14.7秒（14744ms） | 20091 | 14432 | 12 | 6179 | — |
+| f5-tlc-neg-survive-melee-counter-temporal | F5 | tlc | 時相 propF5Transitions（stepMeleeSurviveLethal） | 違反 | OK | 13 | 15.3秒（15285ms） | 19005 | 13762 | 12 | 6087 | — |
+| f5-tlc-neg-thaw-p11 | F5 | tlc | invF5_P11（stepThawFinished: 決着後状態変更） | 違反 | OK | 12 | 13.1秒（13092ms） | 1424 | 1137 | 9 | 732 | — |
+| f5-tlc-neg-stall-p12 | F5 | tlc | 時相 P5-12（stepStallAtLimit: 10T で終わらない） | 違反 | OK | 13 | 13.1秒（13144ms） | 397 | 348 | 22 | 0 | — |
+| f5-witness-W5-01 | F5 | witness | not_W5_01_combatUnlockMountainShot | 違反 | OK | 12 | 15.4秒（15446ms） | 255 | 218 | 6 | 145 | 反例6状態（f5_witnesses_ranged）、T1 Playing/NoWinner/NoReason、資金 A15・B4・科学 A10・B0、A1 1→7 / A1 7→8 / 手番終了(A) / 解禁(B) Combat・首都防衛 / 射撃 B1@10→8（3・山越し）（固定フィクスチャと同一） |
+| f5-witness-W5-02 | F5 | witness | not_W5_02_rangedCounterExchange | 違反 | OK | 12 | 1.9秒（1914ms） | 5719 | 4521 | 9 | 2871 | 反例9状態（f5_witnesses_ranged）、T2 Playing/NoWinner/NoReason、資金 A15・B6・科学 A7・B3、A1 1→7 / A1 7→8 / 解禁(A) Combat・首都防衛 / 手番終了(A) / 解禁(B) Combat・首都防衛 / 建設 B1@10 Defense / 手番終了(B) / 射撃 A1@8→10（1・反撃2・山越し）（固定フィクスチャと同一） |
+| f5-witness-W5-03 | F5 | witness | not_W5_03_navigationSeaRoute | 違反 | OK | 12 | 15.5秒（15488ms） | 102 | 69 | 5 | 40 | 反例5状態（f5_witnesses_tech）、T1 Playing/NoWinner/NoReason、資金 A4・B4・科学 A0・B3、解禁(A) Navigation / A0 0→6 / A0 6→7 / A1 1→6（固定フィクスチャと同一） |
+| f5-witness-W5-04 | F5 | witness | not_W5_04_domesticFacilityBonus | 違反 | OK | 12 | 15.7秒（15680ms） | 313 | 282 | 7 | 169 | 反例7状態（f5_witnesses_tech）、T2 Playing/NoWinner/NoReason、資金 A11・B10・科学 A12・B6、建設 A0@0 Science / 解禁(A) Domestic / 手番終了(A) / 手番終了(B) / 建設 A1@1 Economic / 手番終了(A)（固定フィクスチャと同一） |
+| f5-witness-W5-05 | F5 | witness | not_W5_05_combatSpreadCapitalDefense | 違反 | OK | 12 | 15.9秒（15921ms） | 16 | 16 | 7 | 3 | 反例7状態（f5_witnesses_tech）、T3 Playing/NoWinner/NoReason、資金 A22・B16・科学 A9・B9、解禁(A) Combat・首都防衛 / 手番終了(A) / 手番終了(B) / 手番終了(A) / 手番終了(B) / 手番終了(A)・伝播 Combat（固定フィクスチャと同一） |
+| f5-witness-W5-06 | F5 | witness | not_W5_06_researchNormalAndFumble | 違反 | OK | 12 | 15.0秒（15038ms） | 11 | 11 | 4 | 5 | 反例4状態（f5_witnesses_tech）、T1 Playing/NoWinner/NoReason、資金 A6・B0・科学 A10・B5、追加研究(A) +4 / 手番終了(A) / 追加研究(B) +2・ファンブル（固定フィクスチャと同一） |
+| f5-witness-W5-07 | F5 | witness | not_W5_07_medievalScienceVictory | 違反 | OK | 12 | 14.7秒（14692ms） | 4266 | 3242 | 8 | 2177 | 反例8状態（f5_witnesses_tech）、T2 Finished/WinnerA/ScienceVictory、資金 A2・B10・科学 A3・B6、解禁(A) Combat・首都防衛 / 追加研究(A) +4 / 解禁(A) Navigation / 手番終了(A) / 手番終了(B) / 追加研究(A) +4 / 解禁(A) Medieval・科学勝利（固定フィクスチャと同一） |
+| f5-witness-W5-08 | F5 | witness | not_W5_08_combatBlockedThenUnlocked | 違反 | OK | 12 | 1.9秒（1867ms） | 6138 | 4860 | 9 | 3094 | 反例9状態（f5_witnesses_ranged）、T2 Playing/NoWinner/NoReason、資金 A22・B6・科学 A13・B3、A1 1→7 / A1 7→8 / 手番終了(A) / 解禁(B) Combat・首都防衛 / 射撃 B1@10→8（3・山越し） / 手番終了(B) / 手番終了(A) / 建設 B1@10 Defense（固定フィクスチャと同一） |
 
 ## Witness ITF
 
@@ -119,7 +120,7 @@
   手番終了・解禁・建設・攻撃の要約の検査、P5-09 の (afterEnd and status == Playing) implies ecoW == NoWinner）は常に真になる。
   遷移の正しさは時相性質 propF5Transitions（要約を使わず、観測18項目の前後だけで判定する）で検査する。
 - TLC 全探索 6 本（f5_ranged_combat・f5_tech_spread・f5_domestic・f5_navigation・f5_medieval_victory・f5_ten_turns）は、すべて allInvariants（P5-01〜P5-11）と propF5Transitions を検査する。
-  f5_ten_turns だけは weakFair の P5-12（propF5_P12_EventuallyFinished）も検査する。TLC 負例は 20 本。
+  f5_ten_turns だけは weakFair の P5-12（propF5_P12_EventuallyFinished）も検査する。TLC 負例は 21 本。
 
 ## 制約・未検証の範囲
 

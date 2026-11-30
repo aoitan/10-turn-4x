@@ -181,4 +181,17 @@ describe("src/web の M4b 範囲（M4b-T04）", () => {
   it("m4bNoCoreMutationTest: web は技術・解禁ターンを書き換えない", () => {
     for (const file of PURE_FILES) expect(read(file), file).not.toMatch(/\.(techs|techFirstUnlockedTurn)\s*(\[[^\]]+\])?\s*=[^=]/)
   })
+  it("m4bFaviconTest: head に外部へ出ないインライン SVG の rel=icon があり、初回ロードで /favicon.ico を要求しない（M4b-A01 Minor S01）", () => {
+    const head = html.slice(0, html.indexOf("</head>"))
+    const icons = [...head.matchAll(/<link\b[^>]*\brel="icon"[^>]*>/g)].map((m) => m[0])
+    expect(icons).toHaveLength(1)
+    const href = /\bhref="([^"]+)"/.exec(icons[0] as string)?.[1] ?? ""
+    expect(href.startsWith("data:image/svg+xml,")).toBe(true)
+    expect(href).not.toMatch(/^(https?:)?\/\//)
+    const svg = decodeURIComponent(href.slice("data:image/svg+xml,".length))
+    expect(svg).toMatch(/^<svg\b/)
+    expect(svg).not.toMatch(/\bhref=|url\(|<image\b|<script\b/)
+    expect(icons[0]).toContain('type="image/svg+xml"')
+    expect(html).not.toContain("favicon.ico")
+  })
 })

@@ -1788,11 +1788,14 @@ module f5_machine {
   //      科学 +通常か +ファンブル）のどちらか。
   //   4. それ以外: 施設が増えるのは1マス1カテゴリで、歩く前の部隊がいる自国陸マス（防衛施設は戦闘技術が要る）、費用は即時。
   //      徴兵は1体・首都優先・移動力0・行動済み・newlyRecruited。資金は建設・徴兵の費用だけ減り、科学は変わらない。相手の資金・科学は変わらない。
+  //   5. 進入（M4b-A01-S02）: 盤上にいた生存部隊が手番内で位置を変えて盤上に残るなら、行き先は手番の勢力が進入できるマス（canEnter）。
+  //      通常移動と近接撃破進入のどちらにも成り立つ。Quint の effect 検査のため、位置は aUnits のレコード項目ではなく aPos から読む。
   pure def inTurnOk(
     k: F5Static, b: F5Snapshot, aSlots: int, aMaxSlots: int, aUnits: UnitId -> F5Unit, aTiles: TileId -> F5Tile,
     aTr: PlayerId -> int, aSc: PlayerId -> int, aRu: PlayerId -> int, aTechs: PlayerId -> Set[TechId], aFirst: TechId -> int,
     aHp: UnitId -> int, aDep: UnitId -> bool, aOwner: TileId -> Owner, aTraffic: TileId -> int, aHarvest: TileId -> bool,
-    aRuinsMap: TileId -> bool, aEco: TileId -> bool, aSci: TileId -> bool, aDef: TileId -> bool, aFac: TileId -> int
+    aRuinsMap: TileId -> bool, aEco: TileId -> bool, aSci: TileId -> bool, aDef: TileId -> bool, aFac: TileId -> int,
+    aPos: UnitId -> TileId
   ): bool = {
     val p = b.activePlayer
     val q = opponent(p)
@@ -1834,6 +1837,9 @@ module f5_machine {
       aMaxSlots == b.maxSlotsThisTurn,
       UNIT_IDS.forall(id => b.units.get(id).deployed implies aHp.get(id) <= b.units.get(id).hp),
       combatOk(k, b, aUnits, aHp, aTraffic, p),
+      UNIT_IDS.forall(id => and {
+        b.units.get(id).deployed, isAlive(b.units.get(id)), aPos.get(id) != OFF_BOARD, aPos.get(id) != b.units.get(id).pos,
+      } implies canEnter(k.cfg, k.g, b.techs.get(p), aPos.get(id))),
       aTechs.get(q) == b.techs.get(q),
       b.techs.get(p).subseteq(aTechs.get(p)),
       gained.size() <= 1,
@@ -1996,7 +2002,7 @@ module f5_machine {
     val inTurn = and { b.status == Playing, aStatus == Playing, aTurn == b.turn, aActive == b.activePlayer }
     and {
       inTurn implies inTurnOk(k, b, aSlots, aMaxSlots, aUnits, aTiles, aTr, aSc, aRu, aTechs, aFirst, aHp, aDep, aOwner, aTraffic,
-        aHarvest, aRuinsMap, aEco, aSci, aDef, aFac),
+        aHarvest, aRuinsMap, aEco, aSci, aDef, aFac, aPos),
       (b.status == Playing and not(inTurn)) implies
         (if (aStatus == Finished and aTechs != b.techs)
           scienceFinishOk(k, b, aTurn, aActive, aWinner, aReason, aTiles, aTr, aSc, aTechs, aFirst, aHp, aPos)

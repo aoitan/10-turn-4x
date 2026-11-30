@@ -69,6 +69,8 @@ export const M4B_CHECKS = [
     "f5_ranged_combat", "stepRangedAnyRange", ["invF5_P07_FacilitiesAndRanged"]),
   neg("f5-tlc-neg-sea-no-navigation-p10", "invF5_P10（stepSeaNoNavigation: 航海技術なしの海進入 M4b-02 違反）",
     "f5_navigation", "stepSeaNoNavigation", ["invF5_P10_TerrainAndNavigation"]),
+  neg("f5-tlc-neg-sea-no-navigation-temporal", "時相 propF5Transitions（stepSeaNoNavigation: 航海技術なしの海進入。inTurnOk の移動先 canEnter M4b-A01-S02）",
+    "f5_navigation", "stepSeaNoNavigation", [], ["propF5Transitions"]),
   neg("f5-tlc-neg-counter-no-defense-p08", "invF5_P08（stepRangedCounterAlways: 防衛施設なしの長距離反撃 M4b-05 違反）",
     "f5_ranged_combat", "stepRangedCounterAlways", ["invF5_P08_HpAndCombat"]),
   neg("f5-tlc-neg-counter-no-defense-temporal", "時相 propF5Transitions（stepRangedCounterAlways）",
