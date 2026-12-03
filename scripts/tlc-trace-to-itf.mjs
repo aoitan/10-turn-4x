@@ -9,6 +9,7 @@
 // - convertF0TlcTraceToItf: `formal/witnesses/f0_witnesses.qnt`（`f0_mvp_machine` の 16 変数、M3-T03 / ADR-M3-01）
 // - convertF4TlcTraceToItf: `formal/witnesses/f4_witnesses.qnt`（`f4_machine` の 19 変数、M4a-T01）
 // - convertF5TlcTraceToItf: `formal/witnesses/f5_witnesses.qnt`（`f5_machine` の 21 変数、M4b-T01）
+// - convertF6TlcTraceToItf: `formal/witnesses/f6_witnesses.qnt`（`f6_machine` の 24 変数、M5a-T01）
 // 生テキストからの変換は convertTlcTraceText を使う（JSON メンバーの重複を JSON.parse の上書きより前に拒否する。M3-A01-S03）。
 
 import { parseStrictJson } from "./itf-strict.mjs"
@@ -529,6 +530,46 @@ export const convertF5TlcTraceToItf = createTlcTraceConverter({
     history: strictRecord({
       unlockGrant: strSet, mountainShot: strSet, counterExchange: toItfBool, researchNormal: toItfBool, researchFumble: toItfBool,
       blockedDefense: strSet, blockedRanged: strSet, defenseAfterBlock: strSet, rangedAfterBlock: strSet,
+    }),
+  },
+})
+
+// ===== F6（f6_machine、M5a-T01） =====
+
+const F6_VISIBILITY = ["Unexplored", "Explored", "Visible"]
+const F6_TILE = strictRecord({
+  defenseFacility: toItfBool, economicFacility: toItfBool, harvestedThisTurn: toItfBool, hasRoad: toItfBool, owner: toItfOwner,
+  ruinsExplored: toItfBool, scienceFacility: toItfBool, traffic: tlcInt,
+})
+const F6_OBSERVATION = strictRecord({
+  tiles: intKeyMap(strictRecord({ visibility: (v, w) => toItfEnum(v, F6_VISIBILITY, w), tile: F6_TILE })),
+  units: strKeyMap(strictRecord({ seen: toItfBool, pos: tlcInt, hp: tlcInt })),
+  economy: strKeyMap(strictRecord({
+    shown: toItfBool, treasury: tlcInt, science: tlcInt, connectedTiles: intSet, exploredRuinsCount: tlcInt,
+  })),
+  vp: F5_VP,
+})
+const F6_TILES_BY_PLAYER = strKeyMap(intSet)
+
+/** F6（f6_machine の 24 変数: 観測18＋霧3（explored・snapshots・observation）＋lastAction・frozen・history）。 */
+export const convertF6TlcTraceToItf = createTlcTraceConverter({
+  machine: "f6_machine",
+  vars: {
+    ...F5_OBSERVED,
+    explored: F6_TILES_BY_PLAYER,
+    snapshots: strKeyMap(intKeyMap(F6_TILE)),
+    observation: strKeyMap(F6_OBSERVATION),
+    lastAction: strictRecord({
+      kind: (v, w) => toItfEnum(v, F5_ACTION_KINDS, w), player: toItfStr, unit: toItfStr, fromTile: tlcInt, toTile: tlcInt,
+      facility: (v, w) => toItfEnum(v, F4_FACILITY_KINDS, w), recruit: (v, w) => toItfEnum(v, F4_RECRUIT_OUTCOMES, w), tech: toItfStr,
+      crit: toItfBool, fumble: toItfBool, dealt: tlcInt, taken: tlcInt, killed: toItfBool, preAttacker: F4_UNIT, preDefenderHp: tlcInt,
+      preTargetDefense: toItfBool, captured: intSet, firstArrival: intSet, stableConnected: intSet, stableEnclave: intSet,
+      healed: strSet, ruinsExplored: intSet, defenseDestroyed: intSet, spread: strSet, capitalDefenseGranted: toItfBool,
+    }),
+    frozen: (v, w) => ({ "#set": expectArray(v, w).map((item, i) => strictRecord(F5_OBSERVED)(item, `${w}[${i}]`)) }),
+    history: strictRecord({
+      passHidden: F6_TILES_BY_PLAYER, endRevealed: strSet, darkened: F6_TILES_BY_PLAYER, stale: F6_TILES_BY_PLAYER, refreshed: strSet,
+      seenOnUnexplored: strSet, lostSight: strSet, rangedSeen: strSet, researchHidden: strSet, unlockHidden: strSet,
     }),
   },
 })
