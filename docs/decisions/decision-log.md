@@ -171,3 +171,18 @@ M4a 独立監査承認（`v0.4-m4a-approved`、`db12243`）およびオーナー
 | ID | 論点 | 決定内容 |
 |---|---|---|
 | **ADR-M4b-01** | `F5_tech_ranged` の TLC 状態空間の分割とガイド付き Witness | 全操作を単一インスタンスへ集約すると 2T・4 部隊長距離戦が 10 分で収束せず、3T 両勢力追加研究等も 4〜6.7 分を要した（`M4b-T01-report.md` §7 実測）。実測に基づき以下を決定する：<br>1. **全探索の目的別 6 分割**: `f5_ranged_combat`（2T・A1/B1・戦闘技術・会心）・`f5_tech_spread`（3T・操作なし・全4技術・A追加研究）・`f5_domestic`（2T・A0/A1・内政）・`f5_navigation`（2T・A0/A1・航海）・`f5_medieval_victory`（2T・操作なし・全4技術・追加研究）・`f5_ten_turns`（10T・戦闘解禁/伝播・`TRACK_SNAPSHOT = false`・weakFair `P5-12`）の 6 インスタンスに分割して TLC 全探索（合計 約 7.4 分・queue 0 完走）する。<br>2. **`f5_mbt`（3T・全部隊・全操作）の扱い**: `quint run --mbt` シミュレーション（600 本 36,000 ステップ検査済み）および `M4b-T03` の MBT 照合専用とする。<br>3. **ガイド付き Witness と代替境界**: 技術系 `W5-03`〜`W5-07` は到達可能性を保存するガイド付き `step` を使用。`Medieval` は解禁即決着のため伝播は構造上起きず、`W5-08` は「戦闘技術未解禁時の防衛建設・長距離拒否 → 解禁後の実行」の境界として定義する。<br>4. **モデル設定換算**: `F5_MODEL_CONFIG`（技術コスト `3/3/3/5`・初期科学 `3`、他の縮約は `F4_MODEL_CONFIG` 準拠）との対応表を `M4b-T01-report.md` §6 で管理する。 |
+
+---
+
+## 10. M5a 移行決定事項（2026-12-03 / ハイブリッド霧・観測射影）
+
+M4b 承認（`v0.4-m4b-approved`、`492dbe3`）およびオーナー回答に基づき、P2 を **M5a（ハイブリッド霧・観測射影）→ M5b（決定論ヒューリスティック AI 対戦）** の 2 段階で進めることを確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M5a-01** | P2 実装順序と AI 境界 | 先に **M5a（ハイブリッド霧＋プレイヤー別観測射影 `PlayerObservation`）** を実装・検証し、続く **M5b** の AI が完全状態ではなく観測射影だけを参照する構成（チートなし）にする。 |
+| **M5a-02** | 3段階可視性と `D-10` 永続スナップショット | 各マスを `Unexplored`（未探索・全情報非公開）/ `Explored`（探索済み・再暗転スナップショット）/ `Visible`（現在視界・最新状態）の 3 段階で表す。`Visible` から外れた探索済みマスは「最後に視界内だった時点の `TileSnapshot`（`owner`, `traffic`, `hasRoad`, `harvestedThisTurn`, `ruinsExplored`, `facilities`）＋静的地形・特徴」だけを保持し、視界外での敵による占領・施設建設・通行増加は再視認まで反映しない。 |
+| **M5a-03** | ハイブリッド視界と通過/到着の戦略差（`R-FOG-01`） | 現在視界 `visibleTiles(p)` は以下を含む：<br>1. `p` が現在領有する全陸マス `t` とその隣接 1 マス（`neighbors(t)`）。<br>2. `p` の生存部隊のうち、**この手番未移動（`!hasMovedThisTurn`）** の部隊の現在地 `u.pos` とその隣接 1 マス（`neighbors(u.pos)`）。<br>3. `p` の生存部隊のうち、**この手番に移動済み（`hasMovedThisTurn`）** の部隊が通った `u.visitedThisTurn` 自身のみ（移動中の途中経過では周囲 1 マスを開かない）。手番終了時（`EndPlayerTurn` で `hasMovedThisTurn = false` へ戻る時点）に最終滞在マスの周囲 1 マスが視界へ入りスナップショットを更新する。<br>1歩外敵部隊視認範囲 `unitSightTiles(p)` は `visibleTiles(p) ∪ ∪_{t ∈ visibleTiles(p)} neighbors(t)` とし、その上の生存敵部隊の位置・HP のみを観測可能にする（長距離攻撃距離 2 対象は必ず `unitSightTiles` に含まれる）。 |
+| **M5a-04** | 両首都の初期公開（`R-FOG-01`） | 初期状態（`createInitialState`）時点で両首都マス（`capitals.A`, `capitals.B`）を双方の `explored` へ登録し初期スナップショットを保持する。相手首都は自軍の `visibleTiles` に入るまで `Explored` 扱いとし、相手首都を起点とする 1 歩外敵部隊視認は行わない。 |
+| **M5a-05** | 秘匿経済・決着時全公開・イベントフィルタ | `fogEnabled = true` かつ `status === "Playing"` の間、相手勢力の `treasury`, `science`, `connectedTiles`, `exploredRuinsCount`, `vpBreakdown` は非公開（`null`）とする（`techs`・`techFirstUnlockedTurn`・`defeatedEnemyCount` は伝播予定と整合確認のため公開）。`status === "Finished"` に到達した瞬間、全マス `Visible`・全経済・VP 内訳・全部隊を完全公開する。また `projectEventsForPlayer` により視界外の敵の移動・施設建設・徴兵・不発・遺跡探索・先着/安定生産イベントは相手ログへ漏らさない。 |
+| **M5a-06** | `fogEnabled` 設定・`M4B_RULE_CONFIG`・後方互換 | `RuleConfig` に `fogEnabled: boolean` を追加し、`DEFAULT_RULE_CONFIG` では `true` とする。M1〜M4b 後方互換（霧なし）用のプリセットとして **`M4B_RULE_CONFIG`**（`fogEnabled: false`、その他は M4b 規定値）を新設し、`M3_RULE_CONFIG` / `M4A_RULE_CONFIG` も `fogEnabled: false` とする。既存 16 本の `.qnt`（M1〜M4b）は変更しない。 |
