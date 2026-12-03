@@ -77,7 +77,11 @@ export interface ObservedUnit {
   readonly owner: PlayerId
   readonly pos: TileId
   readonly hp: number
-  readonly newlyRecruited: boolean
+  /**
+   * 徴兵直後か。霧ありの進行中に視界外（Unexplored / Explored）の1歩外にいる敵部隊は位置・HP だけを開示するので null（M5a-03、M5a-T04-fix1 S01）。
+   * 自軍・視界内・全公開（God・霧なし・決着後）は真値。
+   */
+  readonly newlyRecruited: boolean | null
 }
 
 /** 公開されている勢力の経済。 */
@@ -299,7 +303,8 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
     const u = state.units[id]
     if (!alive(u)) continue
     if (isPublic || u.owner === viewer || sight.has(u.pos)) {
-      units[id] = { id, owner: u.owner, pos: u.pos, hp: u.hp, newlyRecruited: u.newlyRecruited }
+      const flagShown = isPublic || u.owner === viewer || visible.has(u.pos)
+      units[id] = { id, owner: u.owner, pos: u.pos, hp: u.hp, newlyRecruited: flagShown ? u.newlyRecruited : null }
     }
   }
 
@@ -405,12 +410,54 @@ export function isEventObservableBy(
   }
 }
 
-/** events のうち viewer が知ってよいものだけを、元の順序のまま返す。 */
+/**
+ * 観測者 viewer に見せるイベントの中身（M5a-05、M5a-T04-fix1 S03）。isEventObservableBy で残したイベントに適用する。
+ *   - God・霧なし・決着後（全公開）と、戦闘以外のイベントは同じオブジェクトをそのまま返す。
+ *   - 霧ありの進行中の戦闘（近接・長距離）は、与ダメ・反撃ダメ・撃破・進入の戦闘結果を保ち、視界外のマスの補正内訳だけを 0 にする。
+ *     標的のマスが操作の前後どちらでも viewer の visibleTiles にないなら、森・防衛施設の軽減（forestReduction・defenseReduction）を 0。
+ *     攻撃元のマス（近接は操作前の攻撃側の位置、長距離は fromTile）が前後どちらでも visibleTiles にないなら、丘の加算 hillBonus を 0
+ *     （長距離は反撃に対する攻撃側の森・防衛施設の軽減 attackerForestReduction・attackerDefenseReduction も 0）。
+ *   入力のイベントは書き換えない。
+ */
+export function projectEventForViewer(
+  event: GameEvent,
+  viewer: ObservationViewer,
+  beforeState: EngineState,
+  afterState: EngineState,
+): GameEvent {
+  if (viewer === "God" || afterState.status === "Finished") return event
+  if (!beforeState.config.fogEnabled && !afterState.config.fogEnabled) return event
+  if (event.kind !== "MeleeCombatResolved" && event.kind !== "RangedCombatResolved") return event
+  const visBefore = new Set(visibleOf(beforeState, viewer))
+  const visAfter = new Set(visibleOf(afterState, viewer))
+  const seen = (t: TileId | undefined): boolean => t !== undefined && (visBefore.has(t) || visAfter.has(t))
+  const targetSeen = seen(event.targetTile)
+  if (event.kind === "MeleeCombatResolved") {
+    const fromSeen = seen(beforeState.units[event.attackerId]?.pos)
+    if (targetSeen && fromSeen) return event
+    return {
+      ...event,
+      ...(targetSeen ? {} : { forestReduction: 0, defenseReduction: 0 }),
+      ...(fromSeen ? {} : { hillBonus: 0 }),
+    }
+  }
+  const fromSeen = seen(event.fromTile)
+  if (targetSeen && fromSeen) return event
+  return {
+    ...event,
+    ...(targetSeen ? {} : { forestReduction: 0, defenseReduction: 0 }),
+    ...(fromSeen ? {} : { hillBonus: 0, attackerForestReduction: 0, attackerDefenseReduction: 0 }),
+  }
+}
+
+/** events のうち viewer が知ってよいものだけを、元の順序のまま、projectEventForViewer で閲覧者向けにして返す。 */
 export function projectEventsForPlayer(
   events: readonly GameEvent[],
   viewer: ObservationViewer,
   beforeState: EngineState,
   afterState: EngineState,
 ): readonly GameEvent[] {
-  return events.filter((event) => isEventObservableBy(event, viewer, beforeState, afterState))
+  return events
+    .filter((event) => isEventObservableBy(event, viewer, beforeState, afterState))
+    .map((event) => projectEventForViewer(event, viewer, beforeState, afterState))
 }

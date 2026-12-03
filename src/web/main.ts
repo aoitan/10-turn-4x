@@ -235,13 +235,15 @@ function tileOf(target: EventTarget | null): TileId | null {
 // クリック由来のフォーカスでは、focusin での再描画がクリックの対象要素を差し替えてしまうので同期しない。
 const pointerGuard = new PointerFocusGuard()
 boardEl.addEventListener("pointerdown", () => pointerGuard.pointerDown())
+// タッチの互換 mousedown は pointerup の後に来るので、focusin の前に抑止を立て直す（M5a-T04-fix1 S02）。
+boardEl.addEventListener("mousedown", () => pointerGuard.pointerDown())
 boardEl.addEventListener("click", (event) => {
   pointerGuard.click()
   const tile = tileOf(event.target)
   if (tile !== null) setApp(clickOrActivateTile(app, tile))
 })
-// 盤面外で離すと click が来ないので、window 側でも解除する。
-window.addEventListener("pointerup", () => pointerGuard.pointerUp(queueMicrotask))
+// 盤面外で離すと click が来ないので、window 側でも解除する（タッチ・ペンは短時間のフォールバックタイマー）。
+window.addEventListener("pointerup", (event) => pointerGuard.pointerUp(queueMicrotask, event.pointerType))
 window.addEventListener("pointercancel", () => pointerGuard.pointerCancel())
 window.addEventListener("blur", () => pointerGuard.windowBlur())
 

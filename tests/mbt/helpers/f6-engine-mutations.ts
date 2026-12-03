@@ -147,7 +147,7 @@ function visibilityRule(rule: VisRule): F6EngineAdapter {
           : { id: t, visibility: "Unexplored", terrain: null, feature: null, capitalOf: null, snapshot: null }
       }
       const units: Record<UnitId, ObservedUnit> = {}
-      for (const u of Object.values(state.units)) if (u.hp > 0 && (u.owner === viewer || sight.has(u.pos))) units[u.id] = observedUnit(state, u.id)
+      for (const u of Object.values(state.units)) if (u.hp > 0 && (u.owner === viewer || sight.has(u.pos))) units[u.id] = observedUnit(state, u.id, viewer, vis)
       const asc = (ts: Iterable<TileId>): TileId[] => [...ts].sort((a, b) => a - b)
       return { ...obs, tiles, units, visibleTiles: asc(vis), unitSightTiles: asc(sight) }
     },
@@ -172,9 +172,15 @@ const visibleTile = (state: EngineState, t: TileId): ObservedTile => ({
   id: t, visibility: "Visible", terrain: state.tiles[t].terrain, feature: state.tiles[t].feature, capitalOf: capitalOf(state, t),
   snapshot: snapshotOfTile(state.tiles[t]),
 })
-const observedUnit = (state: EngineState, id: UnitId): ObservedUnit => {
+/**
+ * 部隊を観測の形にする。徴兵直後フラグは src/core と同じ規則で、霧ありの進行中に視界（visible）外の敵部隊なら null（M5a-T04-fix1 S01）。
+ * visible を省略したときは、その時点の正しい観測射影の visibleTiles を使う。
+ */
+const observedUnit = (state: EngineState, id: UnitId, viewer?: PlayerId, visible?: ReadonlySet<TileId>): ObservedUnit => {
   const u = state.units[id]
-  return { id, owner: u.owner, pos: u.pos, hp: u.hp, newlyRecruited: u.newlyRecruited }
+  const vis = visible ?? (viewer === undefined ? undefined : new Set(projectObservation(state, viewer).visibleTiles))
+  const hidden = viewer !== undefined && vis !== undefined && foggyPlaying(state) && u.owner !== viewer && !vis.has(u.pos)
+  return { id, owner: u.owner, pos: u.pos, hp: u.hp, newlyRecruited: hidden ? null : u.newlyRecruited }
 }
 /** 相手の経済の秘匿の値の1項目だけに真の値を入れる。 */
 const leakEconomyField = (field: "treasury" | "science" | "connectedTiles"): ObsEdit => (obs, state, p) => {
@@ -196,8 +202,12 @@ const hideEconomy = (obs: PlayerObservation, p: PlayerId): PlayerObservation => 
 const eventMutant = (leakKinds: readonly string[]): F6EngineAdapter => ({
   ...E,
   projectEventsForPlayer: (events, viewer, before, after) => {
-    const kept = new Set(projectEventsForPlayer(events, viewer, before, after))
-    return events.filter((e) => kept.has(e) || leakKinds.includes(e.kind))
+    // 閲覧者向けに補正内訳を伏せた戦闘イベントは別オブジェクトになるので、通し番号 seq で対応づける（M5a-T04-fix1 S03）。
+    const kept = new Map(projectEventsForPlayer(events, viewer, before, after).map((e) => [e.seq, e]))
+    return events.flatMap((e) => {
+      const shown = kept.get(e.seq)
+      return shown !== undefined ? [shown] : leakKinds.includes(e.kind) ? [e] : []
+    })
   },
 })
 
@@ -265,7 +275,7 @@ export const F6_ENGINE_MUTATIONS: readonly F6EngineMutation[] = [
       const cap = state.board.capitals[otherPlayer(p)]
       const ring = neighborhood(state, [cap])
       const units = { ...obs.units }
-      for (const u of Object.values(state.units)) if (u.owner !== p && u.hp > 0 && ring.has(u.pos)) units[u.id] = observedUnit(state, u.id)
+      for (const u of Object.values(state.units)) if (u.owner !== p && u.hp > 0 && ring.has(u.pos)) units[u.id] = observedUnit(state, u.id, p, new Set([...obs.visibleTiles, cap]))
       return { ...obs, tiles: { ...obs.tiles, [cap]: visibleTile(state, cap) }, units }
     }),
     evidence: "observation.A.units.B0",
@@ -328,7 +338,7 @@ export const F6_ENGINE_MUTATIONS: readonly F6EngineMutation[] = [
     engine: observationMutant((obs, state, p) => {
       if (!foggyPlaying(state)) return obs
       const units = { ...obs.units }
-      for (const u of Object.values(state.units)) if (u.owner !== p && u.hp > 0) units[u.id] = observedUnit(state, u.id)
+      for (const u of Object.values(state.units)) if (u.owner !== p && u.hp > 0) units[u.id] = observedUnit(state, u.id, p)
       return { ...obs, units }
     }),
     evidence: "observation.A.units.B",
@@ -338,7 +348,7 @@ export const F6_ENGINE_MUTATIONS: readonly F6EngineMutation[] = [
     label: "消滅済みの敵部隊（hp === 0）を観測 units に残してしまう",
     engine: observationMutant((obs, state, p) => {
       const units = { ...obs.units }
-      for (const u of Object.values(state.units)) if (u.owner !== p && u.hp <= 0) units[u.id] = observedUnit(state, u.id)
+      for (const u of Object.values(state.units)) if (u.owner !== p && u.hp <= 0) units[u.id] = observedUnit(state, u.id, p)
       return { ...obs, units }
     }),
     evidence: ".seen",

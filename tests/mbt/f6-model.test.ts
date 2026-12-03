@@ -157,10 +157,26 @@ describe("F6 の状態射影（観測18項目＋ explored・snapshots・observat
     expect(() => projectF6Observation(s, "A", lost)).toThrow(/snapshot/)
   })
 
+  it("f6RecruitFlagHiddenProjectionTest: 霧ありの進行中、視界外（Unexplored / Explored）の敵部隊の newlyRecruited は null 必須で、真偽値なら漏洩として射影エラー（M5a-T04-fix1 S01）", () => {
+    const s = init()
+    const base = projectObservation(s, "A")
+    expect(base.tiles[3]?.visibility).toBe("Unexplored")
+    const enemyAt = (flag: boolean | null): PlayerObservation =>
+      ({ ...base, units: { ...base.units, B0: { id: "B0", owner: "B", pos: 3, hp: s.units["B0"]!.hp, newlyRecruited: flag } } }) as PlayerObservation
+    expect(() => projectF6Observation(s, "A", enemyAt(false))).toThrow(/newlyRecruited/)
+    expect(() => projectF6Observation(s, "A", enemyAt(true))).toThrow(/newlyRecruited/)
+    expect(projectF6Observation(s, "A", enemyAt(null)).units["B0"]).toEqual({ seen: true, pos: 3, hp: s.units["B0"]!.hp })
+    // 自軍の部隊は真値が必須（null は射影エラー）。
+    const ownId = Object.keys(base.units).find((id) => base.units[id]!.owner === "A")!
+    const ownNull = { ...base, units: { ...base.units, [ownId]: { ...base.units[ownId]!, newlyRecruited: null } } } as PlayerObservation
+    expect(() => projectF6Observation(s, "A", ownNull)).toThrow(/newlyRecruited/)
+  })
+
   it("f6DeadUnitProjectionTest: 消滅した部隊（HP 0）が観測に残れば、HIDDEN_UNIT と食い違う差分として現れる（丸めない）", () => {
     const s = init()
     const base = projectObservation(s, "A")
-    const dead = { ...base, units: { ...base.units, B1: { id: "B1", owner: "B", pos: 10, hp: 0, newlyRecruited: false } } } as PlayerObservation
+    // 視界外の敵部隊の徴兵直後フラグは null（M5a-T04-fix1 S01）。ここでは HP 0 の丸めだけを確かめる。
+    const dead = { ...base, units: { ...base.units, B1: { id: "B1", owner: "B", pos: 10, hp: 0, newlyRecruited: null } } } as PlayerObservation
     expect(projectF6Observation(s, "A", dead).units["B1"]).toEqual({ seen: true, pos: 10, hp: 0 })
   })
 

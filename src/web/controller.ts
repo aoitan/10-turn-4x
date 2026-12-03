@@ -21,11 +21,11 @@ import {
 import type { CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
-import { isEventObservableBy, projectObservation } from "../core/observation.ts"
+import { isEventObservableBy, projectEventForViewer, projectObservation } from "../core/observation.ts"
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
-import type { BoardId, FacilityType, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
+import type { BoardId, FacilityType, GameStatus, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, sortedUnitIds } from "../core/types.ts"
 import { countConnectedAndEnclave } from "../core/supply.ts"
 import { unitAt } from "../core/validation.ts"
@@ -46,7 +46,13 @@ export interface LogEntry {
   readonly turn: number
   /** 手番の勢力。画面の操作の記録は null。 */
   readonly player: PlayerId | null
+  /** 完全文言。God・決着後・霧なしで読む。 */
   readonly text: string
+  /**
+   * 進行中の勢力別の文言（projectEventForViewer で視界外の補正内訳を伏せたイベントから formatEventMessage で作る。M5a-T04-fix1 S03）。
+   * イベント以外の項目（拒否・画面の操作の記録）は持たない。
+   */
+  readonly textByViewer?: Readonly<Partial<Record<PlayerId, string>>>
   /** このログを読んでよい勢力（isEventObservableBy の結果）。God は常に読める。拒否は実行側だけ、画面の操作の記録は両方。 */
   readonly visibleTo: readonly PlayerId[]
 }
@@ -332,7 +338,7 @@ export function describeTileDetail(
   const unitRow = (): TileDetailRow => {
     if (seenUnit === undefined) return { label: "部隊", value: "なし" }
     const own = viewer === "God" || seenUnit.owner === viewer
-    if (!own) return { label: "部隊", value: `${seenUnit.id}（勢力${seenUnit.owner}、HP${seenUnit.hp}${seenUnit.newlyRecruited ? "、今ターン徴兵" : ""}）` }
+    if (!own) return { label: "部隊", value: `${seenUnit.id}（勢力${seenUnit.owner}、HP${seenUnit.hp}${seenUnit.newlyRecruited === true ? "、今ターン徴兵" : ""}）` }
     const unit = game.units[seenUnit.id]
     const state = unit.newlyRecruited ? "今ターン徴兵（行動できない）" : unit.actedThisTurn ? "行動済" : "未行動"
     return { label: "部隊", value: `${unit.id}（勢力${unit.owner}、HP${unit.hp}、移動力${unit.mp}、${state}）` }
@@ -392,21 +398,41 @@ export function deselectUnit(state: AppState): AppState {
     : { ...state, selectedUnitId: null, recruiting: false, hint: null, lastRejection: null }
 }
 
-/** 各イベントを、勢力ごとの isEventObservableBy の結果（visibleTo）つきのログ項目にする。 */
+/** 各イベントを、勢力ごとの isEventObservableBy の結果（visibleTo）と勢力別の文言（textByViewer）つきのログ項目にする。 */
 function eventEntries(events: readonly GameEvent[], before: EngineState, after: EngineState): LogEntry[] {
-  return events.map((event) => ({
-    tone: "event",
-    turn: event.turn,
-    player: "player" in event ? event.player : "owner" in event ? event.owner : null,
-    text: formatEventMessage(event),
-    visibleTo: PLAYER_IDS.filter((p) => isEventObservableBy(event, p, before, after)),
-  }))
+  return events.map((event) => {
+    const visibleTo = PLAYER_IDS.filter((p) => isEventObservableBy(event, p, before, after))
+    const textByViewer: Partial<Record<PlayerId, string>> = {}
+    for (const p of visibleTo) textByViewer[p] = formatEventMessage(projectEventForViewer(event, p, before, after))
+    return {
+      tone: "event",
+      turn: event.turn,
+      player: "player" in event ? event.player : "owner" in event ? event.owner : null,
+      text: formatEventMessage(event),
+      textByViewer,
+      visibleTo,
+    }
+  })
 }
 
-/** 現在の視点で読んでよいログだけ（God は全部）。手番交代・視点切替をしても相手の秘匿ログは出ない。 */
+/** ログ項目の表示文言。進行中の A・B 視点は勢力別の文言（なければ完全文言）、決着後・God は完全文言（M5a-T04-fix1 S03・S04）。 */
+export function logEntryTextForViewer(entry: LogEntry, viewer: ObservationViewer, status: GameStatus): string {
+  if (viewer === "God" || status === "Finished") return entry.text
+  return entry.textByViewer?.[viewer] ?? entry.text
+}
+
+/**
+ * 現在の視点で読んでよいログを、その視点の文言で返す。進行中は visibleTo で絞り、手番交代・視点切替をしても相手の秘匿ログは出ない。
+ * God と決着後は、過去の秘匿ログも含めて全件を完全文言で返す（M5a-T04-fix1 S04）。
+ */
 export function visibleLog(app: AppState): readonly LogEntry[] {
   const viewer = effectiveViewer(app)
-  return viewer === "God" ? app.log : app.log.filter((entry) => entry.visibleTo.includes(viewer))
+  const { status } = app.game
+  const entries = viewer === "God" || status === "Finished" ? app.log : app.log.filter((entry) => entry.visibleTo.includes(viewer))
+  return entries.map((entry) => {
+    const text = logEntryTextForViewer(entry, viewer, status)
+    return text === entry.text ? entry : { ...entry, text }
+  })
 }
 
 /** 直前の拒否理由・ヒントのうち、現在の視点に見せてよいもの。読み取り専用の視点には出さない。 */

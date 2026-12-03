@@ -9,9 +9,12 @@ import {
   computeVisibleTiles,
   createInitialState,
   endPlayerTurn,
+  attackUnit,
   isEventObservableBy,
+  projectEventForViewer,
   projectEventsForPlayer,
   projectObservation,
+  rangedAttackUnit,
   stepUnit,
   unlockTech,
 } from "../../src/core/engine.ts"
@@ -202,7 +205,7 @@ describe("M5a-T02a: 1歩外の敵視認と長距離攻撃（M5a-03 / W6-03）", 
     expect(o.unitSightTiles).toContain(0)
     expect(vis(o, 0)).toBe("Unexplored")
     expect(o.tiles[0].terrain).toBeNull()
-    expect(o.units.B1).toEqual({ id: "B1", owner: "B", pos: 0, hp: s.units.B1.hp, newlyRecruited: false })
+    expect(o.units.B1).toEqual({ id: "B1", owner: "B", pos: 0, hp: s.units.B1.hp, newlyRecruited: null })
     s = synced(craftB(s, { units: { B1: { pos: 14 } } }))
     const gone = projectObservation(s, "A")
     expect(gone.unitSightTiles).not.toContain(14)
@@ -393,5 +396,143 @@ describe("M5a-T02a: 霧なし（M4B_RULE_CONFIG）と God 視点", () => {
     expect(Object.isFrozen(s1.fog.A)).toBe(true)
     expect(Object.isFrozen(s1.fog.A.snapshots)).toBe(true)
     expect(Object.isFrozen(s1.fog.A.snapshots[8])).toBe(true)
+  })
+})
+
+// M5a-T04-fix1: M5a-A01 の S01（視界外の敵の徴兵直後フラグ）・S03（視界外の戦闘補正内訳）の回帰。
+describe("M5a-T04-fix1: 視界外の敵部隊の newlyRecruited 秘匿（S01）", () => {
+  /** B の部隊の徴兵直後フラグだけを書き換える（位置・HP は同じ）。 */
+  const withRecruitFlag = (s: EngineState, id: string, flag: boolean): EngineState => ({
+    ...s,
+    units: { ...s.units, [id]: { ...s.units[id], newlyRecruited: flag, mp: 0, actedThisTurn: flag } },
+  })
+
+  it("newlyRecruitedHiddenOnUnexploredTest: 未探索の1歩外の敵新兵は newlyRecruited が null で、真値を反転しても観測が完全一致する", () => {
+    const base = synced(craftB(init(), { units: { B2: { pos: 0, hp: 4 } } }))
+    const recruited = withRecruitFlag(base, "B2", true)
+    const veteran = withRecruitFlag(base, "B2", false)
+    const o = projectObservation(recruited, "A")
+    expect(vis(o, 0)).toBe("Unexplored")
+    expect(o.units.B2).toEqual({ id: "B2", owner: "B", pos: 0, hp: 4, newlyRecruited: null })
+    expect(JSON.stringify(projectObservation(veteran, "A"))).toBe(JSON.stringify(o))
+    // God と自軍（B）からは真値が見える。
+    expect(projectObservation(recruited, "God").units.B2.newlyRecruited).toBe(true)
+    expect(projectObservation(recruited, "B").units.B2.newlyRecruited).toBe(true)
+  })
+
+  it("newlyRecruitedHiddenOnExploredTest: 探索済み（記憶・視界外）の1歩外の敵新兵も newlyRecruited が null で、真値を反転しても観測が完全一致する", () => {
+    let s = ok(endPlayerTurn(ok(stepUnit(ok(stepUnit(init(), "A1", 8)).state, "A1", 7)).state)).state
+    s = ok(endPlayerTurn(s)).state
+    s = synced(craftB(s, { units: { A1: { pos: 2 }, B2: { pos: 7, hp: 3 } }, owners: { 7: null } }))
+    const recruited = withRecruitFlag(s, "B2", true)
+    const o = projectObservation(recruited, "A")
+    expect(vis(o, 7)).toBe("Explored")
+    expect(o.units.B2).toEqual({ id: "B2", owner: "B", pos: 7, hp: 3, newlyRecruited: null })
+    expect(JSON.stringify(projectObservation(withRecruitFlag(s, "B2", false), "A"))).toBe(JSON.stringify(o))
+  })
+
+  it("newlyRecruitedShownWhenVisibleTest: 視界内の敵・霧なし・決着後は newlyRecruited の真値を返す", () => {
+    const visible = withRecruitFlag(synced(craftB(init(), { units: { B2: { pos: 9, hp: 4 } } })), "B2", true)
+    expect(vis(projectObservation(visible, "A"), 9)).toBe("Visible")
+    expect(projectObservation(visible, "A").units.B2.newlyRecruited).toBe(true)
+    const noFog = withRecruitFlag(craftB(createInitialState("grid7x7_hex", M4B_RULE_CONFIG), { units: { B2: { pos: 0, hp: 4 } } }), "B2", true)
+    expect(projectObservation(noFog, "A").units.B2.newlyRecruited).toBe(true)
+    const finished: EngineState = { ...withRecruitFlag(synced(craftB(init(), { units: { B2: { pos: 0, hp: 4 } } })), "B2", true), status: "Finished" }
+    expect(projectObservation(finished, "A").units.B2.newlyRecruited).toBe(true)
+  })
+})
+
+describe("M5a-T04-fix1: 視界外との戦闘イベントの補正内訳の秘匿（S03）", () => {
+  /** 7×7: A1@2 が戦闘を解禁済み。B1 は A から未探索の #0（距離2）にいる。#0 は森・防衛施設・B 領有。 */
+  const rangedScene = (fortified: boolean): EngineState => {
+    let s = craftB(init(), { techs: { A: ["Combat"] }, units: { B1: { pos: 0 } }, owners: fortified ? { 0: "B" } : {}, facilities: fortified ? { 0: ["Defense"] } : {} })
+    if (fortified) s = patchTile(s, 0, { feature: "Forest" })
+    return synced(s)
+  }
+  /** 7×7: A1 が #2→#8 と歩いた後、未探索の隣接 #7 にいる B1（森・防衛施設・B 領有）を近接攻撃する。 */
+  const meleeScene = (): { before: EngineState; result: ReturnType<typeof ok> } => {
+    let s = craftB(init(), { units: { B1: { pos: 7 } }, owners: { 7: "B" }, facilities: { 7: ["Defense"] } })
+    s = synced(patchTile(s, 7, { feature: "Forest" }))
+    const before = ok(stepUnit(s, "A1", 8)).state
+    expect(vis(projectObservation(before, "A"), 7)).not.toBe("Visible")
+    return { before, result: ok(attackUnit(before, "A1", 7)) }
+  }
+  const combatOf = (events: readonly GameEvent[]): GameEvent => {
+    const found = events.find((e) => e.kind === "RangedCombatResolved" || e.kind === "MeleeCombatResolved")
+    if (found === undefined) throw new Error("戦闘イベントがない")
+    return found
+  }
+
+  it("rangedHiddenModifiersMaskedTest: 未探索の森・防衛施設への射撃は、A 視点で forestReduction・defenseReduction を 0 にし、与ダメ・反撃は保つ", () => {
+    const before = rangedScene(true)
+    expect(vis(projectObservation(before, "A"), 0)).toBe("Unexplored")
+    const r = ok(rangedAttackUnit(before, "A1", 0))
+    const truth = combatOf(r.events)
+    if (truth.kind !== "RangedCombatResolved") throw new Error("射撃ではない")
+    expect(truth.forestReduction + truth.defenseReduction).toBeGreaterThan(0)
+    const masked = projectEventForViewer(truth, "A", before, r.state)
+    expect(masked).toMatchObject({
+      kind: "RangedCombatResolved",
+      forestReduction: 0,
+      defenseReduction: 0,
+      attackerDamageDealt: truth.attackerDamageDealt,
+      defenderCounterDamage: truth.defenderCounterDamage,
+      attackerDied: truth.attackerDied,
+      defenderDied: truth.defenderDied,
+      hillBonus: truth.hillBonus,
+    })
+    const fromList = combatOf(projectEventsForPlayer(r.events, "A", before, r.state))
+    expect(fromList).toEqual(masked)
+    // 入力のイベントは書き換えない。
+    expect(truth.forestReduction + truth.defenseReduction).toBeGreaterThan(0)
+  })
+
+  it("rangedDefenderSeesOwnTileTest: 防衛側 B は自軍のマスの補正を真値で見て、視界外の射撃元の補正（丘・森・防衛施設）は 0 にする", () => {
+    const before = rangedScene(true)
+    const r = ok(rangedAttackUnit(before, "A1", 0))
+    const truth = combatOf(r.events)
+    if (truth.kind !== "RangedCombatResolved") throw new Error("射撃ではない")
+    const forB = projectEventForViewer(truth, "B", before, r.state)
+    expect(forB).toMatchObject({ forestReduction: truth.forestReduction, defenseReduction: truth.defenseReduction, hillBonus: 0, attackerForestReduction: 0, attackerDefenseReduction: 0 })
+  })
+
+  it("rangedHiddenTargetIndistinguishableTest: 平地・施設なしと森・防衛施設の標的で、A 視点の射撃イベントの補正項目が同じになる", () => {
+    const pick = (fortified: boolean) => {
+      const before = rangedScene(fortified)
+      const r = ok(rangedAttackUnit(before, "A1", 0))
+      const e = combatOf(projectEventsForPlayer(r.events, "A", before, r.state))
+      if (e.kind !== "RangedCombatResolved") throw new Error("射撃ではない")
+      return [e.hillBonus, e.forestReduction, e.defenseReduction]
+    }
+    expect(pick(true)).toEqual(pick(false))
+  })
+
+  it("meleeHiddenModifiersMaskedTest: 歩いた後の未探索の隣接マス（森・防衛施設）への近接攻撃は、A 視点で forestReduction・defenseReduction を 0 にする", () => {
+    const { before, result } = meleeScene()
+    const truth = combatOf(result.events)
+    if (truth.kind !== "MeleeCombatResolved") throw new Error("近接ではない")
+    expect((truth.forestReduction ?? 0) + (truth.defenseReduction ?? 0)).toBeGreaterThan(0)
+    expect(truth.defenderDied).toBe(false)
+    const masked = projectEventForViewer(truth, "A", before, result.state)
+    expect(masked).toMatchObject({ forestReduction: 0, defenseReduction: 0, attackerDamageDealt: truth.attackerDamageDealt, defenderCounterDamage: truth.defenderCounterDamage })
+    expect(combatOf(projectEventsForPlayer(result.events, "A", before, result.state))).toEqual(masked)
+  })
+
+  it("combatModifiersRevealedForGodAndFinishedTest: God・決着後・霧なしは真の補正値を返す", () => {
+    const before = rangedScene(true)
+    const r = ok(rangedAttackUnit(before, "A1", 0))
+    const truth = combatOf(r.events)
+    expect(projectEventForViewer(truth, "God", before, r.state)).toBe(truth)
+    expect(projectEventForViewer(truth, "A", before, { ...r.state, status: "Finished" })).toBe(truth)
+    expect(combatOf(projectEventsForPlayer(r.events, "A", before, { ...r.state, status: "Finished" }))).toBe(truth)
+    const noFog = (s: EngineState): EngineState => ({ ...s, config: createRuleConfig({ ...s.config, fogEnabled: false }) })
+    expect(projectEventForViewer(truth, "A", noFog(before), noFog(r.state))).toBe(truth)
+  })
+
+  it("nonCombatEventsUnchangedTest: 戦闘以外のイベントは同じオブジェクトのまま返す", () => {
+    const before = init()
+    const r = ok(stepUnit(before, "A1", 8))
+    for (const e of r.events) expect(projectEventForViewer(e, "A", before, r.state)).toBe(e)
+    expect(projectEventsForPlayer(r.events, "A", before, r.state)).toEqual(r.events.filter((e) => isEventObservableBy(e, "A", before, r.state)))
   })
 })

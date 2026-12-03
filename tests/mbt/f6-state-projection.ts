@@ -10,6 +10,8 @@
 //     返していたら、漏れを隠さないよう即座に射影エラーにする。
 //   - 部隊: TS は見える部隊だけをキーに持つ。モデルの6部隊の枠で、キーがあれば { seen: true, pos, hp }（HP 0 でも丸めずにそのまま）、
 //     なければ HIDDEN_UNIT。枠外の部隊・勢力の食い違い・newlyRecruited の食い違いは射影エラー。
+//     霧ありの進行中、視界外（Visible でないマス）の敵部隊の newlyRecruited は null 必須（真偽値なら漏洩として射影エラー）。
+//     それ以外（自軍・視界内・全公開）は状態の真値と一致しなければ射影エラー（M5a-T04-fix1 S01）。
 //   - 経済: 公開（shown = true）は数値をそのまま、秘匿（shown = false）は HIDDEN_ECONOMY。秘匿なのに数値か接続マスが入っていたら射影エラー。
 //   - vp: TS の vpBreakdown（null）⇔ モデルの NoVp。
 // - TS だけにある観測項目（viewer・公開情報・行動枠・視界の配列）は checkF6ObservationExtensions で状態と突き合わせる
@@ -215,7 +217,14 @@ export function projectF6Observation(state: EngineState, p: PlayerId, obs: Playe
     requireExactKeys(Object.keys(u), ["id", "owner", "pos", "hp", "newlyRecruited"], at)
     if (u.id !== id || u.owner !== playerOf(id)) throw new F6ProjectionError(`${at}: 部隊ID ${u.id}・勢力 ${u.owner} が表のキーと一致しません`)
     const real = state.units[id]
-    if (real !== undefined && u.newlyRecruited !== real.newlyRecruited) throw new F6ProjectionError(`${at}: newlyRecruited が状態と一致しません`)
+    const flagHidden = state.config.fogEnabled && state.status === "Playing" && u.owner !== p && obs.tiles[u.pos]?.visibility !== "Visible"
+    if (flagHidden) {
+      if (u.newlyRecruited !== null) {
+        throw new F6ProjectionError(`${at}: 視界外の敵部隊なのに newlyRecruited が null ではありません（漏洩）: ${JSON.stringify(u.newlyRecruited)}`)
+      }
+    } else if (real !== undefined && u.newlyRecruited !== real.newlyRecruited) {
+      throw new F6ProjectionError(`${at}: newlyRecruited が状態と一致しません`)
+    }
     units[id] = { seen: true, pos: u.pos, hp: u.hp }
   }
 

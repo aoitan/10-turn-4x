@@ -106,11 +106,20 @@ export function pickFocusFallback(origin: FocusTargetId, isEnabled: (id: FocusTa
   return found ?? "restart"
 }
 
+/** タッチ・ペンの pointerup の後、click が来なかったときに抑止を解除するまでの待ち時間（ミリ秒）。 */
+export const TOUCH_RELEASE_FALLBACK_MS = 500
+
+const defaultTouchFallback = (fn: () => void): void => {
+  setTimeout(fn, TOUCH_RELEASE_FALLBACK_MS)
+}
+
 /**
  * ポインター操作中の focusin 抑止フラグの状態遷移（M4a-A01-S01 a）。
- * pointerdown で立て、click・pointercancel・window blur・keydown で解除する。
- * 盤面外で離すと click が来ないので、pointerup でもマイクロタスク後に解除する
- * （通常クリックの pointerdown → focusin → pointerup → click の間は抑止を保つ）。
+ * pointerdown（と盤面の互換 mousedown）で立て、click・pointercancel・window blur・keydown で解除する。
+ * 盤面外で離すと click が来ないので、pointerup でも後で解除する。
+ *   - マウス: マイクロタスク後（通常クリックの pointerdown → mousedown → focusin → pointerup → click の間は抑止を保つ）。
+ *   - タッチ・ペン: 互換マウスイベントが pointerup の後に来る（pointerup → touchend → mousedown → focusin → mouseup → click）ので、
+ *     短時間のマクロタスク（TOUCH_RELEASE_FALLBACK_MS）後にする。マイクロタスクで解除すると focusin が盤面を描き直し、click が届かない（M5a-T04-fix1 S02）。
  */
 export class PointerFocusGuard {
   private on = false
@@ -125,12 +134,18 @@ export class PointerFocusGuard {
     this.generation += 1
   }
 
-  /** enqueue にはマイクロタスクのキュー（queueMicrotask）を渡す。その間に新しい pointerdown があれば解除しない。 */
-  pointerUp(enqueue: (fn: () => void) => void): void {
+  /**
+   * enqueue にはマイクロタスクのキュー（queueMicrotask）を渡す。pointerType が "touch" / "pen" のときは enqueue の代わりに
+   * touchFallback（既定は TOUCH_RELEASE_FALLBACK_MS の setTimeout）で解除する。省略や "mouse" は従来どおりマイクロタスク。
+   * 解除の前に新しい pointerdown（互換 mousedown を含む）があれば解除しない。
+   */
+  pointerUp(enqueue: (fn: () => void) => void, pointerType?: string, touchFallback: (fn: () => void) => void = defaultTouchFallback): void {
     const at = this.generation
-    enqueue(() => {
+    const release = (): void => {
       if (this.generation === at) this.on = false
-    })
+    }
+    if (pointerType === "touch" || pointerType === "pen") touchFallback(release)
+    else enqueue(release)
   }
 
   click(): void {

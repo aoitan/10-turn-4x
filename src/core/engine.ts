@@ -75,6 +75,7 @@ export {
   computeVisibleTiles,
   createInitialFogState,
   isEventObservableBy,
+  projectEventForViewer,
   projectEventsForPlayer,
   projectObservation,
   snapshotOfTile,

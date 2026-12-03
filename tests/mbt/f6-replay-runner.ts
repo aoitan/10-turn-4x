@@ -336,9 +336,25 @@ export function f6EventLeaks(
   expAfter: F6State,
 ): string[] {
   const problems: string[] = []
-  const keptSet = new Set(kept)
-  const stray = kept.filter((e) => !events.includes(e))
+  // 閲覧者向けに補正内訳を伏せた戦闘イベントは別オブジェクトになるので、通し番号 seq で元のイベントと対応づける（M5a-T04-fix1 S03）。
+  const keptBySeq = new Map(kept.map((e) => [e.seq, e]))
+  const keptSet = { has: (e: GameEvent): boolean => keptBySeq.has(e.seq) }
+  const originalSeqs = new Set(events.map((e) => e.seq))
+  const stray = kept.filter((e) => !originalSeqs.has(e.seq))
   if (stray.length > 0) problems.push(`${p}: 元のイベントにないイベントを返した`)
+  for (const shown of kept) {
+    const original = events.find((e) => e.seq === shown.seq)
+    if (original === undefined || original.kind !== shown.kind) continue
+    if (shown.kind !== "MeleeCombatResolved" && shown.kind !== "RangedCombatResolved") {
+      if (shown !== original) problems.push(`${p}: 戦闘以外の ${shown.kind}#${shown.seq} を書き換えた`)
+      continue
+    }
+    const o = original as typeof shown
+    if (shown.attackerDamageDealt !== o.attackerDamageDealt || shown.defenderCounterDamage !== o.defenderCounterDamage ||
+      shown.attackerDied !== o.attackerDied || shown.defenderDied !== o.defenderDied) {
+      problems.push(`${p}: ${shown.kind}#${shown.seq} の戦闘結果（与ダメ・反撃・撃破）を書き換えた`)
+    }
+  }
   const describe = (e: GameEvent): string => `${e.kind}#${e.seq}`
   if (!after.config.fogEnabled || after.status === "Finished") {
     for (const e of events) if (!keptSet.has(e)) problems.push(`${p}: 全公開（霧なしか決着）なのに ${describe(e)} を伏せた`)
@@ -348,6 +364,19 @@ export function f6EventLeaks(
   const sightBefore = sightOfModel(expBefore, p)
   const sightAfter = sightOfModel(expAfter, p)
   const inSight = (t: number): boolean => sightBefore.has(t) || sightAfter.has(t)
+  // 視界外のマスの戦闘補正内訳（森・防衛施設・丘）を残していないか（M5a-T04-fix1 S03）。
+  const visBefore = visibleOfModel(expBefore, p)
+  const seenTile = (t: number | undefined): boolean => t !== undefined && (visBefore.has(t) || visAfter.has(t))
+  for (const shown of kept) {
+    if (shown.kind !== "MeleeCombatResolved" && shown.kind !== "RangedCombatResolved") continue
+    if (!seenTile(shown.targetTile) && ((shown.forestReduction ?? 0) !== 0 || (shown.defenseReduction ?? 0) !== 0)) {
+      problems.push(`${p} に ${describe(shown)} が漏れた（視界外の標的マス ${shown.targetTile} の森・防衛施設の補正）`)
+    }
+    const from = shown.kind === "MeleeCombatResolved" ? before.units[shown.attackerId]?.pos : shown.fromTile
+    const fromLeak = (shown.hillBonus ?? 0) !== 0 ||
+      (shown.kind === "RangedCombatResolved" && (shown.attackerForestReduction !== 0 || shown.attackerDefenseReduction !== 0))
+    if (!seenTile(from) && fromLeak) problems.push(`${p} に ${describe(shown)} が漏れた（視界外の攻撃元マス ${String(from)} の補正）`)
+  }
   const ownerOfUnit = (id: string): PlayerId | null => (before.units[id] ?? after.units[id])?.owner ?? null
   for (const e of events) {
     const actor = actorOf(e, before, after)

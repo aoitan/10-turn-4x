@@ -233,7 +233,8 @@ function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: n
   const detail = own ? game.units[unit.id] : undefined
   const label = detail === undefined ? `${mark}${unit.id} HP:${unit.hp}` : `${mark}${unit.id} HP:${unit.hp} 移:${detail.mp}`
   parts.push(text(cx + 14, uy + 4, 12, label, { bold: true, fill: color }))
-  if (unit.newlyRecruited) parts.push(text(cx, uy + 22, 12, "新・行動済", { bold: true, fill: color }))
+  // 視界外の敵の徴兵直後フラグは観測射影で null（M5a-T04-fix1 S01）。真のときだけ出す。
+  if (unit.newlyRecruited === true) parts.push(text(cx, uy + 22, 12, "新・行動済", { bold: true, fill: color }))
   else if (detail !== undefined && playing && unit.owner === game.activePlayer) {
     parts.push(text(cx, uy + 22, 12, detail.actedThisTurn ? "行動済" : "未行動", { fill: color }))
   }

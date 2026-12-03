@@ -26,6 +26,7 @@ import {
   triggerAdditionalResearch,
   triggerRecruit,
   unlockTechForActivePlayer,
+  logEntryTextForViewer,
   visibleLog,
   VIEW_MODES,
   applyBoardKey,
@@ -456,5 +457,126 @@ describe("フォーカス・index.html・用語集・描画の入力制限（M5a
       }
     }
     expect(read("src/web/main.ts")).not.toMatch(/describeTileDetail\(app\.game, app\.cursorTile\)/)
+  })
+})
+
+// M5a-T04-fix1: M5a-A01 の S01（視界外の敵新兵）・S03（視界外の戦闘ログの補正内訳）・S04（決着後の全ログ公開）の回帰。
+describe("視界外の敵新兵の徴兵直後表示（M5a-T04-fix1 S01）", () => {
+  /** 4x5: A 視点で 1歩外・未探索の #2 に、B が今ターン徴兵した B2（HP4）がいる。 */
+  const recruitScene = (flag: boolean): AppState => {
+    const app = fresh()
+    const game: EngineState = {
+      ...app.game,
+      units: {
+        ...app.game.units,
+        B2: { ...app.game.units.B1, id: "B2", pos: 2, hp: 4, mp: 0, actedThisTurn: flag, hasMovedThisTurn: false, visitedThisTurn: [], stationedAtTurnStart: 2, newlyRecruited: flag },
+      },
+    }
+    return { ...app, game, cursorTile: 0 }
+  }
+  const detailText = (app: AppState, tile: number): string =>
+    describeTileDetail(app.game, tile, null, "A").rows.map((r) => `${r.label}:${r.value}`).join("\n")
+
+  it("recruitFlagHiddenOnBoardTest: 未探索の1歩外の敵新兵は、盤面に「新・行動済」も data-newly-recruited も出さない", () => {
+    const app = recruitScene(true)
+    expect(projectObservation(app.game, "A").tiles[2].visibility).toBe("Unexplored")
+    const group = tileGroup(svgOf(app), 2)
+    expect(group).toContain('data-unit="B2"')
+    expect(group).not.toContain("新・行動済")
+    expect(group).not.toContain("data-newly-recruited")
+    expect(group).not.toContain("徴兵直後")
+    expect(svgOf(app)).toBe(svgOf(recruitScene(false)))
+  })
+
+  it("recruitFlagHiddenInDetailTest: 未探索の1歩外の敵新兵のタイル詳細に「今ターン徴兵」を出さず、真値を反転しても同じ", () => {
+    const text = detailText(recruitScene(true), 2)
+    expect(text).toContain("B2")
+    expect(text).not.toContain("今ターン徴兵")
+    expect(text).toBe(detailText(recruitScene(false), 2))
+  })
+
+  it("recruitFlagShownToGodTest: God 視点では敵新兵の徴兵直後表示を出す", () => {
+    const app = setViewMode(recruitScene(true), "God")
+    expect(tileGroup(svgOf(app), 2)).toContain("新・行動済")
+    expect(describeTileDetail(app.game, 2, null, "God").rows.map((r) => r.value).join("\n")).toContain("今ターン徴兵")
+  })
+})
+
+describe("視界外との戦闘ログの補正内訳（M5a-T04-fix1 S03）", () => {
+  const logText = (app: AppState): string => visibleLog(app).map((e) => e.text).join("\n")
+  /** 4x5: A0@5 が戦闘解禁済み。未探索の #2 に B1、#2 は森・防衛施設・B 領有。A0 が #2 を射撃する。 */
+  const rangedShot = (): AppState => {
+    let app = withGame(fresh(), { techs: { A: ["Combat"], B: [] } })
+    app = click(app, 5)
+    app = { ...app, game: putTile(putUnit(app.game, "B1", { pos: 2 }), 2, { feature: "Forest", facilities: ["Defense"], owner: "B" }) }
+    return click(app, 2)
+  }
+  /** 4x5: A1 が #10→#11 と歩いた後、未探索の隣接 #12 にいる B1（森・防衛施設・B 領有）を近接攻撃する。 */
+  const meleeHit = (): AppState => {
+    let app = click(fresh(), 10, 11)
+    app = { ...app, game: putTile(putUnit(app.game, "B1", { pos: 12 }), 12, { feature: "Forest", facilities: ["Defense"], owner: "B" }) }
+    return click(app, 12)
+  }
+  const finish = (app: AppState): AppState => {
+    const done = unlockTechForActivePlayer(withGame(app, { science: { A: 100, B: 0 }, techs: { A: ["Combat", "Domestic"], B: [] } }), "Medieval")
+    expect(done.game.status).toBe("Finished")
+    return done
+  }
+
+  it("rangedHiddenLogMaskedTest: 未探索への射撃ログは A 視点で「防衛施設-」「森-」「丘+」を出さず、God では完全文言を出す", () => {
+    const app = rangedShot()
+    const entry = app.log.find((e) => e.text.startsWith("長距離攻撃"))
+    expect(entry).toBeDefined()
+    const a = logText(setViewMode(app, "A"))
+    expect(a).toContain("長距離攻撃")
+    expect(a).toContain("先制ダメージ")
+    for (const word of ["防衛施設-", "森-", "丘+"]) expect(a, word).not.toContain(word)
+    const god = logText(setViewMode(app, "God"))
+    expect(god).toMatch(/防衛施設-\d|森-\d/)
+    expect(logEntryTextForViewer(entry!, "A", "Playing")).not.toMatch(/防衛施設-|森-/)
+    expect(logEntryTextForViewer(entry!, "God", "Playing")).toBe(entry!.text)
+  })
+
+  it("meleeHiddenLogMaskedTest: 歩いた後の未探索の隣接マスへの近接攻撃ログは A 視点で「防衛施設-」「森-」を出さず、God では出す", () => {
+    const app = meleeHit()
+    const a = logText(setViewMode(app, "A"))
+    expect(a).toContain("近接戦闘")
+    for (const word of ["防衛施設-", "森-", "丘+"]) expect(a, word).not.toContain(word)
+    expect(logText(setViewMode(app, "God"))).toMatch(/防衛施設-\d|森-\d/)
+  })
+
+  it("combatLogRevealedAfterFinishTest: 決着後は A・B どちらの視点でも、射撃ログの補正内訳を完全文言で読める", () => {
+    const done = finish(rangedShot())
+    const full = done.log.find((e) => e.text.startsWith("長距離攻撃"))!.text
+    expect(full).toMatch(/防衛施設-\d|森-\d/)
+    for (const v of ["A", "B", "active"] as const) expect(logText(setViewMode(done, v))).toContain(full)
+    expect(logEntryTextForViewer(done.log.find((e) => e.text === full)!, "A", "Finished")).toBe(full)
+  })
+})
+
+describe("決着後の過去ログの全公開（M5a-T04-fix1 S04）", () => {
+  it("finishedRevealsPastHiddenLogTest: 進行中に秘匿された相手の建設ログは、決着後に A・B どちらの視点でも読める", () => {
+    let app = withGame(fresh(), { treasury: { A: 30, B: 30 } })
+    app = click(app, 5, 0)
+    app = endCurrentTurn(app)
+    // B の手番: 首都 #14 の B0 で経済施設を建てる（A からは秘匿）。
+    app = click(app, 14)
+    app = buildFacilityForSelection(app, "Economic")
+    const built = app.log.find((e) => e.text.startsWith("建設") && e.player === "B")
+    expect(built).toBeDefined()
+    expect(built!.visibleTo).toEqual(["B"])
+    const aStep = app.log.find((e) => e.text.includes("A0") && e.player === "A")
+    expect(aStep?.visibleTo).toEqual(["A"])
+    expect(visibleLog(setViewMode(app, "A")).map((e) => e.text)).not.toContain(built!.text)
+    expect(visibleLog(setViewMode(app, "B")).map((e) => e.text)).not.toContain(aStep!.text)
+    app = endCurrentTurn(app)
+    app = unlockTechForActivePlayer(withGame(app, { science: { A: 100, B: 0 }, techs: { A: ["Combat", "Domestic"], B: [] } }), "Medieval")
+    expect(app.game.status).toBe("Finished")
+    for (const v of ["A", "B", "active"] as const) {
+      const texts = visibleLog(setViewMode(app, v)).map((e) => e.text)
+      expect(texts, v).toContain(built!.text)
+      expect(texts, v).toContain(aStep!.text)
+      expect(texts.length, v).toBe(app.log.length)
+    }
   })
 })

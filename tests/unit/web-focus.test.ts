@@ -1,9 +1,10 @@
 // src/web/focus.ts の単体テスト（V3-T04-fix1 Luna Minor 2）。
 // Esc で選択解除と DOM フォーカス解放が起き、その後も document のキー操作が続くことを、フェイク DOM で確かめる。
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { applyBoardKey, clickOrActivateTile, createAppState, endCurrentTurn, selectBoard, setCursorTile } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
-import { PointerFocusGuard, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "../../src/web/focus.ts"
+import { PointerFocusGuard, TOUCH_RELEASE_FALLBACK_MS, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "../../src/web/focus.ts"
 import type { FocusHost, FocusTargetId } from "../../src/web/focus.ts"
 import { parseBoardKey } from "../../src/web/keyboard.ts"
 
@@ -381,5 +382,115 @@ describe("技術・追加研究ボタンのフォーカス移動（M4b-T04）", 
 
   it("existingFocusOrderKeptTest: 既存の建設ボタンの順序は変わらない", () => {
     expect(pickFocusFallback("build-economic", only("tech-combat", "recruit"), true)).toBe("recruit")
+  })
+})
+
+// M5a-T04-fix1 S02: 実 Chrome のタッチ入力のイベント順 pointerdown → pointerup → touchend → mousedown → focusin → mouseup → click で、
+// pointerup のマイクロタスク解除が先に走って focusin が盤面を差し替え、click が届かなかった。
+describe("タッチ入力のポインターガード（M5a-T04-fix1 S02）", () => {
+  const tileHost = (id: number) => ({ closest: () => ({ getAttribute: () => String(id) }) })
+  const queue = () => {
+    const tasks: Array<() => void> = []
+    return { enqueue: (fn: () => void) => void tasks.push(fn), flush: () => tasks.splice(0).forEach((fn) => fn()), get size() { return tasks.length } }
+  }
+
+  it("touchTapSequenceTest: タッチの pointerup 後のマイクロタスクでは解除せず、互換 mousedown → focusin を抑止し、click で選択が1タップで決まる", () => {
+    const guard = new PointerFocusGuard()
+    const micro = queue()
+    const timer = queue()
+    let app = createAppState("grid4x5_hex")
+    expect(app.cursorTile).toBe(5)
+    guard.pointerDown() // pointerdown(touch)
+    guard.pointerUp(micro.enqueue, "touch", timer.enqueue) // pointerup(touch)
+    expect(micro.size).toBe(0)
+    micro.flush() // touchend までのマイクロタスク
+    expect(guard.active).toBe(true)
+    guard.pointerDown() // 互換 mousedown
+    expect(cursorTileForFocusIn(tileHost(10), app.cursorTile, guard.active)).toBeNull() // focusin は再描画しない
+    guard.click()
+    app = clickOrActivateTile(app, 10)
+    expect(guard.active).toBe(false)
+    expect(app.selectedUnitId).toBe("A1")
+    // 続く1タップで #11 へ移動する。
+    guard.pointerDown()
+    guard.pointerUp(micro.enqueue, "touch", timer.enqueue)
+    micro.flush()
+    guard.pointerDown()
+    expect(cursorTileForFocusIn(tileHost(11), app.cursorTile, guard.active)).toBeNull()
+    guard.click()
+    app = clickOrActivateTile(app, 11)
+    expect(app.game.units.A1.pos).toBe(11)
+    timer.flush() // 古いフォールバックは新しい操作に影響しない
+    expect(guard.active).toBe(false)
+  })
+
+  it("touchOutsideReleaseTest: 盤面外で離した（click なし）タッチは、フォールバックタイマーで解除され、その後の Tab は同期される", () => {
+    const guard = new PointerFocusGuard()
+    const micro = queue()
+    const timer = queue()
+    guard.pointerDown()
+    guard.pointerUp(micro.enqueue, "touch", timer.enqueue)
+    micro.flush()
+    expect(guard.active).toBe(true)
+    expect(timer.size).toBe(1)
+    timer.flush()
+    expect(guard.active).toBe(false)
+    expect(cursorTileForFocusIn(tileHost(5), 0, guard.active)).toBe(5)
+  })
+
+  it("penUsesFallbackTimerTest: ペンもタッチと同じくフォールバックタイマーで解除する", () => {
+    const guard = new PointerFocusGuard()
+    const micro = queue()
+    const timer = queue()
+    guard.pointerDown()
+    guard.pointerUp(micro.enqueue, "pen", timer.enqueue)
+    micro.flush()
+    expect(guard.active).toBe(true)
+    timer.flush()
+    expect(guard.active).toBe(false)
+  })
+
+  it("touchNewDownKeepsGuardTest: フォールバック待ちの間に始まった新しい pointerdown は、古いタイマーで解除しない", () => {
+    const guard = new PointerFocusGuard()
+    const timer = queue()
+    guard.pointerDown()
+    guard.pointerUp(() => undefined, "touch", timer.enqueue)
+    guard.pointerDown()
+    timer.flush()
+    expect(guard.active).toBe(true)
+  })
+
+  it("touchCancelKeyBlurTest: タッチのフォールバック待ちでも pointercancel・window blur・keydown・click では即時に解除する", () => {
+    for (const release of ["pointerCancel", "windowBlur", "keyDown", "click"] as const) {
+      const guard = new PointerFocusGuard()
+      guard.pointerDown()
+      guard.pointerUp(() => undefined, "touch", () => undefined)
+      expect(guard.active).toBe(true)
+      guard[release]()
+      expect(guard.active, release).toBe(false)
+    }
+  })
+
+  it("mouseKeepsMicrotaskTest: マウスは従来どおりマイクロタスクで解除し、フォールバックタイマーは使わない（種別省略もマウス扱い）", () => {
+    for (const type of ["mouse", undefined] as const) {
+      const guard = new PointerFocusGuard()
+      const micro = queue()
+      const timer = queue()
+      guard.pointerDown() // pointerdown
+      guard.pointerDown() // mousedown
+      expect(cursorTileForFocusIn(tileHost(3), 0, guard.active)).toBeNull() // focusin
+      guard.pointerUp(micro.enqueue, type, timer.enqueue)
+      expect(timer.size).toBe(0)
+      expect(guard.active).toBe(true)
+      micro.flush()
+      expect(guard.active).toBe(false)
+    }
+    expect(TOUCH_RELEASE_FALLBACK_MS).toBe(500)
+  })
+
+  it("mainWiresTouchGuardTest: main.ts は盤面の mousedown でも抑止を立て、pointerup に pointerType を渡す", () => {
+    const main = readFileSync(new URL("../../src/web/main.ts", import.meta.url), "utf8")
+    expect(main).toMatch(/boardEl\.addEventListener\("mousedown", \(\) => pointerGuard\.pointerDown\(\)\)/)
+    expect(main).toMatch(/addEventListener\("pointerup", \(event\) => pointerGuard\.pointerUp\(queueMicrotask, event\.pointerType\)\)/)
   })
 })
