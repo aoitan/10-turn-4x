@@ -25,10 +25,9 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
   ["Math.random", /\bMath\.random\b/],
 ]
 
-// 範囲外（BGM・SE・霧・AI）が混ざっていないこと。M4a の施設・徴兵・地形バフ・会心と M4b の技術・追加研究・長距離攻撃は範囲内。
+// 範囲外（BGM・SE・AI）が混ざっていないこと。霧は M5a-T04 で範囲内になった（観測射影の描画）。M4a の施設・徴兵・地形バフ・会心と M4b の技術・追加研究・長距離攻撃は範囲内。
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["音（BGM・SE）", /\bAudioContext\b|\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
-  ["霧", /\bfog\b|fogOfWar/i],
   // M4b-T04: 技術・追加研究・長距離攻撃は M4b の範囲として UI に入った。ここでは霧・AI・音だけを禁止する。
   ["AI", /\bAiPlayer\b|\bcomputerPlayer\b|\bminimax\b/i],
 ]
@@ -57,7 +56,7 @@ describe("src/web の境界", () => {
       }
     })
 
-    it(`outOfScopeTest: ${file} に BGM・SE・霧・AI は含まれない`, () => {
+    it(`outOfScopeTest: ${file} に BGM・SE・AI は含まれない`, () => {
       const code = read(file)
       const hits = OUT_OF_SCOPE.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
       expect(hits).toEqual([])
@@ -96,9 +95,9 @@ describe("src/web の M3 範囲（M3-T04）", () => {
     }
   })
 
-  it("m4bNoUiTest: index.html に霧・AI・音の UI はない（技術パネルは M4b-T04 で入った）", () => {
+  it("m4bNoUiTest: index.html に AI・音の UI はない（技術パネルは M4b-T04、霧は M5a-T04 で入った）", () => {
     const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
-    expect(html).not.toMatch(/<audio|BGM|効果音|霧|対戦AI/)
+    expect(html).not.toMatch(/<audio|BGM|効果音|対戦AI/)
     expect(html).toContain('id="economy-hud"')
   })
 
@@ -159,7 +158,7 @@ describe("src/web の M4b 範囲（M4b-T04）", () => {
   it("m4bIndexTechPanelTest: 4技術・追加研究のボタンがあり、要素 ID は重複しない", () => {
     for (const id of ["tech-combat", "tech-navigation", "tech-domestic", "tech-medieval", "additional-research", "tech-panel"]) expect(html, id).toContain(`id="${id}"`)
     expect(html).toContain("28種の拒否理由")
-    expect(html).toContain("M4b")
+    expect(html).toContain("M5a")
     expect(html.match(/id="([^"]+)"/g)?.length).toBe(new Set(html.match(/id="([^"]+)"/g)).size)
   })
 

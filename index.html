@@ -63,15 +63,26 @@
       .actions button { min-height: 32px; }
       button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #111827; outline-offset: 2px; }
       .note { font-size: 12px; color: #57534e; }
+      .hidden-economy { margin: 0 0 4px; font-weight: bold; }
+      .hud-card[data-economy-shown="false"] { background: #f5f5f4; }
     </style>
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M4b 技術・追加研究・長距離攻撃）</h1>
+      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
       <label><input type="checkbox" id="sea-passable" /> 海へ進入可（航路テスト）</label>
+      <label><input type="checkbox" id="fog-enabled" checked /> 戦場の霧</label>
+      <label>視点
+        <select id="view-mode">
+          <option value="active">手番視点（既定）</option>
+          <option value="A">A視点</option>
+          <option value="B">B視点</option>
+          <option value="God">全公開（God）</option>
+        </select>
+      </label>
       <button id="restart" type="button">最初からやり直す</button>
       <span id="status" role="status" aria-live="polite"></span>
     </header>

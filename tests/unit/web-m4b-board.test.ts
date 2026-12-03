@@ -9,8 +9,11 @@ import {
   renderEconomyHudHtml,
   renderLegendHtml,
 } from "../../src/web/board.ts"
-import { buildEconomyHud, clickOrActivateTile, createAppState } from "../../src/web/controller.ts"
+import { buildEconomyHud, clickOrActivateTile, createAppState as createFogAppState } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
+
+/** M5a-T04 後方互換: M3〜M4b の描画テストは「全マス・両経済が見える」前提なので、全公開（God）視点で確かめる。霧の描画は web-m5a-fog.test.ts。 */
+const createAppState = (...args: Parameters<typeof createFogAppState>): AppState => ({ ...createFogAppState(...args), viewMode: "God" })
 import { craftB, init7b } from "./helpers/m4b-craft.ts"
 import type { PatchB } from "./helpers/m4b-craft.ts"
 

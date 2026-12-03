@@ -2,7 +2,8 @@
 // 他のファイルに文言ロジックを散らさない。
 import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
 import type { EngineState } from "../core/engine.ts"
-import { countOwnedTiles } from "../core/victory.ts"
+import { projectObservation } from "../core/observation.ts"
+import type { ObservationViewer } from "../core/observation.ts"
 import type { CommandRejectionReason, FacilityType, PlayerId, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
@@ -369,6 +370,7 @@ export type SystemMessage =
   | { readonly kind: "BoardSelected"; readonly label: string }
   | { readonly kind: "GameRestarted"; readonly label: string }
   | { readonly kind: "SeaModeChanged"; readonly enabled: boolean; readonly label: string }
+  | { readonly kind: "FogModeChanged"; readonly enabled: boolean; readonly label: string }
 
 export function formatSystemMessage(message: SystemMessage): string {
   switch (message.kind) {
@@ -380,22 +382,42 @@ export function formatSystemMessage(message: SystemMessage): string {
       return message.enabled
         ? `海へ進入可（航路テスト）にして、盤面「${message.label}」を最初から始める`
         : `海は進入不可に戻して、盤面「${message.label}」を最初から始める`
+    case "FogModeChanged":
+      return message.enabled
+        ? `戦場の霧を入れて、盤面「${message.label}」を最初から始める`
+        : `戦場の霧を切って（全公開）、盤面「${message.label}」を最初から始める`
     default:
       return assertNever(message)
   }
 }
 
-/** 画面上部の1行表示: ターン・手番・行動枠・決着・領土数。 */
-export function formatGameStatusSummary(state: EngineState): string {
-  const territory = countOwnedTiles(state.tiles)
-  const reason = formatVictoryReason(state.victoryReason)
+/**
+ * 画面上部の1行表示: ターン・手番・行動枠・決着・領土数・科学。観測射影 projectObservation(state, viewer) だけを読む。
+ * viewer を省略すると全公開（God。テスト・デバッグ用）。霧ありで相手手番を観測するときは「残り行動枠: 非公開」、
+ * 相手の科学は「?」、相手の領土数は確認済みのマスだけを数えて「(確認済)」を添える。
+ */
+export function formatGameStatusSummary(state: EngineState, viewer: ObservationViewer = "God"): string {
+  const obs = projectObservation(state, viewer)
+  const publicView = viewer === "God" || !obs.fogEnabled || obs.status === "Finished"
+  const territory: Record<PlayerId, number> = { A: 0, B: 0 }
+  for (const tile of Object.values(obs.tiles)) {
+    const owner = tile.snapshot?.owner
+    if (owner !== null && owner !== undefined && tile.terrain === "Land") territory[owner] += 1
+  }
+  const reason = formatVictoryReason(obs.victoryReason)
   const decision =
-    state.status === "Finished" ? `決着: ${formatWinner(state.winner)}${reason === "" ? "" : `（${reason}）`}` : "決着: なし"
+    obs.status === "Finished" ? `決着: ${formatWinner(obs.winner)}${reason === "" ? "" : `（${reason}）`}` : "決着: なし"
+  const slots = obs.remainingSlots === null || obs.maxSlotsThisTurn === null ? "残り行動枠: 非公開" : `行動枠${obs.remainingSlots}/${obs.maxSlotsThisTurn}`
   const turn =
-    state.status === "Finished"
-      ? `ターン${state.turn}/${state.config.maxTurns}`
-      : `ターン${state.turn}/${state.config.maxTurns} ｜ ${formatPlayer(state.activePlayer)}の手番 ｜ 行動枠${state.remainingSlots}/${state.maxSlotsThisTurn}`
-  return `${turn} ｜ ${decision} ｜ 領土数 A:${territory.A} B:${territory.B} ｜ 科学 A:${state.science.A} B:${state.science.B}`
+    obs.status === "Finished"
+      ? `ターン${obs.turn}/${state.config.maxTurns}`
+      : `ターン${obs.turn}/${state.config.maxTurns} ｜ ${formatPlayer(obs.activePlayer)}の手番 ｜ ${slots}`
+  const area = (p: PlayerId): string => `${p}:${territory[p]}${publicView || p === viewer ? "" : "(確認済)"}`
+  const science = (p: PlayerId): string => {
+    const economy = obs.economy[p]
+    return `${p}:${economy.shown ? economy.science : "?"}`
+  }
+  return `${turn} ｜ ${decision} ｜ 領土数 ${area("A")} ${area("B")} ｜ 科学 ${science("A")} ${science("B")}`
 }
 
 export interface KeyGuideRow {

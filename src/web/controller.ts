@@ -21,11 +21,13 @@ import {
 import type { CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
+import { isEventObservableBy, projectObservation } from "../core/observation.ts"
+import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
-import { countConnectedAndEnclave } from "../core/supply.ts"
 import type { BoardId, FacilityType, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, sortedUnitIds } from "../core/types.ts"
+import { countConnectedAndEnclave } from "../core/supply.ts"
 import { unitAt } from "../core/validation.ts"
 import { computeVpBreakdown, countOwnedFacilities } from "../core/victory.ts"
 import { predictRangedDamage } from "./board.ts"
@@ -45,7 +47,13 @@ export interface LogEntry {
   /** 手番の勢力。画面の操作の記録は null。 */
   readonly player: PlayerId | null
   readonly text: string
+  /** このログを読んでよい勢力（isEventObservableBy の結果）。God は常に読める。拒否は実行側だけ、画面の操作の記録は両方。 */
+  readonly visibleTo: readonly PlayerId[]
 }
+
+/** 画面の視点。active は手番の勢力の視点に追従し、God は全公開。 */
+export const VIEW_MODES = ["active", "A", "B", "God"] as const
+export type ViewMode = (typeof VIEW_MODES)[number]
 
 export interface AppState {
   readonly boardId: BoardId
@@ -57,6 +65,12 @@ export interface AppState {
   readonly uncheckedMode: boolean
   /** 海へ進入可（航路テスト）。true のとき RuleConfig.seaPassable を true にして開始する。 */
   readonly seaPassable: boolean
+  /** 戦場の霧（RuleConfig.fogEnabled）。切り替えると同じ盤面を最初から始め直す。 */
+  readonly fogEnabled: boolean
+  /** 画面の視点。EngineState には影響しない。 */
+  readonly viewMode: ViewMode
+  /** 再初期化の土台にする設定（既定は DEFAULT_RULE_CONFIG）。 */
+  readonly baseConfig: RuleConfig
   /** 徴兵の配置先マスを選んでいる最中（候補が2マス以上のとき）。 */
   readonly recruiting: boolean
   readonly log: readonly LogEntry[]
@@ -98,14 +112,36 @@ export interface TechStatus {
   readonly spreadTurnsRemaining: number | null
 }
 
-/** 既定設定（M4b）に、海へ進入可かどうかだけを重ねた設定。 */
-export function configForState(seaPassable: boolean): RuleConfig {
-  return seaPassable ? createRuleConfig({ seaPassable: true }) : DEFAULT_RULE_CONFIG
+/** 既定設定（M5a）に、海へ進入可かどうかと霧の有無を重ねた設定。両方が既定なら DEFAULT_RULE_CONFIG そのもの。 */
+export function configForState(seaPassable: boolean, fogEnabled = true, base: RuleConfig = DEFAULT_RULE_CONFIG): RuleConfig {
+  if (base === DEFAULT_RULE_CONFIG && !seaPassable && fogEnabled) return DEFAULT_RULE_CONFIG
+  return createRuleConfig({ ...base, seaPassable, fogEnabled })
+}
+
+/** 画面の視点の勢力。active は手番の勢力。 */
+export function effectiveViewer(app: AppState): ObservationViewer {
+  return app.viewMode === "active" ? app.game.activePlayer : app.viewMode
+}
+
+/** 手番の勢力でも God でもない視点で進行中。盤面操作・行動ボタンを止め、相手手番の行動可能情報を出さない。 */
+export function isReadOnlyView(app: AppState): boolean {
+  const viewer = effectiveViewer(app)
+  return viewer !== "God" && viewer !== app.game.activePlayer && app.game.status === "Playing"
+}
+
+/** 現在の視点の観測射影。 */
+export function observeApp(app: AppState): PlayerObservation {
+  return projectObservation(app.game, effectiveViewer(app))
+}
+
+/** 視点を切り替える。EngineState は変えない。 */
+export function setViewMode(state: AppState, viewMode: ViewMode): AppState {
+  return state.viewMode === viewMode ? state : { ...state, viewMode }
 }
 
 export function availableActions(state: AppState): AvailableActions {
   const { game } = state
-  const playing = game.status === "Playing"
+  const playing = game.status === "Playing" && !isReadOnlyView(state)
   const selected = state.selectedUnitId
   const canBuild = Object.fromEntries(
     FACILITY_TYPES.map((facility) => [
@@ -157,62 +193,97 @@ function firstUnitTile(game: EngineState, fallback: TileId): TileId {
 }
 
 function systemEntry(game: EngineState, message: SystemMessage): LogEntry {
-  return { tone: "system", turn: game.turn, player: null, text: formatSystemMessage(message) }
+  return { tone: "system", turn: game.turn, player: null, text: formatSystemMessage(message), visibleTo: PLAYER_IDS }
 }
 
-function startGame(
-  boardId: BoardId,
-  unchecked: boolean,
-  seaPassable: boolean,
-  message: (label: string) => SystemMessage,
-): AppState {
-  const game = createInitialState(boardId, configForState(seaPassable))
-  const { label } = getBoardPreset(boardId)
+interface StartOptions {
+  readonly boardId: BoardId
+  readonly unchecked: boolean
+  readonly seaPassable: boolean
+  readonly fogEnabled: boolean
+  readonly viewMode: ViewMode
+  readonly baseConfig: RuleConfig
+}
+
+function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEntry[]): AppState {
+  const game = createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig))
   return {
-    boardId,
+    boardId: o.boardId,
     game,
     selectedUnitId: null,
     cursorTile: firstUnitTile(game, 0),
-    uncheckedMode: unchecked,
-    seaPassable,
+    uncheckedMode: o.unchecked,
+    seaPassable: o.seaPassable,
+    fogEnabled: o.fogEnabled,
+    viewMode: o.viewMode,
+    baseConfig: o.baseConfig,
     recruiting: false,
-    log: [systemEntry(game, message(label))],
+    log: log(game),
     lastRejection: null,
     hint: null,
   }
 }
 
-/** 記録を持たない開始状態。 */
-export function createAppState(boardId: BoardId = "grid4x5_hex", seaPassable = false): AppState {
-  const game = createInitialState(boardId, configForState(seaPassable))
-  return {
-    boardId,
-    game,
-    selectedUnitId: null,
-    cursorTile: firstUnitTile(game, 0),
-    uncheckedMode: false,
-    seaPassable,
-    recruiting: false,
-    log: [],
-    lastRejection: null,
-    hint: null,
+function startGame(state: AppState, overrides: Partial<StartOptions>, message: (label: string) => SystemMessage): AppState {
+  const o: StartOptions = {
+    boardId: state.boardId,
+    unchecked: state.uncheckedMode,
+    seaPassable: state.seaPassable,
+    fogEnabled: state.fogEnabled,
+    viewMode: state.viewMode,
+    baseConfig: state.baseConfig,
+    ...overrides,
   }
+  const { label } = getBoardPreset(o.boardId)
+  return buildState(o, (game) => [systemEntry(game, message(label))])
 }
 
-/** 盤面を選んで最初から始める。検証モードと海進入の設定は保つ。 */
+export interface CreateAppOptions {
+  readonly boardId?: BoardId
+  readonly seaPassable?: boolean
+  readonly fogEnabled?: boolean
+  readonly viewMode?: ViewMode
+  /** 土台の設定（例: M4B_RULE_CONFIG は霧なし）。fogEnabled / seaPassable は設定の値に従う。 */
+  readonly config?: RuleConfig
+}
+
+/** 記録を持たない開始状態。第1引数は盤面 ID、またはオプション（config で M4B_RULE_CONFIG などを指定できる）。 */
+export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "grid4x5_hex", seaPassableArg = false): AppState {
+  const options: CreateAppOptions = typeof boardOrOptions === "string" ? { boardId: boardOrOptions, seaPassable: seaPassableArg } : boardOrOptions
+  const baseConfig = options.config ?? DEFAULT_RULE_CONFIG
+  return buildState(
+    {
+      boardId: options.boardId ?? "grid4x5_hex",
+      unchecked: false,
+      seaPassable: options.seaPassable ?? baseConfig.seaPassable,
+      fogEnabled: options.fogEnabled ?? baseConfig.fogEnabled,
+      viewMode: options.viewMode ?? "active",
+      baseConfig,
+    },
+    () => [],
+  )
+}
+
+/** 盤面を選んで最初から始める。検証モード・海進入・霧・視点の設定は保つ。 */
 export function selectBoard(state: AppState, boardId: BoardId): AppState {
-  return startGame(boardId, state.uncheckedMode, state.seaPassable, (label) => ({ kind: "BoardSelected", label }))
+  return startGame(state, { boardId }, (label) => ({ kind: "BoardSelected", label }))
 }
 
 /** 同じ盤面を最初からやり直す。 */
 export function restartGame(state: AppState): AppState {
-  return startGame(state.boardId, state.uncheckedMode, state.seaPassable, (label) => ({ kind: "GameRestarted", label }))
+  return startGame(state, {}, (label) => ({ kind: "GameRestarted", label }))
 }
 
 /** 海へ進入可（航路テスト）を切り替え、同じ盤面を新しい設定で最初から始める。 */
 export function toggleSeaPassable(state: AppState): AppState {
   const enabled = !state.seaPassable
-  return startGame(state.boardId, state.uncheckedMode, enabled, (label) => ({ kind: "SeaModeChanged", enabled, label }))
+  return startGame(state, { seaPassable: enabled }, (label) => ({ kind: "SeaModeChanged", enabled, label }))
+}
+
+/** 戦場の霧を切り替え、同じ盤面を新しい設定で最初から始める。 */
+export function toggleFogEnabled(state: AppState): AppState {
+  const enabled = !state.fogEnabled
+  return startGame(state, { fogEnabled: enabled }, (label) => ({ kind: "FogModeChanged", enabled, label }))
 }
 
 export function toggleUncheckedMode(state: AppState): AppState {
@@ -243,40 +314,75 @@ const DETAIL_TERRAIN = { Land: "陸", Sea: "海", Mountain: "山" } as const
 const DETAIL_FEATURE = { Plain: "平地", Forest: "森", Hill: "丘", Resource: "資源", Ruins: "遺跡" } as const
 const DETAIL_FACILITY = { Economic: "経済施設", Science: "科学施設", Defense: "防衛施設" } as const
 
-/** カーソルのマスの詳細（通常サイズの本文で読む用）。状態は読むだけで、規則はここで再実装しない。 */
-export function describeTileDetail(game: EngineState, tileId: TileId, selectedUnitId: UnitId | null = null): TileDetail {
-  const { graph } = game.board
-  const tile = game.tiles[tileId]
-  const terrain = graph.getTerrain(tileId)
-  const isLand = terrain === "Land"
-  const owner = tile?.owner ?? null
-  const capital = PLAYER_IDS.find((player) => game.board.capitals[player] === tileId)
-  const rows: TileDetailRow[] = [
-    { label: "地形", value: `${DETAIL_TERRAIN[terrain]}${isLand ? `（${DETAIL_FEATURE[tile?.feature ?? "Plain"]}）` : ""}${capital === undefined ? "" : `・勢力${capital}の首都`}` },
-    { label: "所有者", value: owner === null ? "領有なし" : `勢力${owner}` },
-  ]
-  if (isLand) {
-    const supply = owner === null ? "未支配" : game.connectedTiles[owner].includes(tileId) ? "本国接続" : "飛び地（補給が届いていない）"
-    rows.push({ label: "補給状態", value: supply })
-  }
-  rows.push({ label: "通行", value: `${tile?.traffic ?? 0}回・${tile?.hasRoad === true ? (terrain === "Sea" ? "航路あり" : "道路あり") : terrain === "Sea" ? "航路なし" : "道路なし"}` })
-  if (isLand) {
-    rows.push({ label: "収穫", value: tile?.harvestedThisTurn === true ? "今ターン収穫済み" : "未収穫" })
-    const facilities = FACILITY_TYPES.filter((f) => tile?.facilities.includes(f) === true)
-    rows.push({ label: "施設", value: facilities.length === 0 ? "なし" : facilities.map((f) => DETAIL_FACILITY[f]).join("・") })
-    if (tile?.feature === "Ruins") rows.push({ label: "遺跡", value: tile.ruinsExplored ? "探索済み" : "未探索" })
-  }
-  const unit = unitAt(game, tileId)
-  if (unit === undefined) rows.push({ label: "部隊", value: "なし" })
-  else {
+/**
+ * カーソルのマスの詳細（通常サイズの本文で読む用）。観測射影 projectObservation(game, viewer) だけを入力にし、規則はここで再実装しない。
+ * viewer を省略すると全公開（God。テスト・デバッグ用）。画面では必ず effectiveViewer を渡す。
+ */
+export function describeTileDetail(
+  game: EngineState,
+  tileId: TileId,
+  selectedUnitId: UnitId | null = null,
+  viewer: ObservationViewer = "God",
+): TileDetail {
+  const obs = projectObservation(game, viewer)
+  const observed = obs.tiles[tileId]
+  const title = `マス#${tileId}`
+  const seenUnit = Object.values(obs.units).find((u) => u.pos === tileId)
+  // 部隊の移動力・行動済みは、自軍（または God）の部隊だけ読む。
+  const unitRow = (): TileDetailRow => {
+    if (seenUnit === undefined) return { label: "部隊", value: "なし" }
+    const own = viewer === "God" || seenUnit.owner === viewer
+    if (!own) return { label: "部隊", value: `${seenUnit.id}（勢力${seenUnit.owner}、HP${seenUnit.hp}${seenUnit.newlyRecruited ? "、今ターン徴兵" : ""}）` }
+    const unit = game.units[seenUnit.id]
     const state = unit.newlyRecruited ? "今ターン徴兵（行動できない）" : unit.actedThisTurn ? "行動済" : "未行動"
-    rows.push({ label: "部隊", value: `${unit.id}（勢力${unit.owner}、HP${unit.hp}、移動力${unit.mp}、${state}）` })
-    if (terrain === "Sea") rows.push({ label: "海上", value: `部隊が海上にいる（${tile?.hasRoad === true ? "航路化済み。" : ""}進入には航海技術または航路テストが必要）` })
+    return { label: "部隊", value: `${unit.id}（勢力${unit.owner}、HP${unit.hp}、移動力${unit.mp}、${state}）` }
   }
-  if (selectedUnitId !== null && Object.hasOwn(game.units, selectedUnitId) && getAvailableRangedTargets(game, selectedUnitId).includes(tileId)) {
-    rows.push({ label: "長距離攻撃", value: `${selectedUnitId}から射撃できる（予測先制ダメージ${predictRangedDamage(game, selectedUnitId, tileId)}。進入なし）` })
+  if (observed === undefined) return { title, rows: [] }
+  if (observed.visibility === "Unexplored") {
+    const rows: TileDetailRow[] = [{ label: "状態", value: "未探索（視界外）" }]
+    if (seenUnit !== undefined) rows.push(unitRow())
+    return { title, rows }
   }
-  return { title: `マス#${tileId}`, rows }
+  const terrain = observed.terrain ?? "Land"
+  const snapshot = observed.snapshot
+  const isLand = terrain === "Land"
+  const capital = observed.capitalOf
+  const owner = snapshot?.owner ?? null
+  const visible = observed.visibility === "Visible"
+  const rows: TileDetailRow[] = []
+  if (!visible) rows.push({ label: "状態", value: "探索済み（記憶・視界外）" })
+  rows.push(
+    { label: "地形", value: `${DETAIL_TERRAIN[terrain]}${isLand ? `（${DETAIL_FEATURE[observed.feature ?? "Plain"]}）` : ""}${capital === null ? "" : `・勢力${capital}の首都`}` },
+    { label: "所有者", value: owner === null ? "領有なし" : `勢力${owner}` },
+  )
+  // 補給状態は、所有者の経済が公開されている視点の、視界内のマスだけ。
+  const ownerEconomy = owner === null ? null : obs.economy[owner]
+  if (isLand && visible && owner !== null && ownerEconomy?.shown === true) {
+    rows.push({ label: "補給状態", value: ownerEconomy.connectedTiles.includes(tileId) ? "本国接続" : "飛び地（補給が届いていない）" })
+  } else if (isLand && visible && owner === null) {
+    rows.push({ label: "補給状態", value: "未支配" })
+  }
+  rows.push({ label: "通行", value: `${snapshot?.traffic ?? 0}回・${snapshot?.hasRoad === true ? (terrain === "Sea" ? "航路あり" : "道路あり") : terrain === "Sea" ? "航路なし" : "道路なし"}` })
+  if (isLand) {
+    if (visible) rows.push({ label: "収穫", value: snapshot?.harvestedThisTurn === true ? "今ターン収穫済み" : "未収穫" })
+    const facilities = FACILITY_TYPES.filter((f) => snapshot?.facilities.includes(f) === true)
+    rows.push({ label: "施設", value: facilities.length === 0 ? "なし" : facilities.map((f) => DETAIL_FACILITY[f]).join("・") })
+    if (observed.feature === "Ruins") rows.push({ label: "遺跡", value: snapshot?.ruinsExplored === true ? "探索済み" : "未探索" })
+  }
+  rows.push(unitRow())
+  if (seenUnit !== undefined && terrain === "Sea" && visible) {
+    rows.push({ label: "海上", value: `部隊が海上にいる（${snapshot?.hasRoad === true ? "航路化済み。" : ""}進入には航海技術または航路テストが必要）` })
+  }
+  const readOnly = viewer !== "God" && viewer !== game.activePlayer && game.status === "Playing"
+  if (!readOnly && selectedUnitId !== null && Object.hasOwn(obs.units, selectedUnitId) && getAvailableRangedTargets(game, selectedUnitId).includes(tileId) && seenUnit !== undefined) {
+    rows.push({
+      label: "長距離攻撃",
+      value: visible
+        ? `${selectedUnitId}から射撃できる（予測先制ダメージ${predictRangedDamage(game, selectedUnitId, tileId)}。進入なし）`
+        : `${selectedUnitId}から射撃できる（視界外のため予測先制ダメージは不明。進入なし）`,
+    })
+  }
+  return { title, rows }
 }
 
 /** 選択を解除する（Esc）。 */
@@ -286,26 +392,39 @@ export function deselectUnit(state: AppState): AppState {
     : { ...state, selectedUnitId: null, recruiting: false, hint: null, lastRejection: null }
 }
 
-function eventEntries(events: readonly GameEvent[]): LogEntry[] {
+/** 各イベントを、勢力ごとの isEventObservableBy の結果（visibleTo）つきのログ項目にする。 */
+function eventEntries(events: readonly GameEvent[], before: EngineState, after: EngineState): LogEntry[] {
   return events.map((event) => ({
     tone: "event",
     turn: event.turn,
     player: "player" in event ? event.player : "owner" in event ? event.owner : null,
     text: formatEventMessage(event),
+    visibleTo: PLAYER_IDS.filter((p) => isEventObservableBy(event, p, before, after)),
   }))
 }
 
-/** エンジンの結果を取り込む。拒否なら状態は進めず、理由を表示用に持つ。 */
+/** 現在の視点で読んでよいログだけ（God は全部）。手番交代・視点切替をしても相手の秘匿ログは出ない。 */
+export function visibleLog(app: AppState): readonly LogEntry[] {
+  const viewer = effectiveViewer(app)
+  return viewer === "God" ? app.log : app.log.filter((entry) => entry.visibleTo.includes(viewer))
+}
+
+/** 直前の拒否理由・ヒントのうち、現在の視点に見せてよいもの。読み取り専用の視点には出さない。 */
+export function visibleFeedback(app: AppState): { readonly rejection: string | null; readonly hint: UiHint | null } {
+  return isReadOnlyView(app) ? { rejection: null, hint: null } : { rejection: app.lastRejection, hint: app.hint }
+}
+
+/** エンジンの結果を取り込む。拒否なら状態は進めず、理由を表示用に持つ（拒否ログは実行側だけが読める）。 */
 function applyResult(state: AppState, result: CommandResult): AppState {
   if (!result.ok) {
     const text = formatCommandRejection(result.reason, result.detail)
-    const entry: LogEntry = { tone: "rejection", turn: state.game.turn, player: state.game.activePlayer, text }
+    const entry: LogEntry = { tone: "rejection", turn: state.game.turn, player: state.game.activePlayer, text, visibleTo: [state.game.activePlayer] }
     return { ...state, lastRejection: text, hint: null, log: [...state.log, entry] }
   }
   return {
     ...state,
     game: result.state,
-    log: [...state.log, ...eventEntries(result.events)],
+    log: [...state.log, ...eventEntries(result.events, state.game, result.state)],
     lastRejection: null,
     hint: null,
   }
@@ -321,6 +440,8 @@ function keepSelection(game: EngineState, unitId: UnitId): UnitId | null {
 export function clickOrActivateTile(state: AppState, tileId: TileId): AppState {
   const moved: AppState = { ...state, cursorTile: tileId }
   const { game } = state
+  // 手番でない視点では盤面を読むだけ（カーソルは動かせるが、選択・移動・攻撃はしない）。
+  if (isReadOnlyView(state)) return moved
   if (game.status === "Finished") {
     return { ...moved, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
   }
@@ -374,20 +495,25 @@ function settle(next: AppState): AppState {
 
 /** 技術の解禁（行動枠は使わない）。結果の判定はエンジンに任せる。中世で科学勝利になれば決着する。 */
 export function unlockTechForActivePlayer(state: AppState, tech: TechId): AppState {
+  if (isReadOnlyView(state)) return state
   return settle(applyResult(state, unlockTech(state.game, tech)))
 }
 
 /** 追加研究（行動枠1と資金を使い、科学を得る。ファンブルは半減）。 */
 export function triggerAdditionalResearch(state: AppState): AppState {
+  if (isReadOnlyView(state)) return state
   return settle(applyResult(state, additionalResearch(state.game)))
 }
 
 /** 手番終了。次の手番の最初の部隊へカーソルを移す。 */
 export function endCurrentTurn(state: AppState): AppState {
-  if (state.game.status === "Finished") return state
+  if (state.game.status === "Finished" || isReadOnlyView(state)) return state
   const next = applyResult(state, endPlayerTurn(state.game))
   if (next.game === state.game) return next
-  return { ...next, selectedUnitId: null, recruiting: false, cursorTile: firstUnitTile(next.game, state.cursorTile) }
+  // 次の手番の部隊へカーソルを移すのは、その部隊が見える視点（次の手番の勢力か God）のときだけ。固定視点なら位置を漏らさない。
+  const viewer = effectiveViewer(next)
+  const follow = viewer === "God" || viewer === next.game.activePlayer
+  return { ...next, selectedUnitId: null, recruiting: false, cursorTile: follow ? firstUnitTile(next.game, state.cursorTile) : state.cursorTile }
 }
 
 /** 建設する部隊: 選択中の部隊。無制限モードでは、カーソル上の部隊、なければ手番の先頭の生存部隊。 */
@@ -402,6 +528,7 @@ function buildTarget(state: AppState): UnitId | null {
 
 /** 施設の建設（D-08）。結果の判定はエンジンに任せ、画面は対象の部隊を決めて渡すだけ。 */
 export function buildFacilityForSelection(state: AppState, facility: FacilityType): AppState {
+  if (isReadOnlyView(state)) return state
   const { game } = state
   if (game.status === "Finished") return { ...state, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
   const unitId = buildTarget(state)
@@ -415,6 +542,7 @@ export function buildFacilityForSelection(state: AppState, facility: FacilityTyp
  * 選択待ちでもう一度押すと先頭候補（首都優先）へ配置する。
  */
 export function triggerRecruit(state: AppState): AppState {
+  if (isReadOnlyView(state)) return state
   const { game } = state
   if (game.status === "Finished") return { ...state, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
   const candidates = getAvailableRecruitTiles(game)
@@ -459,31 +587,36 @@ export interface EconomyProgress {
   readonly achieved: boolean
 }
 
-/** 勢力ごとの状態パネルの内容（M3）。数値はすべて src/core の公開関数と状態から求め、ここでは再実装しない。 */
+/**
+ * 勢力ごとの状態パネルの内容（M3）。観測射影 PlayerObservation だけから作る。
+ * shown が false の勢力は、資金・科学・接続領土・遺跡などの数値が null（秘匿）。
+ */
 export interface EconomyHudRow {
   readonly player: PlayerId
-  readonly treasury: number
+  /** 経済が公開されている（自軍・霧なし・決着後・God）。 */
+  readonly shown: boolean
+  readonly treasury: number | null
   /** 接続した自領の陸マス数。 */
-  readonly connectedTiles: number
+  readonly connectedTiles: number | null
   /** 飛び地の陸マス数。 */
-  readonly enclaveTiles: number
+  readonly enclaveTiles: number | null
   readonly defeatedEnemies: number
   /** 科学（M4a-07）。 */
-  readonly science: number
-  /** 解禁済みの技術（TECH_IDS の順）。 */
+  readonly science: number | null
+  /** 解禁済みの技術（TECH_IDS の順）。技術は公開情報。 */
   readonly unlockedTechs: readonly TechId[]
   /** 領有する陸マスの施設の数。 */
-  readonly facilities: number
+  readonly facilities: number | null
   /** 探索した遺跡の数。 */
-  readonly exploredRuins: number
-  /** 今の手番の行動枠の上限と残り（手番側の勢力に意味がある）。 */
-  readonly maxSlotsThisTurn: number
-  readonly remainingSlots: number
+  readonly exploredRuins: number | null
+  /** 今の手番の行動枠の上限と残り（手番側の勢力に意味がある）。霧ありで相手手番を観測するときは null（非公開）。 */
+  readonly maxSlotsThisTurn: number | null
+  readonly remainingSlots: number | null
   /** 決定論 RNG（会心判定）の初期シード。 */
   readonly rngSeed: number
-  readonly progress: EconomyProgress
-  /** 進行中は見込み、決着後は決着時の確定値。 */
-  readonly vp: VpBreakdown
+  readonly progress: EconomyProgress | null
+  /** 進行中は見込み、決着後は決着時の確定値。霧ありの進行中は null（非表示）。 */
+  readonly vp: VpBreakdown | null
 }
 
 export interface EconomyHud {
@@ -492,38 +625,61 @@ export interface EconomyHud {
   readonly final: boolean
   /** 手番の勢力（行動枠はこの勢力にだけ意味がある）。 */
   readonly activePlayer: PlayerId
+  /** VP 内訳を表示してよい（霧なし・決着後・God）。 */
+  readonly vpShown: boolean
 }
 
-/** 資金・接続/飛び地・経済勝利進捗・撃破数・VP 内訳の表示用データ。状態は読むだけ。 */
-export function buildEconomyHud(game: EngineState): EconomyHud {
-  const vp = game.vpBreakdown ?? computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config, game)
+/**
+ * 資金・接続/飛び地・経済勝利進捗・撃破数・VP 内訳の表示用データ。projectObservation(game, viewer) の結果だけを読む。
+ * viewer を省略すると全公開（God。テスト・デバッグ用）。画面では必ず effectiveViewer を渡す。
+ */
+export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "God"): EconomyHud {
+  const obs = projectObservation(game, viewer)
+  // 全公開（霧なし・決着後・God）のときだけ VP 内訳を出す。進行中は見込みを計算し、決着後は確定値。
+  const publicView = viewer === "God" || !obs.fogEnabled || obs.status === "Finished"
+  const vp = !publicView
+    ? null
+    : (obs.vpBreakdown ?? computeVpBreakdown(game.tiles, game.connectedTiles, game.treasury, game.defeatedEnemyCount, game.config, game))
+  // 観測できているマス（スナップショット）だけを core の集計関数へ渡す。視界外のマスは含まれない。
+  const observedTiles = Object.fromEntries(
+    Object.values(obs.tiles)
+      .filter((tile) => tile.snapshot !== null && tile.terrain !== null)
+      .map((tile) => [tile.id, { owner: tile.snapshot?.owner ?? null, terrain: tile.terrain, facilities: tile.snapshot?.facilities ?? [] }]),
+  ) as unknown as Parameters<typeof countConnectedAndEnclave>[0]
   const row = (player: PlayerId): EconomyHudRow => {
-    const { connected, enclave } = countConnectedAndEnclave(game.tiles, game.connectedTiles[player], player)
+    const economy = obs.economy[player]
+    const base = {
+      player,
+      defeatedEnemies: obs.defeatedEnemyCount[player],
+      unlockedTechs: obs.techs[player],
+      maxSlotsThisTurn: player === obs.activePlayer ? obs.maxSlotsThisTurn : null,
+      remainingSlots: player === obs.activePlayer ? obs.remainingSlots : null,
+      rngSeed: game.config.rngSeed,
+      vp: vp === null ? null : vp[player],
+    }
+    if (!economy.shown) {
+      return { ...base, shown: false, treasury: null, connectedTiles: null, enclaveTiles: null, science: null, facilities: null, exploredRuins: null, progress: null }
+    }
+    const { connected, enclave } = countConnectedAndEnclave(observedTiles, economy.connectedTiles, player)
+    const facilities = countOwnedFacilities(observedTiles as unknown as Parameters<typeof countOwnedFacilities>[0], player)
     const progress: EconomyProgress = {
-      connected: game.connectedTiles[player].length,
+      connected: economy.connectedTiles.length,
       connectedTarget: game.config.economicVictoryTiles,
-      treasury: game.treasury[player],
+      treasury: economy.treasury,
       treasuryTarget: game.config.economicVictoryTreasury,
-      achieved:
-        game.connectedTiles[player].length >= game.config.economicVictoryTiles &&
-        game.treasury[player] >= game.config.economicVictoryTreasury,
+      achieved: economy.connectedTiles.length >= game.config.economicVictoryTiles && economy.treasury >= game.config.economicVictoryTreasury,
     }
     return {
-      player,
-      treasury: game.treasury[player],
+      ...base,
+      shown: true,
+      treasury: economy.treasury,
       connectedTiles: connected,
       enclaveTiles: enclave,
-      defeatedEnemies: game.defeatedEnemyCount[player],
-      science: game.science[player],
-      unlockedTechs: game.techs[player],
-      facilities: countOwnedFacilities(game.tiles, player),
-      exploredRuins: game.exploredRuinsCount[player],
-      maxSlotsThisTurn: game.maxSlotsThisTurn,
-      remainingSlots: game.remainingSlots,
-      rngSeed: game.config.rngSeed,
+      science: economy.science,
+      facilities,
+      exploredRuins: economy.exploredRuinsCount,
       progress,
-      vp: vp[player],
     }
   }
-  return { rows: { A: row("A"), B: row("B") }, final: game.vpBreakdown !== null, activePlayer: game.activePlayer }
+  return { rows: { A: row("A"), B: row("B") }, final: obs.vpBreakdown !== null, activePlayer: obs.activePlayer, vpShown: vp !== null }
 }

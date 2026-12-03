@@ -64,6 +64,27 @@ export type FocusTargetId =
   | "tech-domestic"
   | "tech-medieval"
   | "additional-research"
+  | "fog-enabled"
+  | "view-mode"
+
+/** 画面の操作要素のフォーカス順（index.html の並び）。霧と視点のコントロールはヘッダーにあり、盤面より前。 */
+export const FOCUS_ORDER = [
+  "fog-enabled",
+  "view-mode",
+  "restart",
+  "tile",
+  "end-turn",
+  "deselect",
+  "build-economic",
+  "build-science",
+  "build-defense",
+  "recruit",
+  "tech-combat",
+  "tech-navigation",
+  "tech-domestic",
+  "tech-medieval",
+  "additional-research",
+] as const satisfies readonly FocusTargetId[]
 
 const BUILD_IDS = ["build-economic", "build-science", "build-defense"] as const
 const TECH_FOCUS_IDS = ["tech-combat", "tech-navigation", "tech-domestic", "tech-medieval"] as const

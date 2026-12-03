@@ -176,7 +176,7 @@ describe("HUD とタイル詳細（M4b-T04）", () => {
     const hud = buildEconomyHud(scene({ techs: { A: ["Combat", "Domestic"] } }).game)
     expect(hud.rows.A.unlockedTechs).toEqual(["Combat", "Domestic"])
     expect(hud.rows.B.unlockedTechs).toEqual([])
-    expect(hud.rows.A.vp.techs).toBe(10)
+    expect(hud.rows.A.vp!.techs).toBe(10)
   })
 
   it("webTileDetailSeaUnitTest: 海マス上の部隊と航路を詳細に出す", () => {

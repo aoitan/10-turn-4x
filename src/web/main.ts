@@ -14,7 +14,14 @@ import {
   createAppState,
   deselectUnit,
   describeTileDetail,
+  effectiveViewer,
+  isReadOnlyView,
   setCursorTile,
+  setViewMode,
+  toggleFogEnabled,
+  VIEW_MODES,
+  visibleFeedback,
+  visibleLog,
   buildFacilityForSelection,
   endCurrentTurn,
   restartGame,
@@ -66,6 +73,8 @@ const uncheckedEl = element<HTMLInputElement>("unchecked")
 const endTurnButton = element<HTMLButtonElement>("end-turn")
 const deselectButton = element<HTMLButtonElement>("deselect")
 const seaPassableEl = element<HTMLInputElement>("sea-passable")
+const fogEnabledEl = element<HTMLInputElement>("fog-enabled")
+const viewModeEl = element<HTMLSelectElement>("view-mode")
 const recruitButton = element<HTMLButtonElement>("recruit")
 const buildButtons: Readonly<Record<FacilityType, HTMLButtonElement>> = {
   Economic: element<HTMLButtonElement>("build-economic"),
@@ -117,7 +126,7 @@ function setApp(next: AppState, restoreFocus = true): void {
 function renderLog(): void {
   const wasAtBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 8
   logEl.replaceChildren()
-  for (const entry of app.log) {
+  for (const entry of visibleLog(app)) {
     const item = document.createElement("li")
     item.className = entry.tone
     const meta = document.createElement("span")
@@ -156,16 +165,20 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
 
 function render(): void {
   const actions = availableActions(app)
-  statusEl.textContent = formatGameStatusSummary(app.game)
+  const viewer = effectiveViewer(app)
+  const feedback = visibleFeedback(app)
+  statusEl.textContent = formatGameStatusSummary(app.game, viewer)
   turnLabelEl.textContent = app.game.status === "Playing" ? formatPlayerTurnLabel(app.game.turn, app.game.activePlayer) : "決着済み"
   boardSelect.value = app.boardId
   boardEl.innerHTML = renderBoardSvg(buildBoardView(app))
-  economyHudEl.innerHTML = renderEconomyHudHtml(buildEconomyHud(app.game))
-  selectionEl.textContent = describeSelection(app.game, app.selectedUnitId)
-  hintEl.textContent = app.hint === null ? "" : formatInputHint(app.hint)
-  rejectionEl.textContent = app.lastRejection ?? ""
+  economyHudEl.innerHTML = renderEconomyHudHtml(buildEconomyHud(app.game, viewer))
+  selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
+  hintEl.textContent = feedback.hint === null ? "" : formatInputHint(feedback.hint)
+  rejectionEl.textContent = feedback.rejection ?? ""
   uncheckedEl.checked = app.uncheckedMode
   seaPassableEl.checked = app.seaPassable
+  fogEnabledEl.checked = app.fogEnabled
+  viewModeEl.value = app.viewMode
   endTurnButton.disabled = !actions.endTurn
   deselectButton.disabled = !actions.deselect
   for (const facility of FACILITY_TYPES) {
@@ -199,7 +212,7 @@ function renderTechPanel(actions: ReturnType<typeof availableActions>): void {
 }
 
 function renderTileDetail(): void {
-  const detail = describeTileDetail(app.game, app.cursorTile)
+  const detail = describeTileDetail(app.game, app.cursorTile, isReadOnlyView(app) ? null : app.selectedUnitId, effectiveViewer(app))
   const title = document.createElement("h3")
   title.textContent = `カーソルのマス: ${detail.title}`
   const list = document.createElement("dl")
@@ -272,6 +285,11 @@ boardSelect.addEventListener("change", () => {
 element("restart").addEventListener("click", () => setApp(restartGame(app)))
 uncheckedEl.addEventListener("change", () => setApp(toggleUncheckedMode(app)))
 seaPassableEl.addEventListener("change", () => setApp(toggleSeaPassable(app), false))
+fogEnabledEl.addEventListener("change", () => setApp(toggleFogEnabled(app), false))
+viewModeEl.addEventListener("change", () => {
+  const mode = VIEW_MODES.find((m) => m === viewModeEl.value)
+  if (mode !== undefined) setApp(setViewMode(app, mode), false)
+})
 const BUILD_FOCUS_ID = { Economic: "build-economic", Science: "build-science", Defense: "build-defense" } as const
 for (const facility of FACILITY_TYPES) {
   buildButtons[facility].addEventListener("click", () =>

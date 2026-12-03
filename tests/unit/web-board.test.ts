@@ -23,13 +23,16 @@ import { createRuleConfig } from "../../src/core/ruleset.ts"
 import {
   buildEconomyHud,
   clickOrActivateTile,
-  createAppState,
+  createAppState as createFogAppState,
   endCurrentTurn,
   moveCursor,
   toggleSeaPassable,
   triggerRecruit,
 } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
+
+/** M5a-T04 後方互換: M3〜M4b の描画テストは「全マス・両経済が見える」前提なので、全公開（God）視点で確かめる。霧の描画は web-m5a-fog.test.ts。 */
+const createAppState = (...args: Parameters<typeof createFogAppState>): AppState => ({ ...createFogAppState(...args), viewMode: "God" })
 
 const svgOf = (app: AppState): string => renderBoardSvg(buildBoardView(app))
 const click = (app: AppState, ...tiles: number[]): AppState => tiles.reduce((s, t) => clickOrActivateTile(s, t), app)

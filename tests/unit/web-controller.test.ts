@@ -338,17 +338,17 @@ describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破
     const hud = buildEconomyHud({ ...base, tiles })
     expect(hud.rows.A.enclaveTiles).toBe(1)
     expect(hud.rows.A.connectedTiles).toBe(3)
-    expect(hud.rows.A.vp.enclaveTiles).toBe(2)
+    expect(hud.rows.A.vp!.enclaveTiles).toBe(2)
   })
 
   it("hudAchievedTest: 接続8以上かつ資金36以上で経済勝利の条件達成と表示する", () => {
     const base = createAppState("grid7x7_hex").game
     const ids = Array.from({ length: 8 }, (_, i) => i)
     const hud = buildEconomyHud({ ...base, connectedTiles: { A: ids, B: base.connectedTiles.B }, treasury: { A: 36, B: 0 } })
-    expect(hud.rows.A.progress.achieved).toBe(true)
-    expect(hud.rows.B.progress.achieved).toBe(false)
+    expect(hud.rows.A.progress!.achieved).toBe(true)
+    expect(hud.rows.B.progress!.achieved).toBe(false)
     const short = buildEconomyHud({ ...base, connectedTiles: { A: ids, B: base.connectedTiles.B }, treasury: { A: 35, B: 0 } })
-    expect(short.rows.A.progress.achieved).toBe(false)
+    expect(short.rows.A.progress!.achieved).toBe(false)
   })
 
   it("hudFinalTest: 決着後は決着時の VP 内訳（game.vpBreakdown）を確定値として返す", () => {
