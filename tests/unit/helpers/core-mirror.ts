@@ -1,5 +1,5 @@
 // M3-T02c: 対称盤面（mirrorMap あり）で、勢力を入れ替えてマスを鏡映した状態・操作を作る補助。
-import type { EngineState } from "../../../src/core/engine.ts"
+import type { EngineState, FogPlayerMemory, TileSnapshot } from "../../../src/core/engine.ts"
 import { UNIT_IDS } from "../../../src/core/types.ts"
 import type { PlayerId, TileState, TurnUnit, UnitId, Winner } from "../../../src/core/types.ts"
 import type { PlayCommand } from "./core-play.ts"
@@ -48,14 +48,34 @@ export function mirrorState(state: EngineState): EngineState {
     exploredRuinsCount: swapped(state.exploredRuinsCount),
     nextUnitSeq: swapped(state.nextUnitSeq),
     vpBreakdown: state.vpBreakdown === null ? null : swapped(state.vpBreakdown),
+    fog: swapped(state.fog, (memory): FogPlayerMemory => {
+      const exploredTiles = memory.exploredTiles.map(m).sort((x, y) => x - y)
+      const snapshots: Record<number, TileSnapshot> = {}
+      for (const t of exploredTiles) {
+        const src = memory.snapshots[m(t)]
+        snapshots[t] = { ...src, owner: src.owner === null ? null : swapPlayer(src.owner) }
+      }
+      return { exploredTiles, snapshots }
+    }),
   }
 }
 
-/** 収穫済みを外した状態（B の手番終了だけが解除するので、手番終了の可換性では比べない）。 */
+/** 収穫済みを外した状態（B の手番終了だけが解除するので、手番終了の可換性では比べない）。霧のスナップショットの収穫済みも外す。 */
 export const withoutHarvest = (state: EngineState): EngineState => ({
   ...state,
   tiles: Object.fromEntries(Object.entries(state.tiles).map(([k, t]) => [k, { ...t, harvestedThisTurn: false }])),
+  fog: {
+    A: withoutSnapshotHarvest(state.fog.A),
+    B: withoutSnapshotHarvest(state.fog.B),
+  },
 })
+
+function withoutSnapshotHarvest(memory: FogPlayerMemory): FogPlayerMemory {
+  return {
+    exploredTiles: memory.exploredTiles,
+    snapshots: Object.fromEntries(Object.entries(memory.snapshots).map(([k, t]) => [k, { ...t, harvestedThisTurn: false }])),
+  }
+}
 
 export function mirrorCommand(state: EngineState, command: PlayCommand): PlayCommand {
   const mirror = state.board.mirrorMap as ReadonlyMap<number, number>

@@ -10,6 +10,7 @@
 import type { GameEvent } from "./events.ts"
 import { getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset } from "./map-graph.ts"
+import { createInitialFogState } from "./observation.ts"
 import { initRngState } from "./rng.ts"
 import { DEFAULT_RULE_CONFIG } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
@@ -55,6 +56,30 @@ import type { CommandValidation, EngineState } from "./validation.ts"
 import { assertNotFinished } from "./victory.ts"
 
 export type { CommandRejection, CommandValidation, EngineState } from "./validation.ts"
+export type {
+  FogPlayerMemory,
+  FogState,
+  HiddenEconomy,
+  ObservationViewer,
+  ObservedEconomy,
+  ObservedEconomyView,
+  ObservedTile,
+  ObservedUnit,
+  PlayerObservation,
+  TileSnapshot,
+  TileVisibility,
+} from "./observation.ts"
+export {
+  TILE_VISIBILITIES,
+  computeUnitSightTiles,
+  computeVisibleTiles,
+  createInitialFogState,
+  isEventObservableBy,
+  projectEventsForPlayer,
+  projectObservation,
+  snapshotOfTile,
+  syncFogState,
+} from "./observation.ts"
 export {
   canBuildFacility,
   canEnterSea,
@@ -174,6 +199,7 @@ export function createInitialState(
     ]),
   )
   const slots = computeActionSlots(config.initialTreasury, config)
+  const status = "Playing"
   return freezeState({
     boardId,
     board,
@@ -183,7 +209,7 @@ export function createInitialState(
     phase: "PlayerTurn",
     remainingSlots: slots,
     maxSlotsThisTurn: slots,
-    status: "Playing",
+    status,
     winner: "NoWinner",
     victoryReason: "None",
     units,
@@ -199,6 +225,7 @@ export function createInitialState(
     techs: { A: [], B: [] },
     techFirstUnlockedTurn: Object.fromEntries(TECH_IDS.map((t) => [t, null])) as Record<TechId, number | null>,
     nextSeq: 0,
+    fog: createInitialFogState(board, tiles, units, status, config),
   })
 }
 

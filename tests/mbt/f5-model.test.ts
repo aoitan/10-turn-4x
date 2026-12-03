@@ -5,7 +5,7 @@ import { createInitialState, endPlayerTurn, stepUnit, unlockTech } from "../../s
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
 import { nextRngUint32 } from "../../src/core/rng.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { M4B_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { F5_INSTANCES as CHECKER_INSTANCES } from "../../scripts/f5-tech-ranged-witness.mjs"
 import { blockOf, pureInt, pureStringSet, readSource } from "./f4-model.ts"
@@ -81,11 +81,11 @@ describe("BOARD_2X6_F5 と F5_MODEL_CONFIG の照合（ソースの定数と TS 
     }
   })
 
-  it("f5DefaultConfigSourceTest: F5_M4B_DEFAULT_CONFIG を換算表で写すと DEFAULT_RULE_CONFIG と1対1で一致する", () => {
+  it("f5DefaultConfigSourceTest: F5_M4B_DEFAULT_CONFIG を換算表で写すと M4B_RULE_CONFIG と1対1で一致する", () => {
     const values = ruleValuesOf(parseF5ConfigRecord(blockOf(MODEL, "pure val F5_M4B_DEFAULT_CONFIG: F5Config = {")))
     expect(Object.keys(values)).toHaveLength(Object.keys(F5_CONFIG_KEY_TO_RULE).length)
     expect(new Set(Object.values(F5_CONFIG_KEY_TO_RULE)).size).toBe(Object.keys(F5_CONFIG_KEY_TO_RULE).length)
-    expect(pick(DEFAULT_RULE_CONFIG, Object.keys(values))).toEqual(values)
+    expect(pick(M4B_RULE_CONFIG, Object.keys(values))).toEqual(values)
   })
 
   it("f5ModelConfigSourceTest: F5_MODEL_CONFIG（既定値＋縮めた13項目）を換算表で写すと f5RuleConfig と一致する（会心・ファンブルは照合時に差し替え）", () => {
@@ -167,6 +167,14 @@ describe("F5 の状態射影（観測18項目）", () => {
     expect(() => projectF5EngineState(extra)).toThrow(F5ProjectionError)
     const unknown = { ...s, surprise: 1 } as unknown as EngineState
     expect(() => projectF5EngineState(unknown)).toThrow(/知らない項目/)
+  })
+
+  it("f5FogEnabledRejectTest: F5 の射影は霧の記憶 fog を落とすが、霧ありの設定（fogEnabled = true）の状態は例外にする", () => {
+    const s = init()
+    expect(s.config.fogEnabled).toBe(false)
+    const foggy = { ...s, config: { ...s.config, fogEnabled: true } } as EngineState
+    expect(() => projectF5EngineState(foggy)).toThrow(F5ProjectionError)
+    expect(() => projectF5EngineState(foggy)).toThrow(/fogEnabled/)
   })
 
   it("f5VpProjectionTest: VP 内訳は技術 VP（techs）を含む9項目で写す", () => {

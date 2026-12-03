@@ -128,6 +128,14 @@ describe("F4 の状態射影", () => {
     expect(() => projectF4EngineState(unknown)).toThrow(/知らない項目/)
   })
 
+  it("f4FogEnabledRejectTest: F4 の射影は霧の記憶 fog を落とすが、霧ありの設定（fogEnabled = true）の状態は例外にする", () => {
+    const s = init()
+    expect(s.config.fogEnabled).toBe(false)
+    const foggy = { ...s, config: { ...s.config, fogEnabled: true } } as EngineState
+    expect(() => projectF4EngineState(foggy)).toThrow(F4ProjectionError)
+    expect(() => projectF4EngineState(foggy)).toThrow(/fogEnabled/)
+  })
+
   it("f4NextUnitSeqTest: 次の徴兵の添字が、配置済みの部隊と食い違えば射影できない", () => {
     const s = init()
     const broken = { ...s, nextUnitSeq: { A: 3, B: 2 } } as unknown as EngineState

@@ -134,7 +134,8 @@ export const F5_MODEL_STATE_KEYS = [
 ] as const satisfies readonly (keyof F5State & keyof EngineState)[]
 export const F5_MODEL_AUXILIARY_KEYS = ["lastAction", "frozen", "history"] as const
 /** モデルに対応する変数のない、エンジン内部専用の項目。 */
-export const F5_ENGINE_ONLY_KEYS = ["boardId", "board", "config", "nextSeq", "rngState", "nextUnitSeq"] as const
+/** fog（M5a の霧の記憶）は F5 に対応する変数がないので落とすが、霧ありの設定（config.fogEnabled = true）の状態は射影せずに例外にする。 */
+export const F5_ENGINE_ONLY_KEYS = ["boardId", "board", "config", "nextSeq", "rngState", "nextUnitSeq", "fog"] as const
 
 const UNIT_FIELDS = [
   "owner", "pos", "hp", "mp", "actedThisTurn", "hasMovedThisTurn", "visitedThisTurn", "stationedAtTurnStart", "newlyRecruited",
@@ -464,6 +465,9 @@ function engineReason(reason: VictoryReason): string {
 /** エンジンの状態を、モデルの観測18変数と同じ正規化表現にする。 */
 export function projectF5EngineState(state: EngineState): F5State {
   requireExactKeys(Object.keys(state), [...F5_MODEL_STATE_KEYS, ...F5_ENGINE_ONLY_KEYS], "EngineState")
+  if (state.config.fogEnabled) {
+    throw new F5ProjectionError("EngineState.config.fogEnabled: 霧ありの状態は M4b 以前の形式モデルに写せない（M4B_RULE_CONFIG などの霧なし設定で照合する）")
+  }
   const ids = Object.keys(state.units)
   const outside = ids.filter((id) => !(F5_UNIT_IDS as readonly string[]).includes(id))
   if (outside.length > 0) throw new F5ProjectionError(`EngineState.units: 形式モデルの部隊 ID 枠の外の部隊があります: ${outside.join(", ")}`)

@@ -88,12 +88,20 @@ describe("projectEngineState", () => {
     }
   })
 
-  it("engineKeysTest: EngineState の項目は、モデルの13変数とエンジン専用の項目（盤面・設定・通し番号）でちょうど覆われる", () => {
-    expect([...ENGINE_ONLY_KEYS].sort()).toEqual(["board", "boardId", "config", "nextSeq"])
+  it("engineKeysTest: EngineState の項目は、モデルの13変数とエンジン専用の項目（盤面・設定・通し番号・霧の記憶）でちょうど覆われる", () => {
+    expect([...ENGINE_ONLY_KEYS].sort()).toEqual(["board", "boardId", "config", "fog", "nextSeq"])
     const m4aStateKeys = ["maxSlotsThisTurn", "science", "exploredRuinsCount", "nextUnitSeq", "rngState", "techs", "techFirstUnlockedTurn"]
     expect([...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS, ...m4aStateKeys].sort()).toEqual(Object.keys(initial()).sort())
     expect([...UNIT_FIELDS, "id", "newlyRecruited"].sort()).toEqual(Object.keys(initial().units.A0).sort())
     expect([...TILE_FIELDS, "id", "terrain", "feature", "ruinsExplored", "facilities"].sort()).toEqual(Object.keys(initial().tiles[0] as object).sort())
+  })
+
+  it("fogEnabledRejectTest: F0 の射影は霧の記憶 fog を落とすが、霧ありの設定（fogEnabled = true）の状態は黙って写さずに例外にする", () => {
+    expect(initial().config.fogEnabled).toBe(false)
+    expect(() => projectEngineState(initial())).not.toThrow()
+    const foggy = { ...initial(), config: { ...initial().config, fogEnabled: true } } as EngineState
+    expect(() => projectEngineState(foggy)).toThrow(ProjectionError)
+    expect(() => projectEngineState(foggy)).toThrow(/fogEnabled/)
   })
 
   it("unknownEngineKeyTest: EngineState・部隊・タイル・VP 内訳に知らない項目があれば、黙って捨てずに例外にする", () => {

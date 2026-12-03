@@ -3,12 +3,12 @@
 //
 // - BOARD_2X6_F5（F5_BOARD）は TS の盤面プリセットにないので、BoardPreset をここで組み立てて createInitialState の第3引数に渡す
 //   （boardId は型のためのラベルで、規則は board だけを読む）。山 2・9、航海可能な海 5・6 を持つ。
-// - F5_MODEL_CONFIG は M4b の既定値（DEFAULT_RULE_CONFIG）に、モデル用に縮めた13項目と MAX_TURNS を重ねた RuleConfig になる。
+// - F5_MODEL_CONFIG は M4b の値（M4B_RULE_CONFIG。M5a で DEFAULT_RULE_CONFIG が霧ありになったため霧なしの M4b 値に固定する）に、モデル用に縮めた13項目と MAX_TURNS を重ねた RuleConfig になる。
 //   会心（近接）とファンブル（追加研究）は形式モデルでは非決定なので、既定の critRatePercent・researchFumbleRatePercent は 0 にしておき、
 //   照合時に1回の操作だけ 0 か 100 に差し替える。
 import { buildHexGrid } from "../../src/core/map-graph.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { M4B_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import type { BoardId, LandFeature, PlayerId, TechId, Terrain, TileId } from "../../src/core/types.ts"
 import { blockOf } from "./f4-model.ts"
@@ -135,7 +135,7 @@ export const F5_MODEL_RULE_OVERRIDES: Partial<RuleConfig> = Object.freeze({
 /** インスタンスの RuleConfig。会心・ファンブルは照合時に1回ずつ差し替えるので、ここでは 0（なし）。 */
 export function f5RuleConfig(maxTurns: number): RuleConfig {
   return createRuleConfig({
-    ...DEFAULT_RULE_CONFIG, ...F5_MODEL_RULE_OVERRIDES, maxTurns, critRatePercent: 0, researchFumbleRatePercent: 0,
+    ...M4B_RULE_CONFIG, ...F5_MODEL_RULE_OVERRIDES, maxTurns, critRatePercent: 0, researchFumbleRatePercent: 0,
   })
 }
 

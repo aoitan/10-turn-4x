@@ -1,6 +1,7 @@
 // 逐次ターンの行動の検証（v0.3）。formal/f1_turn_movement.qnt の canCommand / canStepMove / canMeleeAttack に、
 // 拒否の理由を加えたもの。状態は読むだけで書き換えない。
 import type { BoardPreset } from "./map-graph.ts"
+import type { FogState } from "./observation.ts"
 import { getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type {
@@ -62,6 +63,8 @@ export interface EngineState {
   readonly techFirstUnlockedTurn: Readonly<Record<TechId, number | null>>
   /** 次に発行するイベントの seq。 */
   readonly nextSeq: number
+  /** 勢力ごとの霧の記憶（M5a-02。探索済みマスと再暗転スナップショット）。毎操作の後に syncFogState で同期する。 */
+  readonly fog: FogState
 }
 
 export interface CommandRejection {

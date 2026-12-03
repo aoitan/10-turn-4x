@@ -91,6 +91,9 @@ export interface RuleConfig {
   readonly rangedAttackPower: number
   readonly rangedCounterPower: number
   readonly vpPerTech: number
+  // ---- M5a ----
+  /** ハイブリッド霧（M5a-02〜M5a-05）を有効にするか。false なら観測射影は常に全公開（M5a-06）。 */
+  readonly fogEnabled: boolean
 }
 
 /** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
@@ -161,10 +164,11 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   rangedAttackPower: 2,
   rangedCounterPower: 2,
   vpPerTech: 0,
+  fogEnabled: false,
 })
 
-/** 既定値（M4b）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
+/** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
+export const M4B_RULE_CONFIG: RuleConfig = Object.freeze({
   ...M4A_RULE_CONFIG,
   techEnabled: true,
   defenseRequiresCombatTech: true,
@@ -172,6 +176,13 @@ export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
   domesticFacilityBonus: 1,
   researchFumbleRatePercent: 15,
   vpPerTech: 5,
+  fogEnabled: false,
+})
+
+/** 既定値（M5a）。M4b の値にハイブリッド霧を有効にしたもの（M5a-06）。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...M4B_RULE_CONFIG,
+  fogEnabled: true,
 })
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
@@ -294,7 +305,12 @@ const NON_NEGATIVE_INTEGER_KEYS = [
   "vpPerTech",
 ] as const
 
-const BOOLEAN_KEYS = ["techEnabled", "defenseRequiresCombatTech", "rangedRequiresCombatTech"] as const
+const BOOLEAN_KEYS = [
+  "techEnabled",
+  "defenseRequiresCombatTech",
+  "rangedRequiresCombatTech",
+  "fogEnabled",
+] as const
 
 /** 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。 */
 export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfig {

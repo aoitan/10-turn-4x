@@ -11,12 +11,12 @@ import {
 import type { EngineState } from "../../src/core/engine.ts"
 import { eventsOfKind } from "../../src/core/events.ts"
 import { rollPercent } from "../../src/core/rng.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { M4B_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { craftB, init7b, ok, reasonOf } from "./helpers/m4b-craft.ts"
 import type { PatchB } from "./helpers/m4b-craft.ts"
 
-/** 試験で固定する M4b の全キー。DEFAULT_RULE_CONFIG の M4b キーと一致することを最後に確かめる。 */
+/** 試験で固定する M4b の全キー。M4B_RULE_CONFIG の M4b キーと一致することを最後に確かめる。 */
 const covered = new Set<string>()
 const cover = (...keys: (keyof RuleConfig)[]): void => keys.forEach((k) => covered.add(k))
 
@@ -203,9 +203,9 @@ describe("内政・追加研究・長距離攻撃・技術 VP の設定の伝播
 })
 
 describe("設定の網羅と検証", () => {
-  it("DEFAULT_RULE_CONFIG の M4b 追加キー 17 個をすべて個別に確かめている", () => {
-    const keys = Object.keys(DEFAULT_RULE_CONFIG)
-    const m4bKeys = keys.slice(keys.indexOf("techEnabled"))
+  it("M4B_RULE_CONFIG の M4b 追加キー 17 個をすべて個別に確かめている（M5a の fogEnabled は含めない）", () => {
+    const keys = Object.keys(M4B_RULE_CONFIG)
+    const m4bKeys = keys.slice(keys.indexOf("techEnabled"), keys.indexOf("fogEnabled"))
     expect(m4bKeys).toHaveLength(17)
     expect(m4bKeys.filter((k) => !covered.has(k))).toEqual([])
     expect([...covered].filter((k) => !m4bKeys.includes(k))).toEqual([])

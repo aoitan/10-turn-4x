@@ -5,6 +5,7 @@
 import { applyAutoHeal, collectStableProduction, grantFirstArrivalIncome, resetHarvestedForNewTurn } from "./economy.ts"
 import type { Science, Treasury } from "./economy.ts"
 import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
+import { syncFogState } from "./observation.ts"
 import { rollPercent } from "./rng.ts"
 import { getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
@@ -73,7 +74,19 @@ export function freezeState(state: EngineState): EngineState {
   deepFreeze(state.vpBreakdown)
   deepFreeze(state.techs)
   deepFreeze(state.techFirstUnlockedTurn)
+  deepFreeze(state.fog)
   return Object.freeze(state)
+}
+
+/**
+ * 操作の結果を確定する: 遷移後の盤面・部隊・状態・設定で霧を同期し（formal fogSync）、深く凍結する。
+ * next.fog は遷移前の霧（呼び出し側が ...state で引き継いだもの）でなければならない。
+ */
+function commitState(next: EngineState): EngineState {
+  return freezeState({
+    ...next,
+    fog: syncFogState(next.fog, next.board, next.tiles, next.units, next.status, next.config),
+  })
 }
 
 // ---- 部隊の状態（formal の removed / restUnit / startUnit / movedUnit） ----
@@ -199,7 +212,7 @@ export function resolveStepMove(state: EngineState, unitId: UnitId, toTile: Tile
   const tiles = entered(state.tiles, toTile, state.config, log)
   const units = { ...state.units, [unitId]: moved }
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       remainingSlots: slotsAfter(state, unitId),
       units,
@@ -271,7 +284,7 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
     victor === null ? state.defeatedEnemyCount : { ...state.defeatedEnemyCount, [victor]: state.defeatedEnemyCount[victor] + 1 }
 
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       remainingSlots: slotsAfter(state, unitId),
       units,
@@ -342,7 +355,7 @@ export function resolveRangedAttack(state: EngineState, unitId: UnitId, targetTi
     victor === null ? state.defeatedEnemyCount : { ...state.defeatedEnemyCount, [victor]: state.defeatedEnemyCount[victor] + 1 }
 
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       remainingSlots: slotsAfter(state, unitId),
       units,
@@ -391,7 +404,7 @@ export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution 
       vpBreakdown,
     })
     return {
-      state: freezeState({
+      state: commitState({
         ...state,
         phase: "GameOver",
         remainingSlots: 0,
@@ -411,7 +424,7 @@ export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution 
     }
   }
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       tiles,
       science,
@@ -441,7 +454,7 @@ export function resolveAdditionalResearch(state: EngineState): Resolution {
   const newScience = state.science[p] + scienceGained
   log.push({ kind: "AdditionalResearchCompleted", player: p, cost, scienceGained, isFumble, newTreasury, newScience })
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       remainingSlots: state.remainingSlots - 1,
       treasury: { ...state.treasury, [p]: newTreasury },
@@ -469,7 +482,7 @@ export function resolveBuildFacility(state: EngineState, unitId: UnitId, facilit
   const units = { ...state.units, [unitId]: { ...unit, mp: 0, actedThisTurn: true } }
   log.push({ kind: "FacilityBuilt", player: p, tileId: tile.id, unitId, facility, cost, newTreasury })
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       remainingSlots: slotsAfter(state, unitId),
       units,
@@ -505,7 +518,7 @@ export function resolveRecruitUnit(state: EngineState, targetTile?: TileId): Res
       newScience,
     })
     return {
-      state: freezeState({
+      state: commitState({
         ...state,
         remainingSlots: state.remainingSlots - 1,
         treasury: { ...state.treasury, [p]: newTreasury },
@@ -533,7 +546,7 @@ export function resolveRecruitUnit(state: EngineState, targetTile?: TileId): Res
   const newTreasury = state.treasury[p] - config.recruitCost
   log.push({ kind: "UnitRecruited", player: p, unitId, tileId: spawnTile, cost: config.recruitCost, newTreasury })
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       remainingSlots: state.remainingSlots - 1,
       units,
@@ -646,7 +659,7 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
     vpBreakdown,
   })
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       phase: "GameOver",
       remainingSlots: 0,
@@ -754,7 +767,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
   // 次の勢力の行動枠上限は、その時点の所持金から固定する（D-05）。
   const nextSlots = computeActionSlots(produced.treasury[nextPlayer], config)
   return {
-    state: freezeState({
+    state: commitState({
       ...state,
       turn: nextTurn,
       activePlayer: nextPlayer,

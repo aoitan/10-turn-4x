@@ -29,7 +29,7 @@ import type { GameEvent } from "../../src/core/events.ts"
 import { buildHexGrid } from "../../src/core/map-graph.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
 import { rollPercent } from "../../src/core/rng.ts"
-import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, M4B_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { recomputeAllSupply } from "../../src/core/supply.ts"
 import type { FacilityType, PlayerId, TechId, TileId, TileState, TurnUnit, UnitId } from "../../src/core/types.ts"
@@ -167,7 +167,7 @@ describe("M4b 既定値と M4a・M3 互換", () => {
     }
   })
 
-  it("M4b 以外のキーは DEFAULT と M4A で同値", () => {
+  it("M4b 以外のキーは M4B と M4A で同値（M5a で DEFAULT は霧ありになったため M4B_RULE_CONFIG で固定する）", () => {
     const m4bKeys = new Set([
       "techEnabled",
       "defenseRequiresCombatTech",
@@ -177,7 +177,7 @@ describe("M4b 既定値と M4a・M3 互換", () => {
       "vpPerTech",
     ])
     for (const key of Object.keys(M4A_RULE_CONFIG) as (keyof RuleConfig)[]) {
-      if (!m4bKeys.has(key)) expect(DEFAULT_RULE_CONFIG[key]).toEqual(M4A_RULE_CONFIG[key])
+      if (!m4bKeys.has(key)) expect(M4B_RULE_CONFIG[key]).toEqual(M4A_RULE_CONFIG[key])
     }
   })
 })
