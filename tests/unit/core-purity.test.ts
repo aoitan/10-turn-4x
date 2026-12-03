@@ -38,6 +38,13 @@ describe("src/core の純粋性", () => {
     expect(resolver).toMatch(/rollPercent/)
   })
 
+  it("M5a の観測モジュール observation.ts も走査対象に含まれ、全禁止 API がゼロ（乱数・時刻・DOM・IO・web 依存なし）", () => {
+    expect(files).toContain("observation.ts")
+    const code = stripComments(readFileSync(new URL("observation.ts", CORE_DIR), "utf8"))
+    const hits = FORBIDDEN.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
+    expect(hits).toEqual([])
+  })
+
   it("src/core 全体で Math.random・DOM・IO・時刻・src/web 依存がゼロ（rng.ts は決定論 PRNG のみ）", () => {
     const hits = files.flatMap((file) => {
       const code = stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))
