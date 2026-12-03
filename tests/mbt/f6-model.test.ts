@@ -1,0 +1,240 @@
+// M5a F6 の TS 側の定数（tests/mbt/f6-model.ts）が formal/f6_hybrid_fog.qnt・formal/witnesses/f6_witnesses.qnt・
+// tests/mbt/models/f6_fog_mbt.qnt のソースと一致すること、F6 の状態射影（tests/mbt/f6-state-projection.ts）の単体の振る舞い、
+// 非決定性の差し替え（会心・ファンブル）が霧の同期を壊さないこと、イベントフィルタの漏れ検査（tests/mbt/f6-replay-runner.ts）の単体の振る舞い。
+import { describe, expect, it } from "vitest"
+import {
+  createInitialState,
+  endPlayerTurn,
+  projectEventsForPlayer,
+  projectObservation,
+  stepUnit,
+  unlockTech,
+} from "../../src/core/engine.ts"
+import type { CommandResult, EngineState } from "../../src/core/engine.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { TILE_VISIBILITIES } from "../../src/core/observation.ts"
+import type { PlayerObservation } from "../../src/core/observation.ts"
+import { F6_INSTANCES as CHECKER_INSTANCES } from "../../scripts/f6-hybrid-fog-witness.mjs"
+import { readSource, pureStringSet } from "./f4-model.ts"
+import { F5_BOARD, F5_MODEL_CONFIG, F5_MODEL_RULE_OVERRIDES, F5_TECH_IDS, F5_UNIT_IDS } from "./f5-model.ts"
+import {
+  F6_BOARD,
+  F6_HIDDEN_ECONOMY,
+  F6_HIDDEN_TILE,
+  F6_HIDDEN_UNIT,
+  F6_INSTANCES,
+  F6_MODEL_CONFIG,
+  F6_MODEL_CONFIG_NO_FOG,
+  F6_TECH_IDS,
+  F6_UNIT_IDS,
+  F6_VISIBILITIES,
+  f6MachineParamsOf,
+  f6RuleConfig,
+} from "./f6-model.ts"
+import { CORE_F6_ENGINE, f6EventLeaks, loadF6Trace, attackWithCrit, researchWithFumble } from "./f6-replay-runner.ts"
+import {
+  F6ProjectionError,
+  checkF6ObservationExtensions,
+  decodeF6ModelState,
+  diffF6,
+  projectF6EngineState,
+  projectF6Observation,
+} from "./f6-state-projection.ts"
+
+const F6 = readSource("formal/f6_hybrid_fog.qnt")
+const root = (path: string): string => new URL(`../../${path}`, import.meta.url).pathname
+const ok = (r: CommandResult): EngineState => {
+  if (!r.ok) throw new Error(`拒否された: ${r.reason}`)
+  return r.state
+}
+const init = (fog = true): EngineState => CORE_F6_ENGINE.createInitialState(f6RuleConfig(3, fog))
+
+describe("F6 の定数の照合（ソースの定数と TS 側の定義）", () => {
+  it("f6BoardSourceTest: F6 のどのインスタンスも BOARD_2X6_F5 を使い、TS の F6_BOARD は F5_BOARD そのもの", () => {
+    expect(F6_BOARD).toBe(F5_BOARD)
+    for (const [name, inst] of Object.entries(F6_INSTANCES)) {
+      expect(f6MachineParamsOf(readSource(inst.source), name)["BOARD"], name).toBe("BOARD_2X6_F5")
+    }
+    expect(F6).toContain('import f5_types.* from "./f5_tech_ranged"')
+  })
+
+  it("f6UnitIdsSourceTest: 部隊 ID 枠・技術 ID は F5 と同じで、可視性3段階はモデルの Visibility と TS の TILE_VISIBILITIES に一致する", () => {
+    expect([...F6_UNIT_IDS]).toEqual([...F5_UNIT_IDS])
+    expect([...F6_TECH_IDS]).toEqual([...F5_TECH_IDS])
+    expect(pureStringSet(readSource("formal/f5_tech_ranged.qnt"), "UNIT_IDS")).toEqual([...F6_UNIT_IDS].sort())
+    const m = /type Visibility = (\w+) \| (\w+) \| (\w+)/.exec(F6)
+    expect(m?.slice(1)).toEqual([...F6_VISIBILITIES])
+    expect([...TILE_VISIBILITIES]).toEqual([...F6_VISIBILITIES])
+  })
+
+  it("f6ModelConfigSourceTest: F6_MODEL_CONFIG = F5_MODEL_CONFIG（コア）＋ fogEnabled（既定 true = DEFAULT_RULE_CONFIG）。霧なし版は F5 の照合設定と一致する", () => {
+    expect(F6).toMatch(/pure val F6_MODEL_CONFIG: F5Config = F5_MODEL_CONFIG\b/)
+    expect(DEFAULT_RULE_CONFIG.fogEnabled).toBe(true)
+    expect(F6_MODEL_CONFIG).toEqual(f6RuleConfig(3, true))
+    expect(F6_MODEL_CONFIG).toEqual({ ...F5_MODEL_CONFIG, fogEnabled: true })
+    expect(F6_MODEL_CONFIG).toEqual(
+      createRuleConfig({ ...DEFAULT_RULE_CONFIG, ...F5_MODEL_RULE_OVERRIDES, maxTurns: 3, critRatePercent: 0, researchFumbleRatePercent: 0 }),
+    )
+    expect(F6_MODEL_CONFIG_NO_FOG).toEqual(F5_MODEL_CONFIG)
+    expect(F6_MODEL_CONFIG_NO_FOG.fogEnabled).toBe(false)
+  })
+
+  it("f6HiddenConstantsSourceTest: HIDDEN_TILE・HIDDEN_UNIT・HIDDEN_ECONOMY がソースの値と一致する", () => {
+    const record = (name: string): string => {
+      const m = new RegExp(`pure val ${name}: \\w+ = \\{([^}]*)\\}`, "s").exec(F6)
+      if (m === null) throw new Error(`${name} がありません`)
+      return (m[1] as string).replace(/\s+/g, " ").trim()
+    }
+    expect(record("HIDDEN_TILE")).toBe(
+      "owner: None, traffic: 0, hasRoad: false, harvestedThisTurn: false, ruinsExplored: false, economicFacility: false, scienceFacility: false, defenseFacility: false,",
+    )
+    expect(F6_HIDDEN_TILE).toEqual({
+      owner: null, traffic: 0, hasRoad: false, harvestedThisTurn: false, ruinsExplored: false, economicFacility: false, scienceFacility: false,
+      defenseFacility: false,
+    })
+    expect(record("HIDDEN_UNIT")).toBe("seen: false, pos: OFF_BOARD, hp: 0")
+    expect(F6_HIDDEN_UNIT).toEqual({ seen: false, pos: -1, hp: 0 })
+    expect(record("HIDDEN_ECONOMY")).toBe("shown: false, treasury: 0, science: 0, connectedTiles: Set(), exploredRuinsCount: 0")
+    expect(F6_HIDDEN_ECONOMY).toEqual({ shown: false, treasury: 0, science: 0, connectedTiles: [], exploredRuinsCount: 0 })
+  })
+
+  it.each(Object.entries(F6_INSTANCES))("f6InstanceSourceTest: %s の f6_machine の定数がソースと独立チェッカーに一致する", (name, inst) => {
+    const params = f6MachineParamsOf(readSource(inst.source), name)
+    expect(params).toMatchObject({
+      BOARD: "BOARD_2X6_F5", TRACK_SNAPSHOT: "true", TRAFFIC_CAP: "NO_TRAFFIC_CAP", CFG: "F6_MODEL_CONFIG", FOG_BUG: "NoBug",
+      MAX_TURNS: String(inst.maxTurns), ALLOW_CRIT: String(inst.allowCrit), ALLOW_FUMBLE: String(inst.allowFumble),
+      FOG_ENABLED: String(inst.fogEnabled),
+    })
+    const sets = { PLOTTABLE: inst.plottable, RECRUITERS: inst.recruiters, UNLOCKERS: inst.unlockers, UNLOCKABLE: inst.unlockable, RESEARCHERS: inst.researchers }
+    const named = (raw: string): string[] =>
+      raw === "UNIT_IDS" ? [...F6_UNIT_IDS].sort() : raw === "PLAYERS" ? ["A", "B"] : raw === "TECH_IDS" ? [...F6_TECH_IDS].sort()
+        : [...raw.matchAll(/"(\w+)"/g)].map((x) => x[1] as string).sort()
+    for (const [key, expected] of Object.entries(sets)) expect(named(params[key] as string), key).toEqual([...expected].sort())
+    const checker = (CHECKER_INSTANCES as Record<string, Record<string, unknown>>)[name]
+    expect(checker, `scripts/f6-hybrid-fog-witness.mjs の F6_INSTANCES に ${name} がない`).toBeDefined()
+    expect(checker).toMatchObject({ maxTurns: inst.maxTurns, allowCrit: inst.allowCrit, allowFumble: inst.allowFumble, fogEnabled: inst.fogEnabled })
+    for (const [key, expected] of Object.entries(sets)) {
+      expect([...(checker?.[key.toLowerCase()] as string[])].sort(), key).toEqual([...expected].sort())
+    }
+  })
+})
+
+describe("F6 の状態射影（観測18項目＋ explored・snapshots・observation）", () => {
+  it("f6InitialProjectionTest: TS の初期状態の射影が、Witness（霧あり・霧なし）の状態0と霧・両勢力の観測まで完全一致する", () => {
+    const fog = decodeF6ModelState(loadF6Trace(root("tests/mbt/fixtures/m5a-witnesses/W6-01.itf.json")).trace.states[0] as never)
+    expect(diffF6(fog, projectF6EngineState(createInitialState("grid2x4_hex", f6RuleConfig(3, true), F6_BOARD)))).toEqual([])
+    expect(fog.explored).toEqual({ A: [0, 1, 2, 6, 7, 11], B: [0, 4, 5, 9, 10, 11] })
+    expect(fog.observation["A"]?.tiles["3"]).toEqual({ visibility: "Unexplored", tile: F6_HIDDEN_TILE })
+    expect(fog.observation["A"]?.units["B0"]).toEqual(F6_HIDDEN_UNIT)
+    expect(fog.observation["A"]?.economy["B"]).toEqual(F6_HIDDEN_ECONOMY)
+    expect(fog.observation["A"]?.vp).toBeNull()
+    const noFog = decodeF6ModelState(loadF6Trace(root("tests/mbt/fixtures/m5a-witnesses/W6-06.itf.json")).trace.states[0] as never)
+    expect(diffF6(noFog, projectF6EngineState(init(false)))).toEqual([])
+    expect(noFog.observation["A"]?.units["B0"]?.seen).toBe(true)
+  })
+
+  it("f6ObservationProjectionStrictTest: Unexplored のマスの地形・特徴・首都・スナップショットの漏れ、秘匿経済の数値の漏れ、枠外の部隊は丸めずに射影エラー", () => {
+    const s = init()
+    const base = projectObservation(s, "A")
+    const withTile = (patch: object): PlayerObservation =>
+      ({ ...base, tiles: { ...base.tiles, 3: { ...base.tiles[3], ...patch } } }) as PlayerObservation
+    expect(base.tiles[3]?.visibility).toBe("Unexplored")
+    for (const leak of [{ terrain: "Land" }, { feature: "Ruins" }, { capitalOf: "B" }, { snapshot: { ...F6_HIDDEN_TILE, facilities: [] } }]) {
+      expect(() => projectF6Observation(s, "A", withTile(leak)), JSON.stringify(leak)).toThrow(F6ProjectionError)
+      expect(() => projectF6Observation(s, "A", withTile(leak))).toThrow(/Unexplored/)
+    }
+    for (const field of ["treasury", "science", "exploredRuinsCount"]) {
+      const leaked = { ...base, economy: { ...base.economy, B: { ...base.economy.B, [field]: 4 } } } as PlayerObservation
+      expect(() => projectF6Observation(s, "A", leaked), field).toThrow(new RegExp(`economy\\.B\\.${field}`))
+    }
+    const conn = { ...base, economy: { ...base.economy, B: { ...base.economy.B, connectedTiles: [10, 11] } } } as unknown as PlayerObservation
+    expect(() => projectF6Observation(s, "A", conn)).toThrow(/economy\.B\.connectedTiles/)
+    const outside = { ...base, units: { ...base.units, A9: { id: "A9", owner: "A", pos: 0, hp: 4, newlyRecruited: false } } } as PlayerObservation
+    expect(() => projectF6Observation(s, "A", outside)).toThrow(F6ProjectionError)
+    const explored = projectObservation(s, "A").tiles[11]
+    expect(explored?.visibility).toBe("Explored")
+    const lost = { ...base, tiles: { ...base.tiles, 11: { ...explored, snapshot: null } } } as PlayerObservation
+    expect(() => projectF6Observation(s, "A", lost)).toThrow(/snapshot/)
+  })
+
+  it("f6DeadUnitProjectionTest: 消滅した部隊（HP 0）が観測に残れば、HIDDEN_UNIT と食い違う差分として現れる（丸めない）", () => {
+    const s = init()
+    const base = projectObservation(s, "A")
+    const dead = { ...base, units: { ...base.units, B1: { id: "B1", owner: "B", pos: 10, hp: 0, newlyRecruited: false } } } as PlayerObservation
+    expect(projectF6Observation(s, "A", dead).units["B1"]).toEqual({ seen: true, pos: 10, hp: 0 })
+  })
+
+  it("f6SlotsAndExtensionsTest: 霧ありの進行中は相手手番の行動枠が null で、偽った値・公開情報の食い違い・視界の配列の食い違いは拡張検査で拒否する", () => {
+    const s = ok(endPlayerTurn(init()))
+    const obsA = projectObservation(s, "A")
+    expect(obsA.remainingSlots).toBeNull()
+    expect(obsA.maxSlotsThisTurn).toBeNull()
+    expect(() => checkF6ObservationExtensions(s, "A", obsA)).not.toThrow()
+    expect(() => checkF6ObservationExtensions(s, "A", { ...obsA, remainingSlots: 3 })).toThrow(/remainingSlots/)
+    expect(() => checkF6ObservationExtensions(s, "A", { ...obsA, maxSlotsThisTurn: 3 })).toThrow(/maxSlotsThisTurn/)
+    expect(() => checkF6ObservationExtensions(s, "A", { ...obsA, turn: 9 })).toThrow(/turn/)
+    expect(() => checkF6ObservationExtensions(s, "A", { ...obsA, visibleTiles: [0] })).toThrow(/visibleTiles/)
+    expect(() => checkF6ObservationExtensions(s, "A", { ...obsA, unitSightTiles: [0] })).toThrow(/unitSightTiles/)
+    expect(() => checkF6ObservationExtensions(s, "A", { ...obsA, exploredTiles: [0] })).toThrow(/exploredTiles/)
+    const obsB = projectObservation(s, "B")
+    expect(obsB.remainingSlots).toBe(s.remainingSlots)
+    expect(() => checkF6ObservationExtensions(s, "B", { ...obsB, remainingSlots: null })).toThrow(/remainingSlots/)
+    const noFog = ok(endPlayerTurn(init(false)))
+    expect(projectObservation(noFog, "A").remainingSlots).toBe(noFog.remainingSlots)
+  })
+
+  it("f6FogProjectionTest: 霧の記憶は state.fog を写し、知らない勢力・スナップショットのキーの不一致は丸めずに差分か射影エラーにする", () => {
+    const s = ok(stepUnit(ok(stepUnit(init(), "A1", 7)), "A1", 8))
+    const projected = projectF6EngineState(s)
+    expect(projected.explored["A"]).toEqual([0, 1, 2, 6, 7, 8, 11])
+    expect(Object.keys(projected.snapshots["A"] ?? {}).map(Number).sort((a, b) => a - b)).toEqual([0, 1, 2, 6, 7, 8, 11])
+    expect(projected.observation["A"]?.tiles["3"]?.visibility).toBe("Unexplored")
+    const extra = { ...s, fog: { ...s.fog, C: s.fog.A } } as unknown as EngineState
+    expect(() => projectF6EngineState(extra)).toThrow(F6ProjectionError)
+    const dup = { ...s, fog: { ...s.fog, A: { ...s.fog.A, exploredTiles: [0, 0, 1] } } } as unknown as EngineState
+    expect(() => projectF6EngineState(dup)).toThrow(/重複/)
+  })
+})
+
+describe("非決定性の差し替えと霧（src/core にテスト用の分岐を入れない）", () => {
+  it("f6CritAdapterTest: 近接の会心の差し替えは設定を元に戻し、霧の同期（fogEnabled）も通常の呼び出しと同じになる", () => {
+    let s = init()
+    s = ok(endPlayerTurn(ok(stepUnit(ok(stepUnit(s, "A1", 7)), "A1", 8))))
+    s = ok(endPlayerTurn(ok(stepUnit(ok(stepUnit(s, "B1", 4)), "B1", 3))))
+    const hit = attackWithCrit(CORE_F6_ENGINE, s, "A1", 3, true)
+    const miss = attackWithCrit(CORE_F6_ENGINE, s, "A1", 3, false)
+    expect(hit.ok && miss.ok).toBe(true)
+    expect(hit.state.config).toBe(s.config)
+    expect(miss.state.config.fogEnabled).toBe(true)
+    expect(miss.state.fog).toEqual(ok(CORE_F6_ENGINE.attackUnit(s, "A1", 3)).fog)
+  })
+
+  it("f6FumbleAdapterTest: 追加研究のファンブルの差し替えは設定を元に戻し、相手の観測の経済は秘匿のまま", () => {
+    const s = ok(endPlayerTurn(init()))
+    const fumble = researchWithFumble(CORE_F6_ENGINE, s, true)
+    expect(fumble.ok).toBe(true)
+    expect(fumble.state.config).toBe(s.config)
+    expect(fumble.state.science["B"]).toBe(s.science["B"] + 2)
+    expect(projectObservation(fumble.state, "A").economy.B.shown).toBe(false)
+    expect(diffF6(projectF6EngineState(s).observation["A"], projectF6EngineState(fumble.state).observation["A"])).toEqual([])
+  })
+})
+
+describe("イベントフィルタの漏れ検査（projectEventsForPlayer）", () => {
+  it("f6EventLeakCheckTest: 正しいフィルタは漏れなし。視界外の相手の移動・相手の解禁（科学の数値）を残すと漏れとして検出する", () => {
+    let s = ok(unlockTech(init(), "Combat"))
+    s = ok(endPlayerTurn(s))
+    const before = s
+    const moved = CORE_F6_ENGINE.stepUnit(before, "B1", 4)
+    expect(moved.ok).toBe(true)
+    const after = (moved as { state: EngineState }).state
+    const exp = (st: EngineState) => projectF6EngineState(st)
+    const kept = projectEventsForPlayer(moved.events, "A", before, after)
+    expect(f6EventLeaks(moved.events, kept, "A", before, after, exp(before), exp(after))).toEqual([])
+    expect(f6EventLeaks(moved.events, moved.events, "A", before, after, exp(before), exp(after)).join("\n")).toMatch(/UnitStepped/)
+    const unlocked = CORE_F6_ENGINE.unlockTech(before, "Combat")
+    const after2 = (unlocked as { state: EngineState }).state
+    expect(f6EventLeaks(unlocked.events, unlocked.events, "A", before, after2, exp(before), exp(after2)).join("\n")).toMatch(/TechUnlocked/)
+    expect(f6EventLeaks(unlocked.events, [], "B", before, after2, exp(before), exp(after2)).join("\n")).toMatch(/自軍/)
+  })
+})

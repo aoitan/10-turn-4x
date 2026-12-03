@@ -246,7 +246,8 @@ function modelOwner(value: ItfValue): string | null {
   throw new F5ProjectionError(`領有が None / Some ではありません: ${owner.tag}`)
 }
 
-function modelTile(value: ItfValue, where: string): F5Tile {
+/** モデルの1マス（F5Tile。F6 のスナップショット・観測射影のマスも同じ型）。 */
+export function decodeF5ModelTile(value: ItfValue, where: string): F5Tile {
   const fields = asRecord(value)
   requireExactKeys(fields.keys(), TILE_FIELDS, where)
   const bool = (key: (typeof TILE_FIELDS)[number]): boolean => asBool(fields.get(key) as ItfValue)
@@ -266,7 +267,7 @@ function modelTiles(value: ItfValue): Record<string, F5Tile> {
   const map = asIntMap(value)
   const expected = F5_BOARD.graph.tileIds.map(String)
   requireExactKeys([...map.keys()].map(String), expected, "tiles")
-  return Object.fromEntries(expected.map((key) => [key, modelTile(map.get(BigInt(key)) as ItfValue, `tiles.${key}`)]))
+  return Object.fromEntries(expected.map((key) => [key, decodeF5ModelTile(map.get(BigInt(key)) as ItfValue, `tiles.${key}`)]))
 }
 
 function modelByPlayer<T>(value: ItfValue, where: string, decode: (v: ItfValue, at: string) => T): Record<string, T> {
@@ -275,7 +276,8 @@ function modelByPlayer<T>(value: ItfValue, where: string, decode: (v: ItfValue, 
   return Object.fromEntries(PLAYER_IDS.map((p) => [p, decode(map.get(p) as ItfValue, `${where}.${p}`)]))
 }
 
-function modelVp(value: ItfValue): Record<string, F5Vp> | null {
+/** モデルの VpState（NoVp は null）。F6 の観測射影の vp も同じ型。 */
+export function decodeF5ModelVp(value: ItfValue): Record<string, F5Vp> | null {
   const { tag, value: payload } = asVariant(value)
   if (tag === "NoVp") return null
   if (tag !== "VpOf") throw new F5ProjectionError(`vpBreakdown が NoVp / VpOf ではありません: ${tag}`)
@@ -298,15 +300,16 @@ function modelFirstUnlocked(value: ItfValue): Record<string, number> {
   )
 }
 
-function modelVariables(state: ItfState): ReadonlyMap<string, ItfValue> {
+/** extraKeys は F5 の上に変数を足したモデル（F6 の霧の explored・snapshots・observation）の追加変数。ここでは読まない。 */
+function modelVariables(state: ItfState, extraKeys: readonly string[] = []): ReadonlyMap<string, ItfValue> {
   const { values } = localVariables(state)
-  requireExactKeys(values.keys(), [...F5_MODEL_STATE_KEYS, ...F5_MODEL_AUXILIARY_KEYS], "モデルの状態変数")
+  requireExactKeys(values.keys(), [...F5_MODEL_STATE_KEYS, ...F5_MODEL_AUXILIARY_KEYS, ...extraKeys], "モデルの状態変数")
   return values
 }
 
 /** ITF の1状態の観測18変数を正規化表現にする。 */
-export function decodeF5ModelState(state: ItfState): F5State {
-  const values = modelVariables(state)
+export function decodeF5ModelState(state: ItfState, extraKeys: readonly string[] = []): F5State {
+  const values = modelVariables(state, extraKeys)
   const get = (key: (typeof F5_MODEL_STATE_KEYS)[number]): ItfValue => values.get(key) as ItfValue
   const ints = (key: "treasury" | "science" | "exploredRuinsCount" | "defeatedEnemyCount"): Record<string, number> =>
     modelByPlayer(get(key), key, int)
@@ -326,21 +329,21 @@ export function decodeF5ModelState(state: ItfState): F5State {
     exploredRuinsCount: ints("exploredRuinsCount"),
     connectedTiles: modelByPlayer(get("connectedTiles"), "connectedTiles", intSetOf),
     defeatedEnemyCount: ints("defeatedEnemyCount"),
-    vpBreakdown: modelVp(get("vpBreakdown")),
+    vpBreakdown: decodeF5ModelVp(get("vpBreakdown")),
     techs: modelByPlayer(get("techs"), "techs", (v, at) => techSet(asSet(v).map(asStr), at)),
     techFirstUnlockedTurn: modelFirstUnlocked(get("techFirstUnlockedTurn")),
   }
 }
 
-function lastActionFields(state: ItfState): ReadonlyMap<string, ItfValue> {
-  const fields = asRecord(modelVariables(state).get("lastAction") as ItfValue)
+function lastActionFields(state: ItfState, extraKeys: readonly string[] = []): ReadonlyMap<string, ItfValue> {
+  const fields = asRecord(modelVariables(state, extraKeys).get("lastAction") as ItfValue)
   requireExactKeys(fields.keys(), [...SUMMARY_KEYS, ...PRE_KEYS], "lastAction")
   return fields
 }
 
 /** lastAction の要約部分。 */
-export function decodeF5ModelSummary(state: ItfState): F5Summary {
-  const fields = lastActionFields(state)
+export function decodeF5ModelSummary(state: ItfState, extraKeys: readonly string[] = []): F5Summary {
+  const fields = lastActionFields(state, extraKeys)
   const get = (key: (typeof SUMMARY_KEYS)[number]): ItfValue => fields.get(key) as ItfValue
   const tiles = (key: (typeof SUMMARY_KEYS)[number]): number[] => intSetOf(get(key), `lastAction.${key}`)
   return {
@@ -370,8 +373,8 @@ export function decodeF5ModelSummary(state: ItfState): F5Summary {
 }
 
 /** lastAction の攻撃前の写し。 */
-export function decodeF5ModelPre(state: ItfState): F5Pre {
-  const fields = lastActionFields(state)
+export function decodeF5ModelPre(state: ItfState, extraKeys: readonly string[] = []): F5Pre {
+  const fields = lastActionFields(state, extraKeys)
   return {
     preAttacker: modelUnitWithDeployed(fields.get("preAttacker") as ItfValue, "lastAction.preAttacker"),
     preDefenderHp: int(fields.get("preDefenderHp") as ItfValue, "lastAction.preDefenderHp"),
@@ -430,8 +433,13 @@ function engineByPlayer<T, U>(table: Readonly<Record<string, T>>, where: string,
 }
 
 function engineVp(state: EngineState): Record<string, F5Vp> | null {
-  if (state.vpBreakdown === null) return null
-  return engineByPlayer(state.vpBreakdown, "vpBreakdown", (r: VpBreakdown, at) => {
+  return projectF5Vp(state.vpBreakdown, "vpBreakdown")
+}
+
+/** TS の VP 内訳（null は NoVp）をモデルの9項目にする。F6 の観測射影の vpBreakdown にも使う。 */
+export function projectF5Vp(vpBreakdown: Readonly<Record<string, VpBreakdown>> | null, where: string): Record<string, F5Vp> | null {
+  if (vpBreakdown === null) return null
+  return engineByPlayer(vpBreakdown, where, (r: VpBreakdown, at) => {
     requireExactKeys(Object.keys(r), ENGINE_VP_KEYS, at)
     return {
       connectedTiles: r.connectedTiles, enclaveTiles: r.enclaveTiles, treasury: r.treasury, defeatedEnemies: r.defeatedEnemies,
@@ -462,10 +470,13 @@ function engineReason(reason: VictoryReason): string {
   return mapped
 }
 
-/** エンジンの状態を、モデルの観測18変数と同じ正規化表現にする。 */
-export function projectF5EngineState(state: EngineState): F5State {
+/**
+ * エンジンの状態を、モデルの観測18変数と同じ正規化表現にする。
+ * options.allowFog = true は F6（霧の記憶 fog と観測射影を別に比べる tests/mbt/f6-state-projection.ts）だけが使う。
+ */
+export function projectF5EngineState(state: EngineState, options: { readonly allowFog?: boolean } = {}): F5State {
   requireExactKeys(Object.keys(state), [...F5_MODEL_STATE_KEYS, ...F5_ENGINE_ONLY_KEYS], "EngineState")
-  if (state.config.fogEnabled) {
+  if (state.config.fogEnabled && options.allowFog !== true) {
     throw new F5ProjectionError("EngineState.config.fogEnabled: 霧ありの状態は M4b 以前の形式モデルに写せない（M4B_RULE_CONFIG などの霧なし設定で照合する）")
   }
   const ids = Object.keys(state.units)

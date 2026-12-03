@@ -111,8 +111,13 @@ describe("一覧と設定", () => {
     expect(afterEnd.fog.explored["A"]).toEqual(expect.arrayContaining([3, 9]))
   })
 
-  it("instanceMatchesModelTest: チェッカーのインスタンス設定が .qnt の f6_machine の定数（PLOTTABLE・FOG_ENABLED など）と一致する", () => {
-    const parsed = { ...parseF6Instances(readFileSync(root(F6), "utf8")), ...parseF6Instances(readFileSync(root(F6W), "utf8")) }
+  it("instanceMatchesModelTest: チェッカーのインスタンス設定が .qnt の f6_machine の定数（PLOTTABLE・FOG_ENABLED など）と一致する（M5a-T03 の f6_mbt と補完モデル f6_fog_mbt・f6_fog_mbt_nofog を含む）", () => {
+    const parsed = {
+      ...parseF6Instances(readFileSync(root(F6), "utf8")),
+      ...parseF6Instances(readFileSync(root(F6W), "utf8")),
+      ...parseF6Instances(readFileSync(root("tests/mbt/models/f6_fog_mbt.qnt"), "utf8")),
+    }
+    expect(Object.keys(F6_INSTANCES).sort()).toEqual(["f6_fog_mbt", "f6_fog_mbt_nofog", "f6_mbt", "f6_witnesses_fog", "f6_witnesses_nofog"])
     for (const [key, inst] of Object.entries(F6_INSTANCES)) {
       const model = parsed[key]
       expect(model, key).toBeDefined()
@@ -123,6 +128,8 @@ describe("一覧と設定", () => {
       expect([...inst.researchers].sort(), key).toEqual(model?.researchers)
       expect(inst.maxTurns, key).toBe(model?.maxTurns)
       expect(inst.fogEnabled, key).toBe(model?.fogEnabled)
+      expect(inst.allowCrit, key).toBe(model?.allowCrit)
+      expect(inst.allowFumble, key).toBe(model?.allowFumble)
       expect(model?.fogBug, key).toBe("NoBug")
     }
   })

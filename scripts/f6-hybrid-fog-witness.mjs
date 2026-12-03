@@ -52,10 +52,15 @@ export const F6_AUXILIARY_VARIABLES = Object.freeze(["lastAction", "frozen", "hi
 export const F6_BOARD = BOARD
 
 const WITNESS_BASE = { maxTurns: 3, plottable: ["A1", "B1"], recruiters: [], unlockers: PLAYERS, unlockable: TECH_IDS, researchers: PLAYERS, allowCrit: false, allowFumble: false }
-/** F6 の Witness のインスタンス（formal/witnesses/f6_witnesses.qnt の f6_machine の定数と同じ。単体テストで照合する）。 @type {Readonly<Record<string, F6Instance>>} */
+const MBT_BASE = { maxTurns: 3, plottable: UNIT_IDS, recruiters: PLAYERS, unlockers: PLAYERS, unlockable: TECH_IDS, researchers: PLAYERS, allowCrit: true, allowFumble: true }
+/** F6 の Witness と MBT のインスタンス（formal/witnesses/f6_witnesses.qnt の f6_machine の定数と同じ。単体テストで照合する）。 @type {Readonly<Record<string, F6Instance>>} */
 export const F6_INSTANCES = Object.freeze({
   f6_witnesses_fog: { name: "f6_witnesses_fog", ...WITNESS_BASE, fogEnabled: true },
   f6_witnesses_nofog: { name: "f6_witnesses_nofog", ...WITNESS_BASE, fogEnabled: false },
+  // M5a-T03 の MBT 照合（formal/f6_hybrid_fog.qnt の f6_mbt と、補完モデル tests/mbt/models/f6_fog_mbt.qnt）。F5 の f5_ranged_mbt と同じ扱い。
+  f6_mbt: { name: "f6_mbt", ...MBT_BASE, fogEnabled: true },
+  f6_fog_mbt: { name: "f6_fog_mbt", ...MBT_BASE, fogEnabled: true },
+  f6_fog_mbt_nofog: { name: "f6_fog_mbt_nofog", ...MBT_BASE, fogEnabled: false },
 })
 
 export const F6_WITNESS_NAMES = Object.freeze(["W6-01", "W6-02", "W6-03", "W6-04", "W6-05", "W6-06"])

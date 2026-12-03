@@ -103,11 +103,12 @@ export function researchWithFumble(engine: F5EngineAdapter, state: EngineState, 
   return withTemporaryConfig(state, { researchFumbleRatePercent: fumble ? 100 : 0 }, (s) => engine.additionalResearch(s))
 }
 
-/** ガイド付き step（tests/mbt/models/f5_ranged_mbt.qnt）の操作名 → 機械の操作名。 */
+/** ガイド付き step（tests/mbt/models/f5_ranged_mbt.qnt・f6_fog_mbt.qnt）の操作名 → 機械の操作名。 */
 export const ACTION_ALIASES: Readonly<Record<string, Exclude<F5ModelAction, "init">>> = {
   PlanMove: "StepMove",
   PlanRanged: "RangedAttack",
   PlanBuild: "BuildFacility",
+  PlanRecruit: "Recruit",
   PlanUnlock: "UnlockTech",
   PlanResearch: "AdditionalResearch",
   PlanEnd: "EndPlayerTurn",
@@ -213,7 +214,8 @@ const asTech = (index: number, value: string): TechId => {
   return value as TechId
 }
 
-function stepFromMbt(index: number, mbt: MbtInfo): F5ModelStep {
+/** --mbt トレースの1状態の mbt 情報から操作を決める（F6 の照合でも使う）。 */
+export function f5StepFromMbt(index: number, mbt: MbtInfo): F5ModelStep {
   const pick = (name: string): ItfValue => {
     const value = mbt.nondetPicks.get(name)
     if (value === undefined) throw new F5ReplayError(`ステップ${index}: nondetPicks に ${name} がありません`)
@@ -320,8 +322,14 @@ function checkStepAllowed(index: number, step: F5ModelStep, before: F5State | un
 }
 
 /** lastAction の攻撃前の写しが、1つ前の状態と一致することを確かめる（近接・長距離以外は空の値）。 */
-function checkPreSnapshot(index: number, modelStep: ItfState, step: F5ModelStep, previous: F5State | undefined): void {
-  const pre = decodeF5ModelPre(modelStep)
+export function checkF5PreSnapshot(
+  index: number,
+  modelStep: ItfState,
+  step: F5ModelStep,
+  previous: F5State | undefined,
+  extraKeys: readonly string[] = [],
+): void {
+  const pre = decodeF5ModelPre(modelStep, extraKeys)
   let expected: unknown
   if ((step.action === "MeleeAttack" || step.action === "RangedAttack") && previous !== undefined) {
     const attacker = previous.units[step.unit]
@@ -349,10 +357,10 @@ function checkPreSnapshot(index: number, modelStep: ItfState, step: F5ModelStep,
 
 // ---- 1ステップの実行 ----
 
-/** エンジンが期待どおりに動かなかったことを表す。F5ReplayMismatch.error になる。 */
-class EngineDivergence extends Error {}
+/** エンジンが期待どおりに動かなかったことを表す。F5ReplayMismatch.error になる（F6 の照合でも使う）。 */
+export class EngineDivergence extends Error {}
 
-interface Performed {
+export interface Performed {
   readonly state: EngineState
   readonly events: readonly GameEvent[]
 }
@@ -388,7 +396,8 @@ function stayFinished(engine: F5EngineAdapter, state: EngineState): Performed {
   return { state, events: [] }
 }
 
-function perform(engine: F5EngineAdapter, current: EngineState, step: F5ModelStep): Performed {
+/** 1ステップをエンジンで実行する（拒否・決着後の受け付けは EngineDivergence）。 */
+export function performF5Step(engine: F5EngineAdapter, current: EngineState, step: F5ModelStep): Performed {
   switch (step.action) {
     case "init":
       throw new EngineDivergence("初期状態は最初のステップだけ")
@@ -421,7 +430,7 @@ function perform(engine: F5EngineAdapter, current: EngineState, step: F5ModelSte
 type CheckerUnit = F5State["units"][string] & { deployed: boolean }
 
 /** 正規化表現を独立チェッカーの状態（未配置の予備を含む6部隊）に戻す。 */
-function toCheckerState(state: F5State): Record<string, unknown> {
+export function f5CheckerState(state: F5State): Record<string, unknown> {
   const units: Record<string, CheckerUnit> = {}
   for (const id of F5_UNIT_IDS) {
     const u = state.units[id]
@@ -438,7 +447,7 @@ function toCheckerState(state: F5State): Record<string, unknown> {
 /** モデル（独立チェッカー）が許す操作。会心・ファンブルの有無はまとめる。 */
 function modelPermissions(instance: F5InstanceName, state: F5State): Set<string> {
   const out = new Set<string>()
-  for (const { transition: t } of f5Successors(instance, toCheckerState(state) as never) as { transition: Record<string, any> }[]) {
+  for (const { transition: t } of f5Successors(instance, f5CheckerState(state) as never) as { transition: Record<string, any> }[]) {
     if (t.kind === "move") out.add(`StepMove ${t.unit} ${t.to}`)
     else if (t.kind === "attack") out.add(`MeleeAttack ${t.unit} ${t.to}`)
     else if (t.kind === "ranged") out.add(`RangedAttack ${t.unit} ${t.to}`)
@@ -528,11 +537,11 @@ export function replayF5Trace(loaded: LoadedF5Trace, options: F5ReplayOptions = 
 
   for (const [index, modelStep] of states.entries()) {
     const expectedState = decodeF5ModelState(modelStep)
-    const step = checkerSteps?.[index] ?? stepFromMbt(index, modelStep.mbt as MbtInfo)
+    const step = checkerSteps?.[index] ?? f5StepFromMbt(index, modelStep.mbt as MbtInfo)
     if (index === 0 && step.action !== "init") throw new F5ReplayError(`状態0の操作が init ではありません: ${step.action}`)
     if (index > 0 && step.action === "init") throw new F5ReplayError(`ステップ${index}: init は最初のステップだけ`)
     checkStepAllowed(index, step, before, instance)
-    checkPreSnapshot(index, modelStep, step, before)
+    checkF5PreSnapshot(index, modelStep, step, before)
     const expected: F5Observation = { state: expectedState, summary: decodeF5ModelSummary(modelStep) }
 
     let actual: F5Observation | null = null
@@ -545,7 +554,7 @@ export function replayF5Trace(loaded: LoadedF5Trace, options: F5ReplayOptions = 
         performed = { state: engine.createInitialState(config), events: [] }
       } else {
         if (permissions && before !== undefined) checkPermissions(engine, instance, before, current)
-        performed = perform(engine, current, step)
+        performed = performF5Step(engine, current, step)
       }
       events = performed.events
       actual = {
