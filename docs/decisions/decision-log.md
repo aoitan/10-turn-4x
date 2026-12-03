@@ -186,3 +186,9 @@ M4b 承認（`v0.4-m4b-approved`、`492dbe3`）およびオーナー回答に基
 | **M5a-04** | 両首都の初期公開（`R-FOG-01`） | 初期状態（`createInitialState`）時点で両首都マス（`capitals.A`, `capitals.B`）を双方の `explored` へ登録し初期スナップショットを保持する。相手首都は自軍の `visibleTiles` に入るまで `Explored` 扱いとし、相手首都を起点とする 1 歩外敵部隊視認は行わない。 |
 | **M5a-05** | 秘匿経済・決着時全公開・イベントフィルタ | `fogEnabled = true` かつ `status === "Playing"` の間、相手勢力の `treasury`, `science`, `connectedTiles`, `exploredRuinsCount`, `vpBreakdown` は非公開（`null`）とする（`techs`・`techFirstUnlockedTurn`・`defeatedEnemyCount` は伝播予定と整合確認のため公開）。`status === "Finished"` に到達した瞬間、全マス `Visible`・全経済・VP 内訳・全部隊を完全公開する。また `projectEventsForPlayer` により視界外の敵の移動・施設建設・徴兵・不発・遺跡探索・先着/安定生産イベントは相手ログへ漏らさない。 |
 | **M5a-06** | `fogEnabled` 設定・`M4B_RULE_CONFIG`・後方互換 | `RuleConfig` に `fogEnabled: boolean` を追加し、`DEFAULT_RULE_CONFIG` では `true` とする。M1〜M4b 後方互換（霧なし）用のプリセットとして **`M4B_RULE_CONFIG`**（`fogEnabled: false`、その他は M4b 規定値）を新設し、`M3_RULE_CONFIG` / `M4A_RULE_CONFIG` も `fogEnabled: false` とする。既存 16 本の `.qnt`（M1〜M4b）は変更しない。 |
+
+### M5a 形式検証の設計判断（ADR）
+
+| ID | 論点 | 決定内容 |
+|---|---|---|
+| **ADR-M5a-01** | `F6_hybrid_fog` の TLC 経済・徴兵状態空間分割 | `f6_fog_economy`（両勢力徴兵＋両勢力追加研究＋全4技術解禁）は行動枠・解禁・不発の直積により 12 分超で TLC が収束しなかった（`M5a-T01-report.md` §2 実測）。そのため以下を決定する：<br>1. **経済・徴兵不発の目的別分離**: `f6_fog_economy` は `RECRUITERS = Set(), UNLOCKERS = PLAYERS, UNLOCKABLE = TECH_IDS, RESEARCHERS = Set("B"), MAX_TURNS = 2` に絞る（4,401 distinct / 50.7 秒で科学勝利全公開・研究秘匿を完走）。徴兵不発時の経済秘匿は新設 **`f6_fog_misfire`**（`RECRUITERS = PLAYERS`, 技術・研究なし, 481 distinct / 38.3 秒）へ分離する。<br>2. **複合組合せの補完**: 同一手番に解禁・両勢力追加研究・徴兵を混ぜる複合経路は `f6_mbt` シミュレーション、Witness `W6-04`、および `M5a-T03` の MBT 照合で担保する。 |
