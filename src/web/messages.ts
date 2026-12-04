@@ -4,14 +4,30 @@ import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
 import type { EngineState } from "../core/engine.ts"
 import { projectObservation } from "../core/observation.ts"
 import type { ObservationViewer } from "../core/observation.ts"
-import type { CommandRejectionReason, FacilityType, PlayerId, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
+import { CLASSIC_RUINS_OPTION_ID } from "../core/ruins.ts"
+import type { CommandRejectionReason, FacilityType, PendingRuinsChoice, PlayerId, RuinsRewardOption, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
   throw new Error(`未対応の値: ${JSON.stringify(value)}`)
 }
 
-export const formatPlayer = (player: PlayerId): string => `勢力${player}`
+/** 遺跡報酬の候補の効果の文（例: 資金 +4・科学 +4）。効果がなければ「効果なし」。 */
+export function formatRuinsOptionEffects(option: RuinsRewardOption): string {
+  const parts: string[] = []
+  const { treasury = 0, science = 0, heal = 0 } = option.effects
+  if (treasury > 0) parts.push(`資金 +${treasury}`)
+  if (science > 0) parts.push(`科学 +${science}`)
+  if (heal > 0) parts.push(`回復 +${heal}`)
+  return parts.length === 0 ? "効果なし" : parts.join("・")
+}
+
+/** 選択待ちの遺跡の案内文（どの部隊がどの遺跡マスで探索したか）。 */
+export function formatRuinsChoicePrompt(pending: PendingRuinsChoice, player: PlayerId): string {
+  return `${formatPlayer(player)}の${pending.unitId}が${formatTile(pending.tileId)}の遺跡を探索した。報酬を1つ選ぶ（行動枠は使わない）`
+}
+
+export const formatPlayer =(player: PlayerId): string => `勢力${player}`
 export const formatTile = (tile: TileId): string => `マス${tile}`
 
 const REJECTION_TEXT: Readonly<Record<CommandRejectionReason, string>> = {
@@ -277,9 +293,9 @@ export function formatEventMessage(event: GameEvent): string {
     case "RecruitMisfired":
       return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
     case "RuinsExplored":
-      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${event.rewardId === undefined ? "" : `・報酬${event.rewardId}`}）`
+      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${event.rewardId === undefined ? "" : `・報酬${event.rewardId}${event.rewardId === CLASSIC_RUINS_OPTION_ID ? "（古代の遺物）" : ""}`}）`
     case "RuinsRewardOffered":
-      return `遺跡報酬の提示: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => c.label).join("・") || "候補なし"}。${event.unitId}が探索）`
+      return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${c.label} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
     case "RangedCombatResolved": {
       const mods = [
         ...(event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),
@@ -345,6 +361,10 @@ export type UiHint =
   | { readonly kind: "RecruitNotCandidate"; readonly tile: TileId }
   /** 候補マスがなく、徴兵すると不発になる。 */
   | { readonly kind: "RecruitMisfireReady" }
+  /** 遺跡報酬の選択待ちで、盤面や通常ボタンを操作しようとした。 */
+  | { readonly kind: "RuinsChoicePending" }
+  /** 遺跡報酬の候補番号が不正、または選択フェーズ外で選ぼうとした。 */
+  | { readonly kind: "RuinsChoiceInvalid" }
 
 export function formatInputHint(hint: UiHint): string {
   switch (hint.kind) {
@@ -364,6 +384,10 @@ export function formatInputHint(hint: UiHint): string {
       return `${formatTile(hint.tile)}は徴兵の候補ではない（募の印があるマスを選ぶ。確認するには無制限入力テストモード）`
     case "RecruitMisfireReady":
       return "配置先がないため、徴兵は不発（資金と科学の小ボーナスになる）"
+    case "RuinsChoicePending":
+      return "遺跡の探索報酬を選んでいる最中。先に候補から1つ選ぶ（行動枠は使わない）"
+    case "RuinsChoiceInvalid":
+      return "選べない遺跡報酬の候補（今は選べない。確認するには無制限入力テストモード）"
     default:
       return assertNever(hint)
   }

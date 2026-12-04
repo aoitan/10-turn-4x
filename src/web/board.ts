@@ -5,12 +5,12 @@ import type { EngineState } from "../core/engine.ts"
 import type { MapGraph } from "../core/map-graph.ts"
 import { projectObservation } from "../core/observation.ts"
 import type { ObservationViewer, ObservedUnit, PlayerObservation } from "../core/observation.ts"
-import type { FacilityType, LandFeature, PlayerId, TileId, UnitId } from "../core/types.ts"
+import type { FacilityType, LandFeature, PendingRuinsChoice, PlayerId, TileId, UnitId } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS } from "../core/types.ts"
 import { evaluateCapitalFall } from "../core/victory.ts"
 import { effectiveViewer, isReadOnlyView } from "./controller.ts"
 import type { AppState, EconomyHud, EconomyHudRow } from "./controller.ts"
-import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatTechName, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
+import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatRuinsOptionEffects, formatTechName, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 160
@@ -606,4 +606,18 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
 export function renderEconomyHudHtml(hud: EconomyHud): string {
   const cards = PLAYER_IDS.map((player) => hudRow(hud.rows[player], hud)).join("")
   return `<div class="hud">${cards}</div><p class="note">乱数シード（会心の判定）: ${hud.rows.A.rngSeed}</p>`
+}
+
+
+/**
+ * 遺跡報酬の候補ボタン（M5c-T04）。観測射影の pendingRuinsChoice だけを入力にする。
+ * 候補ごとに「報酬名・効果（資金 +N・科学 +N・回復 +N）・選択」を持つ button（data-choice-index）を出す。
+ */
+export function renderRuinsChoiceOptionsHtml(pending: PendingRuinsChoice): string {
+  return pending.candidates
+    .map(
+      (option, index) =>
+        `<button type="button" data-choice-index="${index}" data-reward-id="${escapeHtml(option.id)}">選択: ${escapeHtml(option.label)}（${escapeHtml(formatRuinsOptionEffects(option))}）</button>`,
+    )
+    .join("")
 }

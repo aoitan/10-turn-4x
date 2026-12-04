@@ -57,6 +57,7 @@ export type FocusTargetId =
   | "recruit"
   | "deselect"
   | "end-turn"
+  | "ruins-choice-options"
   | "tile"
   | "restart"
   | "tech-combat"
@@ -83,6 +84,7 @@ export const FOCUS_ORDER = [
   "tile",
   "end-turn",
   "deselect",
+  "ruins-choice-options",
   "build-economic",
   "build-science",
   "build-defense",
@@ -103,7 +105,7 @@ const isResearchOrigin = (id: FocusTargetId): boolean => id === "additional-rese
 
 /**
  * ボタン操作の後にそのボタンが無効になったとき、フォーカスを移す先を決定論的に決める。
- * 優先順: 選択解除は「盤面のカーソルマス」→手番終了、それ以外は「他の施設ボタン→徴兵→手番終了→カーソルマス」。
+ * 優先順: 手番終了は、遺跡報酬の選択に入ったなら「最初の候補ボタン」→盤面のカーソルマス→手番終了。遺跡の候補を選び終えたときは「盤面のカーソルマス→手番終了」。選択解除は「盤面のカーソルマス」→手番終了、それ以外は「他の施設ボタン→徴兵→手番終了→カーソルマス」。
  * 技術・追加研究は「他の技術→追加研究→手番終了→カーソルマス」。AI の1手・手番完了は「もう一方の AI ボタン→手番終了→カーソルマス」。
  * 最後は常に有効な「最初からやり直す」なので、BODY に落ちない。
  */
@@ -112,7 +114,9 @@ export function pickFocusFallback(origin: FocusTargetId, isEnabled: (id: FocusTa
     ? ["ai-step", "ai-run-turn", "end-turn", "tile", "restart"]
     : isResearchOrigin(origin)
     ? [...TECH_FOCUS_IDS, "additional-research", "end-turn", "tile", "restart"]
-    : origin === "deselect" || origin === "end-turn"
+    : origin === "end-turn"
+      ? ["ruins-choice-options", "tile", "end-turn", "restart"]
+      : origin === "deselect" || origin === "ruins-choice-options"
       ? ["tile", "end-turn", "restart"]
       : [...BUILD_IDS, "recruit", "end-turn", "tile", "restart"]
   const found = order.find((id) => id !== origin && (id === "tile" ? tileAvailable : id === "restart" || isEnabled(id)))

@@ -452,7 +452,7 @@ describe("フォーカス・index.html・用語集・描画の入力制限（M5a
   it("rawStateBanTest: 描画・画面配線は秘匿されうる生の状態を直接読まない", () => {
     for (const file of ["src/web/board.ts", "src/web/main.ts", "src/web/messages.ts"]) {
       const source = read(file)
-      for (const banned of ["game.treasury", "game.science", "game.connectedTiles", "game.exploredRuinsCount", "game.vpBreakdown", "game.remainingSlots", "game.maxSlotsThisTurn", "state.treasury", "state.science", "state.remainingSlots", "state.maxSlotsThisTurn"]) {
+      for (const banned of ["game.treasury", "game.science", "game.connectedTiles", "game.exploredRuinsCount", "game.vpBreakdown", "game.remainingSlots", "game.maxSlotsThisTurn", "state.treasury", "state.science", "state.remainingSlots", "state.maxSlotsThisTurn", "game.pendingRuinsChoices", "state.pendingRuinsChoices"]) {
         expect(source.includes(banned), `${file}: ${banned}`).toBe(false)
       }
     }

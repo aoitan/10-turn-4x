@@ -157,7 +157,7 @@ describe("src/web の M4b 範囲（M4b-T04）", () => {
 
   it("m4bIndexTechPanelTest: 4技術・追加研究のボタンがあり、要素 ID は重複しない", () => {
     for (const id of ["tech-combat", "tech-navigation", "tech-domestic", "tech-medieval", "additional-research", "tech-panel"]) expect(html, id).toContain(`id="${id}"`)
-    expect(html).toContain("28種の拒否理由")
+    expect(html).toContain("29種の拒否理由")
     expect(html).toContain("M5a")
     expect(html.match(/id="([^"]+)"/g)?.length).toBe(new Set(html.match(/id="([^"]+)"/g)).size)
   })
@@ -206,5 +206,22 @@ describe("src/web の M5b 範囲（M5b-T02）", () => {
     }
     expect(controller).not.toMatch(/\bsetTimeout\b|\bsetInterval\b/)
     expect(read("main.ts")).toMatch(/window\.setTimeout/)
+  })
+})
+
+describe("src/web の M5c 範囲（M5c-T04）", () => {
+  it("m5cWebBoundaryTest: 遺跡選択は core の chooseRuinsReward に任せ、画面は観測射影だけを読む。3択化・国家特性・音は入れない", () => {
+    const controller = read("controller.ts")
+    expect(controller).toMatch(/\bchooseRuinsReward\b/)
+    for (const file of ["board.ts", "main.ts", "messages.ts"]) {
+      expect(read(file), file).not.toMatch(/\bpendingRuinsChoices\b/)
+    }
+    expect(read("main.ts")).toMatch(/\bvisibleRuinsChoice\b/)
+    for (const file of PURE_FILES) {
+      expect(read(file), file).not.toMatch(/\bdrawRuinsCandidates\b|\bscoreRuinsRewardOption\b|\bapplyRuinsRewardOption\b/)
+    }
+    const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
+    expect(html).toContain("29種の拒否理由")
+    expect(html).not.toMatch(/国家特性|3択|<audio|\.mp3/)
   })
 })

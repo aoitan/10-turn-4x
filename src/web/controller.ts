@@ -5,6 +5,7 @@ import {
   attackUnit,
   buildFacility,
   canBuildFacility,
+  chooseRuinsReward,
   createInitialState,
   endPlayerTurn,
   getAvailableAttacks,
@@ -26,7 +27,7 @@ import { isEventObservableBy, projectEventForViewer, projectObservation } from "
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
-import type { BoardId, FacilityType, GameStatus, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
+import type { BoardId, FacilityType, GameStatus, PendingRuinsChoice, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, sortedUnitIds } from "../core/types.ts"
 import { countConnectedAndEnclave } from "../core/supply.ts"
 import { unitAt } from "../core/validation.ts"
@@ -34,7 +35,7 @@ import { computeVpBreakdown, countOwnedFacilities } from "../core/victory.ts"
 import { predictRangedDamage } from "./board.ts"
 import { interpretBoardKey, moveHexCursor } from "./keyboard.ts"
 import type { Direction } from "./keyboard.ts"
-import { formatAiStatusText, formatCommandRejection, formatEventMessage, formatSystemMessage } from "./messages.ts"
+import { formatAiStatusText, formatCommandRejection, formatEventMessage, formatRuinsChoicePrompt, formatSystemMessage } from "./messages.ts"
 import type { SystemMessage, UiHint } from "./messages.ts"
 
 /** 画面から切り替えられる固定盤面。既定は 4×5。7×7 は M3 の内海・半島型。 */
@@ -124,6 +125,10 @@ export interface AvailableActions {
   readonly techs: Readonly<Record<TechId, TechStatus>>
   /** 追加研究ボタンの活性。通常は検証結果、無制限モードは進行中なら常に true。 */
   readonly canAdditionalResearch: boolean
+  /** 遺跡報酬の選択待ちで、人間が候補を選べる（M5c-T04）。このとき通常操作はすべて無効。 */
+  readonly inRuinsChoice: boolean
+  /** 選べる遺跡の候補（観測射影の pendingRuinsChoice。相手視点・霧ありの AI 手番では null）。 */
+  readonly pendingRuinsChoice: PendingRuinsChoice | null
 }
 
 /** 手番の勢力から見た技術1つの状態。 */
@@ -184,6 +189,33 @@ export function observeApp(app: AppState): PlayerObservation {
   return projectObservation(app.game, effectiveViewer(app))
 }
 
+/**
+ * 人間がいま遺跡報酬を選べる（M5c-T04）。観測射影（phase・pendingRuinsChoice）だけで判定する。
+ * 相手視点・霧ありの AI 手番では観測が PlayerTurn・null に正規化されるので、常に false になり何も漏れない。
+ */
+function pendingRuinsChoiceOf(app: AppState): PendingRuinsChoice | null {
+  if (app.game.status !== "Playing" || isReadOnlyView(app)) return null
+  const observation = observeApp(app)
+  return observation.phase === "RuinsRewardChoice" ? observation.pendingRuinsChoice : null
+}
+
+/** 選択フェーズ中の通常操作を止める。無制限入力テストモードはエンジンの拒否文言（WrongPhase）を確かめるため通す。 */
+function ruinsChoiceBlock(state: AppState): AppState | null {
+  if (state.uncheckedMode || pendingRuinsChoiceOf(state) === null) return null
+  return { ...state, recruiting: false, lastRejection: null, hint: { kind: "RuinsChoicePending" } }
+}
+
+/** 画面に出す選択待ちの遺跡（パネル用）。選べないときは null。案内文は観測射影の保留から作る。 */
+export interface VisibleRuinsChoice {
+  readonly pending: PendingRuinsChoice
+  readonly prompt: string
+}
+
+export function visibleRuinsChoice(app: AppState): VisibleRuinsChoice | null {
+  const pending = pendingRuinsChoiceOf(app)
+  return pending === null ? null : { pending, prompt: formatRuinsChoicePrompt(pending, app.game.activePlayer) }
+}
+
 /** 視点を切り替える。EngineState は変えない。 */
 export function setViewMode(state: AppState, viewMode: ViewMode): AppState {
   return state.viewMode === viewMode ? state : { ...state, viewMode }
@@ -191,7 +223,9 @@ export function setViewMode(state: AppState, viewMode: ViewMode): AppState {
 
 export function availableActions(state: AppState): AvailableActions {
   const { game } = state
-  const playing = game.status === "Playing" && !isReadOnlyView(state)
+  const pendingChoice = pendingRuinsChoiceOf(state)
+  // 遺跡報酬の選択フェーズ（行動枠0）では、候補を選ぶまで通常の操作をすべて止める。
+  const playing = game.status === "Playing" && !isReadOnlyView(state) && pendingChoice === null
   const selected = state.selectedUnitId
   const canBuild = Object.fromEntries(
     FACILITY_TYPES.map((facility) => [
@@ -233,6 +267,8 @@ export function availableActions(state: AppState): AvailableActions {
     canRecruit: playing && (state.uncheckedMode || affordable),
     recruitCandidates,
     recruitMisfireReady: affordable && recruitCandidates.length === 0,
+    inRuinsChoice: pendingChoice !== null,
+    pendingRuinsChoice: pendingChoice,
   }
 }
 
@@ -619,6 +655,9 @@ export function clickOrActivateTile(state: AppState, tileId: TileId): AppState {
   if (game.status === "Finished") {
     return { ...moved, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
   }
+  // 遺跡報酬の選択待ちの間は、盤面のマスは読むだけ（候補を選ぶまで移動・攻撃・選択をしない）。
+  const blocked = ruinsChoiceBlock(moved)
+  if (blocked !== null) return blocked
 
   // 徴兵の配置先を選んでいる間は、マスの操作を配置として扱う。
   if (state.recruiting) {
@@ -670,24 +709,54 @@ function settle(next: AppState): AppState {
 /** 技術の解禁（行動枠は使わない）。結果の判定はエンジンに任せる。中世で科学勝利になれば決着する。 */
 export function unlockTechForActivePlayer(state: AppState, tech: TechId): AppState {
   if (isReadOnlyView(state)) return state
+  const blocked = ruinsChoiceBlock(state)
+  if (blocked !== null) return blocked
   return settle(applyResult(state, unlockTech(state.game, tech)))
 }
 
 /** 追加研究（行動枠1と資金を使い、科学を得る。ファンブルは半減）。 */
 export function triggerAdditionalResearch(state: AppState): AppState {
   if (isReadOnlyView(state)) return state
+  const blocked = ruinsChoiceBlock(state)
+  if (blocked !== null) return blocked
   return settle(applyResult(state, additionalResearch(state.game)))
 }
 
 /** 手番終了。次の手番の最初の部隊へカーソルを移す。 */
 export function endCurrentTurn(state: AppState): AppState {
   if (state.game.status === "Finished" || isReadOnlyView(state)) return state
+  const blocked = ruinsChoiceBlock(state)
+  if (blocked !== null) return blocked
   const next = applyResult(state, endPlayerTurn(state.game))
   if (next.game === state.game) return next
   // 次の手番の部隊へカーソルを移すのは、その部隊が見える視点（次の手番の勢力か God）のときだけ。固定視点なら位置を漏らさない。
   const viewer = effectiveViewer(next)
   const follow = viewer === "God" || viewer === next.game.activePlayer
   return { ...next, selectedUnitId: null, recruiting: false, cursorTile: follow ? firstUnitTile(next.game, state.cursorTile) : state.cursorTile }
+}
+
+/**
+ * 遺跡報酬の選択（M5c-T04）。キュー先頭の遺跡の候補 choiceIndex を確定する（行動枠は使わない）。
+ * AI 手番・手番でない視点は受け付けない。通常は選択フェーズの候補番号だけを通し、無制限入力テストモードは不正な番号・フェーズ外もエンジンへ渡して拒否文言を確かめる。
+ * ログは通常コマンドと同じ isEventObservableBy・projectEventForViewer の規則で積む。手番が移ったら AI の未探索障害マスの記憶を捨てる。
+ */
+export function chooseRuinsRewardAction(state: AppState, choiceIndex: number): AppState {
+  if (isReadOnlyView(state)) return state
+  if (state.game.status === "Finished") return { ...state, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
+  if (!state.uncheckedMode) {
+    const pending = pendingRuinsChoiceOf(state)
+    if (pending === null || !Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= pending.candidates.length) {
+      return { ...state, recruiting: false, lastRejection: null, hint: { kind: "RuinsChoiceInvalid" } }
+    }
+  }
+  const next = applyResult(state, chooseRuinsReward(state.game, choiceIndex))
+  if (next.game === state.game) return next
+  const turnPassed = next.game.activePlayer !== state.game.activePlayer || next.game.turn !== state.game.turn
+  const settled = settle({ ...next, selectedUnitId: null, recruiting: false, aiBlockedUnexplored: turnPassed || next.game.status === "Finished" ? [] : next.aiBlockedUnexplored })
+  if (!turnPassed) return settled
+  // 次の手番の部隊へカーソルを移すのは、その部隊が見える視点（次の手番の勢力か God）のときだけ。
+  const viewer = effectiveViewer(settled)
+  return viewer === "God" || viewer === settled.game.activePlayer ? { ...settled, cursorTile: firstUnitTile(settled.game, state.cursorTile) } : settled
 }
 
 /** 建設する部隊: 選択中の部隊。無制限モードでは、カーソル上の部隊、なければ手番の先頭の生存部隊。 */
@@ -703,6 +772,8 @@ function buildTarget(state: AppState): UnitId | null {
 /** 施設の建設（D-08）。結果の判定はエンジンに任せ、画面は対象の部隊を決めて渡すだけ。 */
 export function buildFacilityForSelection(state: AppState, facility: FacilityType): AppState {
   if (isReadOnlyView(state)) return state
+  const blocked = ruinsChoiceBlock(state)
+  if (blocked !== null) return blocked
   const { game } = state
   if (game.status === "Finished") return { ...state, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
   const unitId = buildTarget(state)
@@ -717,6 +788,8 @@ export function buildFacilityForSelection(state: AppState, facility: FacilityTyp
  */
 export function triggerRecruit(state: AppState): AppState {
   if (isReadOnlyView(state)) return state
+  const blocked = ruinsChoiceBlock(state)
+  if (blocked !== null) return blocked
   const { game } = state
   if (game.status === "Finished") return { ...state, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
   const candidates = getAvailableRecruitTiles(game)

@@ -62,6 +62,9 @@
       .bottom { padding: 0 16px 16px; }
       .actions button { min-height: 32px; }
       button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #111827; outline-offset: 2px; }
+      #ruins-choice-panel { border: 2px solid #111827; border-radius: 6px; padding: 8px 12px; margin: 8px 0; background: #fefce8; }
+      #ruins-choice-panel h3 { margin: 0 0 4px; }
+      #ruins-choice-options button { min-height: 44px; }
       .note { font-size: 12px; color: #57534e; }
       .hidden-economy { margin: 0 0 4px; font-weight: bold; }
       .hud-card[data-economy-shown="false"] { background: #f5f5f4; }
@@ -69,7 +72,7 @@
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧・M5b AI 対戦）</h1>
+      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧・M5b AI 対戦・M5c 遺跡の選択式報酬）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
@@ -133,6 +136,11 @@
             <button id="end-turn" type="button">手番終了</button>
             <button id="deselect" type="button">選択解除 (Esc)</button>
           </div>
+          <div id="ruins-choice-panel" role="region" aria-labelledby="ruins-choice-title" hidden>
+            <h3 id="ruins-choice-title">遺跡の探索報酬を選択</h3>
+            <p id="ruins-choice-prompt" role="status" aria-live="polite"></p>
+            <div id="ruins-choice-options" class="actions" role="group" aria-labelledby="ruins-choice-title"></div>
+          </div>
           <div class="actions" role="group" aria-label="施設の建設と徴兵">
             <button id="build-economic" type="button">経済施設</button>
             <button id="build-science" type="button">科学施設</button>
@@ -156,7 +164,7 @@
             <button id="ai-run-turn" type="button">AI 手番完了</button>
           </div>
           <p id="ai-status" role="status" aria-live="polite" class="note"></p>
-          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、28種の拒否理由の文言を確認する）</label>
+          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、29種の拒否理由の文言を確認する）</label>
           <h3>キー操作ガイド</h3>
           <ul id="key-guide" class="legend"></ul>
           <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は、移動力が残る限り続けて動ける（1歩止めは Esc または同じ部隊を再クリック）。</p>

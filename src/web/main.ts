@@ -4,7 +4,7 @@ import { getBoardPreset } from "../core/map-graph.ts"
 import { getFacilityCost } from "../core/ruleset.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
-import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml } from "./board.ts"
+import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml, renderRuinsChoiceOptionsHtml } from "./board.ts"
 import {
   AI_AUTO_INTERVAL_MS,
   MATCH_MODES,
@@ -13,6 +13,7 @@ import {
   advanceAiTurn,
   applyBoardKey,
   availableActions,
+  chooseRuinsRewardAction,
   buildEconomyHud,
   clickOrActivateTile,
   createAppState,
@@ -36,6 +37,7 @@ import {
   shouldScheduleAiTimer,
   toggleAiAutoPlay,
   visibleAiStatus,
+  visibleRuinsChoice,
   toggleSeaPassable,
   toggleUncheckedMode,
   triggerAdditionalResearch,
@@ -108,6 +110,9 @@ const aiAutoEl = element<HTMLInputElement>("ai-auto")
 const aiStepButton = element<HTMLButtonElement>("ai-step")
 const aiRunTurnButton = element<HTMLButtonElement>("ai-run-turn")
 const aiStatusEl = element("ai-status")
+const ruinsChoicePanelEl = element("ruins-choice-panel")
+const ruinsChoicePromptEl = element("ruins-choice-prompt")
+const ruinsChoiceOptionsEl = element("ruins-choice-options")
 
 let app: AppState = createAppState()
 let memo: WorkMemo = EMPTY_MEMO
@@ -183,7 +188,9 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
   const hadFocus = document.activeElement === button
   setApp(next(), false)
   if (!hadFocus || (!button.disabled && document.activeElement === button)) return
+  const firstChoice = ruinsChoiceOptionsEl.querySelector<HTMLButtonElement>("button")
   const buttons: Readonly<Record<string, HTMLButtonElement>> = {
+    ...(firstChoice === null ? {} : { "ruins-choice-options": firstChoice }),
     "build-economic": buildButtons.Economic,
     "build-science": buildButtons.Science,
     "build-defense": buildButtons.Defense,
@@ -237,10 +244,19 @@ function render(): void {
   recruitButton.textContent = formatRecruitButtonLabel(app.game.config.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
   recruitButton.disabled = !actions.canRecruit
   recruitButton.setAttribute("aria-pressed", String(app.recruiting))
+  renderRuinsChoicePanel()
   renderTechPanel(actions)
   renderTileDetail()
   renderLog()
   rescheduleAiTimer()
+}
+
+/** 遺跡報酬の選択パネル。観測射影から作った候補（visibleRuinsChoice）がある間だけ表示し、なければ空にして隠す。 */
+function renderRuinsChoicePanel(): void {
+  const choice = visibleRuinsChoice(app)
+  ruinsChoicePanelEl.hidden = choice === null
+  ruinsChoicePromptEl.textContent = choice === null ? "" : choice.prompt
+  ruinsChoiceOptionsEl.innerHTML = choice === null ? "" : renderRuinsChoiceOptionsHtml(choice.pending)
 }
 
 function renderTechPanel(actions: ReturnType<typeof availableActions>): void {
@@ -370,6 +386,19 @@ for (const tech of TECH_IDS) {
 researchButton.addEventListener("click", () => runButtonAction("additional-research", researchButton, () => triggerAdditionalResearch(app)))
 recruitButton.addEventListener("click", () => runButtonAction("recruit", recruitButton, () => triggerRecruit(app)))
 endTurnButton.addEventListener("click", () => runButtonAction("end-turn", endTurnButton, () => endCurrentTurn(app)))
+// 遺跡報酬の候補ボタンは描画のたびに作り直すので、親へ委譲する。選んだ後は次の候補（複数遺跡）か盤面・手番終了へフォーカスを移す。
+ruinsChoiceOptionsEl.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-choice-index]") : null
+  if (button === null || button.disabled) return
+  const index = Number(button.getAttribute("data-choice-index"))
+  const hadFocus = document.activeElement === button
+  setApp(chooseRuinsRewardAction(app, index), false)
+  if (!hadFocus) return
+  const next = ruinsChoiceOptionsEl.querySelector<HTMLButtonElement>("button")
+  if (next !== null) focusAndRevealButton(next)
+  else if (boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null) focusAndRevealTile(app.cursorTile)
+  else focusAndRevealButton(endTurnButton.disabled ? element<HTMLButtonElement>("restart") : endTurnButton)
+})
 deselectButton.addEventListener("click", () => runButtonAction("deselect", deselectButton, () => deselectUnit(app)))
 
 element("legend").innerHTML = renderLegendHtml()
