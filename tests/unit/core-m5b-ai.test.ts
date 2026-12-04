@@ -64,6 +64,27 @@ function lineAfterFirstStep(middle: Terrain, patch: Partial<EngineState> = {}): 
   return { ...s1, remainingSlots: 0, ...patch }
 }
 
+/** 1 回目は A1 を tile へ歩かせ、2 回目以降は手番終了を返す不正な判断関数。渡された記憶を手ごとに残す（M5b-T02-fix1 S02）。 */
+function scriptedStepInto(tile: TileId): { decide: (ctx: AiDecisionContext, profile: AiProfile) => AiDecision; seen: TileId[][] } {
+  const seen: TileId[][] = []
+  const decide = (ctx: AiDecisionContext, profile: AiProfile): AiDecision => {
+    seen.push([...(ctx.blockedUnexploredTiles ?? [])])
+    return seen.length === 1
+      ? { command: { kind: "StepMove", unitId: "A1", toTile: tile }, score: 1, reason: "テスト用の不正な手", profile }
+      : { command: { kind: "EndPlayerTurn" }, score: 0, reason: "テスト用の手番終了", profile }
+  }
+  return { decide, seen }
+}
+
+/** player の霧の記憶に tile を探索済みとして加える（視界外なら Explored になる）。 */
+function exploreFor(s: EngineState, player: PlayerId, tile: TileId): EngineState {
+  const memory = s.fog[player]
+  const t = s.tiles[tile]
+  const snapshot = { owner: t.owner, traffic: t.traffic, hasRoad: t.hasRoad, harvestedThisTurn: t.harvestedThisTurn, ruinsExplored: t.ruinsExplored, facilities: [...t.facilities] }
+  const exploredTiles = [...new Set([...memory.exploredTiles, tile])].sort((a, b) => a - b)
+  return { ...s, fog: { ...s.fog, [player]: { exploredTiles, snapshots: { ...memory.snapshots, [tile]: snapshot } } } }
+}
+
 describe("M5b-T01: 非チートの静的検証（M5b-01）", () => {
   it("aiSourceNoCheatImportTest: ai.ts は validation・resolver・map-graph を import せず、EngineState・MapGraph を参照しない", () => {
     const code = stripComments(readFileSync(AI_SOURCE, "utf8"))
@@ -359,6 +380,48 @@ describe("M5b-T01: 手番実行ランナー（M5b-03）", () => {
     expect(outcome.fallback).toBe(true)
     expect(outcome.rejections.map((r) => r.reason)).toEqual(["NoEnemyAtTarget"])
     expect(outcome.state.activePlayer).toBe("B")
+  })
+
+  it("aiKnownImpassableVisibleFallbackTest: Visible の山へ ImpassableTerrain となる不正な手は記憶せず、再試行なしで fallback する（M5b-T02-fix1 S02）", () => {
+    const base = lineAfterFirstStep("Mountain")
+    const s: EngineState = { ...base, config: { ...base.config, fogEnabled: false } }
+    expect(buildAiDecisionContext(s).observation.tiles[3].visibility).toBe("Visible")
+    const { decide, seen } = scriptedStepInto(3)
+    const outcome = stepAiPlayer(s, { decide })
+    expect(seen).toEqual([[]])
+    expect(outcome.rejections).toEqual([{ command: { kind: "StepMove", unitId: "A1", toTile: 3 }, reason: "ImpassableTerrain" }])
+    expect(outcome.blockedUnexploredTiles).toEqual([])
+    expect(outcome.fallback).toBe(true)
+    expect(outcome.decision?.command).toEqual({ kind: "EndPlayerTurn" })
+    expect(outcome.state.activePlayer).toBe("B")
+  })
+
+  it("aiKnownImpassableExploredFallbackTest: Explored の未解禁海・山へ ImpassableTerrain となる不正な手も記憶せず fallback する（M5b-T02-fix1 S02）", () => {
+    for (const terrain of ["Sea", "Mountain"] as const) {
+      const s = exploreFor(lineAfterFirstStep(terrain), "A", 3)
+      expect(buildAiDecisionContext(s).observation.tiles[3].visibility, terrain).toBe("Explored")
+      const { decide, seen } = scriptedStepInto(3)
+      const outcome = stepAiPlayer(s, { decide, blockedUnexploredTiles: [] })
+      expect(seen, terrain).toEqual([[]])
+      expect(outcome.rejections.map((r) => r.reason), terrain).toEqual(["ImpassableTerrain"])
+      expect(outcome.blockedUnexploredTiles, terrain).toEqual([])
+      expect(outcome.fallback, terrain).toBe(true)
+      expect(outcome.state.activePlayer, terrain).toBe("B")
+    }
+  })
+
+  it("aiUnexploredImpassableStillRetriesTest: 対照として、Unexplored の山・海への同じ不正な手は従来どおり記憶して再試行する（M5b-T02-fix1 S02）", () => {
+    for (const terrain of ["Sea", "Mountain"] as const) {
+      const s = lineAfterFirstStep(terrain)
+      expect(buildAiDecisionContext(s).observation.tiles[3].visibility, terrain).toBe("Unexplored")
+      const { decide, seen } = scriptedStepInto(3)
+      const outcome = stepAiPlayer(s, { decide })
+      expect(seen, terrain).toEqual([[], [3]])
+      expect(outcome.blockedUnexploredTiles, terrain).toEqual([3])
+      expect(outcome.fallback, terrain).toBe(false)
+      expect(outcome.decision?.command, terrain).toEqual({ kind: "EndPlayerTurn" })
+      expect(outcome.state.activePlayer, terrain).toBe("B")
+    }
   })
 
   it("aiRunTurnEndsTurnTest: runAiTurn は手番が交代するまで反復し、上限内で終わる", () => {

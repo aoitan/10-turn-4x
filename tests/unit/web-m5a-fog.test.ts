@@ -580,3 +580,100 @@ describe("決着後の過去ログの全公開（M5a-T04-fix1 S04）", () => {
     }
   })
 })
+
+describe("再暗転した海・山の行配置（M5b-T02-fix1 S01）", () => {
+  interface TextRow {
+    readonly x: number
+    readonly y: number
+    readonly size: number
+    readonly content: string
+  }
+  const textsOf = (group: string): TextRow[] =>
+    [...group.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)" font-size="(\d+)"[^>]*>([^<]*)<\/text>/g)].map((m) => ({
+      x: Number(m[1]),
+      y: Number(m[2]),
+      size: Number(m[3]),
+      content: m[4],
+    }))
+  /** 縦方向の保守的な占有範囲（ベースラインから上へ 1em、下へ 0.25em）。 */
+  const band = (t: TextRow): readonly [number, number] => [t.y - t.size, t.y + t.size * 0.25]
+  const centeredBandsDisjoint = (rows: readonly TextRow[], cx: number): void => {
+    const centered = rows.filter((r) => r.x === cx)
+    for (let i = 0; i < centered.length; i++) {
+      for (let j = i + 1; j < centered.length; j++) {
+        const [a0, a1] = band(centered[i])
+        const [b0, b1] = band(centered[j])
+        expect(a1 <= b0 || b1 <= a0, `${centered[i].content} / ${centered[j].content}`).toBe(true)
+      }
+    }
+  }
+  const remember = (game: EngineState, player: "A" | "B", id: number, patch: Partial<TileState> = {}): EngineState => {
+    const t = { ...game.tiles[id], ...patch }
+    const memory = game.fog[player]
+    const snapshot = { owner: t.owner, traffic: t.traffic, hasRoad: t.hasRoad, harvestedThisTurn: t.harvestedThisTurn, ruinsExplored: t.ruinsExplored, facilities: [...t.facilities] }
+    const exploredTiles = [...new Set([...memory.exploredTiles, id])].sort((a, b) => a - b)
+    return { ...game, fog: { ...game.fog, [player]: { exploredTiles, snapshots: { ...memory.snapshots, [id]: snapshot } } } }
+  }
+  /** A1 を #2 に置き、#4（海）を 1歩外の Explored にする。road なら航路・通行2を記憶、unit なら B1 を #4 に置く。 */
+  const reDarkenedSea = (opts: { road: boolean; unit: boolean }): AppState => {
+    let game = putUnit(fresh().game, "A1", { pos: 2 })
+    if (opts.unit) game = putUnit(game, "B1", { pos: 4 })
+    game = remember(game, "A", 4, opts.road ? { hasRoad: true, traffic: 2 } : {})
+    return { ...fresh(), game }
+  }
+
+  it("seaExploredRowsTest: 再暗転した海は 〜・記憶・航路 通: を別の行に描き、縦方向の占有範囲が重ならない（航路・部隊の有無の全組合せ）", () => {
+    for (const road of [false, true]) {
+      for (const unit of [false, true]) {
+        const app = reDarkenedSea({ road, unit })
+        expect(projectObservation(app.game, "A").tiles[4].visibility).toBe("Explored")
+        const rows = textsOf(tileGroup(svgOf(app), 4))
+        const title = rows.find((r) => r.content.startsWith("#4 "))!
+        const cx = title.x
+        const cy = title.y + 54
+        const wave = rows.find((r) => r.content === "〜")!
+        const memo = rows.find((r) => r.content === "記憶")!
+        expect(wave, `road=${road} unit=${unit}`).toBeDefined()
+        expect(memo, `road=${road} unit=${unit}`).toBeDefined()
+        expect(wave.y).toBe(cy - 19)
+        expect(memo.y).toBe(cy - 1)
+        const route = rows.find((r) => r.content.startsWith("航路 通:"))
+        if (road) {
+          expect(route?.content).toBe("航路 通:2")
+          expect(route!.y).toBe(cy + 17)
+        } else {
+          expect(route).toBeUndefined()
+        }
+        if (unit) expect(rows.some((r) => r.content.startsWith("◆B1"))).toBe(true)
+        expect(new Set([wave.y, memo.y, ...(route ? [route.y] : [])]).size).toBe(road ? 3 : 2)
+        centeredBandsDisjoint(rows, cx)
+      }
+    }
+  })
+
+  it("seaVisibleRowsTest: 視界内の海も 〜 を記憶と同じ上段（cy-19）に描き、航路 通: と重ならない", () => {
+    let game = putUnit(fresh().game, "A1", { pos: 2 })
+    game = putTile(game, 4, { hasRoad: true, traffic: 1 })
+    game = putUnit(game, "A0", { pos: 3 })
+    const app = { ...fresh(), game }
+    expect(projectObservation(app.game, "A").tiles[4].visibility).toBe("Visible")
+    const rows = textsOf(tileGroup(svgOf(app), 4))
+    const title = rows.find((r) => r.content.startsWith("#4 "))!
+    const wave = rows.find((r) => r.content === "〜")!
+    expect(wave.y).toBe(title.y + 54 - 19)
+    expect(rows.some((r) => r.content === "記憶")).toBe(false)
+    centeredBandsDisjoint(rows, title.x)
+  })
+
+  it("mountainExploredRowsTest: 再暗転した山の 記憶 は陸と同じ cy-1 に描き、他の中央揃えの行と重ならない", () => {
+    let game = putUnit(fresh().game, "A1", { pos: 2 })
+    game = remember(game, "A", 13)
+    const app = { ...fresh(), game }
+    expect(projectObservation(app.game, "A").tiles[13].visibility).toBe("Explored")
+    const rows = textsOf(tileGroup(svgOf(app), 13))
+    const title = rows.find((r) => r.content.startsWith("#13 "))!
+    const memo = rows.find((r) => r.content === "記憶")!
+    expect(memo.y).toBe(title.y + 54 - 1)
+    centeredBandsDisjoint(rows, title.x)
+  })
+})

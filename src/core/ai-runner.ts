@@ -140,7 +140,7 @@ function applyAiCommand(state: EngineState, command: AiCommand): CommandResult {
 
 /**
  * 手番の勢力として AI の 1 手を打つ。未探索マスへの移動・攻撃が通行不能で拒否されたら、そのマスを記憶して選び直す
- * （マス数＋1 回まで）。それ以外の拒否は手番終了へフォールバックする。航海の解禁に成功したら記憶を消す。
+ * （マス数＋1 回まで）。既知（Visible・Explored）のマスでの通行不能を含め、それ以外の拒否は手番終了へフォールバックする。航海の解禁に成功したら記憶を消す。
  */
 export function stepAiPlayer(state: EngineState, options: AiStepOptions = {}): AiStepOutcome {
   const blocked = [...(options.blockedUnexploredTiles ?? [])]
@@ -152,7 +152,8 @@ export function stepAiPlayer(state: EngineState, options: AiStepOptions = {}): A
   const rejections: AiRejection[] = []
   const attempts = state.board.graph.tileIds.length + 1
   for (let i = 0; i < attempts; i++) {
-    const decision = decide(buildAiDecisionContext(state, state.activePlayer, blocked), profile)
+    const context = buildAiDecisionContext(state, state.activePlayer, blocked)
+    const decision = decide(context, profile)
     const { command } = decision
     const result = applyAiCommand(state, command)
     if (result.ok) {
@@ -168,12 +169,15 @@ export function stepAiPlayer(state: EngineState, options: AiStepOptions = {}): A
       }
     }
     rejections.push({ command, reason: result.reason })
+    if (command.kind !== "StepMove" && command.kind !== "MeleeAttack") break
+    const retryTarget = command.kind === "StepMove" ? command.toTile : command.targetTile
+    // 記憶して選び直すのは、試行直前の観測で未探索だったマスの地形拒否だけ。既知のマスでの拒否は不正な手として手番を終える（M5b-T02-fix1 S02）。
     const retryable =
       result.reason === "ImpassableTerrain" &&
-      (command.kind === "StepMove" || command.kind === "MeleeAttack") &&
-      !blocked.includes(command.kind === "StepMove" ? command.toTile : command.targetTile)
+      context.observation.tiles[retryTarget]?.visibility === "Unexplored" &&
+      !blocked.includes(retryTarget)
     if (!retryable) break
-    blocked.push(command.kind === "StepMove" ? command.toTile : command.targetTile)
+    blocked.push(retryTarget)
   }
   return fallbackEnd(state, blocked, rejections, profile)
 }

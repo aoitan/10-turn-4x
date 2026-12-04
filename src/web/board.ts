@@ -357,7 +357,8 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const labelFill = memory ? COLOR.memoryText : COLOR.text
   parts.push(text(cx, cy - 54, 11, `#${id} ${terrainName}`, { bold: true, fill: labelFill }))
   if (tileTerrain === "Sea") {
-    parts.push(text(cx, cy - 4, 20, symbol, { fill: labelFill }))
+    // 2行目（陸の領有ラベルと同じ cy-19）に海の記号、3行目（cy-1）は「記憶」、4行目（cy+17）は航路（M5b-T02-fix1 S01）。
+    parts.push(text(cx, cy - 19, 18, symbol, { fill: labelFill }))
     if (hasRoad) parts.push(text(cx, cy + 17, 12, `航路 通:${traffic}`, { bold: true, fill: labelFill }))
   }
   if (isLand) {
@@ -379,7 +380,8 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     if (badge !== "") parts.push(text(both ? cx - 30 : cx, cy + 17, 12, badge, { bold: true, fill: labelFill }))
     if (note !== null) parts.push(text(both ? cx + 38 : cx, cy + 17, 12, note.label, { bold: true, fill: note.fill }))
   } else if (memory) {
-    parts.push(text(cx, cy - 19, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
+    // 海・山の「記憶」も陸と同じ3行目に置き、海の記号（2行目）と重ねない（M5b-T02-fix1 S01）。
+    parts.push(text(cx, cy - 1, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
   }
   if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, seen))
 
