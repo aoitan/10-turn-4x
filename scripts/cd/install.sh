@@ -36,12 +36,25 @@ if [ "$node_major" != "24" ]; then
   exit 1
 fi
 
-case "$PORT$INTERVAL" in
-  *[!0-9]*)
-    echo "PORT と INTERVAL は整数で指定してください。" >&2
-    exit 1
-    ;;
-esac
+is_uint() { case "$1" in '' | *[!0-9]*) return 1 ;; esac; }
+if ! is_uint "$PORT" || [ ${#PORT} -gt 5 ] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+  echo "PORT は 1〜65535 の整数で指定してください（指定値: '$PORT'）。" >&2
+  exit 1
+fi
+if ! is_uint "$INTERVAL" || [ ${#INTERVAL} -gt 9 ] || [ "$INTERVAL" -lt 1 ]; then
+  echo "INTERVAL は 1 以上の整数（秒）で指定してください（指定値: '$INTERVAL'）。" >&2
+  exit 1
+fi
+
+# launchd に登録する前に Tailscale を確かめ、途中で失敗して半端な状態にならないようにする
+if ! command -v tailscale >/dev/null 2>&1; then
+  echo "tailscale コマンドが見つかりません。Tailscale を入れてから再実行してください。" >&2
+  exit 1
+fi
+if ! tailscale status >/dev/null 2>&1; then
+  echo "Tailscale が接続されていません（tailscale status が失敗）。ログインして接続してから再実行してください。" >&2
+  exit 1
+fi
 
 # plist に埋め込む値は XML としてエスケープする（例: パスに & を含む場合）
 xml_escape() {
