@@ -113,3 +113,20 @@ Javaの配布元・チェックサムは `.tools/java-install.json` にも記録
 - [Temurinのアーカイブ導入とチェックサム確認](https://adoptium.net/installation/archives)
 - [Vitest導入](https://vitest.dev/guide/)
 - [fast-check導入](https://fast-check.dev/docs/introduction/getting-started/)
+
+## Mac mini でのブランチ別配信（CD）
+
+`scripts/cd/` に、tailnet 内へブランチごとのビルドを配信する仕組みがあります。
+
+- launchd が5分ごとに `deploy.sh` を起動し、専用の bare クローンで `git fetch` します
+- コミットが変わったブランチだけ `npm ci`→`typecheck`→`build` を行い、`www/<ブランチ名>/` を差し替えます（`/` は `-` に置換）
+- 失敗したコミットは再試行しません。次のコミットが来たら再びビルドします
+- origin から消えたブランチのフォルダは削除します
+- App Store 版 Tailscale はフォルダを直接配信できないため、`127.0.0.1:8714` の静的サーバーを `tailscale serve` で中継します
+
+```sh
+scripts/cd/install.sh     # 導入・設定更新（Node 24 が PATH 上に必要）
+scripts/cd/uninstall.sh   # 停止
+```
+
+配信物とログは `~/.local/share/10-turn-4x-cd/` にあります（`logs/deploy.log`、`logs/build-<ブランチ名>.log`）。
