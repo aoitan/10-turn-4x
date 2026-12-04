@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mac mini に CD を入れる。何度実行してもよい（設定を上書きして再読み込みする）。
+# macOS に CD を入れる。何度実行してもよい（設定を上書きして再読み込みする）。
 #
 # 入れるもの:
 #   - local.10-turn-4x.cd     : INTERVAL 秒ごとに deploy.sh を実行

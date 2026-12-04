@@ -114,7 +114,7 @@ Javaの配布元・チェックサムは `.tools/java-install.json` にも記録
 - [Vitest導入](https://vitest.dev/guide/)
 - [fast-check導入](https://fast-check.dev/docs/introduction/getting-started/)
 
-## Mac mini でのブランチ別配信（CD）
+## macOS でのブランチ別配信（CD）
 
 `scripts/cd/` に、tailnet 内へブランチごとのビルドを配信する仕組みがあります。
 
