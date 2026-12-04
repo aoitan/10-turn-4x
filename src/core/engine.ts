@@ -57,6 +57,33 @@ import { assertNotFinished } from "./victory.ts"
 
 export type { CommandRejection, CommandValidation, EngineState } from "./validation.ts"
 export type {
+  AiBoardTopology,
+  AiCommand,
+  AiDecision,
+  AiDecisionContext,
+  AiOwnUnitDetail,
+  AiProfile,
+} from "./ai.ts"
+export { AI_PROFILES, createAiBoardTopology, decideAiCommand, rankAiCandidates, tilesAtTopologyDistanceTwo } from "./ai.ts"
+export type {
+  AiDecideFn,
+  AiMatchOptions,
+  AiMatchResult,
+  AiRejection,
+  AiStepOptions,
+  AiStepOutcome,
+  AiTurnOptions,
+  AiTurnOutcome,
+} from "./ai-runner.ts"
+export {
+  MAX_AI_STEPS_PER_TURN,
+  buildAiDecisionContext,
+  buildTopology,
+  runAiTurn,
+  simulateAiMatch,
+  stepAiPlayer,
+} from "./ai-runner.ts"
+export type {
   FogPlayerMemory,
   FogState,
   HiddenEconomy,

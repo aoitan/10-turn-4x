@@ -1,0 +1,269 @@
+// M5b: AI の観測コンテキスト構築と手番実行ランナー（docs/decisions/decision-log.md §11 M5b-01・M5b-03）。
+// 状態本体から AI へ渡すのは、観測射影・自軍の生存部隊の詳細・地形を持たない位相グラフ・公開設定・通行不能の記憶だけ。
+// 選んだ手は公開ファサード（applyCommand / endPlayerTurn）で適用し、拒否されても必ず手番を進めて停止を保証する。
+// DOM・IO・時刻・乱数に依存しない。入力の状態は書き換えない。
+import { createAiBoardTopology, decideAiCommand } from "./ai.ts"
+import type { AiBoardTopology, AiCommand, AiDecision, AiDecisionContext, AiOwnUnitDetail, AiProfile } from "./ai.ts"
+import { applyCommand, createInitialState, endPlayerTurn } from "./engine.ts"
+import type { CommandResult, EngineState } from "./engine.ts"
+import type { GameEvent } from "./events.ts"
+import type { BoardPreset } from "./map-graph.ts"
+import { projectObservation } from "./observation.ts"
+import { createRuleConfig } from "./ruleset.ts"
+import type { RuleConfig } from "./ruleset.ts"
+import type { BoardId, CommandRejectionReason, PlayerId, TileId, UnitId } from "./types.ts"
+import { sortedUnitIds } from "./types.ts"
+
+/** 1 手番に AI が打つ手の上限（到達したら手番を強制的に締める）。 */
+export const MAX_AI_STEPS_PER_TURN = 64
+
+export type AiDecideFn = (context: AiDecisionContext, profile: AiProfile) => AiDecision
+
+export interface AiStepOptions {
+  readonly profile?: AiProfile
+  readonly blockedUnexploredTiles?: readonly TileId[]
+  /** 判断関数の差し替え（テスト用。既定は decideAiCommand）。 */
+  readonly decide?: AiDecideFn
+}
+
+/** 拒否された AI の手と理由。 */
+export interface AiRejection {
+  readonly command: AiCommand
+  readonly reason: CommandRejectionReason
+}
+
+export interface AiStepOutcome {
+  /** 状態を 1 操作進めたか（決着後は false）。 */
+  readonly advanced: boolean
+  readonly state: EngineState
+  readonly events: readonly GameEvent[]
+  /** 実際に適用した手（フォールバックの手番終了を含む）。進めなかったら null。 */
+  readonly decision: AiDecision | null
+  /** この手番に記憶した通行不能な未探索マス（次の stepAiPlayer に渡す）。 */
+  readonly blockedUnexploredTiles: readonly TileId[]
+  /** この 1 手を決めるまでに拒否された手。 */
+  readonly rejections: readonly AiRejection[]
+  /** 予期しない拒否のため手番終了へフォールバックしたか。 */
+  readonly fallback: boolean
+}
+
+export interface AiTurnOptions {
+  readonly profile?: AiProfile
+  readonly maxSteps?: number
+  readonly decide?: AiDecideFn
+}
+
+export interface AiTurnOutcome {
+  readonly state: EngineState
+  readonly events: readonly GameEvent[]
+  readonly steps: readonly AiStepOutcome[]
+  /** 上限に達して手番を強制的に締めたか。 */
+  readonly forcedEnd: boolean
+}
+
+export interface AiMatchOptions {
+  readonly boardId?: BoardId
+  readonly config?: Partial<RuleConfig>
+  readonly profiles?: Partial<Record<PlayerId, AiProfile>>
+  readonly maxTotalSteps?: number
+}
+
+export interface AiMatchResult {
+  readonly state: EngineState
+  /** 決着したか（maxTotalSteps で打ち切ったら false）。 */
+  readonly finished: boolean
+  readonly totalSteps: number
+  readonly events: readonly GameEvent[]
+  readonly decisions: readonly AiDecision[]
+  readonly rejections: readonly AiRejection[]
+  /** 予期しない拒否による手番終了フォールバックの回数。 */
+  readonly fallbacks: number
+}
+
+// ---- コンテキスト ----
+
+const topologyCache = new WeakMap<BoardPreset, AiBoardTopology>()
+
+/** 盤面の静的位相グラフ（隣接と首都だけ。地形・特徴はコピーしない）。 */
+export function buildTopology(board: BoardPreset): AiBoardTopology {
+  const cached = topologyCache.get(board)
+  if (cached !== undefined) return cached
+  const { graph } = board
+  const topology = createAiBoardTopology(board.boardId, graph.tileIds, (t) => graph.neighbors(t), board.capitals)
+  topologyCache.set(board, topology)
+  return topology
+}
+
+/** 勢力 player の AI 入力。観測射影と、生存する自軍部隊の手番中の詳細だけを渡す。 */
+export function buildAiDecisionContext(
+  state: EngineState,
+  player: PlayerId = state.activePlayer,
+  blockedUnexploredTiles: readonly TileId[] = [],
+): AiDecisionContext {
+  const ownUnits: Record<UnitId, AiOwnUnitDetail> = {}
+  for (const id of sortedUnitIds(state.units)) {
+    const u = state.units[id]
+    if (u.owner !== player || u.hp <= 0) continue
+    ownUnits[id] = {
+      id,
+      pos: u.pos,
+      hp: u.hp,
+      mp: u.mp,
+      actedThisTurn: u.actedThisTurn,
+      hasMovedThisTurn: u.hasMovedThisTurn,
+      visitedThisTurn: [...u.visitedThisTurn],
+      stationedAtTurnStart: u.stationedAtTurnStart,
+      newlyRecruited: u.newlyRecruited,
+    }
+  }
+  return {
+    player,
+    observation: projectObservation(state, player),
+    ownUnits,
+    topology: buildTopology(state.board),
+    config: state.config,
+    blockedUnexploredTiles: [...blockedUnexploredTiles],
+  }
+}
+
+// ---- 1 手 ----
+
+const NO_EVENTS: readonly GameEvent[] = Object.freeze([])
+
+function isPlaying(state: EngineState): boolean {
+  return state.status === "Playing" && state.phase === "PlayerTurn"
+}
+
+function applyAiCommand(state: EngineState, command: AiCommand): CommandResult {
+  return command.kind === "EndPlayerTurn" ? endPlayerTurn(state) : applyCommand(state, command)
+}
+
+/**
+ * 手番の勢力として AI の 1 手を打つ。未探索マスへの移動・攻撃が通行不能で拒否されたら、そのマスを記憶して選び直す
+ * （マス数＋1 回まで）。それ以外の拒否は手番終了へフォールバックする。航海の解禁に成功したら記憶を消す。
+ */
+export function stepAiPlayer(state: EngineState, options: AiStepOptions = {}): AiStepOutcome {
+  const blocked = [...(options.blockedUnexploredTiles ?? [])]
+  if (!isPlaying(state)) {
+    return { advanced: false, state, events: NO_EVENTS, decision: null, blockedUnexploredTiles: blocked, rejections: [], fallback: false }
+  }
+  const profile = options.profile ?? "balanced"
+  const decide = options.decide ?? decideAiCommand
+  const rejections: AiRejection[] = []
+  const attempts = state.board.graph.tileIds.length + 1
+  for (let i = 0; i < attempts; i++) {
+    const decision = decide(buildAiDecisionContext(state, state.activePlayer, blocked), profile)
+    const { command } = decision
+    const result = applyAiCommand(state, command)
+    if (result.ok) {
+      const cleared = command.kind === "UnlockTech" && command.tech === "Navigation" ? [] : blocked
+      return {
+        advanced: true,
+        state: result.state,
+        events: result.events,
+        decision,
+        blockedUnexploredTiles: cleared,
+        rejections,
+        fallback: false,
+      }
+    }
+    rejections.push({ command, reason: result.reason })
+    const retryable =
+      result.reason === "ImpassableTerrain" &&
+      (command.kind === "StepMove" || command.kind === "MeleeAttack") &&
+      !blocked.includes(command.kind === "StepMove" ? command.toTile : command.targetTile)
+    if (!retryable) break
+    blocked.push(command.kind === "StepMove" ? command.toTile : command.targetTile)
+  }
+  return fallbackEnd(state, blocked, rejections, profile)
+}
+
+function fallbackEnd(state: EngineState, blocked: readonly TileId[], rejections: readonly AiRejection[], profile: AiProfile): AiStepOutcome {
+  const result = endPlayerTurn(state)
+  const decision: AiDecision = {
+    command: { kind: "EndPlayerTurn" },
+    score: 0,
+    reason: "予期しない拒否のため手番を終える",
+    profile,
+  }
+  return {
+    advanced: result.ok,
+    state: result.state,
+    events: result.events,
+    decision: result.ok ? decision : null,
+    blockedUnexploredTiles: blocked,
+    rejections,
+    fallback: true,
+  }
+}
+
+// ---- 1 手番 ----
+
+/** 手番が交代するか決着するまで AI の手を打つ。上限に達したら手番終了で締める。 */
+export function runAiTurn(state: EngineState, options: AiTurnOptions = {}): AiTurnOutcome {
+  const maxSteps = options.maxSteps ?? MAX_AI_STEPS_PER_TURN
+  const steps: AiStepOutcome[] = []
+  if (!isPlaying(state)) return { state, events: NO_EVENTS, steps, forcedEnd: false }
+  const player = state.activePlayer
+  const turn = state.turn
+  const sameTurn = (s: EngineState): boolean => isPlaying(s) && s.activePlayer === player && s.turn === turn
+  let current = state
+  let blocked: readonly TileId[] = []
+  while (sameTurn(current) && steps.length < maxSteps) {
+    const outcome = stepAiPlayer(current, { profile: options.profile, blockedUnexploredTiles: blocked, decide: options.decide })
+    steps.push(outcome)
+    if (!outcome.advanced) break
+    current = outcome.state
+    blocked = outcome.blockedUnexploredTiles
+  }
+  let forcedEnd = false
+  const events = steps.flatMap((s) => s.events)
+  if (sameTurn(current)) {
+    const result = endPlayerTurn(current)
+    forcedEnd = true
+    current = result.state
+    events.push(...result.events)
+  }
+  return { state: current, events, steps, forcedEnd }
+}
+
+// ---- 対局 ----
+
+/** AI 対 AI の対局を決着（または maxTotalSteps）まで進める（テスト・バランス確認用）。1 手番の上限の強制終了も 1 手に数える。 */
+export function simulateAiMatch(options: AiMatchOptions = {}): AiMatchResult {
+  const boardId = options.boardId ?? "grid7x7_hex"
+  const maxTotalSteps = options.maxTotalSteps ?? Number.POSITIVE_INFINITY
+  let state = createInitialState(boardId, createRuleConfig(options.config ?? {}))
+  const events: GameEvent[] = []
+  const decisions: AiDecision[] = []
+  const rejections: AiRejection[] = []
+  let fallbacks = 0
+  let totalSteps = 0
+  let stepsThisTurn = 0
+  let blocked: readonly TileId[] = []
+  while (isPlaying(state) && totalSteps < maxTotalSteps) {
+    const player = state.activePlayer
+    const turn = state.turn
+    if (stepsThisTurn >= MAX_AI_STEPS_PER_TURN) {
+      const result = endPlayerTurn(state)
+      events.push(...result.events)
+      state = result.state
+    } else {
+      const profile = options.profiles?.[player] ?? "balanced"
+      const step = stepAiPlayer(state, { profile, blockedUnexploredTiles: blocked })
+      if (step.decision !== null) decisions.push(step.decision)
+      rejections.push(...step.rejections)
+      if (step.fallback) fallbacks += 1
+      events.push(...step.events)
+      blocked = step.blockedUnexploredTiles
+      state = step.state
+    }
+    totalSteps += 1
+    stepsThisTurn += 1
+    if (state.activePlayer !== player || state.turn !== turn) {
+      stepsThisTurn = 0
+      blocked = []
+    }
+  }
+  return { state, finished: state.status === "Finished", totalSteps, events, decisions, rejections, fallbacks }
+}

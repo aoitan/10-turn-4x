@@ -45,6 +45,23 @@ describe("src/core の純粋性", () => {
     expect(hits).toEqual([])
   })
 
+  it("M5b の AI モジュール ai.ts・ai-runner.ts も走査対象に含まれ、全禁止 API がゼロ（乱数・時刻・DOM・IO・web 依存なし）", () => {
+    expect(files).toEqual(expect.arrayContaining(["ai.ts", "ai-runner.ts"]))
+    for (const file of ["ai.ts", "ai-runner.ts"]) {
+      const code = stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))
+      const hits = FORBIDDEN.filter(([, pattern]) => pattern.test(code)).map(([name]) => `${file}: ${name}`)
+      expect(hits).toEqual([])
+    }
+  })
+
+  it("M5b の ai.ts は EngineState・MapGraph を参照せず、validation.ts・resolver.ts・map-graph.ts を import しない（非チート）", () => {
+    const code = stripComments(readFileSync(new URL("ai.ts", CORE_DIR), "utf8"))
+    expect(code).not.toMatch(/\bEngineState\b/)
+    expect(code).not.toMatch(/\bMapGraph\b/)
+    const imports = [...code.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1])
+    expect(imports.filter((path) => /validation|resolver|map-graph|engine|ai-runner/.test(path))).toEqual([])
+  })
+
   it("src/core 全体で Math.random・DOM・IO・時刻・src/web 依存がゼロ（rng.ts は決定論 PRNG のみ）", () => {
     const hits = files.flatMap((file) => {
       const code = stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))
