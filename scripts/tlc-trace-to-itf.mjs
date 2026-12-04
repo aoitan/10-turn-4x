@@ -10,6 +10,7 @@
 // - convertF4TlcTraceToItf: `formal/witnesses/f4_witnesses.qnt`（`f4_machine` の 19 変数、M4a-T01）
 // - convertF5TlcTraceToItf: `formal/witnesses/f5_witnesses.qnt`（`f5_machine` の 21 変数、M4b-T01）
 // - convertF6TlcTraceToItf: `formal/witnesses/f6_witnesses.qnt`（`f6_machine` の 24 変数、M5a-T01）
+// - convertF7TlcTraceToItf: `formal/witnesses/f7_witnesses.qnt`（`f7_machine` の 27 変数、M5c-T01）
 // 生テキストからの変換は convertTlcTraceText を使う（JSON メンバーの重複を JSON.parse の上書きより前に拒否する。M3-A01-S03）。
 
 import { parseStrictJson } from "./itf-strict.mjs"
@@ -571,6 +572,64 @@ export const convertF6TlcTraceToItf = createTlcTraceConverter({
       passHidden: F6_TILES_BY_PLAYER, endRevealed: strSet, darkened: F6_TILES_BY_PLAYER, stale: F6_TILES_BY_PLAYER, refreshed: strSet,
       seenOnUnexplored: strSet, lostSight: strSet, rangedSeen: strSet, researchHidden: strSet, unlockHidden: strSet,
     }),
+  },
+})
+
+// ===== F7（f7_machine、M5c-T01） =====
+
+const F7_PHASES = ["F7PlayerTurn", "F7RuinsRewardChoice", "F7GameOver"]
+const F7_STEP_KINDS = ["F7InitStep", "F7CoreStep", "F7CaptureStep", "F7ChooseStep"]
+
+/** Quint の List（TLA+ の列。TLC JSON では配列）を ITF の配列へ変換する。 @param {(value: unknown, where: string) => unknown} convertItem */
+const tlcList = (convertItem) => (/** @type {unknown} */ value, /** @type {string} */ where) =>
+  expectArray(value, where).map((item, i) => convertItem(item, `${where}[${i}]`))
+/** @param {unknown} v @param {string} w */
+const F7_PHASE = (v, w) => toItfEnum(v, F7_PHASES, w)
+const F7_OPTION = strictRecord({ id: toItfStr, treasury: tlcInt, science: tlcInt, heal: tlcInt })
+const F7_PENDING = tlcList(strictRecord({ unitId: toItfStr, tileId: tlcInt, candidates: tlcList(F7_OPTION) }))
+const F7_OBSERVATION = strictRecord({
+  tiles: intKeyMap(strictRecord({ visibility: (v, w) => toItfEnum(v, F6_VISIBILITY, w), tile: F6_TILE })),
+  units: strKeyMap(strictRecord({ seen: toItfBool, pos: tlcInt, hp: tlcInt })),
+  economy: strKeyMap(strictRecord({
+    shown: toItfBool, treasury: tlcInt, science: tlcInt, connectedTiles: intSet, exploredRuinsCount: tlcInt,
+  })),
+  vp: F5_VP,
+  phase: F7_PHASE,
+  hasPendingChoice: toItfBool,
+  pendingTile: tlcInt,
+  candidateCount: tlcInt,
+  candidates: tlcList(F7_OPTION),
+})
+const F7_RUN = strictRecord({
+  player: toItfStr, entrySlots: tlcInt, units: tlcList(toItfStr), tiles: tlcList(tlcInt), chosen: tlcList(tlcInt), handedOver: toItfBool,
+})
+
+/** 単体テスト用: 保留キュー（pendingRuinsChoices）の変換器。 @param {unknown} value @param {string} where */
+export const convertF7PendingForTest = (value, where) => F7_PENDING(value, where)
+
+/** F7（f7_machine の 27 変数: 観測18＋霧3（explored・snapshots・observation）＋選択2（f7Phase・pendingRuinsChoices）＋lastAction・frozen・history・choiceLog）。 */
+export const convertF7TlcTraceToItf = createTlcTraceConverter({
+  machine: "f7_machine",
+  vars: {
+    ...F5_OBSERVED,
+    explored: F6_TILES_BY_PLAYER,
+    snapshots: strKeyMap(intKeyMap(F6_TILE)),
+    observation: strKeyMap(F7_OBSERVATION),
+    f7Phase: F7_PHASE,
+    pendingRuinsChoices: F7_PENDING,
+    lastAction: strictRecord({
+      kind: (v, w) => toItfEnum(v, F5_ACTION_KINDS, w), player: toItfStr, unit: toItfStr, fromTile: tlcInt, toTile: tlcInt,
+      facility: (v, w) => toItfEnum(v, F4_FACILITY_KINDS, w), recruit: (v, w) => toItfEnum(v, F4_RECRUIT_OUTCOMES, w), tech: toItfStr,
+      crit: toItfBool, fumble: toItfBool, dealt: tlcInt, taken: tlcInt, killed: toItfBool, preAttacker: F4_UNIT, preDefenderHp: tlcInt,
+      preTargetDefense: toItfBool, captured: intSet, firstArrival: intSet, stableConnected: intSet, stableEnclave: intSet,
+      healed: strSet, ruinsExplored: intSet, defenseDestroyed: intSet, spread: strSet, capitalDefenseGranted: toItfBool,
+    }),
+    frozen: (v, w) => ({ "#set": expectArray(v, w).map((item, i) => strictRecord(F5_OBSERVED)(item, `${w}[${i}]`)) }),
+    history: strictRecord({
+      current: F7_RUN,
+      completed: (v, w) => ({ "#set": expectArray(v, w).map((item, i) => F7_RUN(item, `${w}[${i}]`)) }),
+    }),
+    choiceLog: strictRecord({ step: (v, w) => toItfEnum(v, F7_STEP_KINDS, w), entrySlots: tlcInt }),
   },
 })
 
