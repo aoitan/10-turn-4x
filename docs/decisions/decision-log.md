@@ -192,3 +192,18 @@ M4b 承認（`v0.4-m4b-approved`、`492dbe3`）およびオーナー回答に基
 | ID | 論点 | 決定内容 |
 |---|---|---|
 | **ADR-M5a-01** | `F6_hybrid_fog` の TLC 経済・徴兵状態空間分割 | `f6_fog_economy`（両勢力徴兵＋両勢力追加研究＋全4技術解禁）は行動枠・解禁・不発の直積により 12 分超で TLC が収束しなかった（`M5a-T01-report.md` §2 実測）。そのため以下を決定する：<br>1. **経済・徴兵不発の目的別分離**: `f6_fog_economy` は `RECRUITERS = Set(), UNLOCKERS = PLAYERS, UNLOCKABLE = TECH_IDS, RESEARCHERS = Set("B"), MAX_TURNS = 2` に絞る（4,401 distinct / 50.7 秒で科学勝利全公開・研究秘匿を完走）。徴兵不発時の経済秘匿は新設 **`f6_fog_misfire`**（`RECRUITERS = PLAYERS`, 技術・研究なし, 481 distinct / 38.3 秒）へ分離する。<br>2. **複合組合せの補完**: 同一手番に解禁・両勢力追加研究・徴兵を混ぜる複合経路は `f6_mbt` シミュレーション、Witness `W6-04`、および `M5a-T03` の MBT 照合で担保する。 |
+
+---
+
+## 11. M5b 移行決定事項（2026-12-04 / 決定論ヒューリスティック AI 対戦）
+
+M5a 承認（`v0.5-m5a-approved`、`84da6de`）およびオーナー承認に基づき、P2 Phase 2 **M5b（`PlayerObservation` のみを入力とする決定論ヒューリスティック AI 対戦）** の設計方針を以下で確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M5b-01** | AI 入力境界と非チート構造（`AiDecisionContext`） | `PlayerObservation`（M5a / F6 MBT 互換のため無変更）を包み、`src/core/ai.ts` が参照できる情報を **`AiDecisionContext`**（① `observation: PlayerObservation`、② 自軍生存部隊の行動詳細 `ownUnits`（`mp`, `actedThisTurn`, `hasMovedThisTurn`, `visitedThisTurn`, `stationedAtTurnStart`, `newlyRecruited`）、③ 地形・特徴を含まない静的位相グラフ `AiBoardTopology`（`boardId`, `tileIds`, `neighborsByTile`, `capitals`）、④ 公開ルール設定 `config`、⑤ 当該手番内に未探索隣接マスへの移動試行が `ImpassableTerrain` で拒否されたマス集合 `blockedUnexploredTiles`）に厳格限定する。`src/core/ai.ts` は `EngineState`・`MapGraph`・`Math.random`・`Date`・DOM・IO に一切依存しない。 |
+| **M5b-02** | コマンド型・停止性・未探索移動拒否への追従 | AI 決定コマンドを `AiCommand = UnitCommand \| { kind: "EndPlayerTurn" }` とし、`src/core/ai-runner.ts` がエンジン適用と連続進行（1 手または手番完了まで）を担う。AI 手番あたりの最大ステップ上限 `MAX_AI_STEPS_PER_TURN = 64` を設け、無限ループを構造的に防ぐ。隣接 `Unexplored` マスへの `StepMove` が `ImpassableTerrain` で拒否された場合は `blockedUnexploredTiles` へ登録して次候補を選び直し（`Navigation` 解禁時には海進入可能化のため同記憶をクリアする）、その他の予期せぬ拒否でも手番を停滞させず `EndPlayerTurn` へ安全フォールバックする。 |
+| **M5b-03** | 決定論ヒューリスティック AI 3 プロファイル | 乱数ゼロの決定論スコアリング＋確定的タイブレーク（評価点降順→候補種別優先順→`TileId` / `UnitId` / `TechId` / `FacilityType` 固定順）により、次の 3 プロファイルを提供する：<br>・`balanced`（既定・バランス型）: 首都防衛・即時勝利・有利撃破・未探索/資源/遺跡開拓・施設建設・徴兵・技術解禁・追加研究を均衡評価。<br>・`aggressive`（攻撃・拡張重視）: `Combat` 解禁・敵部隊追撃（近接/長距離）・敵首都圧迫・徴兵と防衛/経済整備を優先。<br>・`science`（内政・科学重視）: `Domestic` / `Medieval` 科学勝利・科学施設・遺跡/科学資源確保・追加研究を優先。 |
+| **M5b-04** | Web UI 対戦モード・自動進行・思考秘匿 | Web UI に対戦モード `#match-mode`（`human-vs-human` 既定 / `human-vs-ai` / `ai-vs-human` / `ai-vs-ai`）、AI プロファイル `#ai-profile`、自動進行 `#ai-auto`（既定 ON、約 250ms 間隔）、手動操作 `#ai-step` / `#ai-run-turn` を追加する。`human-vs-ai` / `ai-vs-human` で `#view-mode === "active"` の間は、AI 手番中も常に人間側視点（`A` または `B`）に固定し、相手 AI の視界・経済・秘匿ログ・内部思考理由（`decision.reason`）を画面に出さない（`God` / 決着後 / 霧 OFF / `ai-vs-ai` では AI 判断理由を表示可）。モード切替・再開始・決着時は進行中の AI 自動タイマーを確実にキャンセルする。 |
+| **M5b-05** | 形式モデル不変と TS 検証要件 | `formal/` 配下全 18 本の `.qnt` は変更しない（AI は形式モデルのルール空間上で合法手を選ぶプレイヤー役）。代わりに TS 単体および `fast-check` プロパティテストで ① AI 情報非干渉（視界外タイル・相手秘匿値を書き換えても `decideAiCommand` の結果が完全一致＋視界内の敵変化に対する正対照）、② 選択コマンドの合法性（10 ターン対局全手）、③ 全ボード・全 3 プロファイル対局の 10 ターン以内決着・無例外・無無限ループ、④ `src/core/ai.ts` の `EngineState` / `MapGraph` 非依存・純粋性を検証する。 |
+| **M5b-06** | M5b スコープ外 | 強化学習 / LLM ベース AI、`P2-UI-LAYOUT`（スマホ向け PoC レイアウト調整）、本番アート、BGM/SE は M5b に含めない。 |
