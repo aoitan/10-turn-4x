@@ -62,6 +62,27 @@ describe("src/core の純粋性", () => {
     expect(imports.filter((path) => /validation|resolver|map-graph|engine|ai-runner/.test(path))).toEqual([])
   })
 
+  it("ruinsPurityTest: M5c の遺跡報酬モジュール ruins.ts も走査対象に含まれ、全禁止 API がゼロで、乱数は rng.ts の Mulberry32 だけ・状態本体や検証器・解決器・エンジンに依存しない", () => {
+    expect(files).toContain("ruins.ts")
+    const code = stripComments(readFileSync(new URL("ruins.ts", CORE_DIR), "utf8"))
+    const hits = FORBIDDEN.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
+    expect(hits).toEqual([])
+    const imports = [...code.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]).sort()
+    expect(imports).toEqual(["./rng.ts", "./ruleset.ts", "./types.ts"])
+    expect(code).toMatch(/\bnextRngUint32\b/)
+    expect(code).not.toMatch(/\bEngineState\b/)
+  })
+
+  it("aiRuinsNoCheatTest: M5c の ai.ts は真状態の選択待ちキュー・乱数状態・抽選を参照せず、観測の pendingRuinsChoice だけで遺跡報酬を選ぶ", () => {
+    const code = stripComments(readFileSync(new URL("ai.ts", CORE_DIR), "utf8"))
+    expect(code).not.toMatch(/\bpendingRuinsChoices\b/)
+    expect(code).not.toMatch(/\brngState\b/)
+    expect(code).not.toMatch(/\bdrawRuinsCandidates\b|\bgetRuinsRewardPool\b/)
+    expect(code).toMatch(/observation\.pendingRuinsChoice\b|obs\.pendingRuinsChoice\b/)
+    const imports = [...code.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1])
+    expect(imports.filter((path) => /ruins|rng/.test(path))).toEqual([])
+  })
+
   it("src/core 全体で Math.random・DOM・IO・時刻・src/web 依存がゼロ（rng.ts は決定論 PRNG のみ）", () => {
     const hits = files.flatMap((file) => {
       const code = stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))

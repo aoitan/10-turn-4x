@@ -1,6 +1,7 @@
 // M5b: AI の観測コンテキスト構築と手番実行ランナー（docs/decisions/decision-log.md §11 M5b-01・M5b-03）。
 // 状態本体から AI へ渡すのは、観測射影・自軍の生存部隊の詳細・地形を持たない位相グラフ・公開設定・通行不能の記憶だけ。
 // 選んだ手は公開ファサード（applyCommand / endPlayerTurn）で適用し、拒否されても必ず手番を進めて停止を保証する。
+// 遺跡報酬の選択フェーズ（RuinsRewardChoice、M5c-04）は同じ手番の続きとして扱い、拒否時は候補 0 番の選択で必ず抜ける。
 // DOM・IO・時刻・乱数に依存しない。入力の状態は書き換えない。
 import { createAiBoardTopology, decideAiCommand } from "./ai.ts"
 import type { AiBoardTopology, AiCommand, AiDecision, AiDecisionContext, AiOwnUnitDetail, AiProfile } from "./ai.ts"
@@ -43,7 +44,7 @@ export interface AiStepOutcome {
   readonly blockedUnexploredTiles: readonly TileId[]
   /** この 1 手を決めるまでに拒否された手。 */
   readonly rejections: readonly AiRejection[]
-  /** 予期しない拒否のため手番終了へフォールバックしたか。 */
+  /** 予期しない拒否のため手番終了（選択フェーズでは候補 0 番の選択）へフォールバックしたか。 */
   readonly fallback: boolean
 }
 
@@ -130,8 +131,14 @@ export function buildAiDecisionContext(
 
 const NO_EVENTS: readonly GameEvent[] = Object.freeze([])
 
+/** AI が手を打てる状態か（進行中の手番か、その手番の遺跡報酬の選択フェーズ）。 */
 function isPlaying(state: EngineState): boolean {
-  return state.status === "Playing" && state.phase === "PlayerTurn"
+  return state.status === "Playing" && (state.phase === "PlayerTurn" || state.phase === "RuinsRewardChoice")
+}
+
+/** 手番を確実に進める既定の手: 選択フェーズなら候補 0 番の選択（M5c-04）、手番中なら手番終了。 */
+function closingCommand(state: EngineState): AiCommand {
+  return state.phase === "RuinsRewardChoice" ? { kind: "ChooseRuinsReward", choiceIndex: 0 } : { kind: "EndPlayerTurn" }
 }
 
 function applyAiCommand(state: EngineState, command: AiCommand): CommandResult {
@@ -183,11 +190,12 @@ export function stepAiPlayer(state: EngineState, options: AiStepOptions = {}): A
 }
 
 function fallbackEnd(state: EngineState, blocked: readonly TileId[], rejections: readonly AiRejection[], profile: AiProfile): AiStepOutcome {
-  const result = endPlayerTurn(state)
+  const command = closingCommand(state)
+  const result = applyAiCommand(state, command)
   const decision: AiDecision = {
-    command: { kind: "EndPlayerTurn" },
+    command,
     score: 0,
-    reason: "予期しない拒否のため手番を終える",
+    reason: command.kind === "EndPlayerTurn" ? "予期しない拒否のため手番を終える" : "予期しない拒否のため遺跡報酬の候補 0 番を選ぶ",
     profile,
   }
   return {
@@ -203,7 +211,10 @@ function fallbackEnd(state: EngineState, blocked: readonly TileId[], rejections:
 
 // ---- 1 手番 ----
 
-/** 手番が交代するか決着するまで AI の手を打つ。上限に達したら手番終了で締める。 */
+/**
+ * 手番が交代するか決着するまで AI の手を打つ。手番終了で遺跡報酬の選択フェーズに入っても同じ手番として続け、選択まで完了する。
+ * 上限に達したら手番終了（選択フェーズなら候補 0 番の選択）で締める。
+ */
 export function runAiTurn(state: EngineState, options: AiTurnOptions = {}): AiTurnOutcome {
   const maxSteps = options.maxSteps ?? MAX_AI_STEPS_PER_TURN
   const steps: AiStepOutcome[] = []
@@ -222,9 +233,11 @@ export function runAiTurn(state: EngineState, options: AiTurnOptions = {}): AiTu
   }
   let forcedEnd = false
   const events = steps.flatMap((s) => s.events)
-  if (sameTurn(current)) {
-    const result = endPlayerTurn(current)
+  // 締めの手は、手番終了で1回・選択フェーズでキューの長さ分だけ進む。拒否されたら（起こらない想定）打ち切って停止を保証する。
+  while (sameTurn(current)) {
+    const result = applyAiCommand(current, closingCommand(current))
     forcedEnd = true
+    if (!result.ok) break
     current = result.state
     events.push(...result.events)
   }
@@ -249,7 +262,8 @@ export function simulateAiMatch(options: AiMatchOptions = {}): AiMatchResult {
     const player = state.activePlayer
     const turn = state.turn
     if (stepsThisTurn >= MAX_AI_STEPS_PER_TURN) {
-      const result = endPlayerTurn(state)
+      const result = applyAiCommand(state, closingCommand(state))
+      if (!result.ok) break
       events.push(...result.events)
       state = result.state
     } else {

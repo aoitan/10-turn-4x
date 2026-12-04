@@ -114,7 +114,8 @@ export const F4_MODEL_STATE_KEYS = [
 export const F4_MODEL_AUXILIARY_KEYS = ["lastAction", "frozen", "history"] as const
 /** モデルに対応する変数のない、エンジン内部専用の項目。 */
 /** fog（M5a の霧の記憶）は F4 に対応する変数がないので落とすが、霧ありの設定（config.fogEnabled = true）の状態は射影せずに例外にする。 */
-export const F4_ENGINE_ONLY_KEYS = ["boardId", "board", "config", "nextSeq", "rngState", "nextUnitSeq", "fog"] as const
+/** pendingRuinsChoices（M5c の遺跡報酬の選択待ち）も F4 に対応する変数がないので落とすが、選択フェーズ・選択待ちのある状態は例外にする。 */
+export const F4_ENGINE_ONLY_KEYS = ["boardId", "board", "config", "nextSeq", "rngState", "nextUnitSeq", "fog", "pendingRuinsChoices"] as const
 /** M4b で足した技術の項目。F4 には技術がないので、未取得・未解禁（空）であることだけを確かめて射影には含めない。 */
 export const F4_M4B_STATE_KEYS = ["techs", "techFirstUnlockedTurn"] as const
 
@@ -405,6 +406,9 @@ export function projectF4EngineState(state: EngineState): F4State {
   requireExactKeys(Object.keys(state), [...F4_MODEL_STATE_KEYS, ...F4_ENGINE_ONLY_KEYS, ...F4_M4B_STATE_KEYS], "EngineState")
   if (state.config.fogEnabled) {
     throw new F4ProjectionError("EngineState.config.fogEnabled: 霧ありの状態は M4b 以前の形式モデルに写せない（M4B_RULE_CONFIG などの霧なし設定で照合する）")
+  }
+  if (state.phase === "RuinsRewardChoice" || state.pendingRuinsChoices.length > 0) {
+    throw new F4ProjectionError("EngineState.phase: 遺跡報酬の選択フェーズ（RuinsRewardChoice、M5c）は F4 の形式モデルにない不正状態（ruinsChoiceEnabled = false の設定で照合する）")
   }
   if (Object.values(state.techs).some((owned) => owned.length > 0) || Object.values(state.techFirstUnlockedTurn).some((t) => t !== null)) {
     throw new F4ProjectionError("EngineState.techs: F4 に技術はないが、取得・解禁の記録がある")

@@ -73,6 +73,7 @@
 | `RangedTechRequired` | 長距離攻撃には戦闘技術が必要 |
 | `MovedBeforeRangedAttack` | 歩く前の部隊だけが長距離攻撃できる |
 | `NotInRangedRange` | 長距離攻撃の射程（距離2）外 |
+| `InvalidRuinsChoice` | 選べない遺跡報酬の候補 |
 
 ## 補給・経済（M3）
 
@@ -94,7 +95,7 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 | 見込みVP | 進行中に画面が出す、その時点の状態で10ターン決着したと仮定した VP。決着後は決着時の確定VPを出す |
 | `grid7x7_hex` | 7×7（49マス）の内海・半島型ヘクス盤面。odd-r で奇数行が右へ半マスずれる。上下の鏡映（行 r を 6-r へ入れ替え）で A と B が対称（首都は A がマス3、B がマス45） |
 
-### イベント20種（`GAME_EVENT_KINDS`）と M3 の画面記号
+### イベント21種（`GAME_EVENT_KINDS`）と M3 の画面記号
 
 | イベント（`GameEvent.kind`） | 画面の文言の頭 |
 |---|---|
@@ -105,7 +106,8 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 | `UnitAutoHealed` | 自動回復 |
 | `FacilityBuilt` / `FacilityDestroyed` | 建設・施設破壊（M4a） |
 | `UnitRecruited` / `RecruitMisfired` | 徴兵・徴兵不発（M4a） |
-| `RuinsExplored` | 遺跡探索（M4a） |
+| `RuinsExplored` | 遺跡探索（M4a。M5c の選択式報酬では選んだ候補の ID を `報酬` として添える） |
+| `RuinsRewardOffered` | 遺跡報酬の提示（M5c。候補数と候補名。霧ありの進行中は提示を受けた勢力にだけ出す。UI パネルは M5c-T04） |
 | `RangedCombatResolved` / `TechUnlocked` / `TechSpread` / `AdditionalResearchCompleted` | 長距離攻撃・技術取得・技術伝播・追加研究（M4b。文言は「M4b」節） |
 | `PlayerTurnEnded` / `TurnAdvanced` | 手番終了・次の手番 |
 | `GameEnded` | 決着（勝者・理由・領土数・接続領土・所持資金・VP 内訳・決め手） |

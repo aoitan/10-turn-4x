@@ -42,7 +42,7 @@ describe("core/events (v0.3)", () => {
     { kind: "PlayerTurnEnded", seq: 1, turn: 1, player: "A" },
   ]
   it("kind 一覧と型ガード", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(20)
+    expect(GAME_EVENT_KINDS).toHaveLength(21)
     expect(isEventOfKind(events[0], "UnitStepped")).toBe(true)
     expect(eventsOfKind(events, "PlayerTurnEnded")).toHaveLength(1)
   })

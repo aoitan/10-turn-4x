@@ -43,6 +43,7 @@ const REJECTION_TEXT: Readonly<Record<CommandRejectionReason, string>> = {
   RangedTechRequired: "長距離攻撃には戦闘技術が必要",
   MovedBeforeRangedAttack: "歩く前の部隊だけが長距離攻撃できる",
   NotInRangedRange: "長距離攻撃の射程（距離2）外",
+  InvalidRuinsChoice: "選べない遺跡報酬の候補",
 }
 
 /** 拒否理由の短い文言（docs/glossary.md の拒否理由の表と一致させる）。 */
@@ -76,6 +77,7 @@ export function formatRejectionReason(reason: CommandRejectionReason): string {
     case "RangedTechRequired":
     case "MovedBeforeRangedAttack":
     case "NotInRangedRange":
+    case "InvalidRuinsChoice":
       return REJECTION_TEXT[reason]
     default:
       return assertNever(reason)
@@ -275,7 +277,9 @@ export function formatEventMessage(event: GameEvent): string {
     case "RecruitMisfired":
       return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
     case "RuinsExplored":
-      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索）`
+      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${event.rewardId === undefined ? "" : `・報酬${event.rewardId}`}）`
+    case "RuinsRewardOffered":
+      return `遺跡報酬の提示: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => c.label).join("・") || "候補なし"}。${event.unitId}が探索）`
     case "RangedCombatResolved": {
       const mods = [
         ...(event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),

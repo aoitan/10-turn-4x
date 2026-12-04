@@ -9,6 +9,7 @@ import type {
   CommandRejectionReason,
   FacilityType,
   GameStatus,
+  PendingRuinsChoice,
   Phase,
   PlayerId,
   TechId,
@@ -65,6 +66,8 @@ export interface EngineState {
   readonly nextSeq: number
   /** 勢力ごとの霧の記憶（M5a-02。探索済みマスと再暗転スナップショット）。毎操作の後に syncFogState で同期する。 */
   readonly fog: FogState
+  /** 選択待ちの遺跡（M5c-01。部隊 ID の標準順のキュー）。RuinsRewardChoice のときだけ空でない。 */
+  readonly pendingRuinsChoices: readonly PendingRuinsChoice[]
 }
 
 export interface CommandRejection {
@@ -320,6 +323,21 @@ export function validateRecruitUnit(state: EngineState, targetTile?: TileId): Co
 
 export function validateEndPlayerTurn(state: EngineState): CommandValidation {
   return playingRejection(state) ?? ACCEPTED
+}
+
+/**
+ * 遺跡報酬の選択（M5c-01、formal chooseRuinsReward）。RuinsRewardChoice フェーズでだけ受け付け、行動枠は使わない。
+ * キュー先頭の候補の添字（0 以上の整数・候補数未満）でなければ InvalidRuinsChoice。
+ */
+export function validateChooseRuinsReward(state: EngineState, choiceIndex: number): CommandValidation {
+  if (isFinished(state)) return reject("GameFinished", `決着済み（${state.winner}）`)
+  if (state.phase !== "RuinsRewardChoice") return reject("WrongPhase", `現在は ${state.phase}`)
+  const head = state.pendingRuinsChoices[0]
+  if (head === undefined) return reject("InvalidRuinsChoice", "選択待ちの遺跡がない")
+  if (!Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= head.candidates.length) {
+    return reject("InvalidRuinsChoice", `候補 ${String(choiceIndex)} は 0〜${head.candidates.length - 1} の範囲外`)
+  }
+  return ACCEPTED
 }
 
 /** UI のハイライト用: 1歩で移動できるマス（昇順）。 */

@@ -48,6 +48,8 @@ export function mirrorState(state: EngineState): EngineState {
     exploredRuinsCount: swapped(state.exploredRuinsCount),
     nextUnitSeq: swapped(state.nextUnitSeq),
     vpBreakdown: state.vpBreakdown === null ? null : swapped(state.vpBreakdown),
+    // M5c: 遺跡報酬の選択待ちも部隊 ID を入れ替え、マスを鏡映する（候補は勢力に依らない）。
+    pendingRuinsChoices: state.pendingRuinsChoices.map((p) => ({ ...p, unitId: swapUnit(p.unitId), tileId: m(p.tileId) })),
     fog: swapped(state.fog, (memory): FogPlayerMemory => {
       const exploredTiles = memory.exploredTiles.map(m).sort((x, y) => x - y)
       const snapshots: Record<number, TileSnapshot> = {}

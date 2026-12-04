@@ -117,8 +117,9 @@ export const MODEL_AUXILIARY_KEYS = ["lastAction", "frozen", "history"] as const
 /**
  * F0 に対応する変数のない、エンジン内部専用の項目（盤面・設定は replay-runner がインスタンスと照合する）。
  * fog（M5a の霧の記憶）は F0 に対応する変数がないので落とすが、霧ありの設定（config.fogEnabled = true）の状態は射影せずに例外にする。
+ * pendingRuinsChoices（M5c の遺跡報酬の選択待ち）も対応する変数がないので落とすが、選択フェーズ・選択待ちのある状態は例外にする。
  */
-export const ENGINE_ONLY_KEYS = ["boardId", "board", "config", "nextSeq", "fog"] as const
+export const ENGINE_ONLY_KEYS = ["boardId", "board", "config", "nextSeq", "fog", "pendingRuinsChoices"] as const
 
 export const UNIT_FIELDS = [
   "owner",
@@ -386,6 +387,9 @@ export function projectEngineState(state: EngineState): CanonicalState {
   requireExactKeys(Object.keys(state), [...MODEL_STATE_KEYS, ...ENGINE_ONLY_KEYS, ...M4A_STATE_KEYS, ...M4B_STATE_KEYS], "EngineState")
   if (state.config.fogEnabled) {
     throw new ProjectionError("EngineState.config.fogEnabled: 霧ありの状態は M4b 以前の形式モデルに写せない（M4B_RULE_CONFIG などの霧なし設定で照合する）")
+  }
+  if (state.phase === "RuinsRewardChoice" || state.pendingRuinsChoices.length > 0) {
+    throw new ProjectionError("EngineState.phase: 遺跡報酬の選択フェーズ（RuinsRewardChoice、M5c）は F0 の形式モデルにない不正状態（ruinsChoiceEnabled = false の設定で照合する）")
   }
   if (Object.values(state.techs).some((owned) => owned.length > 0) || Object.values(state.techFirstUnlockedTurn).some((t) => t !== null)) {
     throw new ProjectionError("EngineState.techs: F0 に技術はないが、取得・解禁の記録がある")

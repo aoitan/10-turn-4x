@@ -2,10 +2,11 @@
 // 入力は AiDecisionContext だけ: 観測射影 PlayerObservation、自軍の生存部隊の手番中の詳細、地形・特徴を持たない静的位相グラフ、
 // 公開設定、同一手番内に記憶した通行不能な未探索マス。状態本体・盤面の地形表・検証器・解決器は参照しない（静的テストで確かめる）。
 // 乱数を使わず、同じ入力には常に同じ AiDecision を返す。DOM・IO・時刻に依存しない。入力は書き換えない。
+// M5c: 遺跡報酬の選択フェーズ（RuinsRewardChoice）では、観測に載った先頭の保留の候補だけを scoreRuinsRewardOption で評価する（M5c-04）。
 import type { ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
 import { getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
-import type { BoardId, FacilityType, PlayerId, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
+import type { BoardId, FacilityType, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
 
 // ---- 型 ----
@@ -185,6 +186,7 @@ const KIND_ORDER: readonly AiCommand["kind"][] = [
   "BuildFacility",
   "Recruit",
   "AdditionalResearch",
+  "ChooseRuinsReward",
   "EndPlayerTurn",
 ]
 
@@ -540,6 +542,131 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   return out
 }
 
+// ---- 遺跡報酬の評価（M5c-04） ----
+
+interface RuinsWeights {
+  /** 資金・科学・回復の1あたりの価値。 */
+  readonly treasury: number
+  readonly science: number
+  readonly heal: number
+  /** 次の行動枠閾値に届く資金のボーナス。 */
+  readonly slotThreshold: number
+  /** 未解禁の技術のコストに届く科学のボーナス（中世は科学勝利に届くので別に大きく見る）。 */
+  readonly techReach: number
+  readonly medievalReach: number
+  /** タグの加点（効果と別に、将来の候補の性格を見る）。 */
+  readonly tags: Readonly<Record<string, number>>
+}
+
+const RUINS_WEIGHTS: Readonly<Record<AiProfile, RuinsWeights>> = {
+  // 資金・科学・回復を均等に見る。
+  balanced: { treasury: 1, science: 1, heal: 1, slotThreshold: 6, techReach: 6, medievalReach: 40, tags: {} },
+  // 行動枠閾値に届く資金と、前線の部隊の回復・戦闘支援を重く見る。
+  aggressive: {
+    treasury: 1.4,
+    science: 0.5,
+    heal: 1.5,
+    slotThreshold: 12,
+    techReach: 2,
+    medievalReach: 20,
+    tags: { combat: 3, heal: 1 },
+  },
+  // 科学（次の技術・中世の科学勝利）を最も重く見る。
+  science: { treasury: 0.6, science: 1.6, heal: 0.8, slotThreshold: 2, techReach: 12, medievalReach: 200, tags: { science: 1 } },
+}
+
+/** 効果の値（未設定・不正値・負値は 0。ruins.ts の適用と同じ解釈）。 */
+function effectAmount(option: RuinsRewardOption, key: "treasury" | "science" | "heal"): number {
+  const value = (option.effects as Readonly<Record<string, unknown>> | undefined)?.[key]
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+}
+
+/**
+ * 遺跡報酬の候補1件を、観測と自軍の詳細だけから評価する（決定論・純粋）。効果が大きいほど高く、未知のフィールドは無視する。
+ *   balanced: 資金・科学・回復を均等に、行動枠閾値・技術到達を中程度に加点。
+ *   aggressive: 行動枠閾値に届く資金・前線の部隊の回復・戦闘支援タグを重く見る。
+ *   science: 科学と、次の技術・中世（科学勝利）への到達を最も重く見る。
+ */
+export function scoreRuinsRewardOption(
+  option: RuinsRewardOption,
+  context: AiDecisionContext,
+  profile: AiProfile,
+): { readonly score: number; readonly reason: string } {
+  const w = RUINS_WEIGHTS[profile]
+  const { config, observation: obs, player } = context
+  const economy = obs.economy[player]
+  const treasuryNow = economy.shown ? economy.treasury : 0
+  const scienceNow = economy.shown ? economy.science : 0
+  const treasury = effectAmount(option, "treasury")
+  const science = effectAmount(option, "science")
+  const healRequested = effectAmount(option, "heal")
+  const notes: string[] = []
+  let score = treasury * w.treasury + science * w.science
+
+  // 資金: 次の行動枠閾値に届くか（いま不足していて、この報酬で届く）。
+  const nextThreshold = config.treasurySlotThresholds.find((t) => t > treasuryNow)
+  if (treasury > 0 && nextThreshold !== undefined && treasuryNow + treasury >= nextThreshold) {
+    score += w.slotThreshold
+    notes.push(`資金が行動枠の閾値 ${nextThreshold} に届く`)
+  }
+
+  // 科学: 未解禁の技術のコストに新たに届くか。
+  if (science > 0 && config.techEnabled) {
+    const myTechs = obs.techs[player] ?? []
+    const owned = SPREADABLE_TECHS.filter((t) => myTechs.includes(t)).length
+    const reachable = TECH_IDS.filter((t) => !myTechs.includes(t) && (t !== "Medieval" || owned >= config.medievalRequiredTechs))
+    const newlyReached = reachable.filter((t) => {
+      const cost = getTechCost(config, t)
+      return scienceNow < cost && scienceNow + science >= cost
+    })
+    if (newlyReached.includes("Medieval")) {
+      score += w.medievalReach
+      notes.push("中世（科学勝利）に届く")
+    } else if (newlyReached.length > 0) {
+      score += w.techReach
+      notes.push(`技術 ${newlyReached[0]} に届く`)
+    }
+  }
+
+  // 回復: 探索した部隊（観測上の保留の unitId）の不足 HP までだけ価値がある。
+  if (healRequested > 0) {
+    const unitId = obs.pendingRuinsChoice?.unitId
+    const unit = unitId === undefined ? undefined : context.ownUnits[unitId]
+    const heal = unit === undefined ? 0 : Math.max(0, Math.min(healRequested, config.initialHp - unit.hp))
+    score += heal * w.heal
+    if (heal > 0) notes.push(`${unitId} を ${heal} 回復`)
+  }
+
+  const tags = Array.isArray(option.tags) ? option.tags : []
+  for (const tag of [...new Set(tags)].sort()) score += w.tags[tag] ?? 0
+
+  const parts = [treasury > 0 ? `資金 +${treasury}` : null, science > 0 ? `科学 +${science}` : null].filter((x) => x !== null)
+  const reason = `遺跡報酬 ${String(option.id)} を選ぶ（${[...parts, ...notes].join("・") || "効果なし"}）`
+  return { score: round(score), reason }
+}
+
+/** 選択フェーズの手: 全候補を評価し、スコア降順 → option.id 昇順 → choiceIndex 昇順の先頭。候補0件は choiceIndex 0。 */
+function decideRuinsChoice(context: AiDecisionContext, profile: AiProfile): AiDecision {
+  const candidates = context.observation.pendingRuinsChoice?.candidates ?? []
+  const scored = candidates.map((option, choiceIndex) => ({ option, choiceIndex, ...scoreRuinsRewardOption(option, context, profile) }))
+  scored.sort(
+    (x, y) =>
+      y.score - x.score ||
+      (x.option.id < y.option.id ? -1 : x.option.id > y.option.id ? 1 : 0) ||
+      x.choiceIndex - y.choiceIndex,
+  )
+  const best = scored[0]
+  if (best === undefined) {
+    return {
+      command: { kind: "ChooseRuinsReward", choiceIndex: 0 },
+      score: 0,
+      reason: "遺跡報酬の候補が観測できないので 0 番を選ぶ",
+      profile,
+    }
+  }
+  return { command: { kind: "ChooseRuinsReward", choiceIndex: best.choiceIndex }, score: best.score, reason: best.reason, profile }
+}
+
 const END_TURN: Scored = { command: { kind: "EndPlayerTurn" }, score: 0, reason: "有益な手がないので手番を終える" }
 
 /**
@@ -552,6 +679,7 @@ export function rankAiCandidates(context: AiDecisionContext, profile: AiProfile 
   if (obs.status === "Finished" || obs.activePlayer !== context.player) {
     return [{ ...end, reason: "自分の手番ではない" }]
   }
+  if (obs.phase === "RuinsRewardChoice") return [decideRuinsChoice(context, profile)]
   const v = buildView(context, profile)
   const scored: Scored[] = [...techCandidates(v), ...researchCandidates(v), ...recruitCandidates(v)]
   const unitIds = Object.keys(context.ownUnits).sort((x, y) => unitIndex(x) - unitIndex(y) || (x < y ? -1 : x > y ? 1 : 0))
@@ -565,7 +693,7 @@ export function rankAiCandidates(context: AiDecisionContext, profile: AiProfile 
   return decisions.sort(compareDecisions)
 }
 
-/** 観測だけから 1 手を決める（決定論）。合法候補がなければ手番終了。 */
+/** 観測だけから 1 手を決める（決定論）。合法候補がなければ手番終了。遺跡報酬の選択フェーズでは ChooseRuinsReward を返す。 */
 export function decideAiCommand(context: AiDecisionContext, profile: AiProfile = "balanced"): AiDecision {
   return rankAiCandidates(context, profile)[0]
 }

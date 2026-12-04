@@ -38,6 +38,8 @@ const TERRAINS: readonly Terrain[] = ["Land", "Sea", "Mountain"]
 type Command = UnitCommand | { readonly kind: "End" }
 
 function legalCommands(state: EngineState): Command[] {
+  // M5c: 遺跡報酬の選択フェーズ（既定設定で起こる）では、選択だけが合法手。
+  if (state.phase === "RuinsRewardChoice") return [{ kind: "ChooseRuinsReward", choiceIndex: 0 }]
   const commands: Command[] = []
   for (const unitId of sortedUnitIds(state.units)) {
     for (const toTile of getAvailableMoves(state, unitId)) commands.push({ kind: "StepMove", unitId, toTile })

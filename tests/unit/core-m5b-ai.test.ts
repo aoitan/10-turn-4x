@@ -424,13 +424,16 @@ describe("M5b-T01: 手番実行ランナー（M5b-03）", () => {
     }
   })
 
-  it("aiRunTurnEndsTurnTest: runAiTurn は手番が交代するまで反復し、上限内で終わる", () => {
+  it("aiRunTurnEndsTurnTest: runAiTurn は手番が交代するまで反復し、上限内で終わる（遺跡の選択フェーズは手番終了の後に同じ手番で選ぶ、M5c-04）", () => {
     const s = createInitialState("grid7x7_hex", createRuleConfig())
     const outcome = runAiTurn(s)
     expect(outcome.state.activePlayer).toBe("B")
     expect(outcome.steps.length).toBeGreaterThan(0)
     expect(outcome.steps.length).toBeLessThanOrEqual(MAX_AI_STEPS_PER_TURN)
-    expect(outcome.steps.at(-1)?.decision?.command).toEqual({ kind: "EndPlayerTurn" })
+    const offered = outcome.events.filter((e) => e.kind === "RuinsRewardOffered").length
+    const kinds = outcome.steps.map((step) => step.decision?.command.kind)
+    expect(kinds.filter((k) => k === "EndPlayerTurn")).toHaveLength(1)
+    expect(kinds.slice(kinds.indexOf("EndPlayerTurn") + 1)).toEqual(Array.from({ length: offered }, () => "ChooseRuinsReward"))
     expect(outcome.forcedEnd).toBe(false)
     expect(outcome.events).toEqual(outcome.steps.flatMap((step) => step.events))
   })

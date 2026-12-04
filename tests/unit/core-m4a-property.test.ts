@@ -269,6 +269,7 @@ function mirrorCommand(s: EngineState, c: Command): Command {
       return { ...c, unitId: swapUnit(c.unitId), targetTile: mirror.get(c.targetTile) as number }
     case "UnlockTech":
     case "AdditionalResearch":
+    case "ChooseRuinsReward":
       return c
   }
 }

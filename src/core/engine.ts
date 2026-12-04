@@ -1,6 +1,7 @@
 // 公開ファサード（v0.3 逐次ターン）。UI と形式モデルの照合テストは、ここの関数だけで状態を進める。
 // 1操作 = formal/f4_domestic_combat.qnt の1ステップ（StepMove / MeleeAttack / BuildFacility / Recruit / EndPlayerTurn）、
 // M4b は formal/f5_tech_ranged.qnt の RangedAttack / UnlockTech / AdditionalResearch を加える。
+// M5c は formal/f7_ruins_choice.qnt の chooseRuinsReward（遺跡報酬の選択。RuinsRewardChoice フェーズ・行動枠0）を加える。
 //
 // 結果の方針:
 //   - stepUnit / attackUnit / buildFacility / recruitUnit / endPlayerTurn / applyCommand は例外を投げない。規則上の拒否（決着後を含む）は
@@ -19,6 +20,7 @@ import {
   freezeState,
   resolveAdditionalResearch,
   resolveBuildFacility,
+  resolveChooseRuinsReward,
   resolveEndPlayerTurn,
   resolveMeleeAttack,
   resolveRangedAttack,
@@ -45,6 +47,7 @@ import {
   computeActionSlots,
   validateAdditionalResearch,
   validateBuildFacility,
+  validateChooseRuinsReward,
   validateEndPlayerTurn,
   validateMeleeAttack,
   validateRangedAttack,
@@ -64,7 +67,18 @@ export type {
   AiOwnUnitDetail,
   AiProfile,
 } from "./ai.ts"
-export { AI_PROFILES, createAiBoardTopology, decideAiCommand, rankAiCandidates, tilesAtTopologyDistanceTwo } from "./ai.ts"
+export {
+  AI_PROFILES,
+  createAiBoardTopology,
+  decideAiCommand,
+  rankAiCandidates,
+  scoreRuinsRewardOption,
+  tilesAtTopologyDistanceTwo,
+} from "./ai.ts"
+export type { RuinsRewardApplied, RuinsRewardTarget } from "./ruins.ts"
+export { CLASSIC_RUINS_OPTION_ID, applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool } from "./ruins.ts"
+export { M5A_RULE_CONFIG } from "./ruleset.ts"
+export type { PendingRuinsChoice, RuinsRewardEffects, RuinsRewardOption } from "./types.ts"
 export type {
   AiDecideFn,
   AiMatchOptions,
@@ -119,6 +133,7 @@ export {
   hasTech,
   validateAdditionalResearch,
   validateBuildFacility,
+  validateChooseRuinsReward,
   validateEndPlayerTurn,
   validateMeleeAttack,
   validateRangedAttack,
@@ -254,6 +269,7 @@ export function createInitialState(
     techFirstUnlockedTurn: Object.fromEntries(TECH_IDS.map((t) => [t, null])) as Record<TechId, number | null>,
     nextSeq: 0,
     fog: createInitialFogState(board, tiles, units, status, config),
+    pendingRuinsChoices: Object.freeze([]),
   })
 }
 
@@ -297,6 +313,11 @@ export function additionalResearch(state: EngineState): CommandResult {
   return run(state, validateAdditionalResearch(state), () => resolveAdditionalResearch(state))
 }
 
+/** 遺跡報酬の選択（M5c-01、formal chooseRuinsReward。行動枠0）。キュー先頭の遺跡の候補 choiceIndex を確定する。 */
+export function chooseRuinsReward(state: EngineState, choiceIndex: number): CommandResult {
+  return run(state, validateChooseRuinsReward(state, choiceIndex), () => resolveChooseRuinsReward(state, choiceIndex))
+}
+
 /** UnitCommand を各操作に振り分ける。 */
 export function applyCommand(state: EngineState, command: UnitCommand): CommandResult {
   switch (command.kind) {
@@ -314,5 +335,7 @@ export function applyCommand(state: EngineState, command: UnitCommand): CommandR
       return unlockTech(state, command.tech)
     case "AdditionalResearch":
       return additionalResearch(state)
+    case "ChooseRuinsReward":
+      return chooseRuinsReward(state, command.choiceIndex)
   }
 }

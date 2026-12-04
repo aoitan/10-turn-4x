@@ -257,6 +257,9 @@ export type ObserveFn = (state: EngineState, viewer: ObservationViewer) => Playe
 
 /** エンジンの状態（霧の記憶と両勢力の観測射影を含む）を、モデルと同じ正規化表現にする。 */
 export function projectF6EngineState(state: EngineState, observe: ObserveFn = projectObservation): F6State {
+  if (state.phase === "RuinsRewardChoice" || state.pendingRuinsChoices.length > 0) {
+    throw new F6ProjectionError("EngineState.phase: 遺跡報酬の選択フェーズ（RuinsRewardChoice、M5c）は F6 の形式モデルにない不正状態（M5A_RULE_CONFIG 基準の ruinsChoiceEnabled = false で照合する）")
+  }
   const core = projectF5EngineState(state, { allowFog: true })
   requireExactKeys(Object.keys(state.fog), PLAYER_IDS, "EngineState.fog")
   const explored: Record<string, number[]> = {}

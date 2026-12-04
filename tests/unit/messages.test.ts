@@ -69,6 +69,14 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
   UnitRecruited: { ...base, kind: "UnitRecruited", player: "A", unitId: "A2", tileId: 9, cost: 8, newTreasury: 2 },
   RecruitMisfired: { ...base, kind: "RecruitMisfired", player: "A", treasuryBonus: 2, scienceBonus: 2, newTreasury: 6, newScience: 2 },
   RuinsExplored: { ...base, kind: "RuinsExplored", player: "A", tileId: 7, unitId: "A0", treasuryBonus: 4, scienceBonus: 4, newTreasury: 9, newScience: 4 },
+  RuinsRewardOffered: {
+    ...base,
+    kind: "RuinsRewardOffered",
+    player: "A",
+    tileId: 7,
+    unitId: "A0",
+    candidates: [{ id: "classic_ruins_cache", label: "古代の遺物", effects: { treasury: 4, science: 4 } }],
+  },
   RangedCombatResolved: { ...base, kind: "RangedCombatResolved", attackerId: "A0", defenderId: "B0", fromTile: 3, targetTile: 9, attackerDamageDealt: 2, defenderCounterDamage: 0, attackerDied: false, defenderDied: false, hillBonus: 0, forestReduction: 0, defenseReduction: 0, attackerForestReduction: 0, attackerDefenseReduction: 0 },
   TechUnlocked: { ...base, kind: "TechUnlocked", player: "A", tech: "Combat", cost: 6, newScience: 0, capitalDefenseGranted: true },
   TechSpread: { ...base, kind: "TechSpread", player: "B", tech: "Combat", firstUnlockedTurn: 3, capitalDefenseGranted: false },
@@ -166,21 +174,37 @@ describe("formatEventMessage（8種のイベント）", () => {
     expect(legacy).not.toContain("VP")
   })
 
+  it("ruinsRewardMessagesTest: M5c の遺跡報酬の提示は候補数と候補名を書き、探索は rewardId があれば報酬として添え、なければ従来の文言のまま", () => {
+    const offered = formatEventMessage(EVENTS.RuinsRewardOffered)
+    expect(offered).toContain("遺跡報酬の提示")
+    expect(offered).toContain("勢力A")
+    expect(offered).toContain("マス7")
+    expect(offered).toContain("候補1件")
+    expect(offered).toContain("古代の遺物")
+    expect(formatEventMessage({ ...EVENTS.RuinsRewardOffered, candidates: [] } as GameEvent)).toContain("候補0件")
+    const legacy = formatEventMessage(EVENTS.RuinsExplored)
+    expect(legacy).not.toContain("報酬")
+    const chosen = formatEventMessage({ ...EVENTS.RuinsExplored, rewardId: "classic_ruins_cache" } as GameEvent)
+    expect(chosen).toContain("遺跡探索")
+    expect(chosen).toContain("報酬classic_ruins_cache")
+    expect(formatRejectionReason("InvalidRuinsChoice")).toBe("選べない遺跡報酬の候補")
+  })
+
   it("unknownEventTest: 未知のイベントは例外", () => {
     expect(() => formatEventMessage({ kind: "Bogus" } as never)).toThrow()
     expect(() => assertNever("x" as never)).toThrow()
   })
 })
 
-describe("拒否理由（28種）", () => {
-  it("allReasonsTest: 28種すべてに短い日本語文言があり、互いに異なる", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(28)
+describe("拒否理由（29種）", () => {
+  it("allReasonsTest: 29種すべてに短い日本語文言があり、互いに異なる", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
     const texts = COMMAND_REJECTION_REASONS.map(formatRejectionReason)
     for (const text of texts) {
       expect(text).toMatch(/[ぁ-んァ-ン一-龥]/)
       expect(text.length).toBeLessThan(40)
     }
-    expect(new Set(texts).size).toBe(28)
+    expect(new Set(texts).size).toBe(29)
   })
 
   it("glossaryMatchTest: 文言は docs/glossary.md の拒否理由の表と一致する", () => {
@@ -438,20 +462,20 @@ describe("M4a の文言（M4a-T04）", () => {
     expect(formatRecruitButtonLabel(8, [], false)).toBe("徴兵(8)")
   })
 
-  it("allRejectionReasonsTest: 全28種の拒否理由が互いに異なる日本語で、画面文に変換できる", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(28)
+  it("allRejectionReasonsTest: 全29種の拒否理由が互いに異なる日本語で、画面文に変換できる", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
     const texts = COMMAND_REJECTION_REASONS.map((reason) => formatRejectionReason(reason))
-    expect(new Set(texts).size).toBe(28)
+    expect(new Set(texts).size).toBe(29)
     for (const [i, reason] of COMMAND_REJECTION_REASONS.entries()) {
       expect(texts[i], reason).toMatch(/[ぁ-んァ-ヶ一-龠]/)
       expect(formatCommandRejection(reason, "詳細")).toBe(`操作を拒否: ${texts[i]}（詳細）`)
     }
   })
 
-  it("allEvents20Test: 全20種のイベントに、種別ごとに異なる頭の語がある", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(20)
+  it("allEvents21Test: 全21種のイベントに、種別ごとに異なる頭の語がある", () => {
+    expect(GAME_EVENT_KINDS).toHaveLength(21)
     const heads = GAME_EVENT_KINDS.map((kind) => formatEventMessage(EVENTS[kind]).split(/[:：]/)[0])
-    expect(new Set(heads).size).toBeGreaterThanOrEqual(19)
+    expect(new Set(heads).size).toBeGreaterThanOrEqual(20)
   })
 
   it("m4aGlossaryTest: M4a の用語・全拒否理由・全イベントが用語集にあり、M4b へ更新されている", () => {

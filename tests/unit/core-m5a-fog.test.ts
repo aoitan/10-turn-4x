@@ -26,14 +26,16 @@ import {
   M3_RULE_CONFIG,
   M4A_RULE_CONFIG,
   M4B_RULE_CONFIG,
+  M5A_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import type { PlayerId, TileId, TileState } from "../../src/core/types.ts"
 import { craftB, ok } from "./helpers/m4b-craft.ts"
 
+// M5a の霧の検査は M5A_RULE_CONFIG 基準（遺跡の選択なし）で行う。遺跡の選択フェーズの霧秘匿は core-m5c-*.test.ts で検査する。
 const init = (overrides: Partial<RuleConfig> = {}): EngineState =>
-  createInitialState("grid7x7_hex", createRuleConfig(overrides))
+  createInitialState("grid7x7_hex", createRuleConfig({ ...M5A_RULE_CONFIG, ...overrides }))
 
 /** 書き換えた状態の霧を、書き換え後の盤面・部隊で同期し直す（エンジンの毎操作後の同期と同じ）。 */
 const synced = (s: EngineState): EngineState => ({
@@ -50,12 +52,13 @@ function patchTile(s: EngineState, id: TileId, patch: Partial<TileState>): Engin
 }
 
 describe("M5a-T02a: fogEnabled と M4B_RULE_CONFIG（M5a-06）", () => {
-  it("fogConfigPresetTest: DEFAULT は霧あり、M4B・M4A・M3 は霧なしで、DEFAULT は M4B に fogEnabled だけを重ねた値", () => {
+  it("fogConfigPresetTest: DEFAULT・M5A は霧あり、M4B・M4A・M3 は霧なしで、M5A は M4B に fogEnabled だけを重ねた値（DEFAULT は M5A に遺跡の選択を重ねた値、M5c-02）", () => {
     expect(DEFAULT_RULE_CONFIG.fogEnabled).toBe(true)
     expect(M4B_RULE_CONFIG.fogEnabled).toBe(false)
     expect(M4A_RULE_CONFIG.fogEnabled).toBe(false)
     expect(M3_RULE_CONFIG.fogEnabled).toBe(false)
-    expect({ ...M4B_RULE_CONFIG, fogEnabled: true }).toEqual(DEFAULT_RULE_CONFIG)
+    expect({ ...M4B_RULE_CONFIG, fogEnabled: true, ruinsChoiceEnabled: false, ruinsCandidateCount: 1 }).toEqual(M5A_RULE_CONFIG)
+    expect({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true }).toEqual(DEFAULT_RULE_CONFIG)
     expect(Object.isFrozen(M4B_RULE_CONFIG)).toBe(true)
     expect(M4B_RULE_CONFIG.techEnabled).toBe(true)
     expect(M4B_RULE_CONFIG.vpPerTech).toBe(5)

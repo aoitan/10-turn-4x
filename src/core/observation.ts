@@ -16,6 +16,7 @@ import type {
   FacilityType,
   GameStatus,
   LandFeature,
+  PendingRuinsChoice,
   Phase,
   PlayerId,
   TechId,
@@ -132,6 +133,11 @@ export interface PlayerObservation {
   readonly techs: Readonly<Record<PlayerId, readonly TechId[]>>
   readonly techFirstUnlockedTurn: Readonly<Record<TechId, number | null>>
   readonly defeatedEnemyCount: Readonly<Record<PlayerId, number>>
+  /**
+   * 選択待ちの遺跡の先頭（M5c-01・M5c-03）。全公開か手番側のときだけ真値で、霧ありの進行中の相手には null
+   * （このとき phase も PlayerTurn に正規化し、相手が選択フェーズにいること自体を秘匿する）。
+   */
+  readonly pendingRuinsChoice: PendingRuinsChoice | null
 }
 
 const HIDDEN_ECONOMY: HiddenEconomy = Object.freeze({
@@ -323,11 +329,14 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
   }
 
   const slotsShown = isPublic || state.activePlayer === viewer
+  // M5c-03: 霧ありの進行中、相手の選択フェーズ・候補・キューは秘匿する（手番中と区別できないよう PlayerTurn に正規化）。
+  const choiceShown = isPublic || state.activePlayer === viewer
+  const phase: Phase = choiceShown || state.phase !== "RuinsRewardChoice" ? state.phase : "PlayerTurn"
   return {
     viewer,
     turn: state.turn,
     activePlayer: state.activePlayer,
-    phase: state.phase,
+    phase,
     status: state.status,
     winner: state.winner,
     victoryReason: state.victoryReason,
@@ -344,6 +353,7 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
     techs: state.techs,
     techFirstUnlockedTurn: state.techFirstUnlockedTurn,
     defeatedEnemyCount: state.defeatedEnemyCount,
+    pendingRuinsChoice: choiceShown ? (state.pendingRuinsChoices[0] ?? null) : null,
   }
 }
 
@@ -360,6 +370,7 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
  *   - 相手の道路化・領有確定・施設破壊は、そのマスが観測側の視界内のときだけ true。
  *   - 相手の部隊の回復・撃破は、そのマスが観測側の1歩外の範囲内のときだけ true。
  *   - 相手への技術伝播は true（技術は公開情報）。ただし相手首都への自動防衛の付与は、相手首都が視界内のときだけ true。
+ *   - 遺跡報酬の提示（RuinsRewardOffered、M5c-03）は、提示を受けた勢力だけ true（候補・選択フェーズの存在を相手に秘匿する）。
  */
 export function isEventObservableBy(
   event: GameEvent,
@@ -405,6 +416,7 @@ export function isEventObservableBy(
     case "FacilityBuilt":
     case "UnitRecruited":
     case "RuinsExplored":
+    case "RuinsRewardOffered":
     case "TechUnlocked":
       return event.player === p
   }

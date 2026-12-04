@@ -34,7 +34,7 @@ export type BoardId = (typeof BOARD_IDS)[number]
 
 export type Terrain = "Land" | "Sea" | "Mountain"
 export type GameStatus = "Playing" | "Finished"
-export type Phase = "PlayerTurn" | "GameOver"
+export type Phase = "PlayerTurn" | "RuinsRewardChoice" | "GameOver"
 export type Winner = "NoWinner" | "WinnerA" | "WinnerB" | "Draw"
 export type VictoryReason =
   | "None"
@@ -89,6 +89,29 @@ export interface TileState {
   readonly facilities: readonly FacilityType[]
 }
 
+/** 遺跡報酬の効果（M5c-02）。省略した項目は 0 として扱う。heal は探索した部隊の回復量（上限 initialHp）。 */
+export interface RuinsRewardEffects {
+  readonly treasury?: number
+  readonly science?: number
+  readonly heal?: number
+}
+
+/** 遺跡報酬の候補（M5c-02）。tags・tier は将来の候補拡張と AI 評価のための任意項目。 */
+export interface RuinsRewardOption {
+  readonly id: string
+  readonly label: string
+  readonly effects: RuinsRewardEffects
+  readonly tags?: readonly string[]
+  readonly tier?: number
+}
+
+/** 選択待ちの遺跡1件（M5c-01）。キューは部隊 ID の標準順。 */
+export interface PendingRuinsChoice {
+  readonly unitId: UnitId
+  readonly tileId: TileId
+  readonly candidates: readonly RuinsRewardOption[]
+}
+
 /** UI だけが描画位置に使うメタデータ。エンジンのロジックは参照しない。 */
 export interface LayoutCoord {
   readonly x: number
@@ -107,6 +130,7 @@ export type UnitCommand =
   | { readonly kind: "RangedAttack"; readonly unitId: UnitId; readonly targetTile: TileId }
   | { readonly kind: "UnlockTech"; readonly tech: TechId }
   | { readonly kind: "AdditionalResearch" }
+  | { readonly kind: "ChooseRuinsReward"; readonly choiceIndex: number }
 
 /** コマンドを拒否する理由。T04 の文言網羅テストの基準になる。 */
 export const COMMAND_REJECTION_REASONS = [
@@ -138,6 +162,7 @@ export const COMMAND_REJECTION_REASONS = [
   "RangedTechRequired",
   "MovedBeforeRangedAttack",
   "NotInRangedRange",
+  "InvalidRuinsChoice",
 ] as const
 export type CommandRejectionReason = (typeof COMMAND_REJECTION_REASONS)[number]
 

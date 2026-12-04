@@ -18,7 +18,7 @@ import {
 } from "../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS, isMirrorSymmetric } from "../../src/core/map-graph.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+import { M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { FACILITY_TYPES, TECH_IDS, sortedUnitIds } from "../../src/core/types.ts"
 import type { BoardId, PlayerId, TileState, TurnUnit, UnitCommand, UnitId, Winner } from "../../src/core/types.ts"
 
@@ -183,13 +183,14 @@ const choicesArb = fc.array(fc.integer({ min: -1, max: 1000 }), { minLength: 1, 
 const gameArb = (boards: readonly BoardId[]) =>
   fc.record({ boardId: fc.constantFrom(...boards), config: configArb, choices: choicesArb })
 type Game = { readonly boardId: BoardId; readonly config: Parameters<typeof createRuleConfig>[0]; readonly choices: number[] }
-const start = (g: Game): EngineState => createInitialState(g.boardId, createRuleConfig(g.config))
+const start = (g: Game): EngineState => createInitialState(g.boardId, createRuleConfig({ ...M5A_RULE_CONFIG, ...g.config }))
 
 describe("M4b のランダム操作列の不変条件", () => {
-  it("M4b 規定設定（既定）でも、全盤面・全操作で不変条件と遷移条件が成り立つ", () => {
+  // M5c で既定は遺跡の選択式報酬を有効にしたので、M4b の操作列の検査は M5A_RULE_CONFIG（M5c 以前の既定）で行う。
+  it("M4b 規定設定（M5A_RULE_CONFIG 基準）でも、全盤面・全操作で不変条件と遷移条件が成り立つ", () => {
     fc.assert(
       fc.property(fc.record({ boardId: fc.constantFrom(...ALL_BOARDS), seed: fc.integer({ min: 0, max: 0xffff }), choices: choicesArb }), (g) => {
-        const initial = createInitialState(g.boardId, createRuleConfig({ rngSeed: g.seed, initialScience: 8, initialTreasury: 12 }))
+        const initial = createInitialState(g.boardId, createRuleConfig({ ...M5A_RULE_CONFIG, rngSeed: g.seed, initialScience: 8, initialTreasury: 12 }))
         for (const step of play(initial, g.choices)) {
           expect(stateViolations(step.result.state), JSON.stringify(step.command)).toEqual([])
           expect(transitionViolations(step), JSON.stringify(step.command)).toEqual([])
@@ -288,6 +289,7 @@ function mirrorCommand(s: EngineState, c: Command): Command {
     case "End":
     case "UnlockTech":
     case "AdditionalResearch":
+    case "ChooseRuinsReward":
       return c
     case "StepMove":
       return { ...c, unitId: swapUnit(c.unitId), toTile: mirror.get(c.toTile) as number }

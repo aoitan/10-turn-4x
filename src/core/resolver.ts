@@ -7,10 +7,21 @@ import type { Science, Treasury } from "./economy.ts"
 import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
 import { syncFogState } from "./observation.ts"
 import { rollPercent } from "./rng.ts"
+import { applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool } from "./ruins.ts"
 import { getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
-import type { FacilityType, PlayerId, TechId, TileId, TileState, TurnUnit, UnitId, VpBreakdown } from "./types.ts"
+import type {
+  FacilityType,
+  PendingRuinsChoice,
+  PlayerId,
+  TechId,
+  TileId,
+  TileState,
+  TurnUnit,
+  UnitId,
+  VpBreakdown,
+} from "./types.ts"
 import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, otherPlayer, sortedUnitIds } from "./types.ts"
 import { computeActionSlots, getAvailableRecruitTiles, hasTech, isAlive, unitAt } from "./validation.ts"
 import type { EngineState } from "./validation.ts"
@@ -31,6 +42,9 @@ export interface Resolution {
 
 type UnitTable = Readonly<Record<UnitId, TurnUnit>>
 type TileTable = Readonly<Record<TileId, TileState>>
+
+/** 選択待ちのない状態（手番交代・決着で戻す値）。 */
+const NO_PENDING: readonly PendingRuinsChoice[] = Object.freeze([])
 
 // ---- 凍結 ----
 
@@ -75,6 +89,7 @@ export function freezeState(state: EngineState): EngineState {
   deepFreeze(state.techs)
   deepFreeze(state.techFirstUnlockedTurn)
   deepFreeze(state.fog)
+  deepFreeze(state.pendingRuinsChoices)
   return Object.freeze(state)
 }
 
@@ -563,22 +578,32 @@ export function resolveRecruitUnit(state: EngineState, targetTile?: TileId): Res
 
 interface Captured {
   readonly tiles: TileTable
+  readonly units: UnitTable
   readonly treasury: Treasury
   readonly science: Science
   readonly exploredRuinsCount: EngineState["exploredRuinsCount"]
 }
 
+interface CaptureResult extends Captured {
+  /** 選択式報酬のときに積んだ選択待ち（部隊 ID の標準順）。即時適用なら空。 */
+  readonly pending: readonly PendingRuinsChoice[]
+  readonly rngState: number
+}
+
 /**
  * ① 手番の勢力の生存部隊が滞在する陸マスを、その勢力の領有にする（captured、V3-05。海・山は領有不可）。
- * 相手から奪ったマスの防衛施設は破壊し（M4a-04）、未探索の遺跡は探索してボーナスを与え（M4a-07）、
- * 未収穫の陸マスには先着ボーナス（地形の基礎産出のみ、C-03）を与える（M3-02）。
+ * 相手から奪ったマスの防衛施設は破壊し（M4a-04）、未収穫の陸マスには先着ボーナス（地形の基礎産出のみ、C-03）を与える（M3-02）。
+ * 未探索の遺跡は、選択式報酬（ruinsChoiceEnabled、M5c-01）なら未探索のまま候補を抽選して選択待ちに積み（RuinsRewardOffered）、
+ * そうでなければ即時に探索してボーナスを与える（M4a-07）。
  */
-function captureStations(state: EngineState, player: PlayerId, log: EventLog): Captured {
+function captureStations(state: EngineState, player: PlayerId, log: EventLog): CaptureResult {
   const { config } = state
   let tiles: TileTable = state.tiles
   let treasury: Treasury = state.treasury
   let science: Science = state.science
   let exploredRuinsCount = state.exploredRuinsCount
+  let rngState = state.rngState
+  const pending: PendingRuinsChoice[] = []
   for (const id of sortedUnitIds(state.units)) {
     const unit = state.units[id]
     if (unit.owner !== player || !isAlive(unit)) continue
@@ -599,20 +624,28 @@ function captureStations(state: EngineState, player: PlayerId, log: EventLog): C
       log.push({ kind: "FacilityDestroyed", tileId: unit.pos, facility: "Defense", previousOwner: prev.owner, newOwner: player })
     }
     if (prev.feature === "Ruins" && !prev.ruinsExplored) {
-      next = { ...next, ruinsExplored: true }
-      exploredRuinsCount = { ...exploredRuinsCount, [player]: exploredRuinsCount[player] + 1 }
-      treasury = { ...treasury, [player]: treasury[player] + config.ruinsExploreTreasury }
-      science = { ...science, [player]: science[player] + config.ruinsExploreScience }
-      log.push({
-        kind: "RuinsExplored",
-        player,
-        tileId: unit.pos,
-        unitId: id,
-        treasuryBonus: config.ruinsExploreTreasury,
-        scienceBonus: config.ruinsExploreScience,
-        newTreasury: treasury[player],
-        newScience: science[player],
-      })
+      if (config.ruinsChoiceEnabled) {
+        const drawn = drawRuinsCandidates(getRuinsRewardPool(config), config.ruinsCandidateCount, rngState)
+        rngState = drawn.nextRngState
+        const candidates = drawn.candidates
+        pending.push({ unitId: id, tileId: unit.pos, candidates })
+        log.push({ kind: "RuinsRewardOffered", player, tileId: unit.pos, unitId: id, candidates })
+      } else {
+        next = { ...next, ruinsExplored: true }
+        exploredRuinsCount = { ...exploredRuinsCount, [player]: exploredRuinsCount[player] + 1 }
+        treasury = { ...treasury, [player]: treasury[player] + config.ruinsExploreTreasury }
+        science = { ...science, [player]: science[player] + config.ruinsExploreScience }
+        log.push({
+          kind: "RuinsExplored",
+          player,
+          tileId: unit.pos,
+          unitId: id,
+          treasuryBonus: config.ruinsExploreTreasury,
+          scienceBonus: config.ruinsExploreScience,
+          newTreasury: treasury[player],
+          newScience: science[player],
+        })
+      }
     }
     tiles = { ...tiles, [unit.pos]: next }
     const granted = grantFirstArrivalIncome(tiles, unit.pos, id, player, treasury, config, log, science)
@@ -620,7 +653,7 @@ function captureStations(state: EngineState, player: PlayerId, log: EventLog): C
     treasury = granted.treasury
     science = granted.science ?? science
   }
-  return { tiles, treasury, science, exploredRuinsCount }
+  return { tiles, units: state.units, treasury, science, exploredRuinsCount, pending, rngState }
 }
 
 function mapUnits(units: UnitTable, f: (unit: TurnUnit) => TurnUnit): Record<UnitId, TurnUnit> {
@@ -674,6 +707,7 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
       exploredRuinsCount,
       connectedTiles,
       vpBreakdown,
+      pendingRuinsChoices: NO_PENDING,
       nextSeq: log.nextSeq,
     }),
     events: Object.freeze(log.events),
@@ -689,17 +723,88 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
  * イベントは 領有・先着 → 安定生産 → 自動回復 → PlayerTurnEnded → GameEnded か TurnAdvanced（→ TechSpread）の順。
  */
 export function resolveEndPlayerTurn(state: EngineState): Resolution {
-  const { config, activePlayer, turn } = state
-  const log = new EventLog(state.nextSeq, turn)
-
+  const log = new EventLog(state.nextSeq, state.turn)
   // ①
-  const captured = captureStations(state, activePlayer, log)
+  const captured = captureStations(state, state.activePlayer, log)
+  if (captured.pending.length > 0) {
+    // 選択式報酬（M5c-01）: ②〜⑧（首都陥落の判定を含む）を保留して選択フェーズへ。行動枠・手番・ターン・補給接続は変えない。
+    return {
+      state: commitState({
+        ...state,
+        phase: "RuinsRewardChoice",
+        tiles: captured.tiles,
+        treasury: captured.treasury,
+        science: captured.science,
+        rngState: captured.rngState,
+        pendingRuinsChoices: captured.pending,
+        nextSeq: log.nextSeq,
+      }),
+      events: Object.freeze(log.events),
+    }
+  }
+  return finalizeEndPlayerTurn(state, captured, log)
+}
+
+/**
+ * 遺跡報酬の選択（M5c-01、formal chooseRuinsReward）。行動枠は使わない。キュー先頭の遺跡を探索済みにし、勢力の探索数を +1、
+ * 選んだ候補の効果を適用して RuinsExplored（rewardId つき）を出す。残りがあれば選択フェーズのまま、なければ ②〜⑧ を完遂する。
+ */
+export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number): Resolution {
+  const { config, activePlayer: p } = state
+  const log = new EventLog(state.nextSeq, state.turn)
+  const [head, ...rest] = state.pendingRuinsChoices
+  const option = head.candidates[choiceIndex]
+  const applied = applyRuinsRewardOption(state, p, head.unitId, option, config)
+  const tiles: TileTable = { ...state.tiles, [head.tileId]: { ...state.tiles[head.tileId], ruinsExplored: true } }
+  const exploredRuinsCount = { ...state.exploredRuinsCount, [p]: state.exploredRuinsCount[p] + 1 }
+  log.push({
+    kind: "RuinsExplored",
+    player: p,
+    tileId: head.tileId,
+    unitId: head.unitId,
+    treasuryBonus: applied.applied.treasury,
+    scienceBonus: applied.applied.science,
+    newTreasury: applied.treasury[p],
+    newScience: applied.science[p],
+    rewardId: option.id,
+  })
+  if (rest.length > 0) {
+    return {
+      state: commitState({
+        ...state,
+        units: applied.units,
+        tiles,
+        treasury: applied.treasury,
+        science: applied.science,
+        exploredRuinsCount,
+        pendingRuinsChoices: rest,
+        nextSeq: log.nextSeq,
+      }),
+      events: Object.freeze(log.events),
+    }
+  }
+  const captured: Captured = {
+    tiles,
+    units: applied.units,
+    treasury: applied.treasury,
+    science: applied.science,
+    exploredRuinsCount,
+  }
+  return finalizeEndPlayerTurn(state, captured, log)
+}
+
+/**
+ * 手番終了の ②〜⑧（①の結果 captured を受け取る）。手番終了と最後の遺跡報酬の選択の両方から呼ぶ。
+ * phase は PlayerTurn（交代）か GameOver（決着）に戻り、選択待ちは空になる。
+ */
+function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: EventLog): Resolution {
+  const { config, activePlayer, turn } = state
   // ②（手番終了で部隊は動かないので、この接続が最終状態の接続と一致する）
-  const connectedTiles = supplyOf(state, captured.tiles, state.units)
+  const connectedTiles = supplyOf(state, captured.tiles, captured.units)
   // ③
   const capital = evaluateCapitalFall(captured.tiles, state.board.capitals)
   if (capital.status === "Finished") {
-    return finish(state, { ...captured, units: state.units, connectedTiles }, capital, log)
+    return finish(state, { ...captured, connectedTiles }, capital, log)
   }
   // ④
   const produced = collectStableProduction(
@@ -715,7 +820,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
   )
   const science = produced.science ?? captured.science
   // ⑤
-  const units = applyAutoHeal(state.units, connectedTiles, activePlayer, config, log)
+  const units = applyAutoHeal(captured.units, connectedTiles, activePlayer, config, log)
   const settled: Settled = {
     tiles: produced.tiles,
     treasury: produced.treasury,
@@ -771,6 +876,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
       ...state,
       turn: nextTurn,
       activePlayer: nextPlayer,
+      phase: "PlayerTurn",
       remainingSlots: nextSlots,
       maxSlotsThisTurn: nextSlots,
       units: mapUnits(units, (unit) => (unit.owner === nextPlayer ? startUnit(unit, config) : restUnit(unit))),
@@ -780,6 +886,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
       science,
       exploredRuinsCount: captured.exploredRuinsCount,
       connectedTiles,
+      pendingRuinsChoices: NO_PENDING,
       nextSeq: log.nextSeq,
     }),
     events: Object.freeze(log.events),

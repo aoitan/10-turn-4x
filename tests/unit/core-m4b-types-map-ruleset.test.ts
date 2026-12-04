@@ -8,6 +8,7 @@ import {
   M3_RULE_CONFIG,
   M4A_RULE_CONFIG,
   M4B_RULE_CONFIG,
+  M5A_RULE_CONFIG,
   createRuleConfig,
   getTechCost,
 } from "../../src/core/ruleset.ts"
@@ -20,9 +21,9 @@ describe("types: 技術と拒否理由", () => {
     expect([...SPREADABLE_TECHS]).toEqual(["Combat", "Navigation", "Domestic"])
   })
 
-  it("COMMAND_REJECTION_REASONS は重複なしの28種で、M4b の8種を含む", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(28)
-    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(28)
+  it("COMMAND_REJECTION_REASONS は重複なしの29種（M5c 込み）で、M4b の8種を含む", () => {
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
+    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(29)
     for (const reason of [
       "TechDisabled", "TechAlreadyUnlocked", "TechPrerequisiteNotMet", "InsufficientScience",
       "DefenseTechRequired", "RangedTechRequired", "MovedBeforeRangedAttack", "NotInRangedRange",
@@ -43,9 +44,9 @@ describe("types: 技術と拒否理由", () => {
 })
 
 describe("events: M4b のイベント", () => {
-  it("GAME_EVENT_KINDS は20種で新4種を含む", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(20)
-    expect(new Set(GAME_EVENT_KINDS).size).toBe(20)
+  it("GAME_EVENT_KINDS は21種（M5c 込み）で新4種を含む", () => {
+    expect(GAME_EVENT_KINDS).toHaveLength(21)
+    expect(new Set(GAME_EVENT_KINDS).size).toBe(21)
     for (const kind of ["RangedCombatResolved", "TechUnlocked", "TechSpread", "AdditionalResearchCompleted"]) {
       expect(GAME_EVENT_KINDS).toContain(kind)
     }
@@ -85,7 +86,8 @@ describe("ruleset: M4b 設定", () => {
       vpPerTech: 5,
     })
     expect(Object.isFrozen(M4B_RULE_CONFIG)).toBe(true)
-    expect(DEFAULT_RULE_CONFIG).toEqual({ ...M4B_RULE_CONFIG, fogEnabled: true })
+    expect(M5A_RULE_CONFIG).toEqual({ ...M4B_RULE_CONFIG, fogEnabled: true })
+    expect(DEFAULT_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true })
     expect(Object.isFrozen(DEFAULT_RULE_CONFIG)).toBe(true)
     expect(M3_RULE_CONFIG).toMatchObject({ slotsPerTurn: 2, techEnabled: false, combatTechCost: 6, vpPerScience: 0, critRatePercent: 0 })
   })

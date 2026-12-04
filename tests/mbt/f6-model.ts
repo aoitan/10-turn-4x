@@ -2,7 +2,7 @@
 // 値がソースと一致することは tests/mbt/f6-model.test.ts で確かめる。
 //
 // - 盤面は F5 と同じ BOARD_2X6_F5（F6_BOARD = F5_BOARD）。部隊 ID 枠・技術 ID も F5 と同じ。
-// - F6_MODEL_CONFIG（formal）は F5_MODEL_CONFIG そのもので、霧の有無は機械の定数 FOG_ENABLED（既定 true = DEFAULT_RULE_CONFIG.fogEnabled）。
+// - F6_MODEL_CONFIG（formal）は F5_MODEL_CONFIG そのもので、霧の有無は機械の定数 FOG_ENABLED（既定 true = M5A_RULE_CONFIG.fogEnabled）。遺跡の選択（M5c）は F6 にないので ruinsChoiceEnabled = false（M5A_RULE_CONFIG 基準）で照合する。
 //   TS では f5RuleConfig（M4B_RULE_CONFIG 基準・霧なし）に fogEnabled を重ねた RuleConfig にする。
 // - 観測射影の HIDDEN_TILE・HIDDEN_UNIT・HIDDEN_ECONOMY は、TS の PlayerObservation（Unexplored は null、見えない部隊はキーなし、
 //   秘匿経済は null）をモデルの表現に写すときの値。

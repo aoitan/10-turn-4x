@@ -34,6 +34,8 @@ const SYMMETRIC: readonly BoardId[] = ALL_BOARDS.filter((id) => isMirrorSymmetri
 type Command = UnitCommand | { readonly kind: "End" }
 
 function legalCommands(state: EngineState): Command[] {
+  // M5c: 遺跡報酬の選択フェーズ（既定設定で起こる）では、選択だけが合法手。
+  if (state.phase === "RuinsRewardChoice") return [{ kind: "ChooseRuinsReward", choiceIndex: 0 }]
   const commands: Command[] = []
   for (const unitId of sortedUnitIds(state.units)) {
     for (const toTile of getAvailableMoves(state, unitId)) commands.push({ kind: "StepMove", unitId, toTile })
@@ -395,10 +397,16 @@ describe("M5a-T02b: 鏡映対称性", () => {
             getAvailableMoves(s, unitId).map((tile) => ({ kind: "step", unitId, tile })),
           )
           const command = choice < 0 || moves.length === 0 ? ({ kind: "end" } as const) : moves[choice % moves.length]
-          const next = command.kind === "end" ? endPlayerTurn(s) : applyCommand(s, { kind: "StepMove", unitId: command.unitId, toTile: command.tile })
+          // M5c: 遺跡報酬の選択フェーズでは、両方の状態で候補 0 番を選ぶ（選択は勢力・マスに依らない）。
+          const choose = { kind: "ChooseRuinsReward", choiceIndex: 0 } as const
+          const inChoice = s.phase === "RuinsRewardChoice"
+          const next = inChoice
+            ? applyCommand(s, choose)
+            : command.kind === "end" ? endPlayerTurn(s) : applyCommand(s, { kind: "StepMove", unitId: command.unitId, toTile: command.tile })
           const mc = mirrorCommand(s, command)
-          const mnext =
-            mc.kind === "end" ? endPlayerTurn(mirrorState(s)) : applyCommand(mirrorState(s), { kind: "StepMove", unitId: mc.unitId, toTile: mc.tile })
+          const mnext = inChoice
+            ? applyCommand(mirrorState(s), choose)
+            : mc.kind === "end" ? endPlayerTurn(mirrorState(s)) : applyCommand(mirrorState(s), { kind: "StepMove", unitId: mc.unitId, toTile: mc.tile })
           expect(mnext.ok).toBe(next.ok)
           for (const p of PLAYER_IDS) {
             expect(plain(projectObservation(mnext.state, otherPlayer(p)))).toEqual(mirrored(projectObservation(next.state, p), s))

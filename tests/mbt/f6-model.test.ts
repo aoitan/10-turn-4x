@@ -11,7 +11,7 @@ import {
   unlockTech,
 } from "../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { TILE_VISIBILITIES } from "../../src/core/observation.ts"
 import type { PlayerObservation } from "../../src/core/observation.ts"
 import { F6_INSTANCES as CHECKER_INSTANCES } from "../../scripts/f6-hybrid-fog-witness.mjs"
@@ -67,13 +67,17 @@ describe("F6 の定数の照合（ソースの定数と TS 側の定義）", () 
     expect([...TILE_VISIBILITIES]).toEqual([...F6_VISIBILITIES])
   })
 
-  it("f6ModelConfigSourceTest: F6_MODEL_CONFIG = F5_MODEL_CONFIG（コア）＋ fogEnabled（既定 true = DEFAULT_RULE_CONFIG）。霧なし版は F5 の照合設定と一致する", () => {
+  it("f6ModelConfigSourceTest: F6_MODEL_CONFIG = F5_MODEL_CONFIG（コア）＋ fogEnabled（M5A_RULE_CONFIG 基準で true・遺跡の選択なし）。霧なし版は F5 の照合設定と一致する", () => {
     expect(F6).toMatch(/pure val F6_MODEL_CONFIG: F5Config = F5_MODEL_CONFIG\b/)
+    expect(M5A_RULE_CONFIG.fogEnabled).toBe(true)
+    expect(M5A_RULE_CONFIG.ruinsChoiceEnabled).toBe(false)
     expect(DEFAULT_RULE_CONFIG.fogEnabled).toBe(true)
+    expect(DEFAULT_RULE_CONFIG.ruinsChoiceEnabled).toBe(true)
+    expect(F6_MODEL_CONFIG.ruinsChoiceEnabled).toBe(false)
     expect(F6_MODEL_CONFIG).toEqual(f6RuleConfig(3, true))
     expect(F6_MODEL_CONFIG).toEqual({ ...F5_MODEL_CONFIG, fogEnabled: true })
     expect(F6_MODEL_CONFIG).toEqual(
-      createRuleConfig({ ...DEFAULT_RULE_CONFIG, ...F5_MODEL_RULE_OVERRIDES, maxTurns: 3, critRatePercent: 0, researchFumbleRatePercent: 0 }),
+      createRuleConfig({ ...M5A_RULE_CONFIG, ...F5_MODEL_RULE_OVERRIDES, maxTurns: 3, critRatePercent: 0, researchFumbleRatePercent: 0 }),
     )
     expect(F6_MODEL_CONFIG_NO_FOG).toEqual(F5_MODEL_CONFIG)
     expect(F6_MODEL_CONFIG_NO_FOG.fogEnabled).toBe(false)

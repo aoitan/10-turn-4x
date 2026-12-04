@@ -1,6 +1,16 @@
 // ドメインイベント（v0.3 逐次行動）。「誰が・どこで・何をしたか」を事実として持つ。
 // 文言は後続の messages.ts がこのログから組み立てる。演出情報はここに入れない。
-import type { FacilityType, PlayerId, TechId, TileId, UnitId, VictoryReason, VpBreakdown, Winner } from "./types.ts"
+import type {
+  FacilityType,
+  PlayerId,
+  RuinsRewardOption,
+  TechId,
+  TileId,
+  UnitId,
+  VictoryReason,
+  VpBreakdown,
+  Winner,
+} from "./types.ts"
 
 interface EventBase {
   /** ゲーム開始からの通し番号。解決の順序そのもの。 */
@@ -163,6 +173,17 @@ export interface RuinsExploredEvent extends EventBase {
   readonly scienceBonus: number
   readonly newTreasury: number
   readonly newScience: number
+  /** M5c: 選択した候補の ID（選択式報酬のときだけ）。 */
+  readonly rewardId?: string
+}
+
+/** M5c: 未探索遺跡の初回領有で報酬候補を提示した（RuinsRewardChoice フェーズの開始・キューへの追加）。 */
+export interface RuinsRewardOfferedEvent extends EventBase {
+  readonly kind: "RuinsRewardOffered"
+  readonly player: PlayerId
+  readonly tileId: TileId
+  readonly unitId: UnitId
+  readonly candidates: readonly RuinsRewardOption[]
 }
 
 export interface RangedCombatResolvedEvent extends EventBase {
@@ -225,6 +246,7 @@ export type GameEvent =
   | UnitRecruitedEvent
   | RecruitMisfiredEvent
   | RuinsExploredEvent
+  | RuinsRewardOfferedEvent
   | RangedCombatResolvedEvent
   | TechUnlockedEvent
   | TechSpreadEvent
@@ -255,6 +277,7 @@ export const GAME_EVENT_KINDS = [
   "UnitRecruited",
   "RecruitMisfired",
   "RuinsExplored",
+  "RuinsRewardOffered",
   "RangedCombatResolved",
   "TechUnlocked",
   "TechSpread",
