@@ -119,7 +119,8 @@ Javaの配布元・チェックサムは `.tools/java-install.json` にも記録
 `scripts/cd/` に、tailnet 内へブランチごとのビルドを配信する仕組みがあります。
 
 - launchd が5分ごとに `deploy.sh` を起動し、専用の bare クローンで `git fetch` します
-- コミットが変わったブランチだけ `npm ci`→`typecheck`→`build` を行い、`www/<ブランチ名>/` を差し替えます（`/` は `-` に置換）
+- コミットが変わったブランチだけ `npm ci`→`typecheck`→`build --base=./` を行い、`www/<フォルダ名>/` を差し替えます
+  - フォルダ名は、英数字と `._-` だけのブランチ名ならそのまま（例: `main`）、それ以外は置換した名前に `~` とハッシュを付けます（例: `feature/x` → `feature-x~1a2b3c4d`）
 - 失敗したコミットは再試行しません。次のコミットが来たら再びビルドします
 - origin から消えたブランチのフォルダは削除します
 - App Store 版 Tailscale はフォルダを直接配信できないため、`127.0.0.1:8714` の静的サーバーを `tailscale serve` で中継します
@@ -129,4 +130,4 @@ scripts/cd/install.sh     # 導入・設定更新（Node 24 が PATH 上に必�
 scripts/cd/uninstall.sh   # 停止
 ```
 
-配信物とログは `~/.local/share/10-turn-4x-cd/` にあります（`logs/deploy.log`、`logs/build-<ブランチ名>.log`）。
+配信物とログは `~/.local/share/10-turn-4x-cd/` にあります（`logs/deploy.log`、`logs/build-<フォルダ名>.log`）。

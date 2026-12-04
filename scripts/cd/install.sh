@@ -36,6 +36,21 @@ if [ "$node_major" != "24" ]; then
   exit 1
 fi
 
+case "$PORT$INTERVAL" in
+  *[!0-9]*)
+    echo "PORT と INTERVAL は整数で指定してください。" >&2
+    exit 1
+    ;;
+esac
+
+# plist に埋め込む値は XML としてエスケープする（例: パスに & を含む場合）
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&apos;/g"
+}
+X_CD_ROOT="$(xml_escape "$CD_ROOT")"
+X_REPO_URL="$(xml_escape "$REPO_URL")"
+X_NODE_BIN_DIR="$(xml_escape "$NODE_BIN_DIR")"
+
 mkdir -p "$CD_ROOT/bin" "$CD_ROOT/www" "$CD_ROOT/logs" "$AGENTS"
 # 作業コピーのブランチを切り替えても動き続けるよう、スクリプトは CD_ROOT に複製する
 cp "$HERE/deploy.sh" "$CD_ROOT/bin/deploy.sh"
@@ -50,20 +65,20 @@ cat >"$AGENTS/$CD_LABEL.plist" <<EOF
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>$CD_ROOT/bin/deploy.sh</string>
+    <string>$X_CD_ROOT/bin/deploy.sh</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>CD_ROOT</key><string>$CD_ROOT</string>
-    <key>REPO_URL</key><string>$REPO_URL</string>
-    <key>NODE_BIN_DIR</key><string>$NODE_BIN_DIR</string>
+    <key>CD_ROOT</key><string>$X_CD_ROOT</string>
+    <key>REPO_URL</key><string>$X_REPO_URL</string>
+    <key>NODE_BIN_DIR</key><string>$X_NODE_BIN_DIR</string>
   </dict>
   <key>StartInterval</key><integer>$INTERVAL</integer>
   <key>RunAtLoad</key><true/>
   <key>LowPriorityIO</key><true/>
   <key>Nice</key><integer>5</integer>
-  <key>StandardOutPath</key><string>$CD_ROOT/logs/deploy.log</string>
-  <key>StandardErrorPath</key><string>$CD_ROOT/logs/deploy.log</string>
+  <key>StandardOutPath</key><string>$X_CD_ROOT/logs/deploy.log</string>
+  <key>StandardErrorPath</key><string>$X_CD_ROOT/logs/deploy.log</string>
 </dict>
 </plist>
 EOF
@@ -82,13 +97,13 @@ cat >"$AGENTS/$SERVER_LABEL.plist" <<EOF
     <string>--bind</string>
     <string>127.0.0.1</string>
     <string>--directory</string>
-    <string>$CD_ROOT/www</string>
+    <string>$X_CD_ROOT/www</string>
     <string>$PORT</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>$CD_ROOT/logs/server.log</string>
-  <key>StandardErrorPath</key><string>$CD_ROOT/logs/server.log</string>
+  <key>StandardOutPath</key><string>$X_CD_ROOT/logs/server.log</string>
+  <key>StandardErrorPath</key><string>$X_CD_ROOT/logs/server.log</string>
 </dict>
 </plist>
 EOF
@@ -103,7 +118,7 @@ tailscale serve --bg "http://127.0.0.1:$PORT"
 
 echo
 echo "インストールしました。"
-echo "  配信元   : $CD_ROOT/www （ブランチごとに www/<ブランチ名>/）"
-echo "  ログ     : $CD_ROOT/logs/deploy.log, build-<ブランチ名>.log"
+echo "  配信元   : $CD_ROOT/www （ブランチごとに www/<フォルダ名>/）"
+echo "  ログ     : $CD_ROOT/logs/deploy.log, build-<フォルダ名>.log"
 echo "  今すぐ実行: launchctl kickstart gui/$uid/$CD_LABEL"
 tailscale serve status
