@@ -69,7 +69,7 @@
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧）</h1>
+      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧・M5b AI 対戦）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
@@ -83,6 +83,22 @@
           <option value="God">全公開（God）</option>
         </select>
       </label>
+      <label>対戦
+        <select id="match-mode">
+          <option value="human-vs-human" selected>人間 vs 人間</option>
+          <option value="human-vs-ai">人間（勢力A） vs AI（勢力B）</option>
+          <option value="ai-vs-human">AI（勢力A） vs 人間（勢力B）</option>
+          <option value="ai-vs-ai">AI vs AI（観戦）</option>
+        </select>
+      </label>
+      <label>AI
+        <select id="ai-profile">
+          <option value="balanced" selected>バランス</option>
+          <option value="aggressive">攻撃重視</option>
+          <option value="science">科学重視</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="ai-auto" checked /> AI 自動進行</label>
       <button id="restart" type="button">最初からやり直す</button>
       <span id="status" role="status" aria-live="polite"></span>
     </header>
@@ -134,6 +150,12 @@
           </div>
           <ul id="tech-status" class="note"></ul>
           <p class="note">技術は科学を払って解禁する（行動枠は使わない）。中世は先行3系統のうち2つで解禁でき、解禁すると科学勝利。追加研究は行動枠1と資金で科学を得る（失敗すると半減）。長距離攻撃は、歩く前の部隊で距離2の敵「射(n)」のマスをクリックする。</p>
+          <h3 id="ai-title">AI 対戦</h3>
+          <div class="actions" role="group" aria-labelledby="ai-title">
+            <button id="ai-step" type="button">AI 1手進める</button>
+            <button id="ai-run-turn" type="button">AI 手番完了</button>
+          </div>
+          <p id="ai-status" role="status" aria-live="polite" class="note"></p>
           <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、28種の拒否理由の文言を確認する）</label>
           <h3>キー操作ガイド</h3>
           <ul id="key-guide" class="legend"></ul>

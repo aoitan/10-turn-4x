@@ -25,11 +25,11 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
   ["Math.random", /\bMath\.random\b/],
 ]
 
-// 範囲外（BGM・SE・AI）が混ざっていないこと。霧は M5a-T04 で範囲内になった（観測射影の描画）。M4a の施設・徴兵・地形バフ・会心と M4b の技術・追加研究・長距離攻撃は範囲内。
+// 範囲外（BGM・SE・強化学習・探索 AI）が混ざっていないこと。霧は M5a-T04、src/core/ai.ts 経由の決定論ヒューリスティック AI 連携は M5b-T02 で範囲内になった。M4a の施設・徴兵・地形バフ・会心と M4b の技術・追加研究・長距離攻撃は範囲内。
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["音（BGM・SE）", /\bAudioContext\b|\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
-  // M4b-T04: 技術・追加研究・長距離攻撃は M4b の範囲として UI に入った。ここでは霧・AI・音だけを禁止する。
-  ["AI", /\bAiPlayer\b|\bcomputerPlayer\b|\bminimax\b/i],
+  // M5b-T02: 決定論ヒューリスティック AI は範囲内。強化学習・探索 AI の独自実装・外部モデル呼び出しは範囲外。
+  ["強化学習・探索AI", /\bminimax\b|\bmcts\b|\bqLearning\b|\btf\.|\bonnx\b|\bfetch\(/i],
 ]
 
 describe("src/web の境界", () => {
@@ -56,7 +56,7 @@ describe("src/web の境界", () => {
       }
     })
 
-    it(`outOfScopeTest: ${file} に BGM・SE・AI は含まれない`, () => {
+    it(`outOfScopeTest: ${file} に BGM・SE・強化学習・探索AI は含まれない`, () => {
       const code = read(file)
       const hits = OUT_OF_SCOPE.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
       expect(hits).toEqual([])
@@ -95,9 +95,9 @@ describe("src/web の M3 範囲（M3-T04）", () => {
     }
   })
 
-  it("m4bNoUiTest: index.html に AI・音の UI はない（技術パネルは M4b-T04、霧は M5a-T04 で入った）", () => {
+  it("m4bNoUiTest: index.html に音の UI や外部モデルはない（技術パネルは M4b-T04、霧は M5a-T04、AI 対戦は M5b-T02 で入った）", () => {
     const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
-    expect(html).not.toMatch(/<audio|BGM|効果音|対戦AI/)
+    expect(html).not.toMatch(/<audio|BGM|効果音|強化学習/)
     expect(html).toContain('id="economy-hud"')
   })
 
@@ -192,5 +192,19 @@ describe("src/web の M4b 範囲（M4b-T04）", () => {
     expect(svg).not.toMatch(/\bhref=|url\(|<image\b|<script\b/)
     expect(icons[0]).toContain('type="image/svg+xml"')
     expect(html).not.toContain("favicon.ico")
+  })
+})
+
+describe("src/web の M5b 範囲（M5b-T02）", () => {
+  it("m5bWebUsesCoreAiTest: AI の判断は src/core の stepAiPlayer に任せ、web 側に評価・候補生成を再実装しない。AI のタイマーは controller に持たず main.ts だけ", () => {
+    const controller = read("controller.ts")
+    expect(controller).toMatch(/\bstepAiPlayer\b/)
+    expect(controller).toMatch(/\bMAX_AI_STEPS_PER_TURN\b/)
+    expect(controller).toMatch(/from\s+["']\.\.\/core\/engine\.ts["']/)
+    for (const file of PURE_FILES) {
+      expect(read(file), file).not.toMatch(/\bdecideAiCommand\b|\brankAiCandidates\b|\bbuildAiDecisionContext\b/)
+    }
+    expect(controller).not.toMatch(/\bsetTimeout\b|\bsetInterval\b/)
+    expect(read("main.ts")).toMatch(/window\.setTimeout/)
   })
 })

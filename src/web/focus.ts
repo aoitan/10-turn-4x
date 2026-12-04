@@ -66,11 +66,19 @@ export type FocusTargetId =
   | "additional-research"
   | "fog-enabled"
   | "view-mode"
+  | "match-mode"
+  | "ai-profile"
+  | "ai-auto"
+  | "ai-step"
+  | "ai-run-turn"
 
 /** 画面の操作要素のフォーカス順（index.html の並び）。霧と視点のコントロールはヘッダーにあり、盤面より前。 */
 export const FOCUS_ORDER = [
   "fog-enabled",
   "view-mode",
+  "match-mode",
+  "ai-profile",
+  "ai-auto",
   "restart",
   "tile",
   "end-turn",
@@ -84,20 +92,25 @@ export const FOCUS_ORDER = [
   "tech-domestic",
   "tech-medieval",
   "additional-research",
+  "ai-step",
+  "ai-run-turn",
 ] as const satisfies readonly FocusTargetId[]
 
 const BUILD_IDS = ["build-economic", "build-science", "build-defense"] as const
 const TECH_FOCUS_IDS = ["tech-combat", "tech-navigation", "tech-domestic", "tech-medieval"] as const
+const isAiOrigin = (id: FocusTargetId): boolean => id === "ai-step" || id === "ai-run-turn"
 const isResearchOrigin = (id: FocusTargetId): boolean => id === "additional-research" || (TECH_FOCUS_IDS as readonly string[]).includes(id)
 
 /**
  * ボタン操作の後にそのボタンが無効になったとき、フォーカスを移す先を決定論的に決める。
  * 優先順: 選択解除は「盤面のカーソルマス」→手番終了、それ以外は「他の施設ボタン→徴兵→手番終了→カーソルマス」。
- * 技術・追加研究は「他の技術→追加研究→手番終了→カーソルマス」。
+ * 技術・追加研究は「他の技術→追加研究→手番終了→カーソルマス」。AI の1手・手番完了は「もう一方の AI ボタン→手番終了→カーソルマス」。
  * 最後は常に有効な「最初からやり直す」なので、BODY に落ちない。
  */
 export function pickFocusFallback(origin: FocusTargetId, isEnabled: (id: FocusTargetId) => boolean, tileAvailable: boolean): FocusTargetId {
-  const order: readonly FocusTargetId[] = isResearchOrigin(origin)
+  const order: readonly FocusTargetId[] = isAiOrigin(origin)
+    ? ["ai-step", "ai-run-turn", "end-turn", "tile", "restart"]
+    : isResearchOrigin(origin)
     ? [...TECH_FOCUS_IDS, "additional-research", "end-turn", "tile", "restart"]
     : origin === "deselect" || origin === "end-turn"
       ? ["tile", "end-turn", "restart"]

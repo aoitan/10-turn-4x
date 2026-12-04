@@ -18,7 +18,8 @@ import {
   validateAdditionalResearch,
   validateUnlockTech,
 } from "../core/engine.ts"
-import type { CommandResult, EngineState } from "../core/engine.ts"
+import { AI_PROFILES, stepAiPlayer, MAX_AI_STEPS_PER_TURN } from "../core/engine.ts"
+import type { AiDecision, AiProfile, CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
 import { isEventObservableBy, projectEventForViewer, projectObservation } from "../core/observation.ts"
@@ -33,7 +34,7 @@ import { computeVpBreakdown, countOwnedFacilities } from "../core/victory.ts"
 import { predictRangedDamage } from "./board.ts"
 import { interpretBoardKey, moveHexCursor } from "./keyboard.ts"
 import type { Direction } from "./keyboard.ts"
-import { formatCommandRejection, formatEventMessage, formatSystemMessage } from "./messages.ts"
+import { formatAiStatusText, formatCommandRejection, formatEventMessage, formatSystemMessage } from "./messages.ts"
 import type { SystemMessage, UiHint } from "./messages.ts"
 
 /** 画面から切り替えられる固定盤面。既定は 4×5。7×7 は M3 の内海・半島型。 */
@@ -61,6 +62,20 @@ export interface LogEntry {
 export const VIEW_MODES = ["active", "A", "B", "God"] as const
 export type ViewMode = (typeof VIEW_MODES)[number]
 
+/** 対戦モード。AI が受け持つ勢力は playerIsAi で決まる。 */
+export const MATCH_MODES = ["human-vs-human", "human-vs-ai", "ai-vs-human", "ai-vs-ai"] as const
+export type MatchMode = (typeof MATCH_MODES)[number]
+
+/** AI 自動進行の間隔（ミリ秒）。タイマー本体は main.ts が1つだけ持つ。 */
+export const AI_AUTO_INTERVAL_MS = 250
+
+/** 直前に AI が打った手（思考理由を含む。表示してよいかは visibleAiStatus が決める）。 */
+export interface LastAiDecision {
+  readonly player: PlayerId
+  readonly decision: AiDecision
+  readonly fallback: boolean
+}
+
 export interface AppState {
   readonly boardId: BoardId
   readonly game: EngineState
@@ -79,6 +94,14 @@ export interface AppState {
   readonly baseConfig: RuleConfig
   /** 徴兵の配置先マスを選んでいる最中（候補が2マス以上のとき）。 */
   readonly recruiting: boolean
+  /** 対戦モード（既定は人間 vs 人間）。 */
+  readonly matchMode: MatchMode
+  readonly aiProfile: AiProfile
+  /** AI 手番を約250ms間隔で自動進行するか。 */
+  readonly aiAutoPlay: boolean
+  /** AI 手番内に通行不能と分かった未探索マスの記憶（手番が替わる・やり直し・モード切替でクリア）。 */
+  readonly aiBlockedUnexplored: readonly TileId[]
+  readonly lastAiDecision: LastAiDecision | null
   readonly log: readonly LogEntry[]
   /** 直前の操作でエンジンが拒否した理由（表示用の文）。 */
   readonly lastRejection: string | null
@@ -124,15 +147,36 @@ export function configForState(seaPassable: boolean, fogEnabled = true, base: Ru
   return createRuleConfig({ ...base, seaPassable, fogEnabled })
 }
 
-/** 画面の視点の勢力。active は手番の勢力。 */
-export function effectiveViewer(app: AppState): ObservationViewer {
-  return app.viewMode === "active" ? app.game.activePlayer : app.viewMode
+/** 勢力 player を AI が受け持つか。 */
+export function playerIsAi(mode: MatchMode, player: PlayerId): boolean {
+  return mode === "ai-vs-ai" || (mode === "human-vs-ai" && player === "B") || (mode === "ai-vs-human" && player === "A")
 }
 
-/** 手番の勢力でも God でもない視点で進行中。盤面操作・行動ボタンを止め、相手手番の行動可能情報を出さない。 */
+/** 進行中で、手番の勢力が AI。人間の操作は受け付けない。 */
+export function isAiTurn(app: AppState): boolean {
+  return app.game.status === "Playing" && playerIsAi(app.matchMode, app.game.activePlayer)
+}
+
+/** AI 自動進行のタイマーを予約してよいか（AI 手番・自動進行ON・進行中）。 */
+export function shouldScheduleAiTimer(app: AppState): boolean {
+  return app.aiAutoPlay && isAiTurn(app)
+}
+
+/**
+ * 画面の視点の勢力。active は手番の勢力。ただし人間 vs AI では人間の勢力に固定し、
+ * AI の手番が自動進行しても、画面が AI 側の視界・資金・科学・ログへ一瞬も切り替わらないようにする。
+ */
+export function effectiveViewer(app: AppState): ObservationViewer {
+  if (app.viewMode !== "active") return app.viewMode
+  if (app.matchMode === "human-vs-ai") return "A"
+  if (app.matchMode === "ai-vs-human") return "B"
+  return app.game.activePlayer
+}
+
+/** 手番の勢力でも God でもない視点で進行中、または AI の手番。盤面操作・行動ボタンを止め、相手手番の行動可能情報を出さない。 */
 export function isReadOnlyView(app: AppState): boolean {
   const viewer = effectiveViewer(app)
-  return viewer !== "God" && viewer !== app.game.activePlayer && app.game.status === "Playing"
+  return (viewer !== "God" && viewer !== app.game.activePlayer && app.game.status === "Playing") || isAiTurn(app)
 }
 
 /** 現在の視点の観測射影。 */
@@ -209,6 +253,9 @@ interface StartOptions {
   readonly fogEnabled: boolean
   readonly viewMode: ViewMode
   readonly baseConfig: RuleConfig
+  readonly matchMode: MatchMode
+  readonly aiProfile: AiProfile
+  readonly aiAutoPlay: boolean
 }
 
 function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEntry[]): AppState {
@@ -224,6 +271,11 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
     viewMode: o.viewMode,
     baseConfig: o.baseConfig,
     recruiting: false,
+    matchMode: o.matchMode,
+    aiProfile: o.aiProfile,
+    aiAutoPlay: o.aiAutoPlay,
+    aiBlockedUnexplored: [],
+    lastAiDecision: null,
     log: log(game),
     lastRejection: null,
     hint: null,
@@ -238,6 +290,9 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     fogEnabled: state.fogEnabled,
     viewMode: state.viewMode,
     baseConfig: state.baseConfig,
+    matchMode: state.matchMode,
+    aiProfile: state.aiProfile,
+    aiAutoPlay: state.aiAutoPlay,
     ...overrides,
   }
   const { label } = getBoardPreset(o.boardId)
@@ -249,6 +304,9 @@ export interface CreateAppOptions {
   readonly seaPassable?: boolean
   readonly fogEnabled?: boolean
   readonly viewMode?: ViewMode
+  readonly matchMode?: MatchMode
+  readonly aiProfile?: AiProfile
+  readonly aiAutoPlay?: boolean
   /** 土台の設定（例: M4B_RULE_CONFIG は霧なし）。fogEnabled / seaPassable は設定の値に従う。 */
   readonly config?: RuleConfig
 }
@@ -265,6 +323,9 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       fogEnabled: options.fogEnabled ?? baseConfig.fogEnabled,
       viewMode: options.viewMode ?? "active",
       baseConfig,
+      matchMode: options.matchMode ?? "human-vs-human",
+      aiProfile: options.aiProfile ?? "balanced",
+      aiAutoPlay: options.aiAutoPlay ?? true,
     },
     () => [],
   )
@@ -290,6 +351,31 @@ export function toggleSeaPassable(state: AppState): AppState {
 export function toggleFogEnabled(state: AppState): AppState {
   const enabled = !state.fogEnabled
   return startGame(state, { fogEnabled: enabled }, (label) => ({ kind: "FogModeChanged", enabled, label }))
+}
+
+/** 対戦モードを切り替える。盤面と設定は保ち、AI の記憶・直前判断・選択をクリアして記録を1件残す。 */
+export function setMatchMode(state: AppState, matchMode: MatchMode): AppState {
+  if (state.matchMode === matchMode) return state
+  const entry = systemEntry(state.game, { kind: "MatchModeChanged", mode: matchMode })
+  return {
+    ...state,
+    matchMode,
+    aiBlockedUnexplored: [],
+    lastAiDecision: null,
+    selectedUnitId: null,
+    recruiting: false,
+    lastRejection: null,
+    hint: null,
+    log: [...state.log, entry],
+  }
+}
+
+export function setAiProfile(state: AppState, aiProfile: AiProfile): AppState {
+  return state.aiProfile === aiProfile || !AI_PROFILES.includes(aiProfile) ? state : { ...state, aiProfile }
+}
+
+export function toggleAiAutoPlay(state: AppState): AppState {
+  return { ...state, aiAutoPlay: !state.aiAutoPlay }
 }
 
 export function toggleUncheckedMode(state: AppState): AppState {
@@ -454,6 +540,68 @@ function applyResult(state: AppState, result: CommandResult): AppState {
     lastRejection: null,
     hint: null,
   }
+}
+
+/**
+ * AI の1手を進める。手は core の stepAiPlayer が決め、結果は人間の通常コマンドと同じ規則（isEventObservableBy・projectEventForViewer）でログへ積む。
+ * AI 手番でなければ変更なし。視点は effectiveViewer が人間に固定するので、AI 側の視界はここでは描かれない。
+ */
+export function advanceAiStep(state: AppState): AppState {
+  if (!isAiTurn(state)) return state
+  const before = state.game
+  const outcome = stepAiPlayer(before, { profile: state.aiProfile, blockedUnexploredTiles: state.aiBlockedUnexplored })
+  if (!outcome.advanced) return state
+  const after = outcome.state
+  const turnPassed = after.activePlayer !== before.activePlayer || after.turn !== before.turn
+  const selected = state.selectedUnitId
+  const keepSelected = selected !== null && !turnPassed && after.units[selected] !== undefined && after.units[selected].hp > 0
+  const next: AppState = {
+    ...state,
+    game: after,
+    log: [...state.log, ...eventEntries(outcome.events, before, after)],
+    aiBlockedUnexplored: turnPassed || after.status === "Finished" ? [] : outcome.blockedUnexploredTiles,
+    lastAiDecision: outcome.decision === null ? state.lastAiDecision : { player: before.activePlayer, decision: outcome.decision, fallback: outcome.fallback },
+    selectedUnitId: keepSelected ? selected : null,
+    recruiting: false,
+    lastRejection: null,
+    hint: null,
+  }
+  if (after.status === "Finished") return settle(next)
+  // 手番が人間（または God / 手番視点）に移ったら、その勢力が見える視点のときだけカーソルを先頭の部隊へ移す。
+  const viewer = effectiveViewer(next)
+  const follow = turnPassed && (viewer === "God" || viewer === after.activePlayer)
+  return follow ? { ...next, cursorTile: firstUnitTile(after, state.cursorTile) } : next
+}
+
+/** AI の手番を、手番が渡るか決着するまで1手ずつ（上限 MAX_AI_STEPS_PER_TURN）進める。 */
+export function advanceAiTurn(state: AppState): AppState {
+  if (!isAiTurn(state)) return state
+  const { activePlayer, turn } = state.game
+  let current = state
+  for (let i = 0; i < MAX_AI_STEPS_PER_TURN; i++) {
+    const next = advanceAiStep(current)
+    if (next === current) break
+    current = next
+    if (current.game.status !== "Playing" || current.game.activePlayer !== activePlayer || current.game.turn !== turn) return current
+  }
+  return current
+}
+
+/**
+ * AI の状態・思考理由の表示文。霧ありの進行中は、AI の勢力を見ていない視点（人間固定視点を含む）に思考理由・手の内容を出さず、
+ * 「思考・行動中」だけを出す。God・決着後・霧なし・その AI の勢力の視点では理由を出す。
+ */
+export function visibleAiStatus(app: AppState): string {
+  const { matchMode, lastAiDecision: last } = app
+  const viewer = effectiveViewer(app)
+  const revealed =
+    last !== null && (app.game.status === "Finished" || !app.game.config.fogEnabled || viewer === "God" || viewer === last.player)
+  return formatAiStatusText({
+    matchMode,
+    profile: app.aiProfile,
+    thinkingPlayer: isAiTurn(app) ? app.game.activePlayer : null,
+    last: last === null ? null : { player: last.player, reason: revealed ? last.decision.reason : null, score: revealed ? last.decision.score : null, fallback: last.fallback },
+  })
 }
 
 /** 行動の後、部隊が生存し移動力が残っていれば選択を保つ。 */

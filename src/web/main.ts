@@ -6,7 +6,11 @@ import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
 import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml } from "./board.ts"
 import {
+  AI_AUTO_INTERVAL_MS,
+  MATCH_MODES,
   SELECTABLE_BOARDS,
+  advanceAiStep,
+  advanceAiTurn,
   applyBoardKey,
   availableActions,
   buildEconomyHud,
@@ -24,8 +28,14 @@ import {
   visibleLog,
   buildFacilityForSelection,
   endCurrentTurn,
+  isAiTurn,
   restartGame,
   selectBoard,
+  setAiProfile,
+  setMatchMode,
+  shouldScheduleAiTimer,
+  toggleAiAutoPlay,
+  visibleAiStatus,
   toggleSeaPassable,
   toggleUncheckedMode,
   triggerAdditionalResearch,
@@ -33,6 +43,7 @@ import {
   unlockTechForActivePlayer,
 } from "./controller.ts"
 import type { AppState } from "./controller.ts"
+import { AI_PROFILES } from "../core/engine.ts"
 import { PointerFocusGuard, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
 import type { FocusTargetId } from "./focus.ts"
 import { parseBoardKey } from "./keyboard.ts"
@@ -91,9 +102,37 @@ const techButtons: Readonly<Record<TechId, HTMLButtonElement>> = {
 }
 const researchButton = element<HTMLButtonElement>("additional-research")
 const techStatusEl = element("tech-status")
+const matchModeEl = element<HTMLSelectElement>("match-mode")
+const aiProfileEl = element<HTMLSelectElement>("ai-profile")
+const aiAutoEl = element<HTMLInputElement>("ai-auto")
+const aiStepButton = element<HTMLButtonElement>("ai-step")
+const aiRunTurnButton = element<HTMLButtonElement>("ai-run-turn")
+const aiStatusEl = element("ai-status")
 
 let app: AppState = createAppState()
 let memo: WorkMemo = EMPTY_MEMO
+
+// AI 自動進行のタイマーは常にこの1つのハンドルだけで持つ。予約の前に必ず clearAiTimer で古いものを止める。
+let aiTimerId: number | null = null
+
+function clearAiTimer(): void {
+  if (aiTimerId === null) return
+  window.clearTimeout(aiTimerId)
+  aiTimerId = null
+}
+
+/** 状態更新のたびに古いタイマーを止め、AI 手番かつ自動進行ONの進行中だけ次の1手を予約する。 */
+function rescheduleAiTimer(): void {
+  clearAiTimer()
+  if (!shouldScheduleAiTimer(app)) return
+  aiTimerId = window.setTimeout(() => {
+    aiTimerId = null
+    if (!shouldScheduleAiTimer(app)) return
+    setApp(advanceAiStep(app), false)
+  }, AI_AUTO_INTERVAL_MS)
+}
+window.addEventListener("pagehide", clearAiTimer)
+window.addEventListener("beforeunload", clearAiTimer)
 
 /** カーソルのマスへフォーカスし、#board のスクロールとビューポートの両方で可視領域へ寄せる（M4a-A01-S01 b / S04）。 */
 function focusAndRevealTile(tileId: number): void {
@@ -116,6 +155,7 @@ function focusAndRevealButton(button: HTMLButtonElement): void {
 }
 
 function setApp(next: AppState, restoreFocus = true): void {
+  clearAiTimer()
   const focusedTile = isBoardFocus(document.activeElement as HTMLElement | null)
   app = next
   render()
@@ -155,6 +195,8 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
     "additional-research": researchButton,
     deselect: deselectButton,
     "end-turn": endTurnButton,
+    "ai-step": aiStepButton,
+    "ai-run-turn": aiRunTurnButton,
     restart: element<HTMLButtonElement>("restart"),
   }
   const tileAvailable = boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null
@@ -179,6 +221,12 @@ function render(): void {
   seaPassableEl.checked = app.seaPassable
   fogEnabledEl.checked = app.fogEnabled
   viewModeEl.value = app.viewMode
+  matchModeEl.value = app.matchMode
+  aiProfileEl.value = app.aiProfile
+  aiAutoEl.checked = app.aiAutoPlay
+  aiStepButton.disabled = !isAiTurn(app)
+  aiRunTurnButton.disabled = !isAiTurn(app)
+  aiStatusEl.textContent = visibleAiStatus(app)
   endTurnButton.disabled = !actions.endTurn
   deselectButton.disabled = !actions.deselect
   for (const facility of FACILITY_TYPES) {
@@ -192,6 +240,7 @@ function render(): void {
   renderTechPanel(actions)
   renderTileDetail()
   renderLog()
+  rescheduleAiTimer()
 }
 
 function renderTechPanel(actions: ReturnType<typeof availableActions>): void {
@@ -291,6 +340,23 @@ fogEnabledEl.addEventListener("change", () => setApp(toggleFogEnabled(app), fals
 viewModeEl.addEventListener("change", () => {
   const mode = VIEW_MODES.find((m) => m === viewModeEl.value)
   if (mode !== undefined) setApp(setViewMode(app, mode), false)
+})
+matchModeEl.addEventListener("change", () => {
+  const mode = MATCH_MODES.find((m) => m === matchModeEl.value)
+  if (mode !== undefined) setApp(setMatchMode(app, mode), false)
+})
+aiProfileEl.addEventListener("change", () => {
+  const profile = AI_PROFILES.find((p) => p === aiProfileEl.value)
+  if (profile !== undefined) setApp(setAiProfile(app, profile), false)
+})
+aiAutoEl.addEventListener("change", () => setApp(toggleAiAutoPlay(app), false))
+aiStepButton.addEventListener("click", () => {
+  clearAiTimer()
+  runButtonAction("ai-step", aiStepButton, () => advanceAiStep(app))
+})
+aiRunTurnButton.addEventListener("click", () => {
+  clearAiTimer()
+  runButtonAction("ai-run-turn", aiRunTurnButton, () => advanceAiTurn(app))
 })
 const BUILD_FOCUS_ID = { Economic: "build-economic", Science: "build-science", Defense: "build-defense" } as const
 for (const facility of FACILITY_TYPES) {

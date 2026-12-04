@@ -371,9 +371,50 @@ export type SystemMessage =
   | { readonly kind: "GameRestarted"; readonly label: string }
   | { readonly kind: "SeaModeChanged"; readonly enabled: boolean; readonly label: string }
   | { readonly kind: "FogModeChanged"; readonly enabled: boolean; readonly label: string }
+  | { readonly kind: "MatchModeChanged"; readonly mode: MatchModeId }
+
+/** 対戦モードの ID（controller.ts の MatchMode と同じ値。循環 import を避けて文字列で持つ）。 */
+export type MatchModeId = "human-vs-human" | "human-vs-ai" | "ai-vs-human" | "ai-vs-ai"
+
+const MATCH_MODE_LABEL: Readonly<Record<MatchModeId, string>> = {
+  "human-vs-human": "人間 vs 人間",
+  "human-vs-ai": "人間（勢力A） vs AI（勢力B）",
+  "ai-vs-human": "AI（勢力A） vs 人間（勢力B）",
+  "ai-vs-ai": "AI vs AI（観戦）",
+}
+
+const AI_PROFILE_LABEL: Readonly<Record<string, string>> = { balanced: "バランス", aggressive: "攻撃重視", science: "科学重視" }
+
+export function formatMatchModeLabel(mode: MatchModeId): string {
+  return MATCH_MODE_LABEL[mode]
+}
+
+export interface AiStatusInput {
+  readonly matchMode: MatchModeId
+  readonly profile: string
+  /** 今 AI が手番なら、その勢力。 */
+  readonly thinkingPlayer: PlayerId | null
+  /** 直前の AI の判断。reason と score が null のときは非公開。 */
+  readonly last: { readonly player: PlayerId; readonly reason: string | null; readonly score: number | null; readonly fallback: boolean } | null
+}
+
+/** AI 状態表示欄（#ai-status）の文言。reason が null の入力では、思考理由・選んだ手に当たる情報を一切含めない。 */
+export function formatAiStatusText(input: AiStatusInput): string {
+  const head = `対戦: ${MATCH_MODE_LABEL[input.matchMode]}`
+  if (input.matchMode === "human-vs-human" && input.last === null) return head
+  const profile = `AI: ${AI_PROFILE_LABEL[input.profile] ?? input.profile}`
+  if (input.last === null || input.last.reason === null) {
+    return input.thinkingPlayer === null ? `${head} ｜ ${profile}` : `${head} ｜ ${profile} ｜ AI（勢力${input.thinkingPlayer}）思考・行動中`
+  }
+  const state = input.thinkingPlayer === null ? "" : ` ｜ AI（勢力${input.thinkingPlayer}）思考・行動中`
+  const score = input.last.score === null ? "" : `（評価${input.last.score}）`
+  return `${head} ｜ ${profile}${state} ｜ 直前のAI（勢力${input.last.player}）: ${input.last.reason}${score}${input.last.fallback ? "［フォールバック］" : ""}`
+}
 
 export function formatSystemMessage(message: SystemMessage): string {
   switch (message.kind) {
+    case "MatchModeChanged":
+      return `対戦モードを「${MATCH_MODE_LABEL[message.mode]}」にした（盤面はそのまま）`
     case "BoardSelected":
       return `盤面「${message.label}」を選んだ。最初から始める`
     case "GameRestarted":
