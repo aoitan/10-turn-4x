@@ -19,6 +19,7 @@ import {
   shouldScheduleAiTimer,
   triggerRecruit,
   toggleUncheckedMode,
+  visibleAiStatus,
   visibleLog,
   visibleRuinsChoice,
 } from "../../src/web/controller.ts"
@@ -302,6 +303,97 @@ describe("M5c-T04: AI 手番・対戦モード", () => {
     let app = enteredByEngine(oneRuin({ matchMode: "ai-vs-human" }))
     for (let i = 0; i < 4 && app.game.phase === "RuinsRewardChoice"; i++) app = advanceAiStep(app)
     expect(app.game.phase).toBe("PlayerTurn")
+  })
+})
+
+/**
+ * 7×7・霧 ON・human-vs-ai で、A が初手を終え、AI(B) が実際に遺跡を踏破して選択待ち（RuinsRewardChoice）に入った状態。
+ * AI 自動進行は外し、advanceAiStep で 1 手ずつ進める（M5c-A01 SOL-01 の再現手順）。
+ */
+function aiPendingChoice(): AppState {
+  let app = endCurrentTurn(createAppState({ boardId: "grid7x7_hex", fogEnabled: true, matchMode: "human-vs-ai", aiAutoPlay: false }))
+  expect(app.game.activePlayer).toBe("B")
+  for (let i = 0; i < 40 && !(app.game.phase === "RuinsRewardChoice" && app.game.activePlayer === "B"); i++) {
+    const next = advanceAiStep(app)
+    if (next === app || next.game.activePlayer !== "B") break
+    app = next
+  }
+  return app
+}
+
+const RUINS_SECRET_WORDS = ["遺跡報酬の提示", "遺跡探索", "古代の遺物", "遺跡報酬 "] as const
+
+/** AI 手番中は、どの視点でも盤面操作・行動ボタン・選択パネルが無効で、操作しても状態が進まない。 */
+function expectAiTurnLocked(app: AppState, label: string): void {
+  const a = availableActions(app)
+  expect(a.inRuinsChoice, label).toBe(false)
+  expect(a.pendingRuinsChoice, label).toBeNull()
+  expect(a.endTurn, label).toBe(false)
+  expect(a.canControlBoard, label).toBe(false)
+  expect(a.canRecruit, label).toBe(false)
+  expect(a.canAdditionalResearch, label).toBe(false)
+  expect(Object.values(a.canBuild), label).toEqual([false, false, false])
+  for (const tech of Object.values(a.techs)) expect(tech.canUnlock, label).toBe(false)
+  expect(visibleRuinsChoice(app), label).toBeNull()
+  expect(chooseRuinsRewardAction(app, 0).game, label).toBe(app.game)
+  expect(endCurrentTurn(app).game, label).toBe(app.game)
+  expect(clickOrActivateTile(app, 35).game, label).toBe(app.game)
+}
+
+describe("M5c-fix1: AI 選択待ちの視点境界（M5c-06・M5b-04）", () => {
+  it("m5cAiPendingChoiceViewBoundaryTest: 人間固定視点は AI の選択待ちを完全秘匿し、明示 B・God 視点は閲覧のみ可、AI 手番中は全視点で操作不可", () => {
+    const pending = aiPendingChoice()
+    expect(pending.game.status).toBe("Playing")
+    expect(pending.game.phase).toBe("RuinsRewardChoice")
+    expect(pending.game.activePlayer).toBe("B")
+    expect(pending.game.config.fogEnabled).toBe(true)
+    expect(pending.viewMode).toBe("active")
+
+    // 1) 既定の手番視点（人間 A に固定）: パネル・候補・提示ログ・思考理由をすべて秘匿。
+    expect(effectiveViewer(pending)).toBe("A")
+    expect(projectObservation(pending.game, "A").phase).toBe("PlayerTurn")
+    expect(projectObservation(pending.game, "A").pendingRuinsChoice).toBeNull()
+    const activeText = logText(pending)
+    for (const word of RUINS_SECRET_WORDS) expect(activeText, word).not.toContain(word)
+    expect(visibleLog(pending).filter((e) => e.text.includes("遺跡報酬の提示"))).toHaveLength(0)
+    expect(visibleAiStatus(pending)).not.toContain("直前のAI（勢力B）: ")
+    expect(visibleAiStatus(pending)).not.toContain("遺跡")
+    expectAiTurnLocked(pending, "active")
+
+    // 2) 明示視点 B・God（観戦・ルール確認用の仕様例外）: 観測と提示ログは読めるが、操作は一切できない。
+    for (const viewMode of ["B", "God"] as const) {
+      const view = setViewMode(pending, viewMode)
+      expect(effectiveViewer(view)).toBe(viewMode)
+      expect(projectObservation(view.game, viewMode).phase).toBe("RuinsRewardChoice")
+      expect(projectObservation(view.game, viewMode).pendingRuinsChoice?.unitId).toMatch(/^B/)
+      expect(logText(view), viewMode).toContain("遺跡報酬の提示")
+      expect(logText(view), viewMode).toContain("古代の遺物")
+      expectAiTurnLocked(view, viewMode)
+    }
+    // 明示 A 視点も手番視点と同じく秘匿・操作不可。
+    const asA = setViewMode(pending, "A")
+    for (const word of RUINS_SECRET_WORDS) expect(logText(asA), word).not.toContain(word)
+    expectAiTurnLocked(asA, "A")
+
+    // 3) AI が 1 手進めて ChooseRuinsReward を選び、人間 A に手番が戻る。
+    const after = advanceAiStep(pending)
+    expect(after.lastAiDecision?.decision.command.kind).toBe("ChooseRuinsReward")
+    expect(after.lastAiDecision?.player).toBe("B")
+    expect(after.game.activePlayer).toBe("A")
+    expect(after.game.phase).toBe("PlayerTurn")
+    expect(after.viewMode).toBe("active")
+    expect(effectiveViewer(after)).toBe("A")
+    // 手番視点の A 画面には、直前の AI 思考理由も秘匿遺跡ログも漏れない。
+    const afterText = logText(after)
+    for (const word of RUINS_SECRET_WORDS) expect(afterText, word).not.toContain(word)
+    const status = visibleAiStatus(after)
+    expect(status).not.toContain("遺跡")
+    expect(status).not.toContain(after.lastAiDecision!.decision.reason)
+    expect(status).not.toContain("評価")
+    // A は通常どおり操作できる。
+    expect(availableActions(after).endTurn).toBe(true)
+    // 明示 B 視点（仕様例外）では思考理由が読める。
+    expect(visibleAiStatus(setViewMode(after, "B"))).toContain(after.lastAiDecision!.decision.reason)
   })
 })
 

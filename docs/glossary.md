@@ -331,9 +331,12 @@ M4a の数値は試作パラメータ（`RuleConfig`）。実装は `src/core`�
 | `RuinsRewardOffered` | 候補を提示したイベント。ログに「どの部隊がどのマスの遺跡を見つけ、どの候補（効果つき）から選ぶか」を出す。相手には秘匿し、決着後に全公開する |
 | `RuinsExplored`（`rewardId`） | 選んだ報酬を適用して遺跡を探索済みにしたイベント。ログに選んだ報酬の ID と得た資金・科学を出す |
 | 候補 1 枠・乱数を消費しない | 候補プールが候補数以下のときは抽選せず、乱数を進めない。既存のバランスと決定論を変えない |
-| `phase` の相手側正規化秘匿 | 霧ありの進行中、相手の `RuinsRewardChoice` は観測では `PlayerTurn` に見え、`pendingRuinsChoice` は `null`。相手視点・人間 vs AI の AI 手番では、パネルも候補もログも出ない。決着後・霧なしは全公開 |
-| `#ruins-choice-panel` | 手番操作の節にある報酬選択パネル（通常は `hidden`）。案内文 `#ruins-choice-prompt` と候補ボタン `#ruins-choice-options`（`data-choice-index`、効果は `資金 +N・科学 +N・回復 +N`）を持つ。選択完了後は次の候補・盤面・手番終了へフォーカスを移し、BODY へ落とさない |
+| `phase` の相手側正規化秘匿 | 霧ありの進行中、相手の `RuinsRewardChoice` は観測では `PlayerTurn` に見え、`pendingRuinsChoice` は `null`。相手視点・人間 vs AI の既定視点（`active`）の AI 手番では、パネルも候補もログも思考理由も出ない。決着後・霧なしは全公開 |
+| AI の選択待ちと人間固定視点（`M5c-06` (1)） | `human-vs-ai` / `ai-vs-human` で `#view-mode` が手番視点（`active`、既定）の間は、AI が `RuinsRewardChoice` で待機中でも画面は人間側（`human-vs-ai` は A、`ai-vs-human` は B）に固定される。AI の `#ruins-choice-panel`・提示候補・`RuinsRewardOffered` / `RuinsExplored` ログ・`#ai-status` の思考理由はすべて出ない。AI が選び終えて人間の手番に戻っても、直前の AI 思考理由と秘匿遺跡ログは出ない |
+| 明示視点切替の例外（`M5b-04` / `M5c-06` (2)） | ルール確認・観戦用に `#view-mode` で `A視点` / `B視点` / `全公開（God）` を明示的に選んだ場合は、その視点の観測・ログ・AI 思考理由を表示する（AI 側の視点や God なら AI の提示ログや選択理由も読める）。ただし AI 手番中はどの視点でも盤面操作・行動ボタン・`#ruins-choice-panel` がすべて無効・読み取り専用で、パネルは出ず候補も選べない |
+| `God` 視点の操作境界（`M5c-06` (3)） | 人間の手番中の `God` 視点は手番側の操作を代行できる（通常操作・`#ruins-choice-panel` からの選択とも可。既存の `isReadOnlyView` の規定どおり）。AI の手番中の `God` 視点は閲覧のみで、操作できない（読み取り専用） |
+| `#ruins-choice-panel` | 手番操作の節にある報酬選択パネル（通常は `hidden`）。人間が操作できる視点（人間の手番の手番側視点、または人間の手番中の God）で、観測射影が `RuinsRewardChoice` のときだけ表示する。AI 手番中・相手視点では出ない。案内文 `#ruins-choice-prompt` と候補ボタン `#ruins-choice-options`（`data-choice-index`、効果は `資金 +N・科学 +N・回復 +N`）を持つ。選択完了後は次の候補・盤面・手番終了へフォーカスを移し、BODY へ落とさない |
 | 決着後の全公開 | 決着後は、提示・探索のログ（報酬名と効果）を A・B どちらの視点でも全件読める |
 | `M5A_RULE_CONFIG` | 遺跡の選択を使わない従来の即時探索のプリセット（F6 / M5a の後方互換基準）。既定の `DEFAULT_RULE_CONFIG` は M5A の値に選択式報酬を重ねたもの |
-| `scoreRuinsRewardOption` | AI が候補を評価する関数（`src/core/ai.ts`）。AI は自分の手番の選択フェーズで先頭の遺跡の候補から最良を選ぶ。人間の画面には出さない |
+| `scoreRuinsRewardOption` | AI が候補を評価する関数（`src/core/ai.ts`）。AI は自分の手番の選択フェーズで先頭の遺跡の候補から最良を選ぶ。タグの加点は評価表の自前のキーだけで、未知のタグ（`toString`・`constructor`・`__proto__` などの継承プロパティ名を含む）は +0 として扱い、スコアは常に有限。人間の既定視点には理由を出さない |
 | 形式モデル `F7` | 遺跡の選択式報酬の形式モデル（`formal/f7_ruins_choice.qnt`）。ITF-MBT 照合と専用ミュータントで規則の整合を確かめる |

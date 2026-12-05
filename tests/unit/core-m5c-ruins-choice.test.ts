@@ -475,6 +475,39 @@ describe("M5c-T02: AI の選択フック（M5c-04）", () => {
     expect(pickedGold).toEqual({ kind: "ChooseRuinsReward", choiceIndex: 1 })
   })
 
+  it("aiScoreRuinsOptionPrototypeTagsTest: 継承プロパティ名のタグ（toString・constructor・__proto__ 等）は +0 扱いで、スコアは有限・高得点候補が1位", () => {
+    // M5c-A01 SOL-02 / LUNA-01: 評価表の自前プロパティだけを加点する。
+    const ctx = buildAiDecisionContext(enterChoice().state, "A")
+    const inheritedTags = ["toString", "constructor", "__proto__", "valueOf", "hasOwnProperty"]
+    for (const profile of AI_PROFILES) {
+      const plainLow = scoreRuinsRewardOption(option("low", { treasury: 1 }), ctx, profile).score
+      const high = option("high", { treasury: 10 })
+      const highScore = scoreRuinsRewardOption(high, ctx, profile).score
+      expect(Number.isFinite(highScore)).toBe(true)
+      for (const tag of inheritedTags) {
+        const tagged = option("low", { treasury: 1 }, [tag])
+        const score = scoreRuinsRewardOption(tagged, ctx, profile).score
+        expect(Number.isFinite(score), `${profile}/${tag}`).toBe(true)
+        // 既知タグ（economy・science）以外の継承タグは +0。
+        expect(score, `${profile}/${tag}`).toBe(plainLow)
+        expect(highScore).toBeGreaterThan(score)
+        const decision = decideAiCommand(withCandidates(ctx, [tagged, high]), profile)
+        expect(decision.command, `${profile}/${tag}`).toEqual({ kind: "ChooseRuinsReward", choiceIndex: 1 })
+        expect(Number.isFinite(decision.score)).toBe(true)
+      }
+      // 全継承タグを同時に付けても同じ。
+      const allTagged = option("low", { treasury: 1 }, inheritedTags)
+      expect(scoreRuinsRewardOption(allTagged, ctx, profile).score).toBe(plainLow)
+      expect(decideAiCommand(withCandidates(ctx, [allTagged, high]), profile).command).toEqual({
+        kind: "ChooseRuinsReward",
+        choiceIndex: 1,
+      })
+    }
+    // 既知タグは従来どおり加点される（science プロファイルの science タグは +1）。
+    const sciPlain = scoreRuinsRewardOption(option("s", { treasury: 1 }), ctx, "science").score
+    expect(scoreRuinsRewardOption(option("s", { treasury: 1 }, ["science"]), ctx, "science").score).toBe(sciPlain + 1)
+  })
+
   it("aiChooseRuinsDecisionTest: 選択フェーズでは全プロファイルが評価フック経由で ChooseRuinsReward を返す", () => {
     const { state } = enterChoice()
     const ctx = buildAiDecisionContext(state, "A")

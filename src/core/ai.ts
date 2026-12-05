@@ -638,7 +638,8 @@ export function scoreRuinsRewardOption(
   }
 
   const tags = Array.isArray(option.tags) ? option.tags : []
-  for (const tag of [...new Set(tags)].sort()) score += w.tags[tag] ?? 0
+  // 評価表の自前のキーだけを加点する。toString・constructor・__proto__ などの継承プロパティ名のタグは未知タグとして +0（M5c-A01 SOL-02 / LUNA-01）。
+  for (const tag of [...new Set(tags)].sort()) score += Object.hasOwn(w.tags, tag) ? w.tags[tag] : 0
 
   const parts = [treasury > 0 ? `資金 +${treasury}` : null, science > 0 ? `科学 +${science}` : null].filter((x) => x !== null)
   const reason = `遺跡報酬 ${String(option.id)} を選ぶ（${[...parts, ...notes].join("・") || "効果なし"}）`
