@@ -29,9 +29,10 @@ describe("既定値と検証", () => {
       expect(() => createRuleConfig({ [flag]: "yes" } as unknown as Partial<RuleConfig>)).toThrow(RangeError)
       expect(() => createRuleConfig({ [flag]: 1 } as unknown as Partial<RuleConfig>)).toThrow(RangeError)
     })
-    it(`${flag}: undefined は省略扱いで既定 false を継承し、null / 0 / 1 / "yes" / {} / [] は RangeError`, () => {
+    it(`${flag}: undefined は省略扱いで既定 false を継承し、null / 0 / 1 / "yes" / {} / [] / bigint / null-proto / 破損 toString は RangeError`, () => {
       expect(createRuleConfig({ [flag]: undefined } as Partial<RuleConfig>)[flag]).toBe(false)
-      for (const bad of [null, 0, 1, "yes", {}, []]) {
+      const brokenToString = { toString: null, valueOf: null }
+      for (const bad of [null, 0, 1, "yes", {}, [], 1n, Symbol("flag"), Object.create(null), brokenToString]) {
         expect(() => createRuleConfig({ [flag]: bad } as unknown as Partial<RuleConfig>)).toThrow(RangeError)
       }
     })

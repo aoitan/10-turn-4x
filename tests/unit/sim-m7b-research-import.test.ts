@@ -329,6 +329,32 @@ describe("M7b-fix1 監査指摘の修正", () => {
     }
   })
 
+  it("Major1/Reaudit: 空白や特殊文字を含む --variants パス・variant ID はシェル引用され、生成した再現コマンドを実行できる", () => {
+    const dir = mkdtempSync(join(tmpdir(), "m7b reaudit-"))
+    try {
+      const path = join(dir, "variants with space.json")
+      const spacedVariant: RuleSweepVariant = { ...econFogOff, id: "custom id", group: "sol" }
+      writeFileSync(path, JSON.stringify([spacedVariant]), "utf8")
+      const r = spawnSync(
+        process.execPath,
+        ["src/sim/cli.ts", "--board", "grid3x3_hex", "--variants", path, "--mcts-games", "0", "--noisy-games", "2", "--iterations", "2", "--rollout-steps", "4"],
+        { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 },
+      )
+      expect(r.status).toBe(0)
+      const reproLine = r.stdout.split("\n").find((l) => l.startsWith("- 再現コマンド: `") && l.includes("custom id"))
+      expect(reproLine).toBeDefined()
+      const rawCmd = reproLine!.slice("- 再現コマンド: `".length, -1)
+      // npm run sim:balance -- ... を node src/sim/cli.ts ... に置き換えて実際にシェル経由で再実行する
+      const shellCmd = rawCmd.replace(/^npm run sim:balance -- /, `${process.execPath} src/sim/cli.ts `)
+      const replayRun = spawnSync("sh", ["-c", shellCmd], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
+      expect(replayRun.status).toBe(0)
+      expect(replayRun.stdout).toContain("variantId: `custom id`")
+      expect(replayRun.stdout).toContain("\"economicVictoryTreasury\":999")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("Minor6: boards-symmetry.ts は先頭に情報前提 該当なし を出力し、README にも明記される", () => {
     const r = spawnSync(process.execPath, ["scripts/balance-research/boards-symmetry.ts"], { cwd: ROOT.pathname, encoding: "utf8", timeout: 60_000 })
     expect(r.status).toBe(0)

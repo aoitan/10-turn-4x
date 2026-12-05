@@ -97,9 +97,9 @@ export interface RuleConfig {
   // ---- M5c ----
   /** 遺跡の初回領有で報酬選択フェーズ（RuinsRewardChoice）に入るか（M5c-01）。false なら従来どおり即時適用。 */
   readonly ruinsChoiceEnabled: boolean
-  /** 実験: 科学・経済勝利をラウンド末（B の手番終了）にまとめて判定する。中世の解禁は即時決着しない。同時達成は VP で決める。 */
+  /** 実験: 科学・経済勝利をラウンド末（B の手番終了）にまとめて判定する。中世の解禁は即時決着しない。同時達成は VP で決める。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
   readonly roundEndVictory: boolean
-  /** 実験: 首都陥落も B の手番終了でだけ判定する（A が奪った首都を B は自分の手番で取り返せる）。 */
+  /** 実験: 首都陥落も B の手番終了でだけ判定する（A が奪った首都を B は自分の手番で取り返せる）。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
   readonly roundEndCapitalFall: boolean
   /** 遺跡で提示する候補数（1以上の整数、M5c-02）。プールがこれ以下なら抽選せず乱数を消費しない。 */
   readonly ruinsCandidateCount: number
@@ -338,6 +338,14 @@ const BOOLEAN_KEYS = [
   "roundEndCapitalFall",
 ] as const
 
+function formatInvalidValue(value: unknown): string {
+  try {
+    return String(value)
+  } catch {
+    return Object.prototype.toString.call(value)
+  }
+}
+
 /**
  * 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。
  * Partial<RuleConfig> で値が undefined のキーは省略扱いとして既定値を継承する。
@@ -352,16 +360,16 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
   }
   for (const key of POSITIVE_INTEGER_KEYS) {
     if (!Number.isInteger(merged[key]) || merged[key] < 1) {
-      throw new RangeError(`RuleConfig.${key} は1以上の整数でなければならない: ${String(merged[key])}`)
+      throw new RangeError(`RuleConfig.${key} は1以上の整数でなければならない: ${formatInvalidValue(merged[key])}`)
     }
   }
   for (const key of NON_NEGATIVE_INTEGER_KEYS) {
     if (!Number.isInteger(merged[key]) || merged[key] < 0) {
-      throw new RangeError(`RuleConfig.${key} は0以上の整数でなければならない: ${String(merged[key])}`)
+      throw new RangeError(`RuleConfig.${key} は0以上の整数でなければならない: ${formatInvalidValue(merged[key])}`)
     }
   }
   if (!Number.isInteger(merged.critRatePercent) || merged.critRatePercent < 0 || merged.critRatePercent > 100) {
-    throw new RangeError(`RuleConfig.critRatePercent は0〜100の整数でなければならない: ${String(merged.critRatePercent)}`)
+    throw new RangeError(`RuleConfig.critRatePercent は0〜100の整数でなければならない: ${formatInvalidValue(merged.critRatePercent)}`)
   }
   if (
     !Number.isInteger(merged.researchFumbleRatePercent) ||
@@ -369,34 +377,34 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
     merged.researchFumbleRatePercent > 100
   ) {
     throw new RangeError(
-      `RuleConfig.researchFumbleRatePercent は0〜100の整数でなければならない: ${String(merged.researchFumbleRatePercent)}`,
+      `RuleConfig.researchFumbleRatePercent は0〜100の整数でなければならない: ${formatInvalidValue(merged.researchFumbleRatePercent)}`,
     )
   }
   if (!Number.isInteger(merged.medievalRequiredTechs) || merged.medievalRequiredTechs < 0 || merged.medievalRequiredTechs > 3) {
-    throw new RangeError(`RuleConfig.medievalRequiredTechs は0〜3の整数でなければならない: ${String(merged.medievalRequiredTechs)}`)
+    throw new RangeError(`RuleConfig.medievalRequiredTechs は0〜3の整数でなければならない: ${formatInvalidValue(merged.medievalRequiredTechs)}`)
   }
   for (const key of BOOLEAN_KEYS) {
     if (typeof merged[key] !== "boolean") {
-      throw new RangeError(`RuleConfig.${key} は真偽値でなければならない: ${String(merged[key])}`)
+      throw new RangeError(`RuleConfig.${key} は真偽値でなければならない: ${formatInvalidValue(merged[key])}`)
     }
   }
   const thresholds = merged.treasurySlotThresholds
   if (!Array.isArray(thresholds)) {
-    throw new RangeError(`RuleConfig.treasurySlotThresholds は配列でなければならない: ${String(thresholds)}`)
+    throw new RangeError(`RuleConfig.treasurySlotThresholds は配列でなければならない: ${formatInvalidValue(thresholds)}`)
   }
   thresholds.forEach((value, i) => {
     if (!Number.isInteger(value) || value < 0 || (i > 0 && value <= thresholds[i - 1])) {
       throw new RangeError(
-        `RuleConfig.treasurySlotThresholds は0以上の整数の厳密な昇順でなければならない: [${thresholds.join(", ")}]`,
+        `RuleConfig.treasurySlotThresholds は0以上の整数の厳密な昇順でなければならない: [${thresholds.map(formatInvalidValue).join(", ")}]`,
       )
     }
   })
   writable.treasurySlotThresholds = Object.freeze([...thresholds])
   if (typeof merged.seaPassable !== "boolean") {
-    throw new RangeError(`RuleConfig.seaPassable は真偽値でなければならない: ${String(merged.seaPassable)}`)
+    throw new RangeError(`RuleConfig.seaPassable は真偽値でなければならない: ${formatInvalidValue(merged.seaPassable)}`)
   }
   if (!Number.isInteger(merged.offBoardTileId) || merged.offBoardTileId >= 0) {
-    throw new RangeError(`RuleConfig.offBoardTileId は負の整数でなければならない: ${String(merged.offBoardTileId)}`)
+    throw new RangeError(`RuleConfig.offBoardTileId は負の整数でなければならない: ${formatInvalidValue(merged.offBoardTileId)}`)
   }
   return Object.freeze(merged)
 }

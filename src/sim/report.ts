@@ -155,18 +155,26 @@ function commandExcerpt(replay: ExtractedReplay): string {
   return `${head}${replay.commands.length > REPLAY_EXCERPT ? " → …" : ""}`
 }
 
+const SAFE_SHELL_ARG = /^[A-Za-z0-9_.,/:=@+-]+$/
+
+function quoteShellArg(arg: string): string {
+  if (arg.length > 0 && SAFE_SHELL_ARG.test(arg)) return arg
+  return `'${arg.replace(/'/g, "'\\''")}'`
+}
+
 function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string {
   const full = replay.infoRegime === "full_info_ignores_fog"
   // 出所は ID の一致だけで判定しない。--variants 経由のスイートなら、組み込みと同じ ID でもカスタム条件。
   const isCustomVariant =
     replay.variantId !== "baseline" &&
     (suite.group === CUSTOM_GROUP_ID || suite.variantsPath !== undefined || !BALANCE_SWEEP_VARIANTS.some((v) => v.id === replay.variantId))
+  const variantsArg = suite.variantsPath !== undefined ? quoteShellArg(suite.variantsPath) : "<variants.json>"
   const repro = [
     "npm run sim:balance --",
-    `--board ${replay.boardId}`,
+    `--board ${quoteShellArg(replay.boardId)}`,
     // カスタム条件（--variants JSON）は、同じ JSON ファイルを渡して条件 ID で絞る。
-    ...(isCustomVariant ? [`--variants ${suite.variantsPath ?? "<variants.json>"}`] : []),
-    `--variant ${replay.variantId}`,
+    ...(isCustomVariant ? [`--variants ${variantsArg}`] : []),
+    `--variant ${quoteShellArg(replay.variantId)}`,
     `--seed ${replay.seed}`,
     full ? "--mcts-games 1 --noisy-games 0" : "--mcts-games 0 --noisy-games 1",
     `--iterations ${suite.iterations}`,
