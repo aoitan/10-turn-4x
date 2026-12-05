@@ -278,3 +278,13 @@ M7a 承認（`v0.7-m7a-approved`、`d149b1b`）およびオーナー指示に基
 | **M7b-02** | 実験用ラウンド末判定フラグ（`roundEndVictory` / `roundEndCapitalFall`） | `src/core/ruleset.ts`・`src/core/resolver.ts` に `roundEndVictory: boolean`（中世科学勝利・経済勝利を B の手番終了時へ遅延し、同時達成時は VP 判定）と `roundEndCapitalFall: boolean`（A 手番での相手首都占領を B 手番終了時まで遅延）を追加する。**両フラグとも `M4A_RULE_CONFIG` 以降すべての既定プリセットで `false`** とし、既定ルール・形式モデル `F0`〜`F7`・MBT 適合の挙動を 1 ステップも変えない。`BOOLEAN_KEYS` に登録し非 boolean 値は `RangeError` で拒否する。 |
 | **M7b-03** | シミュレータ拡張・並列研究スクリプト・情報前提明記 | `src/sim/` に `transformInitialState`（`playSimMatch` / `replayMatchCommands` 共通）および CLI `--variants <json>` を追加する。worktree の `scripts/balance-research/`（並列ワーカー `lib/`・Q1〜Q5 スクリプト・結果・`README.md`）を取り込み、参照先を `src/sim/experimental-boards.ts` に切り替えるとともに、`civ-mcts.ts`（`全情報 MCTS（霧無視・fogEnabled=true）`）と `noisy` 群（`観測のみ（霧あり遵守）`）の `infoRegime` を `README.md`・出力とも正確に明記する。 |
 | **M7b-04** | 変更禁止範囲とバランス研究計画の位置づけ | `formal/` 全 20 本の `.qnt`、`src/core/types.ts`、`src/core/map-graph.ts`、`src/web/` 6 ファイル、`index.html`、`tests/mbt/` は一切変更しない。`tests/regressions/itf/` は `.gitkeep` のみ維持する。[`docs/balance-research-plan.md`](../balance-research-plan.md) に §1.0（VP 決着ベース型 vs 即時勝利レース型）、Q1 MCTS 31% 後手偏りの 3 構造仮説、Q3 追加研究レバー、二段階検証ゲート、AI バイアス分離を明文化する。実際のルール数値変更は本研究フェーズの対象外とする。 |
+
+---
+
+## 17. M7c 移行決定事項（2026-12-06 / 設計軸 案B 確定・Q1 検証開始）
+
+M7b 承認（`v0.7-m7b-approved`、`d82ee1c`）およびオーナー判断に基づき、バランス研究の目標設計軸を確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M7c-01** | 設計軸「案B（即時勝利レース型）」と三択未導入余白 | 全体目標として **案B（即時勝利レース型）** を採用する。後続（Q5）で三択報酬を導入した際に勝利ターンが早まる見込みを踏まえ、三択未導入の Q1〜Q4 時点では完全決着率（即時勝利合計率）の目標を **65〜80%（VP 決着 20〜35% 許容）** へ緩めて余白を確保し、三択導入後に **75〜85%+（VP 決着 15〜25% 以下）** へ着地させる。制覇・科学・経済の内訳目標は三択未導入時 各 15〜35%（最終 各 20%+）、先手 A 勝率は `noisy` 45〜55%（MCTS 確認 40〜60%）、平均決着ターン 7.0 以上とする。 |
