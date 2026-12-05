@@ -54,6 +54,7 @@ node scripts/balance-research/<スクリプト> [局数] [追加引数]
 | `midboard-sweep.ts` | 盤面4種 × 移動3・勝利条件の締め付け・攻撃力3、AI はバランス型・攻撃型・混合 | `midboard-sweep.md` | Q2 |
 | `midboard-resource-science.ts` | 上に、資源から入る科学を0にする条件を足したもの | `midboard-resource-science.md` | Q3 |
 | `round-end-capital.ts` | 判定のタイミング3通り（即時 / 科学・経済をラウンド末 / 首都陥落もラウンド末）。第2引数 `victory` で首都陥落の行を省く | `round-end-capital.md`・`round-end-victory.md`（`victory` 指定） | Q1 |
+| `q1-mcts-asymmetry.ts` | 6×6 候補ルールの MCTS（全情報・各100局）と noisy（霧あり/なし・各1000局）で 3 仮説（同時達成 VP 非対称・B 手番妨害・霧有無）を切り分け計測 | `q1-mcts-asymmetry.md` | Q1 |
 | `civ-roundrobin.ts` | 初期値に一律のボーナスを足す4文明の総当たり（noisy） | `civ-roundrobin.md` | Q5 |
 | `civ-mcts.ts` | 文明と無印の対戦を MCTS 同士で（6×6 の候補ルール） | `civ-mcts.md` | Q5 |
 
