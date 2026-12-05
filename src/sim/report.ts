@@ -157,9 +157,45 @@ function commandExcerpt(replay: ExtractedReplay): string {
 
 const SAFE_SHELL_ARG = /^[A-Za-z0-9_.,/:=@+-]+$/
 
+function hasControlChar(arg: string): boolean {
+  for (let i = 0; i < arg.length; i++) {
+    const code = arg.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+function escapeAnsiCChar(ch: string, code: number): string {
+  switch (code) {
+    case 0x5c:
+      return "\\\\"
+    case 0x27:
+      return "\\'"
+    case 0x08:
+      return "\\b"
+    case 0x09:
+      return "\\t"
+    case 0x0a:
+      return "\\n"
+    case 0x0b:
+      return "\\v"
+    case 0x0c:
+      return "\\f"
+    case 0x0d:
+      return "\\r"
+    default:
+      return code < 0x20 || code === 0x7f ? `\\${code.toString(8).padStart(3, "0")}` : ch
+  }
+}
+
 function quoteShellArg(arg: string): string {
   if (arg.length > 0 && SAFE_SHELL_ARG.test(arg)) return arg
-  return `'${arg.replace(/'/g, "'\\''")}'`
+  if (!hasControlChar(arg)) return `'${arg.replace(/'/g, "'\\''")}'`
+  let body = ""
+  for (let i = 0; i < arg.length; i++) {
+    body += escapeAnsiCChar(arg[i]!, arg.charCodeAt(i))
+  }
+  return `$'${body}'`
 }
 
 function formatMarkdownCodeSpan(code: string): string {
@@ -168,7 +204,7 @@ function formatMarkdownCodeSpan(code: string): string {
     if (m[0].length > maxTicks) maxTicks = m[0].length
   }
   const fence = "`".repeat(maxTicks + 1)
-  const needsPad = maxTicks > 0 || code.startsWith("`") || code.endsWith("`") || (code.startsWith(" ") && code.endsWith(" "))
+  const needsPad = /[^ ]/.test(code) && (maxTicks > 0 || (code.startsWith(" ") && code.endsWith(" ")))
   return needsPad ? `${fence} ${code} ${fence}` : `${fence}${code}${fence}`
 }
 

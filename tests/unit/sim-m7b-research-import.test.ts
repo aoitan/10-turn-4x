@@ -355,18 +355,20 @@ describe("M7b-fix1 監査指摘の修正", () => {
     }
   })
 
-  it("Minor1/Reaudit2: バッククォートを含む --variants パス・variant ID は CommonMark コードスパンで欠損せずそのまま実行できる", () => {
-    const decodeCommonMarkCodeSpan = (span: string): string => {
-      const m = /^(`+)([\s\S]*?)\1$/.exec(span)
-      expect(m).not.toBeNull()
-      let inner = m![2]!
-      // CommonMark §6.1: 先頭・末尾がスペースで中身がスペースのみでない場合、両端の1スペースを取り除く
-      if (inner.length >= 2 && inner.startsWith(" ") && inner.endsWith(" ") && /[^ ]/.test(inner)) {
-        inner = inner.slice(1, -1)
-      }
-      expect(inner).not.toContain(m![1]!)
-      return inner
+  const decodeCommonMarkCodeSpan = (span: string): string => {
+    // CommonMark §6.1: 行末は空白へ正規化してから先頭・末尾1スペースを取り除く
+    const normalized = span.replace(/\r\n?|\n/g, " ")
+    const m = /^(`+)([\s\S]*?)\1$/.exec(normalized)
+    expect(m).not.toBeNull()
+    let inner = m![2]!
+    if (inner.length >= 2 && inner.startsWith(" ") && inner.endsWith(" ") && /[^ ]/.test(inner)) {
+      inner = inner.slice(1, -1)
     }
+    expect(inner).not.toContain(m![1]!)
+    return inner
+  }
+
+  it("Minor1/Reaudit2: バッククォートを含む --variants パス・variant ID は CommonMark コードスパンで欠損せずそのまま実行できる", () => {
     const dir = mkdtempSync(join(tmpdir(), "m7b-tick-"))
     try {
       const path = join(dir, "variants `tick`.json")
@@ -389,6 +391,39 @@ describe("M7b-fix1 監査指摘の修正", () => {
       const replayRun = spawnSync("sh", ["-c", shellCmd], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
       expect(replayRun.status).toBe(0)
       expect(replayRun.stdout).toContain("\"economicVictoryTreasury\":999")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("Minor1/Reaudit3: バッククォートと改行 LF を含む --variants パス・variant ID は単一行 ANSI-C 引用になり CommonMark 表示から再実行できる", () => {
+    const dir = mkdtempSync(join(tmpdir(), "m7b-nl-"))
+    try {
+      const path = join(dir, "variants `tick`\nline.json")
+      const nlId = "custom `tick`\nid"
+      const nlVariant: RuleSweepVariant = { ...econFogOff, id: nlId, group: "sol" }
+      writeFileSync(path, JSON.stringify([nlVariant]), "utf8")
+      const r = spawnSync(
+        process.execPath,
+        ["src/sim/cli.ts", "--board", "grid3x3_hex", "--variants", path, "--mcts-games", "0", "--noisy-games", "2", "--iterations", "2", "--rollout-steps", "4"],
+        { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 },
+      )
+      expect(r.status).toBe(0)
+      const customSection = r.stdout.split("\n### ").find((s) => s.includes("\"economicVictoryTreasury\":999"))
+      expect(customSection).toBeDefined()
+      const marker = "\n- 再現コマンド: "
+      const idx = customSection!.indexOf(marker)
+      expect(idx).toBeGreaterThanOrEqual(0)
+      const reproSpan = customSection!.slice(idx + marker.length).trimEnd()
+      expect(reproSpan).not.toContain("\n")
+      const rawCmd = decodeCommonMarkCodeSpan(reproSpan)
+      expect(rawCmd).not.toContain("\n")
+      const shellCmd = rawCmd.replace(/^npm run sim:balance -- /, `${process.execPath} src/sim/cli.ts `)
+      for (const shBin of ["sh", "zsh"]) {
+        const replayRun = spawnSync(shBin, ["-c", shellCmd], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
+        expect(replayRun.status).toBe(0)
+        expect(replayRun.stdout).toContain("\"economicVictoryTreasury\":999")
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
