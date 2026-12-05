@@ -51,9 +51,9 @@ export const FEATURE_FILL: Readonly<Record<FillKind, string>> = {
 
 /** 探索済み（記憶）の陸の特徴の塗り。視界内より明度・彩度を落とし、霧（fogFill）とも分ける。 */
 export const MEMORY_FEATURE_FILL: Readonly<Record<LandFeature | "RuinsExplored", string>> = {
-  Plain: "#e6ecd8",
-  Forest: "#b9cfbd",
-  Hill: "#d4c3ae",
+  Plain: "#d2dec1",
+  Forest: "#9abaa2",
+  Hill: "#c9b194",
   Resource: "#e3dcb6",
   Ruins: "#d9d3e3",
   RuinsExplored: "#d6d4cd",

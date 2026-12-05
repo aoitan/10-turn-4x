@@ -32,6 +32,20 @@ const tileGroup = (svg: string, id: number): string => {
 }
 const baseFill = (svg: string, id: number): string => tileGroup(svg, id).match(/<polygon points="[^"]+" fill="(#[0-9a-f]{6})"/)?.[1] ?? ""
 
+const lab = (hex: string): { L: number; C: number } => {
+  const lin = [1, 3, 5].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  const [r, g, b] = lin
+  const xyz = [(0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047, 0.2126729 * r + 0.7151522 * g + 0.072175 * b, (0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883]
+  const f = (t: number): number => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116)
+  const [fx, fy, fz] = xyz.map(f)
+  const a = 500 * (fx - fy)
+  const bb = 200 * (fy - fz)
+  return { L: 116 * fy - 16, C: Math.hypot(a, bb) }
+}
+
 describe("地形・特徴の色分け（M6a-01）", () => {
   const app = withTiles(seven(), { 5: { feature: "Ruins" }, 9: { feature: "Ruins", ruinsExplored: true } })
   const svg = svgOf(app)
@@ -90,6 +104,14 @@ describe("地形・特徴の色分け（M6a-01）", () => {
     all.forEach((id, i) => {
       expect(memFills[i], `#${id}`).not.toBe(baseFill(vis, id))
       expect(memFills[i], `#${id}`).not.toBe("#44403c")
+    })
+    const fogL = lab("#44403c").L
+    all.forEach((id, i) => {
+      const v = lab(baseFill(vis, id))
+      const m = lab(memFills[i])
+      expect(m.L, `#${id} L*`).toBeLessThan(v.L)
+      expect(m.L, `#${id} L* > fog+30`).toBeGreaterThan(fogL + 30)
+      expect(m.C, `#${id} C*`).toBeLessThan(v.C)
     })
     expect(tileGroup(mem, 4)).toContain('fill-opacity="0.14"')
     expect(tileGroup(mem, 4)).toContain('data-visibility="Explored"')
