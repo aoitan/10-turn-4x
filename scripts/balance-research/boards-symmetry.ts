@@ -1,6 +1,7 @@
 const R = new URL("../..", import.meta.url).pathname
 const { isMirrorSymmetric } = await import(`${R}/src/core/map-graph.ts`)
 const { getSimBoardPreset } = await import(`${R}/src/sim/experimental-boards.ts`)
+console.log("情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）")
 for (const id of ["grid4x5_hex", "grid5x5_hex", "grid6x6_hex", "grid7x7_hex", "grid10x10_hex"]) {
   const b = getSimBoardPreset(id), g = b.graph
   const c: Record<string, number> = {}

@@ -77,7 +77,7 @@ export function runCell(spec: CellSpec): GameRecord[] {
     let kills = 0
     let near = false
     if (spec.track) {
-      let s = createInitialState(spec.board, createVariantConfig(spec.overrides, true, seed))
+      let s = createInitialState(spec.board, createVariantConfig(spec.overrides, true, seed), preset)
       if (spec.civA || spec.civB) s = civB(civA(s, "A"), "B")
       for (const cmd of r.commands) {
         s = applyAiCommand(s, cmd).state

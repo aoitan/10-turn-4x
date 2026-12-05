@@ -59,6 +59,8 @@ export interface BalanceSweepOptions {
    * group は無視され、スイートの group は "custom" になる。variantId はこの配列から選ぶ。
    */
   readonly variants?: readonly RuleSweepVariant[]
+  /** --variants で渡した JSON のパス。再現コマンドにそのまま出す（プログラム呼び出しでは未指定）。 */
+  readonly variantsPath?: string
   readonly mctsGames: number
   readonly noisyGames: number
   readonly iterations: number
@@ -71,6 +73,7 @@ export interface BalanceSweepSuite {
   readonly boardId: SimBoardId
   readonly group: SweepGroupId | "all" | typeof CUSTOM_GROUP_ID
   readonly baseSeed: number
+  readonly variantsPath?: string
   readonly mctsGames: number
   readonly noisyGames: number
   readonly iterations: number
@@ -83,7 +86,7 @@ export interface BalanceSweepSuite {
   readonly elapsedMs?: number
 }
 
-export const DEFAULT_SWEEP_OPTIONS: Required<Omit<BalanceSweepOptions, "variantId" | "variants" | "onProgress">> = Object.freeze({
+export const DEFAULT_SWEEP_OPTIONS: Required<Omit<BalanceSweepOptions, "variantId" | "variants" | "variantsPath" | "onProgress">> = Object.freeze({
   boardId: "grid7x7_hex",
   group: "all",
   mctsGames: 4,
@@ -269,6 +272,7 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
     boardId: options.boardId,
     group: options.variants === undefined ? options.group : CUSTOM_GROUP_ID,
     baseSeed: options.baseSeed,
+    variantsPath: options.variantsPath,
     mctsGames: options.mctsGames,
     noisyGames: options.noisyGames,
     iterations: options.iterations,

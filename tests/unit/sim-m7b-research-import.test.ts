@@ -22,6 +22,7 @@ import type { SimBoardId } from "../../src/sim/experimental-boards.ts"
 import { playSimMatch } from "../../src/sim/policies.ts"
 import { formatBalanceSweepMarkdown } from "../../src/sim/report.ts"
 import { parseSweepVariants, runBalanceSweep } from "../../src/sim/sweep.ts"
+import { runCell } from "../../scripts/balance-research/lib/cell.ts"
 import type { RuleSweepVariant } from "../../src/sim/types.ts"
 
 const ROOT = new URL("../../", import.meta.url)
@@ -259,5 +260,79 @@ describe("src/sim の境界（experimental-boards.ts を含む）", () => {
   }
   it("createRuleConfig のフラグ検証は sim の variants からも到達する（roundEndVictory を受け付ける）", () => {
     expect(createRuleConfig({ roundEndVictory: true }).roundEndVictory).toBe(true)
+  })
+})
+
+describe("M7b-fix1 監査指摘の修正", () => {
+  const SWEEP = { boardId: "grid3x3_hex", group: "all", mctsGames: 0, noisyGames: 2, iterations: 2, rolloutSteps: 4, baseSeed: 20261205 } as const
+  const econFogOff: RuleSweepVariant = {
+    id: "econ-treasury-48",
+    group: "baseline",
+    label: "Sol custom",
+    description: "",
+    fogEnabled: false,
+    configOverrides: { roundEndVictory: true, economicVictoryTreasury: 999 },
+  }
+  const solOther: RuleSweepVariant = { id: "sol-other", group: "sol", label: "Other", description: "", fogEnabled: true, configOverrides: {} }
+
+  it("Major1: 実験盤面 + track: true の runCell が完了し kills / nearFoeCapital を返す", () => {
+    for (const board of ["grid5x5_hex", "grid6x6_hex"]) {
+      const rec = runCell({ board, overrides: {}, n: 1, track: true })
+      expect(rec).toHaveLength(1)
+      expect(typeof rec[0]?.kills).toBe("number")
+      expect(typeof rec[0]?.nearFoeCapital).toBe("boolean")
+    }
+  })
+
+  it("Major2: group baseline のカスタム条件と別グループが両方比較表に出る", () => {
+    const md = formatBalanceSweepMarkdown(runBalanceSweep({ ...SWEEP, variants: [econFogOff, solOther] }))
+    expect(md).toContain("## 比較表: baseline")
+    expect(md).toContain("## 比較表: sol")
+  })
+
+  it("Major3: 組み込みと同じ id のカスタム条件でも再現コマンドに --variants が付く", () => {
+    const md = formatBalanceSweepMarkdown(runBalanceSweep({ ...SWEEP, variants: [econFogOff, solOther] }))
+    const cmds = md.split("\n").filter((l) => l.startsWith("- 再現コマンド") && l.includes("--variant econ-treasury-48"))
+    expect(cmds.length).toBeGreaterThan(0)
+    for (const c of cmds) expect(c).toContain("--variants <variants.json>")
+    const md2 = formatBalanceSweepMarkdown(runBalanceSweep({ ...SWEEP, variants: [econFogOff], variantsPath: "/x/v.json" }))
+    expect(md2).toContain("--variants /x/v.json --variant econ-treasury-48")
+  })
+
+  it("Minor4: 霧なし条件を含むと矛盾文言が出ず、基準行のない表は先頭行が基準と言わない", () => {
+    const withFogOff = formatBalanceSweepMarkdown(runBalanceSweep({ ...SWEEP, variants: [econFogOff, solOther] }))
+    expect(withFogOff).not.toContain("該当しない")
+    expect(withFogOff).toContain("fogEnabled=false の 1 条件に適用")
+    const fogOffTable = withFogOff.split("## ").filter((b) => b.startsWith("比較表: ") && b.includes("observation_only_fog_off"))
+    expect(fogOffTable.length).toBeGreaterThan(0)
+    for (const t of fogOffTable) {
+      expect(t).not.toContain("先頭行が基準")
+      expect(t).toContain("baseline 行なし")
+    }
+    const allOn = formatBalanceSweepMarkdown(runBalanceSweep({ ...SWEEP, variants: [solOther] }))
+    expect(allOn).toContain("該当しない")
+    expect(allOn).toContain("先頭行が基準")
+  })
+
+  it("Minor4/CLI: --variants 指定の再現コマンドに実パスが入り、baseline グループが表に出る", () => {
+    const dir = mkdtempSync(join(tmpdir(), "m7b-fix1-"))
+    try {
+      const path = join(dir, "v.json")
+      writeFileSync(path, JSON.stringify([{ ...econFogOff, group: "baseline" }, solOther]), "utf8")
+      const r = spawnSync(process.execPath, ["src/sim/cli.ts", "--board", "grid3x3_hex", "--variants", path, "--mcts-games", "0", "--noisy-games", "2", "--iterations", "2", "--rollout-steps", "4"], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
+      expect(r.status).toBe(0)
+      expect(r.stdout).toContain("## 比較表: baseline")
+      expect(r.stdout).toContain(`--variants ${path} --variant econ-treasury-48`)
+      expect(r.stdout).not.toContain("該当しない")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("Minor6: boards-symmetry.ts は先頭に情報前提 該当なし を出力し、README にも明記される", () => {
+    const r = spawnSync(process.execPath, ["scripts/balance-research/boards-symmetry.ts"], { cwd: ROOT.pathname, encoding: "utf8", timeout: 60_000 })
+    expect(r.status).toBe(0)
+    expect(r.stdout.split("\n")[0]).toContain("情報前提: 該当なし")
+    expect(readFileSync(new URL("scripts/balance-research/README.md", ROOT), "utf8")).toContain("情報前提: 該当なし")
   })
 })

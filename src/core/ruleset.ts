@@ -338,7 +338,11 @@ const BOOLEAN_KEYS = [
   "roundEndCapitalFall",
 ] as const
 
-/** 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。 */
+/**
+ * 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。
+ * Partial<RuleConfig> で値が undefined のキーは省略扱いとして既定値を継承する。
+ * それ以外の非 boolean・範囲外の値は RangeError で拒否する（roundEndVictory / roundEndCapitalFall も含む既存の全フラグ共通仕様）。
+ */
 export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfig {
   const merged: RuleConfig = { ...DEFAULT_RULE_CONFIG }
   const writable = merged as { -readonly [K in keyof RuleConfig]: RuleConfig[K] }

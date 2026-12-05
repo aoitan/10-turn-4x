@@ -4,7 +4,7 @@
 import { formatCommandShort } from "./actions.ts"
 import type { BalanceSweepSuite } from "./sweep.ts"
 import { BALANCE_SWEEP_VARIANTS, SWEEP_GROUP_IDS } from "./sweep.ts"
-import { formatInfoRegimeJa } from "./types.ts"
+import { CUSTOM_GROUP_ID, formatInfoRegimeJa } from "./types.ts"
 import type { ExtractedReplay, InfoRegime, VariantSweepSummary } from "./types.ts"
 
 const REGIME_ORDER: readonly InfoRegime[] = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off"]
@@ -51,11 +51,11 @@ function summariesOf(suite: BalanceSweepSuite, regime: InfoRegime, group: string
   return suite.summaries.filter((s) => s.infoRegime === regime && (s.variant.id === "baseline" || s.variant.group === group))
 }
 
-/** 基準以外の条件グループ。既定の掃引グループを先に、--variants などのカスタムグループを出現順に続ける（全条件が表に出る）。 */
+/** 基準以外の条件（v.id !== "baseline"）が属するグループ（カスタム条件の group: "baseline" も含む）。既定の掃引グループを先に、--variants などのカスタムグループを出現順に続ける（全条件が表に出る）。 */
 function activeGroups(suite: BalanceSweepSuite): string[] {
   const present = new Set(suite.variants.filter((v) => v.id !== "baseline").map((v) => v.group))
-  const known = SWEEP_GROUP_IDS.filter((g) => g !== "baseline" && present.has(g))
-  const custom = [...present].filter((g) => g !== "baseline" && !(SWEEP_GROUP_IDS as readonly string[]).includes(g))
+  const known = SWEEP_GROUP_IDS.filter((g) => present.has(g))
+  const custom = [...present].filter((g) => !(SWEEP_GROUP_IDS as readonly string[]).includes(g))
   const groups = [...known, ...custom]
   return groups.length > 0 ? groups : ["baseline"]
 }
@@ -67,6 +67,11 @@ function activeRegimes(suite: BalanceSweepSuite): InfoRegime[] {
 function regimeFog(suite: BalanceSweepSuite, regime: InfoRegime): string {
   const flags = [...new Set(suite.summaries.filter((s) => s.infoRegime === regime).map((s) => s.fogEnabled))]
   return flags.map(fogText).join(" / ")
+}
+
+function fogOffNote(suite: BalanceSweepSuite): string {
+  const fogOffCount = suite.variants.filter((v) => !v.fogEnabled).length
+  return fogOffCount === 0 ? "（今回の掃引条件はすべて fogEnabled=true なので該当しない）" : `（今回は fogEnabled=false の ${fogOffCount} 条件に適用）`
 }
 
 function introSection(suite: BalanceSweepSuite): string {
@@ -90,7 +95,7 @@ function introSection(suite: BalanceSweepSuite): string {
     "",
     `- ${formatInfoRegimeJa("full_info_ignores_fog")}: 霧設定（fogEnabled）に関わらず EngineState をそのまま探索する。相手の位置・経済も見えるため、霧の下では実際のプレイヤーが使えない情報を使う。`,
     `- ${formatInfoRegimeJa("observation_only_fog_on")}: fogEnabled=true のとき観測射影だけで判断する。`,
-    `- ${formatInfoRegimeJa("observation_only_fog_off")}: fogEnabled=false の公開盤面で観測射影を使う（今回の掃引条件はすべて fogEnabled=true なので該当しない）。`,
+    `- ${formatInfoRegimeJa("observation_only_fog_off")}: fogEnabled=false の公開盤面で観測射影を使う${fogOffNote(suite)}。`,
     "",
     "### 注意",
     "",
@@ -111,10 +116,11 @@ function introSection(suite: BalanceSweepSuite): string {
 
 function tableSection(suite: BalanceSweepSuite, regime: InfoRegime, group: string): string {
   const rows = summariesOf(suite, regime, group)
+  const baseNote = rows.some((r) => r.variant.id === "baseline") ? "先頭行が基準。" : "（この情報前提には baseline 行なし）。"
   return [
     `## 比較表: ${group} — ${formatInfoRegimeJa(regime)}（${regimeFog(suite, regime)}）`,
     "",
-    `情報前提 (infoRegime): ${regime} ／ 霧設定: ${regimeFog(suite, regime)}。先頭行が基準。`,
+    `情報前提 (infoRegime): ${regime} ／ 霧設定: ${regimeFog(suite, regime)}。${baseNote}`,
     "",
     TABLE_HEADER,
     TABLE_SEPARATOR,
@@ -151,12 +157,15 @@ function commandExcerpt(replay: ExtractedReplay): string {
 
 function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string {
   const full = replay.infoRegime === "full_info_ignores_fog"
-  const builtin = BALANCE_SWEEP_VARIANTS.some((v) => v.id === replay.variantId)
+  // 出所は ID の一致だけで判定しない。--variants 経由のスイートなら、組み込みと同じ ID でもカスタム条件。
+  const isCustomVariant =
+    replay.variantId !== "baseline" &&
+    (suite.group === CUSTOM_GROUP_ID || suite.variantsPath !== undefined || !BALANCE_SWEEP_VARIANTS.some((v) => v.id === replay.variantId))
   const repro = [
     "npm run sim:balance --",
     `--board ${replay.boardId}`,
     // カスタム条件（--variants JSON）は、同じ JSON ファイルを渡して条件 ID で絞る。
-    ...(builtin ? [] : ["--variants <variants.json>"]),
+    ...(isCustomVariant ? [`--variants ${suite.variantsPath ?? "<variants.json>"}`] : []),
     `--variant ${replay.variantId}`,
     `--seed ${replay.seed}`,
     full ? "--mcts-games 1 --noisy-games 0" : "--mcts-games 0 --noisy-games 1",

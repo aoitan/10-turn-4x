@@ -102,7 +102,7 @@ function parseArgs(argv: readonly string[]): CliArgs {
     const known = variants ?? BALANCE_SWEEP_VARIANTS
     if (!known.some((v) => v.id === variantId)) fail(`--variant が不正: ${variantId}`)
   }
-  return { options: { boardId, group, variantId, variants, mctsGames, noisyGames, iterations, rolloutSteps, baseSeed }, out }
+  return { options: { boardId, group, variantId, variants, variantsPath, mctsGames, noisyGames, iterations, rolloutSteps, baseSeed }, out }
 }
 
 function main(): void {
