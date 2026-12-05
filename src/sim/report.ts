@@ -1,0 +1,199 @@
+// M7a-01・M7a-04: 掃引結果の Markdown レポート生成。
+// ①冒頭前提・②全比較表の各行／見出し・③全抽出リプレイの 3 箇所すべてに、情報前提（infoRegime）と fogEnabled を明記する。
+// 純粋な文字列整形だけ。IO・時刻・乱数に依存しない。
+import { formatCommandShort } from "./actions.ts"
+import type { BalanceSweepSuite } from "./sweep.ts"
+import { SWEEP_GROUP_IDS } from "./sweep.ts"
+import { formatInfoRegimeJa } from "./types.ts"
+import type { ExtractedReplay, InfoRegime, SweepGroupId, VariantSweepSummary } from "./types.ts"
+
+const REGIME_ORDER: readonly InfoRegime[] = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off"]
+const REPLAY_EXCERPT = 12
+
+const pct = (rate: number): string => `${(rate * 100).toFixed(0)}%`
+const fix1 = (value: number): string => value.toFixed(1)
+const fogText = (fogEnabled: boolean): string => `fogEnabled=${fogEnabled}`
+const regimeCell = (regime: InfoRegime): string => `${formatInfoRegimeJa(regime)}（${regime}）`
+
+function reasonsText(summary: VariantSweepSummary): string {
+  const entries = Object.entries(summary.victoryReasons).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0) || (x[0] < y[0] ? -1 : 1))
+  return entries.map(([reason, n]) => `${reason}:${n}`).join(" / ") || "-"
+}
+
+const TABLE_HEADER =
+  "| 情報前提 (infoRegime) | 霧設定 (fogEnabled) | 条件 | 局数 | A勝率 | B勝率 | 分 | 勝利理由内訳 | 平均ターン(最短) | 平均VP A/B(差A−B) | 中世解禁率 | 戦闘/航海/内政解禁率 | 施設 | 徴兵 | 不発 | 追加研究 | 遺跡探索 |"
+const TABLE_SEPARATOR = "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |"
+
+function tableRow(s: VariantSweepSummary): string {
+  const r = s.techUnlockRates
+  return [
+    regimeCell(s.infoRegime),
+    fogText(s.fogEnabled),
+    `${s.variant.id}（${s.variant.label}）`,
+    String(s.games),
+    `${pct(s.winRateA)}（${s.winsA}）`,
+    `${pct(s.winRateB)}（${s.winsB}）`,
+    `${s.draws}`,
+    reasonsText(s),
+    `${fix1(s.avgTurns)}（${s.minTurns}）`,
+    `${fix1(s.avgVpA)} / ${fix1(s.avgVpB)}（${s.avgVpDiffA >= 0 ? "+" : ""}${fix1(s.avgVpDiffA)}）`,
+    pct(r.Medieval),
+    `${pct(r.Combat)} / ${pct(r.Navigation)} / ${pct(r.Domestic)}`,
+    fix1(s.avgFacilitiesBuilt),
+    fix1(s.avgRecruits),
+    fix1(s.avgRecruitMisfires),
+    fix1(s.avgResearches),
+    fix1(s.avgRuinsExplored),
+  ].reduce((line, cell) => `${line} ${cell} |`, "|")
+}
+
+function summariesOf(suite: BalanceSweepSuite, regime: InfoRegime, group: SweepGroupId): VariantSweepSummary[] {
+  return suite.summaries.filter((s) => s.infoRegime === regime && (s.variant.id === "baseline" || s.variant.group === group))
+}
+
+function activeGroups(suite: BalanceSweepSuite): SweepGroupId[] {
+  const groups = SWEEP_GROUP_IDS.filter((g) => g !== "baseline" && suite.variants.some((v) => v.group === g))
+  return groups.length > 0 ? groups : ["baseline"]
+}
+
+function activeRegimes(suite: BalanceSweepSuite): InfoRegime[] {
+  return REGIME_ORDER.filter((r) => suite.summaries.some((s) => s.infoRegime === r))
+}
+
+function regimeFog(suite: BalanceSweepSuite, regime: InfoRegime): string {
+  const flags = [...new Set(suite.summaries.filter((s) => s.infoRegime === regime).map((s) => s.fogEnabled))]
+  return flags.map(fogText).join(" / ")
+}
+
+function introSection(suite: BalanceSweepSuite): string {
+  const regimes = activeRegimes(suite)
+  const lines: string[] = [
+    "## 前提",
+    "",
+    "このレポートは `src/sim/` のオフライン探索シミュレータ（M7a）が実測した、ルール値掃引の比較である。`DEFAULT_RULE_CONFIG` は変更していない。",
+    "",
+    "### 探索エンジンと情報前提（InfoRegime）",
+    "",
+    "| 探索エンジン | 情報前提 (infoRegime) | 霧設定 (fogEnabled) | 局数/条件 |",
+    "| --- | --- | --- | ---: |",
+  ]
+  for (const regime of regimes) {
+    const engine = regime === "full_info_ignores_fog" ? "mcts-fullinfo（UCT-MCTS、A・B とも）" : "noisy-heuristic（観測射影の上位 5 手を Softmax サンプリング、A・B とも）"
+    const games = regime === "full_info_ignores_fog" ? suite.mctsGames : suite.noisyGames
+    lines.push(`| ${engine} | ${regimeCell(regime)} | ${regimeFog(suite, regime)} | ${games} |`)
+  }
+  lines.push(
+    "",
+    `- ${formatInfoRegimeJa("full_info_ignores_fog")}: 霧設定（fogEnabled）に関わらず EngineState をそのまま探索する。相手の位置・経済も見えるため、霧の下では実際のプレイヤーが使えない情報を使う。`,
+    `- ${formatInfoRegimeJa("observation_only_fog_on")}: fogEnabled=true のとき観測射影だけで判断する。`,
+    `- ${formatInfoRegimeJa("observation_only_fog_off")}: fogEnabled=false の公開盤面で観測射影を使う（今回の掃引条件はすべて fogEnabled=true なので該当しない）。`,
+    "",
+    "### 注意",
+    "",
+    `- 霧無視の MCTS（${formatInfoRegimeJa("full_info_ignores_fog")}）で見つかった勝ち筋が、霧あり観測探索（${formatInfoRegimeJa("observation_only_fog_on")}）でも再現するとは限らない。両者の差は「霧がなければ使える情報」の差を含むので、全情報側の結果をそのまま霧ありのバランス根拠にしない。`,
+    "- 局数が少ないため、勝率差は統計的に有意とは言えない。傾向の確認と注目局の抽出に使う。",
+    "- 各エンジンは A・B とも同じ方針（ミラー）で、A 勝率は先手有利とルール値の影響が混ざる。同一シード群を全条件で共有する。",
+    "",
+    "### 実行条件",
+    "",
+    `- 盤面: ${suite.boardId}${suite.boardId === "grid7x7_hex" ? "（49 マス・陸 38・資源 6・遺跡 3）" : ""}`,
+    `- 条件グループ: ${suite.group}（${suite.variants.map((v) => v.id).join(", ")}）`,
+    `- シード群: ${suite.baseSeed} から連番（mcts-fullinfo ${suite.mctsGames} 局・noisy-heuristic ${suite.noisyGames} 局）`,
+    `- MCTS: 1 手あたり ${suite.iterations} イテレーション・ロールアウト最大 ${suite.rolloutSteps} 手`,
+  )
+  if (suite.elapsedMs !== undefined) lines.push(`- 所要時間: ${(suite.elapsedMs / 1000).toFixed(1)} 秒`)
+  return lines.join("\n")
+}
+
+function tableSection(suite: BalanceSweepSuite, regime: InfoRegime, group: SweepGroupId): string {
+  const rows = summariesOf(suite, regime, group)
+  return [
+    `## 比較表: ${group} — ${formatInfoRegimeJa(regime)}（${regimeFog(suite, regime)}）`,
+    "",
+    `情報前提 (infoRegime): ${regime} ／ 霧設定: ${regimeFog(suite, regime)}。先頭行が基準。`,
+    "",
+    TABLE_HEADER,
+    TABLE_SEPARATOR,
+    ...rows.map(tableRow),
+  ].join("\n")
+}
+
+function deltaSection(suite: BalanceSweepSuite, regime: InfoRegime): string {
+  const rows = suite.summaries.filter((s) => s.infoRegime === regime)
+  const base = rows.find((s) => s.variant.id === "baseline")
+  const lines = [
+    `## 比較表（基準との差分）— ${formatInfoRegimeJa(regime)}（${regimeFog(suite, regime)}）`,
+    "",
+    `情報前提 (infoRegime): ${regime} ／ 霧設定: ${regimeFog(suite, regime)}。差は「条件 − 基準」。`,
+    "",
+    "| 情報前提 (infoRegime) | 霧設定 (fogEnabled) | 条件 | A勝率差(pt) | 引分率差(pt) | 平均ターン差 | 平均VP差(A−B)の差 | 不発差 |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+  ]
+  if (base !== undefined) {
+    for (const s of rows.filter((r) => r.variant.id !== "baseline")) {
+      const d = (x: number): string => `${x >= 0 ? "+" : ""}${x.toFixed(1)}`
+      lines.push(
+        `| ${regimeCell(regime)} | ${fogText(s.fogEnabled)} | ${s.variant.id} | ${d((s.winRateA - base.winRateA) * 100)} | ${d((s.drawRate - base.drawRate) * 100)} | ${d(s.avgTurns - base.avgTurns)} | ${d(s.avgVpDiffA - base.avgVpDiffA)} | ${d(s.avgRecruitMisfires - base.avgRecruitMisfires)} |`,
+      )
+    }
+  }
+  return lines.join("\n")
+}
+
+function commandExcerpt(replay: ExtractedReplay): string {
+  const head = replay.commands.slice(0, REPLAY_EXCERPT).map(formatCommandShort).join(" → ")
+  return `${head}${replay.commands.length > REPLAY_EXCERPT ? " → …" : ""}`
+}
+
+function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string {
+  const full = replay.infoRegime === "full_info_ignores_fog"
+  const repro = [
+    "npm run sim:balance --",
+    `--board ${replay.boardId}`,
+    `--variant ${replay.variantId}`,
+    `--seed ${replay.seed}`,
+    full ? "--mcts-games 1 --noisy-games 0" : "--mcts-games 0 --noisy-games 1",
+    `--iterations ${suite.iterations}`,
+    `--rollout-steps ${suite.rolloutSteps}`,
+  ].join(" ")
+  return [
+    `### ${replay.variantId} — ${replay.title}［${formatInfoRegimeJa(replay.infoRegime)}・${fogText(replay.fogEnabled)}］`,
+    "",
+    `- variantId: \`${replay.variantId}\``,
+    `- configOverrides: \`${JSON.stringify(replay.configOverrides)}\``,
+    `- fogEnabled: ${replay.fogEnabled}`,
+    `- infoRegime: ${regimeCell(replay.infoRegime)}`,
+    `- seed: ${replay.seed}（盤面 ${replay.boardId}）`,
+    `- 結果: winner=${replay.winner} / victoryReason=${replay.victoryReason} / ${replay.turns} ターン / VP A ${replay.vpA} : B ${replay.vpB}`,
+    `- コマンド列抜粋（先頭 ${Math.min(REPLAY_EXCERPT, replay.commands.length)} / 全 ${replay.commands.length} 件）: ${commandExcerpt(replay)}`,
+    `- 再現コマンド: \`${repro}\``,
+  ].join("\n")
+}
+
+function replaySection(suite: BalanceSweepSuite): string {
+  const lines = [
+    "## 注目リプレイ",
+    "",
+    `各条件・各情報前提の最短勝利局・最大 VP 差局・少数勝利種別局。すべてに情報前提（${REGIME_ORDER.filter((r) => r !== "observation_only_fog_off" || suite.summaries.some((s) => s.infoRegime === r)).map(formatInfoRegimeJa).join(" / ")}）と fogEnabled を併記する。`,
+  ]
+  const blocks: string[] = []
+  for (const regime of activeRegimes(suite)) {
+    for (const s of suite.summaries.filter((x) => x.infoRegime === regime)) {
+      for (const replay of s.replays) blocks.push(replayBlock(replay, suite))
+    }
+  }
+  return [...lines, "", ...blocks.flatMap((b) => [b, ""])].join("\n").trimEnd()
+}
+
+/** 掃引結果の Markdown。同一入力に対して常に同一の文字列を返す。 */
+export function formatBalanceSweepMarkdown(suite: BalanceSweepSuite): string {
+  const parts: string[] = ["# M7a ルール値比較つきモンテカルロ探索 掃引レポート", "", introSection(suite)]
+  for (const regime of activeRegimes(suite)) {
+    for (const group of activeGroups(suite)) parts.push("", tableSection(suite, regime, group))
+  }
+  for (const regime of activeRegimes(suite)) {
+    if (suite.summaries.some((s) => s.infoRegime === regime && s.variant.id !== "baseline")) parts.push("", deltaSection(suite, regime))
+  }
+  parts.push("", replaySection(suite), "")
+  return parts.join("\n")
+}

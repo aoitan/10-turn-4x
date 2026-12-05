@@ -11,6 +11,7 @@
     "build": "vite build",
     "quint": "./scripts/quint",
     "typecheck": "tsc --noEmit",
+    "sim:balance": "node src/sim/cli.ts",
     "formal:typecheck": "npm run quint -- typecheck formal/toolchain-smoke.qnt",
     "formal:typecheck:poc": "npm run quint -- typecheck formal/poc_minimal.qnt",
     "formal:typecheck:v3": "npm run quint -- typecheck formal/f1_turn_types.qnt && npm run quint -- typecheck formal/f1_turn_types_tests.qnt && npm run quint -- typecheck formal/f1_turn_movement.qnt && npm run quint -- typecheck formal/witnesses/f1_turn_witnesses.qnt",

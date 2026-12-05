@@ -369,3 +369,20 @@ M6b は盤面の表示倍率（カメラ）だけの改善で、規則（`src/co
 | 縮尺ボタン | `#zoom-fit`（全体フィット）・`#zoom-out`（−）・`#zoom-reset`（100%）・`#zoom-in`（＋）と状態文 `#zoom-status`。盤面見出し横の `.board-header` に置く。AI 手番・読み取り専用視点・遺跡選択中・決着後でも操作できる（カメラ操作）。端（50% の−、150% の＋）では無効になり、フォーカスは他の縮尺ボタン→盤面のカーソルマス→やり直しへ移る |
 | 中心維持スクロール | 縮尺を変えるとき、`#board` のビューポート中心が指す盤面上の比率を保つようスクロール位置を補正する（`computeScrollForZoom`）。拡大後も収まるなら 0 |
 
+## 探索シミュレータ・ルール値掃引（M7a）
+
+M7a は `src/sim/` のオフライン探索シミュレータで、規則（`src/core/`・`formal/`）と画面（`src/web/`・`index.html`）は変えない。判断は `docs/decisions/decision-log.md` §15 `M7a-01`〜`M7a-06`、計画は `docs/m7a-mc-balance-sim-plan.md`。実行は `npm run sim:balance`、実測は `docs/reports/M7a-balance-sweep.md`。
+
+| 用語 | 意味 |
+|---|---|
+| 情報前提（`InfoRegime`） | 探索方針がどの情報を見て決めたか。`full_info_ignores_fog`（全情報 MCTS（霧無視・EngineState 直接探索））・`observation_only_fog_on`（観測のみ（霧あり遵守・非チート））・`observation_only_fog_off`（観測のみ（霧なし公開盤面））の 3 種。試合結果・掃引サマリ・抽出リプレイのすべてが `fogEnabled`（ルール上の霧設定）と一緒に持つ |
+| 3 箇所必須明記 | Markdown レポートの①冒頭前提、②全比較表の各行と見出し、③全抽出リプレイに、情報前提と `fogEnabled` を必ず書く約束（`M7a-01`）。全情報の結果を霧ありの根拠と取り違えないための安全策 |
+| 全情報 MCTS（`mcts-fullinfo`） | `EngineState` を直接探索する UCT-MCTS。霧設定に関わらず相手の位置・経済も見える。霧ありの実プレイでは使えない情報を使うので、勝ち筋の候補探しにだけ使う |
+| 観測のみの探索（`noisy-heuristic`） | `buildAiDecisionContext` の観測コンテキストだけを入力に、`rankAiCandidates` の上位 `topK`（既定 5）から Softmax 温度サンプリングで 1 手を選ぶ。`EngineState` は参照しない（霧の外を変えても同じシードなら同じ決定になる） |
+| `valueForA` | MCTS の木が統一して持つ「勢力 A から見た価値」（0〜1）。逆伝播では符号反転せず、選択時に親の手番が B なら `1 - 平均値` を最大化する。同一勢力が 1 手番に連続行動するため、単純な negamax にしない |
+| 終局評価（`evaluateTerminalForA`） | A 勝ちは 0.95 以上（早いほど高い）、B 勝ちは 0.05 以下、引き分けは 0.5。未決着で打ち切ったときは VP 差・技術差・部隊 HP 差のシグモイドで 0.12〜0.88 に写す |
+| ガイド付きロールアウト | 探索の先を、`rolloutEpsilon`（既定 0.25）でランダム合法手、残りを軽量な優先度（中世解禁＞近接＞長距離＞施設＞徴兵＞移動…、手番終了は最後）で最大 `maxRolloutSteps` 手進める |
+| 満杯徴兵の列挙 | 出現候補が 0 のとき、`targetTile` を省いた `{ kind: "Recruit" }` を 1 件だけ合法手に含める（`targetTile` があると `InvalidRecruitTile` で拒否されるため）。不発還元も探索できる |
+| `replayMatchCommands` | 初期状態から全コマンドを順に適用し、拒否があれば添字を返す。注目局を決定論的に再現する |
+| ルール値掃引（`BALANCE_SWEEP_VARIANTS`） | `grid7x7_hex`・`DEFAULT_RULE_CONFIG` 基準・霧ありで、基準＋4 軸（資源資金ボーナス 2/1/0、遺跡報酬 4+4/資金のみ/科学のみ/なし、経済勝利の資金 36/48/60、経済勝利の接続マス 8/12/16）の計 10 条件を、同一シード群で比較する |
+| 注目リプレイ | 条件・情報前提ごとに抽出する最短勝利局・最大 VP 差局・少数勝利種別局。`variantId`・`configOverrides`・`fogEnabled`・情報前提・`seed`・コマンド列抜粋・再現コマンドを添える |
