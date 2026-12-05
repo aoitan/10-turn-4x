@@ -2,6 +2,7 @@
 // 他のファイルに文言ロジックを散らさない。
 import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
 import type { EngineState } from "../core/engine.ts"
+import type { BoardZoom } from "./controller.ts"
 import { projectObservation } from "../core/observation.ts"
 import type { ObservationViewer } from "../core/observation.ts"
 import { CLASSIC_RUINS_OPTION_ID } from "../core/ruins.ts"
@@ -552,3 +553,9 @@ export function formatTechButtonLabel(tech: TechId, cost: number, unlocked: bool
 
 /** 追加研究ボタンの文言。例: 追加研究(4)。 */
 export const formatResearchButtonLabel = (cost: number): string => `追加研究(${cost})`
+
+/** 盤面の縮尺の状態文。全体フィットは、計測できれば実効倍率も添える。 */
+export function formatBoardZoomStatus(zoom: BoardZoom, effectivePercent?: number): string {
+  if (zoom !== "fit") return `縮尺: ${zoom}%`
+  return effectivePercent === undefined ? "縮尺: 全体フィット" : `縮尺: 全体フィット（約${effectivePercent}%）`
+}

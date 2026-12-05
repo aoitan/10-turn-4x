@@ -4,7 +4,7 @@ import { getBoardPreset } from "../core/map-graph.ts"
 import { getFacilityCost } from "../core/ruleset.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
-import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml, renderRuinsChoiceOptionsHtml } from "./board.ts"
+import { buildBoardView, computeBoardDisplayWidth, computeBoardLayout, computeEffectiveFitPercent, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml, renderRuinsChoiceOptionsHtml } from "./board.ts"
 import {
   AI_AUTO_INTERVAL_MS,
   MATCH_MODES,
@@ -25,6 +25,9 @@ import {
   setViewMode,
   toggleFogEnabled,
   VIEW_MODES,
+  canStepBoardZoom,
+  setBoardZoom,
+  stepBoardZoom,
   visibleFeedback,
   visibleLog,
   buildFacilityForSelection,
@@ -44,14 +47,15 @@ import {
   triggerRecruit,
   unlockTechForActivePlayer,
 } from "./controller.ts"
-import type { AppState } from "./controller.ts"
+import type { AppState, BoardZoom } from "./controller.ts"
 import { AI_PROFILES } from "../core/engine.ts"
-import { PointerFocusGuard, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
+import { PointerFocusGuard, computeScrollForZoom, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
 import type { FocusTargetId } from "./focus.ts"
 import { parseBoardKey } from "./keyboard.ts"
 import {
   EMPTY_MEMO,
   KEY_GUIDE,
+  formatBoardZoomStatus,
   formatBuildButtonLabel,
   formatRecruitButtonLabel,
   formatRecruitMisfireNote,
@@ -89,6 +93,11 @@ const deselectButton = element<HTMLButtonElement>("deselect")
 const seaPassableEl = element<HTMLInputElement>("sea-passable")
 const fogEnabledEl = element<HTMLInputElement>("fog-enabled")
 const viewModeEl = element<HTMLSelectElement>("view-mode")
+const zoomFitButton = element<HTMLButtonElement>("zoom-fit")
+const zoomOutButton = element<HTMLButtonElement>("zoom-out")
+const zoomResetButton = element<HTMLButtonElement>("zoom-reset")
+const zoomInButton = element<HTMLButtonElement>("zoom-in")
+const zoomStatusEl = element("zoom-status")
 const recruitButton = element<HTMLButtonElement>("recruit")
 const recruitNoteEl = element("recruit-note")
 const buildButtons: Readonly<Record<FacilityType, HTMLButtonElement>> = {
@@ -214,6 +223,50 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
   else if (buttons[target] !== undefined) focusAndRevealButton(buttons[target])
 }
 
+/** 全体フィット時の実効倍率（%）。計測できなければ undefined。 */
+function currentEffectiveFitPercent(): number | undefined {
+  return computeEffectiveFitPercent(boardEl.clientWidth, computeBoardLayout(app.game.board.graph).width)
+}
+
+/** 縮尺ボタンの押下状態・無効化・状態文を現在の縮尺に合わせる。 */
+function syncZoomControls(): void {
+  const effectivePercent = app.boardZoom === "fit" ? currentEffectiveFitPercent() : undefined
+  zoomFitButton.setAttribute("aria-pressed", String(app.boardZoom === "fit"))
+  zoomResetButton.setAttribute("aria-pressed", String(app.boardZoom === 100))
+  zoomOutButton.disabled = !canStepBoardZoom(app.boardZoom, "out", effectivePercent)
+  zoomInButton.disabled = !canStepBoardZoom(app.boardZoom, "in", effectivePercent)
+  zoomStatusEl.textContent = formatBoardZoomStatus(app.boardZoom, effectivePercent)
+}
+
+/** 縮尺を変える（カメラ操作。AI 手番・読み取り専用・決着後でも可）。ビューポート中心を保ち、無効になったボタンからはフォーカスを退避する。 */
+function applyBoardZoom(nextZoom: BoardZoom, origin?: FocusTargetId, button?: HTMLButtonElement): void {
+  const hadFocus = button !== undefined && document.activeElement === button
+  const before = {
+    viewportWidth: boardEl.clientWidth,
+    viewportHeight: boardEl.clientHeight,
+    contentWidth: boardEl.scrollWidth,
+    contentHeight: boardEl.scrollHeight,
+    scrollLeft: boardEl.scrollLeft,
+    scrollTop: boardEl.scrollTop,
+  }
+  setApp(setBoardZoom(app, nextZoom), false)
+  const scrolled = computeScrollForZoom(before, { contentWidth: boardEl.scrollWidth, contentHeight: boardEl.scrollHeight })
+  boardEl.scrollLeft = scrolled.scrollLeft
+  boardEl.scrollTop = scrolled.scrollTop
+  if (!hadFocus || button === undefined || origin === undefined || !button.disabled) return
+  const buttons: Readonly<Record<string, HTMLButtonElement>> = {
+    "zoom-fit": zoomFitButton,
+    "zoom-out": zoomOutButton,
+    "zoom-reset": zoomResetButton,
+    "zoom-in": zoomInButton,
+    restart: element<HTMLButtonElement>("restart"),
+  }
+  const tileAvailable = boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null
+  const target = pickFocusFallback(origin, (id) => buttons[id]?.disabled === false, tileAvailable)
+  if (target === "tile") focusAndRevealTile(app.cursorTile)
+  else if (buttons[target] !== undefined) focusAndRevealButton(buttons[target])
+}
+
 function render(): void {
   const actions = availableActions(app)
   const viewer = effectiveViewer(app)
@@ -224,9 +277,13 @@ function render(): void {
   // 盤面を差し替えると scroll が 0 に戻るので、前後で保存・復元する（M6a-03）。
   const prevScrollLeft = boardEl.scrollLeft
   const prevScrollTop = boardEl.scrollTop
+  const displayWidth = computeBoardDisplayWidth(computeBoardLayout(app.game.board.graph).width, app.boardZoom)
+  boardEl.dataset.zoom = String(app.boardZoom)
+  boardEl.style.setProperty("--board-svg-width", displayWidth === null ? "100%" : `${displayWidth}px`)
   boardEl.innerHTML = renderBoardSvg(buildBoardView(app))
   boardEl.scrollLeft = prevScrollLeft
   boardEl.scrollTop = prevScrollTop
+  syncZoomControls()
   economyHudEl.innerHTML = renderEconomyHudHtml(buildEconomyHud(app.game, viewer))
   selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
   hintEl.textContent = feedback.hint === null ? "" : formatInputHint(feedback.hint)
@@ -362,6 +419,11 @@ boardSelect.addEventListener("change", () => {
   if (boardId !== undefined) setApp(selectBoard(app, boardId))
 })
 element("restart").addEventListener("click", () => setApp(restartGame(app)))
+zoomFitButton.addEventListener("click", () => applyBoardZoom("fit", "zoom-fit", zoomFitButton))
+zoomResetButton.addEventListener("click", () => applyBoardZoom(100, "zoom-reset", zoomResetButton))
+zoomOutButton.addEventListener("click", () => applyBoardZoom(stepBoardZoom(app.boardZoom, "out", currentEffectiveFitPercent()), "zoom-out", zoomOutButton))
+zoomInButton.addEventListener("click", () => applyBoardZoom(stepBoardZoom(app.boardZoom, "in", currentEffectiveFitPercent()), "zoom-in", zoomInButton))
+window.addEventListener("resize", () => syncZoomControls())
 uncheckedEl.addEventListener("change", () => setApp(toggleUncheckedMode(app)))
 seaPassableEl.addEventListener("change", () => setApp(toggleSeaPassable(app), false))
 fogEnabledEl.addEventListener("change", () => setApp(toggleFogEnabled(app), false))

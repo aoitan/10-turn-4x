@@ -60,6 +60,10 @@ export type FocusTargetId =
   | "ruins-choice-options"
   | "tile"
   | "restart"
+  | "zoom-fit"
+  | "zoom-out"
+  | "zoom-reset"
+  | "zoom-in"
   | "tech-combat"
   | "tech-navigation"
   | "tech-domestic"
@@ -81,6 +85,10 @@ export const FOCUS_ORDER = [
   "ai-profile",
   "ai-auto",
   "restart",
+  "zoom-fit",
+  "zoom-out",
+  "zoom-reset",
+  "zoom-in",
   "tile",
   "end-turn",
   "deselect",
@@ -110,7 +118,11 @@ const isResearchOrigin = (id: FocusTargetId): boolean => id === "additional-rese
  * 最後は常に有効な「最初からやり直す」なので、BODY に落ちない。
  */
 export function pickFocusFallback(origin: FocusTargetId, isEnabled: (id: FocusTargetId) => boolean, tileAvailable: boolean): FocusTargetId {
-  const order: readonly FocusTargetId[] = isAiOrigin(origin)
+  const order: readonly FocusTargetId[] = origin === "zoom-out"
+    ? ["zoom-reset", "zoom-in", "zoom-fit", "tile", "restart"]
+    : origin === "zoom-in"
+    ? ["zoom-reset", "zoom-out", "zoom-fit", "tile", "restart"]
+    : isAiOrigin(origin)
     ? ["ai-step", "ai-run-turn", "end-turn", "tile", "restart"]
     : isResearchOrigin(origin)
     ? [...TECH_FOCUS_IDS, "additional-research", "end-turn", "tile", "restart"]
@@ -203,5 +215,32 @@ export function computeScrollToReveal(
   return {
     scrollLeft: Math.max(0, container.scrollLeft + delta(container.left, container.right, target.left, target.right)),
     scrollTop: Math.max(0, container.scrollTop + delta(container.top, container.bottom, target.top, target.bottom)),
+  }
+}
+
+export interface ZoomScrollBefore {
+  readonly viewportWidth: number
+  readonly viewportHeight: number
+  readonly contentWidth: number
+  readonly contentHeight: number
+  readonly scrollLeft: number
+  readonly scrollTop: number
+}
+
+export interface ZoomScrollAfter {
+  readonly contentWidth: number
+  readonly contentHeight: number
+}
+
+/** 縮尺変更の前後で、ビューポート中心が指す盤面の比率を保つスクロール位置（M6b-03）。 */
+export function computeScrollForZoom(before: ZoomScrollBefore, after: ZoomScrollAfter): { readonly scrollLeft: number; readonly scrollTop: number } {
+  const axis = (viewport: number, beforeSize: number, afterSize: number, scroll: number): number => {
+    if (afterSize <= viewport || viewport <= 0 || beforeSize <= 0) return 0
+    const ratio = Math.min(1, Math.max(0, (scroll + viewport / 2) / beforeSize))
+    return Math.min(afterSize - viewport, Math.max(0, Math.round(ratio * afterSize - viewport / 2)))
+  }
+  return {
+    scrollLeft: axis(before.viewportWidth, before.contentWidth, after.contentWidth, before.scrollLeft),
+    scrollTop: axis(before.viewportHeight, before.contentHeight, after.contentHeight, before.scrollTop),
   }
 }

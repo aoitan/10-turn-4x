@@ -8,8 +8,8 @@ import type { ObservationViewer, ObservedUnit, PlayerObservation } from "../core
 import type { FacilityType, LandFeature, PendingRuinsChoice, PlayerId, TileId, UnitId } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS } from "../core/types.ts"
 import { evaluateCapitalFall } from "../core/victory.ts"
-import { effectiveViewer, isReadOnlyView } from "./controller.ts"
-import type { AppState, EconomyHud, EconomyHudRow } from "./controller.ts"
+import { DEFAULT_BOARD_ZOOM, effectiveViewer, isReadOnlyView } from "./controller.ts"
+import type { AppState, BoardZoom, EconomyHud, EconomyHudRow } from "./controller.ts"
 import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatRuinsOptionEffects, formatTechName, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
@@ -129,6 +129,8 @@ export interface BoardView {
   readonly rangedTargets: readonly TileId[]
   /** 徴兵の配置先を選んでいる間の候補マス。選択待ちでなければ空。 */
   readonly recruitTiles: readonly TileId[]
+  /** 盤面の縮尺（M6b）。省略時は既定の 100%。 */
+  readonly zoom?: BoardZoom
 }
 
 export function buildBoardView(app: AppState): BoardView {
@@ -150,6 +152,7 @@ export function buildBoardView(app: AppState): BoardView {
     attacks: selecting ? enemyAt(getAvailableAttacks(game, selectedUnitId)) : [],
     rangedTargets: selecting ? enemyAt(getAvailableRangedTargets(game, selectedUnitId)) : [],
     recruitTiles: app.recruiting && game.status === "Playing" && !readOnly ? getAvailableRecruitTiles(game) : [],
+    zoom: app.boardZoom,
   }
 }
 
@@ -464,6 +467,24 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   return `<g ${attrs.join(" ")}>${parts.join("")}</g>`
 }
 
+/** 100% の基準表示幅（文字が読める最小幅）。 */
+export function computeBoardBaseWidth(layoutWidth: number): number {
+  return Math.ceil(layoutWidth * MIN_TEXT_SCALE)
+}
+
+/** 縮尺ごとの SVG 表示幅（px）。全体フィットは幅をコンテナへ任せるので null。 */
+export function computeBoardDisplayWidth(layoutWidth: number, zoom: BoardZoom): number | null {
+  if (zoom === "fit") return null
+  const base = computeBoardBaseWidth(layoutWidth)
+  return zoom === 100 ? base : Math.ceil((base * zoom) / 100)
+}
+
+/** 全体フィット時の実効倍率（%）。計測できなければ undefined。 */
+export function computeEffectiveFitPercent(containerWidth: number, layoutWidth: number): number | undefined {
+  if (!(containerWidth > 0) || !(layoutWidth > 0)) return undefined
+  return Math.max(1, Math.round((containerWidth / computeBoardBaseWidth(layoutWidth)) * 100))
+}
+
 /** 盤面全体の SVG。クリックは data-tile-id を持つ要素で受ける。描画の入力は観測射影 view.obs だけ。 */
 export function renderBoardSvg(view: BoardView): string {
   const { game, obs } = view
@@ -478,9 +499,13 @@ export function renderBoardSvg(view: BoardView): string {
   const tiles = layout.tiles.map((shape) => renderTile(shape, view, context)).join("")
   // 幅・高さは持たせず viewBox だけにする。狭い画面でも 12 単位の文字が約 10.8px 以上になるよう
   // 最小表示幅を持たせ、はみ出す分は #board のスクロールで見る（縮めて潰さない）。
+  const zoom = view.zoom ?? DEFAULT_BOARD_ZOOM
+  const displayWidth = computeBoardDisplayWidth(layout.width, zoom)
+  const style =
+    displayWidth === null ? "width:100%;min-width:0" : zoom === 100 ? `min-width:${displayWidth}px` : `width:${displayWidth}px;min-width:${displayWidth}px`
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" ` +
-    `style="min-width:${Math.ceil(layout.width * MIN_TEXT_SCALE)}px" ` +
+    `style="${style}" data-zoom="${zoom}" ` +
     `preserveAspectRatio="xMidYMid meet" role="group" aria-label="盤面" font-family="system-ui, sans-serif">${tiles}</svg>`
   )
 }

@@ -30,7 +30,11 @@
       }
       h2 { font-size: 14px; margin: 0 0 8px; }
       #board { overflow: auto; -webkit-overflow-scrolling: touch; }
-      #board svg { display: block; width: 100%; height: auto; }
+      #board svg { display: block; width: var(--board-svg-width, 100%); height: auto; margin: 0 auto; }
+      .board-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+      .board-header h2 { margin: 0; }
+      .board-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .board-zoom button { min-height: 36px; min-width: 36px; }
       #tile-detail { font-size: 14px; }
       #tile-detail h3 { font-size: 14px; margin: 0 0 4px; }
       #tile-detail dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }
@@ -80,7 +84,7 @@
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧・M5b AI 対戦・M5c 遺跡の選択式報酬・M6a スマホ操作性と地形色分け）</h1>
+      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧・M5b AI 対戦・M5c 遺跡の選択式報酬・M6a スマホ操作性と地形色分け・M6b マップ縮尺）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
@@ -115,7 +119,16 @@
     </header>
     <main>
     <section class="board-section" aria-labelledby="board-title">
-      <h2 id="board-title">盤面</h2>
+      <div class="board-header">
+        <h2 id="board-title">盤面</h2>
+        <div class="board-zoom" role="group" aria-label="盤面の縮尺">
+          <button id="zoom-fit" type="button" aria-pressed="false">全体フィット</button>
+          <button id="zoom-out" type="button" aria-label="盤面を縮小">−</button>
+          <button id="zoom-reset" type="button" aria-pressed="true">100%</button>
+          <button id="zoom-in" type="button" aria-label="盤面を拡大">＋</button>
+          <span id="zoom-status" class="note" role="status" aria-live="polite"></span>
+        </div>
+      </div>
       <div id="board"></div>
     </section>
     <section class="turn-section" aria-labelledby="turn-title">

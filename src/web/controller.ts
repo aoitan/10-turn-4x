@@ -38,6 +38,12 @@ import type { Direction } from "./keyboard.ts"
 import { formatAiStatusText, formatCommandRejection, formatEventMessage, formatRuinsChoicePrompt, formatSystemMessage } from "./messages.ts"
 import type { SystemMessage, UiHint } from "./messages.ts"
 
+/** 盤面の縮尺段階（M6b-01）。 */
+export const BOARD_ZOOM_PERCENTS = [50, 75, 100, 125, 150] as const
+export type BoardZoomPercent = (typeof BOARD_ZOOM_PERCENTS)[number]
+export type BoardZoom = "fit" | BoardZoomPercent
+export const DEFAULT_BOARD_ZOOM: BoardZoom = 100
+
 /** 画面から切り替えられる固定盤面。既定は 4×5。7×7 は M3 の内海・半島型。 */
 export const SELECTABLE_BOARDS = ["grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"] as const satisfies readonly BoardId[]
 
@@ -91,6 +97,8 @@ export interface AppState {
   readonly fogEnabled: boolean
   /** 画面の視点。EngineState には影響しない。 */
   readonly viewMode: ViewMode
+  /** 盤面の縮尺（カメラ設定。EngineState には影響しない）。 */
+  readonly boardZoom: BoardZoom
   /** 再初期化の土台にする設定（既定は DEFAULT_RULE_CONFIG）。 */
   readonly baseConfig: RuleConfig
   /** 徴兵の配置先マスを選んでいる最中（候補が2マス以上のとき）。 */
@@ -221,6 +229,26 @@ export function setViewMode(state: AppState, viewMode: ViewMode): AppState {
   return state.viewMode === viewMode ? state : { ...state, viewMode }
 }
 
+/** 縮尺を切り替える。EngineState は変えない。同じ縮尺なら同一参照。 */
+export function setBoardZoom(state: AppState, boardZoom: BoardZoom): AppState {
+  return state.boardZoom === boardZoom ? state : { ...state, boardZoom }
+}
+
+/** 段階遷移の移り先。移れなければ null。fit のときは実効倍率（既定75）を基準に、逆方向へ飛ばない。 */
+function nextZoomPercent(current: BoardZoom, direction: "in" | "out", effectivePercent?: number): BoardZoomPercent | null {
+  const anchor = current === "fit" ? (effectivePercent !== undefined && Number.isFinite(effectivePercent) && effectivePercent > 0 ? effectivePercent : 75) : current
+  if (direction === "in") return BOARD_ZOOM_PERCENTS.find((p) => p > anchor) ?? null
+  return [...BOARD_ZOOM_PERCENTS].reverse().find((p) => p < anchor) ?? null
+}
+
+export function canStepBoardZoom(current: BoardZoom, direction: "in" | "out", effectivePercent?: number): boolean {
+  return nextZoomPercent(current, direction, effectivePercent) !== null
+}
+
+export function stepBoardZoom(current: BoardZoom, direction: "in" | "out", effectivePercent?: number): BoardZoom {
+  return nextZoomPercent(current, direction, effectivePercent) ?? current
+}
+
 export function availableActions(state: AppState): AvailableActions {
   const { game } = state
   const pendingChoice = pendingRuinsChoiceOf(state)
@@ -288,6 +316,7 @@ interface StartOptions {
   readonly seaPassable: boolean
   readonly fogEnabled: boolean
   readonly viewMode: ViewMode
+  readonly boardZoom: BoardZoom
   readonly baseConfig: RuleConfig
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
@@ -305,6 +334,7 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
     seaPassable: o.seaPassable,
     fogEnabled: o.fogEnabled,
     viewMode: o.viewMode,
+    boardZoom: o.boardZoom,
     baseConfig: o.baseConfig,
     recruiting: false,
     matchMode: o.matchMode,
@@ -325,6 +355,7 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     seaPassable: state.seaPassable,
     fogEnabled: state.fogEnabled,
     viewMode: state.viewMode,
+    boardZoom: state.boardZoom,
     baseConfig: state.baseConfig,
     matchMode: state.matchMode,
     aiProfile: state.aiProfile,
@@ -340,6 +371,7 @@ export interface CreateAppOptions {
   readonly seaPassable?: boolean
   readonly fogEnabled?: boolean
   readonly viewMode?: ViewMode
+  readonly boardZoom?: BoardZoom
   readonly matchMode?: MatchMode
   readonly aiProfile?: AiProfile
   readonly aiAutoPlay?: boolean
@@ -358,6 +390,7 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       seaPassable: options.seaPassable ?? baseConfig.seaPassable,
       fogEnabled: options.fogEnabled ?? baseConfig.fogEnabled,
       viewMode: options.viewMode ?? "active",
+      boardZoom: options.boardZoom ?? DEFAULT_BOARD_ZOOM,
       baseConfig,
       matchMode: options.matchMode ?? "human-vs-human",
       aiProfile: options.aiProfile ?? "balanced",
