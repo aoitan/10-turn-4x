@@ -9,6 +9,8 @@ import type { EngineState } from "../core/engine.ts"
 import { initRngState, nextRngUint32 } from "../core/rng.ts"
 import type { BoardId } from "../core/types.ts"
 import { applyAiCommand, createVariantConfig } from "./actions.ts"
+import { getSimBoardPreset } from "./experimental-boards.ts"
+import type { SimBoardId } from "./experimental-boards.ts"
 import { decideMctsCommand } from "./mcts.ts"
 import type { MctsOptions } from "./mcts.ts"
 import type { InfoRegime, RuleSweepVariant, SimMatchResult, SimPolicyName } from "./types.ts"
@@ -60,7 +62,7 @@ export function decideNoisyHeuristicCommand(
 }
 
 export interface PlaySimMatchOptions {
-  readonly boardId: BoardId
+  readonly boardId: SimBoardId
   readonly variant: RuleSweepVariant
   readonly seed: number
   readonly policyA: SimPolicyName
@@ -69,6 +71,8 @@ export interface PlaySimMatchOptions {
   readonly profileB?: AiProfile
   readonly mctsOptions?: Partial<Omit<MctsOptions, "rngSeed">>
   readonly maxTotalSteps?: number
+  /** 実験: 初期状態を書き換える（文明ボーナスなど勢力ごとの初期差の試算用）。replayMatchCommands にも同じ関数を渡すと完全に再現できる。 */
+  readonly transformInitialState?: (state: EngineState) => EngineState
 }
 
 const AI_STREAM_MASK = 0x9e3779b9
@@ -86,7 +90,8 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
   const { boardId, variant, seed, policyA, policyB } = options
   const config = createVariantConfig(variant.configOverrides, variant.fogEnabled, seed)
   const maxTotal = options.maxTotalSteps ?? MAX_TOTAL_STEPS
-  let state = createInitialState(boardId, config)
+  let state = createInitialState(boardId as BoardId, config, getSimBoardPreset(boardId))
+  if (options.transformInitialState) state = options.transformInitialState(state)
   const commands: AiCommand[] = []
   let aiRng = initRngState((seed ^ AI_STREAM_MASK) >>> 0)
   let blocked: readonly number[] = []

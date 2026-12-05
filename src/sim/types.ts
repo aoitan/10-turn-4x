@@ -3,7 +3,8 @@
 // 純粋な型と定数だけ。IO・時刻・乱数に依存しない。
 import type { AiCommand } from "../core/ai.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
-import type { BoardId, PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
+import type { PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
+import type { SimBoardId } from "./experimental-boards.ts"
 
 export const INFO_REGIMES = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off"] as const
 export type InfoRegime = (typeof INFO_REGIMES)[number]
@@ -23,9 +24,12 @@ export type SimPolicyName = (typeof SIM_POLICY_NAMES)[number]
 
 export type SweepGroupId = "baseline" | "resource" | "ruins" | "econ-treasury" | "econ-tiles"
 
+/** 既定の掃引は SweepGroupId、--variants で渡すカスタム条件は任意のグループ名（既定 "custom"）。 */
+export const CUSTOM_GROUP_ID = "custom"
+
 export interface RuleSweepVariant {
   readonly id: string
-  readonly group: SweepGroupId
+  readonly group: string
   readonly label: string
   readonly description: string
   readonly fogEnabled: boolean
@@ -34,7 +38,7 @@ export interface RuleSweepVariant {
 
 export interface SimMatchResult {
   readonly seed: number
-  readonly boardId: BoardId
+  readonly boardId: SimBoardId
   readonly variantId: string
   readonly configOverrides: Partial<RuleConfig>
   readonly fogEnabled: boolean
@@ -63,7 +67,7 @@ export interface ExtractedReplay {
   readonly kind: ReplayKind
   readonly title: string
   readonly seed: number
-  readonly boardId: BoardId
+  readonly boardId: SimBoardId
   readonly variantId: string
   readonly configOverrides: Partial<RuleConfig>
   readonly fogEnabled: boolean

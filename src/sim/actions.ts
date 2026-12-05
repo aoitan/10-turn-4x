@@ -20,6 +20,8 @@ import { createRuleConfig } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { BoardId } from "../core/types.ts"
 import { FACILITY_TYPES, TECH_IDS, sortedUnitIds } from "../core/types.ts"
+import { getSimBoardPreset } from "./experimental-boards.ts"
+import type { SimBoardId } from "./experimental-boards.ts"
 
 /** 掃引条件の上書き・霧設定・シードから、試合用の RuleConfig を作る。 */
 export function createVariantConfig(overrides: Partial<RuleConfig>, fogEnabled: boolean, seed: number): RuleConfig {
@@ -126,9 +128,18 @@ export interface ReplayOutcome {
   readonly state: EngineState
 }
 
-/** 初期状態から全コマンドを順に適用する。拒否が出たらそこで止める。 */
-export function replayMatchCommands(boardId: BoardId, config: RuleConfig, commands: readonly AiCommand[]): ReplayOutcome {
-  let state = createInitialState(boardId, config)
+/**
+ * 初期状態から全コマンドを順に適用する。拒否が出たらそこで止める。
+ * transformInitialState を渡すと、初期状態の直後に適用する（playSimMatch と同じ加工で、文明ボーナス等の局を完全に再現する）。
+ */
+export function replayMatchCommands(
+  boardId: SimBoardId,
+  config: RuleConfig,
+  commands: readonly AiCommand[],
+  transformInitialState?: (state: EngineState) => EngineState,
+): ReplayOutcome {
+  let state = createInitialState(boardId as BoardId, config, getSimBoardPreset(boardId))
+  if (transformInitialState) state = transformInitialState(state)
   for (let i = 0; i < commands.length; i++) {
     const result = applyAiCommand(state, commands[i])
     if (!result.ok) return { ok: false, rejectedAt: i, state }

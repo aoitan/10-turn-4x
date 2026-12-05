@@ -386,3 +386,18 @@ M7a は `src/sim/` のオフライン探索シミュレータで、規則（`src
 | `replayMatchCommands` | 初期状態から全コマンドを順に適用し、拒否があれば添字を返す。注目局を決定論的に再現する |
 | ルール値掃引（`BALANCE_SWEEP_VARIANTS`） | `grid7x7_hex`・`DEFAULT_RULE_CONFIG` 基準・霧ありで、基準＋4 軸（資源資金ボーナス 2/1/0、遺跡報酬 4+4/資金のみ/科学のみ/なし、経済勝利の資金 36/48/60、経済勝利の接続マス 8/12/16）の計 10 条件を、同一シード群で比較する |
 | 注目リプレイ | 条件・情報前提ごとに抽出する最短勝利局・最大 VP 差局・少数勝利種別局。`variantId`・`configOverrides`・`fogEnabled`・情報前提・`seed`・コマンド列抜粋・再現コマンドを添える |
+
+## 研究基盤・実験盤面（M7b）
+
+M7b は、バランス研究の試作基盤（`../10-turn-4x-balance-research` の worktree）を取り込んだ段階。本番の `BOARD_IDS`（4 盤面）・`BOARD_PRESETS`・`formal/`・`src/web/`・`tests/mbt/` は変えない。判断は `docs/decisions/decision-log.md` §16 `M7b-01`〜`M7b-04`、研究の進め方は `docs/balance-research-plan.md`、取り込みの記録は `docs/handoffs/tasks/M7b-T01-report.md`。
+
+| 用語 | 意味 |
+|---|---|
+| 実験盤面（`EXPERIMENTAL_BOARD_IDS`） | `grid5x5_hex`・`grid6x6_hex`・`grid10x10_hex` の 3 つ。`src/sim/experimental-boards.ts` だけにあり、本番の `BOARD_IDS`・`BOARD_PRESETS` には入れない。シミュレータと `scripts/balance-research/` だけが使う |
+| `SimBoardId` / `SIM_BOARD_IDS` | シミュレータが扱う盤面 ID（本番 `BoardId` ＋ 実験盤面）とその一覧。`getSimBoardPreset` が本番盤面は `getBoardPreset`、実験盤面は `EXPERIMENTAL_BOARD_PRESETS` から引く。`sim:balance --board` が受け付ける |
+| `roundEndVictory`（実験フラグ） | 科学（中世解禁）・経済の勝利を、B の手番終了時にまとめて判定する。A の中世解禁では即時決着せず、同ラウンドに両者が達成したら VP の高い側が勝ち、同点は引き分け。既定 `false`（既存プリセットは全て `false`） |
+| `roundEndCapitalFall`（実験フラグ） | A の手番での相手首都占領の判定を、B の手番終了まで遅らせる。B はその手番で首都を奪還できる。既定 `false` |
+| `transformInitialState` | `playSimMatch` と `replayMatchCommands` が、初期状態の直後に適用する書き換え関数（文明ボーナスなど勢力ごとの初期差の試算用）。同じ関数を渡すと棋譜を完全に再現できる |
+| `--variants <json>` | `sim:balance` にカスタム条件の配列 `{ id, label, description?, group?, fogEnabled?, configOverrides }` を渡す。基準が先頭に付く。`id` は `baseline` 以外で重複不可、`configOverrides` は既知のルール値だけ。不備は理由つきで終了コード 2 |
+| `scripts/balance-research/` | 並列ワーカー（`lib/`）・Q1〜Q5 の試算スクリプト・過去の結果・`README.md`。Node 24 で `node scripts/balance-research/<script>` として根から実行する。各スクリプトは先頭に情報前提を 1 行出力する |
+| 研究での情報前提 | `noisy` 群は `observation_only_fog_on`（観測のみ・霧あり遵守）、`civ-mcts.ts` は `full_info_ignores_fog`（全情報 MCTS・ルール上は `fogEnabled=true` だが探索は霧を無視）。両者の結果を混ぜて解釈しない |

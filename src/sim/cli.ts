@@ -1,14 +1,15 @@
 // M7a-04: npm run sim:balance の CLI。IO（node:fs / node:path / process）はこのファイルだけに置く。
-// 使い方: npm run sim:balance -- [--group all|baseline|resource|ruins|econ-treasury|econ-tiles] [--variant <id>] [--board <BoardId>]
+// 使い方: npm run sim:balance -- [--group all|baseline|resource|ruins|econ-treasury|econ-tiles] [--variant <id>] [--board <SimBoardId>]
+//   [--variants <json-path>]（カスタム条件の配列 { id, label, description?, group?, fogEnabled?, configOverrides }。基準が先頭に付く）
 //   [--mcts-games <n>] [--noisy-games <n>] [--iterations <n>] [--rollout-steps <n>] [--seed <n>] [--out <path>]
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { BOARD_IDS } from "../core/types.ts"
-import type { BoardId } from "../core/types.ts"
+import { SIM_BOARD_IDS } from "./experimental-boards.ts"
+import type { SimBoardId } from "./experimental-boards.ts"
 import { formatBalanceSweepMarkdown } from "./report.ts"
-import { BALANCE_SWEEP_VARIANTS, DEFAULT_SWEEP_OPTIONS, SWEEP_GROUP_IDS, runBalanceSweep } from "./sweep.ts"
+import { BALANCE_SWEEP_VARIANTS, DEFAULT_SWEEP_OPTIONS, SWEEP_GROUP_IDS, parseSweepVariants, runBalanceSweep } from "./sweep.ts"
 import type { BalanceSweepOptions } from "./sweep.ts"
-import type { SweepGroupId } from "./types.ts"
+import type { RuleSweepVariant, SweepGroupId } from "./types.ts"
 
 interface CliArgs {
   readonly options: BalanceSweepOptions
@@ -26,9 +27,31 @@ function parseInteger(flag: string, value: string | undefined, min: number): num
   return n
 }
 
+/** --variants の JSON ファイルを読んで検証する。不備は理由つきで終了コード 2。 */
+function loadVariants(path: string): RuleSweepVariant[] {
+  let text: string
+  try {
+    text = readFileSync(path, "utf8")
+  } catch (e) {
+    return fail(`--variants のファイルを読めない: ${path}（${e instanceof Error ? e.message : String(e)}）`)
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch (e) {
+    return fail(`--variants の JSON が不正: ${path}（${e instanceof Error ? e.message : String(e)}）`)
+  }
+  try {
+    return parseSweepVariants(json)
+  } catch (e) {
+    return fail(`--variants の内容が不正: ${path}\n  ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
 function parseArgs(argv: readonly string[]): CliArgs {
   let { boardId, group, mctsGames, noisyGames, iterations, rolloutSteps, baseSeed } = DEFAULT_SWEEP_OPTIONS
   let variantId: string | undefined
+  let variantsPath: string | undefined
   let out: string | null = null
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
@@ -39,12 +62,15 @@ function parseArgs(argv: readonly string[]): CliArgs {
         group = value as SweepGroupId | "all"
         break
       case "--variant":
-        if (!BALANCE_SWEEP_VARIANTS.some((v) => v.id === value)) fail(`--variant が不正: ${String(value)}`)
         variantId = value
         break
+      case "--variants":
+        if (value === undefined) fail("--variants には JSON ファイルのパスが必要")
+        variantsPath = value
+        break
       case "--board":
-        if (!BOARD_IDS.includes(value as BoardId)) fail(`--board が不正: ${String(value)}`)
-        boardId = value as BoardId
+        if (!SIM_BOARD_IDS.includes(value as SimBoardId)) fail(`--board が不正: ${String(value)}（${SIM_BOARD_IDS.join(", ")}）`)
+        boardId = value as SimBoardId
         break
       case "--mcts-games":
         mctsGames = parseInteger(flag, value, 0)
@@ -70,7 +96,13 @@ function parseArgs(argv: readonly string[]): CliArgs {
     }
     i++
   }
-  return { options: { boardId, group, variantId, mctsGames, noisyGames, iterations, rolloutSteps, baseSeed }, out }
+  // --variant は引数の順序に依存しないよう、全引数を読んだあとで検証する（--variants があればその中の ID）。
+  const variants = variantsPath === undefined ? undefined : loadVariants(variantsPath)
+  if (variantId !== undefined) {
+    const known = variants ?? BALANCE_SWEEP_VARIANTS
+    if (!known.some((v) => v.id === variantId)) fail(`--variant が不正: ${variantId}`)
+  }
+  return { options: { boardId, group, variantId, variants, mctsGames, noisyGames, iterations, rolloutSteps, baseSeed }, out }
 }
 
 function main(): void {

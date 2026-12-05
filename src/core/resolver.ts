@@ -402,7 +402,7 @@ export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution 
   const tiles = grant.tiles
   log.push({ kind: "TechUnlocked", player: p, tech, cost, newScience, capitalDefenseGranted: grant.granted })
 
-  if (tech === "Medieval") {
+  if (tech === "Medieval" && !config.roundEndVictory) {
     const vpBreakdown = computeVpBreakdown(tiles, state.connectedTiles, state.treasury, state.defeatedEnemyCount, config, {
       science,
       exploredRuinsCount: state.exploredRuinsCount,
@@ -793,6 +793,29 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
   return finalizeEndPlayerTurn(state, captured, log)
 }
 
+/** 実験 roundEndVictory: 両勢力の科学（中世取得）・経済の達成を見る。片方だけならその勝ち、両方なら VP、VP 同点は引き分け。 */
+function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typeof evaluateEconomicVictory> {
+  const { config } = state
+  const reasonOf = (p: PlayerId): "ScienceVictory" | "EconomicVictory" | null => {
+    if (state.techs[p].includes("Medieval")) return "ScienceVictory"
+    if (s.connectedTiles[p].length >= config.economicVictoryTiles && s.treasury[p] >= config.economicVictoryTreasury) return "EconomicVictory"
+    return null
+  }
+  const ra = reasonOf("A")
+  const rb = reasonOf("B")
+  if (ra === null && rb === null) return { status: "Playing", winner: "NoWinner", victoryReason: "None" }
+  if (rb === null) return { status: "Finished", winner: "WinnerA", victoryReason: ra as "ScienceVictory" | "EconomicVictory" }
+  if (ra === null) return { status: "Finished", winner: "WinnerB", victoryReason: rb }
+  const vp = computeVpBreakdown(s.tiles, s.connectedTiles, s.treasury, state.defeatedEnemyCount, config, {
+    science: s.science,
+    exploredRuinsCount: s.exploredRuinsCount,
+    techs: state.techs,
+  })
+  if (vp.A.total > vp.B.total) return { status: "Finished", winner: "WinnerA", victoryReason: ra }
+  if (vp.B.total > vp.A.total) return { status: "Finished", winner: "WinnerB", victoryReason: rb }
+  return { status: "Finished", winner: "Draw", victoryReason: "Draw" }
+}
+
 /**
  * 手番終了の ②〜⑧（①の結果 captured を受け取る）。手番終了と最後の遺跡報酬の選択の両方から呼ぶ。
  * phase は PlayerTurn（交代）か GameOver（決着）に戻り、選択待ちは空になる。
@@ -802,7 +825,8 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
   // ②（手番終了で部隊は動かないので、この接続が最終状態の接続と一致する）
   const connectedTiles = supplyOf(state, captured.tiles, captured.units)
   // ③
-  const capital = evaluateCapitalFall(captured.tiles, state.board.capitals)
+  const deferCapital = config.roundEndCapitalFall && activePlayer === "A"
+  const capital = deferCapital ? { status: "Playing" as const } : evaluateCapitalFall(captured.tiles, state.board.capitals)
   if (capital.status === "Finished") {
     return finish(state, { ...captured, connectedTiles }, capital, log)
   }
@@ -829,9 +853,16 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
     units,
     connectedTiles,
   }
-  // ⑥
-  const economic = evaluateEconomicVictory(connectedTiles, produced.treasury, config)
-  if (economic.status === "Finished") return finish(state, settled, economic, log)
+  // ⑥（実験 roundEndVictory: B の手番終了でだけ、科学・経済をまとめて判定する）
+  if (config.roundEndVictory) {
+    if (activePlayer === "B") {
+      const roundEnd = evaluateRoundEndVictory(state, settled)
+      if (roundEnd.status === "Finished") return finish(state, settled, roundEnd, log)
+    }
+  } else {
+    const economic = evaluateEconomicVictory(connectedTiles, produced.treasury, config)
+    if (economic.status === "Finished") return finish(state, settled, economic, log)
+  }
   // ⑦
   const vp = evaluateTurnLimitVp(
     produced.tiles,

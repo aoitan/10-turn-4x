@@ -1,0 +1,70 @@
+# バランス研究の試算スクリプト
+
+[`docs/balance-research-plan.md`](../../docs/balance-research-plan.md) の「わかっていること」は、ここにあるスクリプトで測った。2026-12-05〜06 に試作の worktree で書いた使い捨てのもので、M7b-T01 でこのリポジトリへ取り込んだ（decision-log §16 M7b-03）。結果ファイル（`results/`）は取り込み前の実測値で、取り込み時に全件の再実行はしていない（シードと局の割り振りは固定なので、再現できる設計）。
+
+## 前提
+
+M7b で、試作変更を本番の盤面一覧・形式モデルから分離して取り込んだ。
+
+- 実験盤面：`grid5x5_hex`・`grid6x6_hex`・`grid10x10_hex` は `src/sim/experimental-boards.ts`（`SIM_BOARD_IDS` / `getSimBoardPreset`）にある。本番の `BOARD_IDS`（4 盤面）・`BOARD_PRESETS` には入っていない。
+- 実験用フラグ：`roundEndVictory`・`roundEndCapitalFall`（`src/core/ruleset.ts`・`src/core/resolver.ts`。既定はオフで、既定ルール・形式モデル・MBT の挙動は変わらない）。
+- 初期状態の差し込み口：`transformInitialState`（`playSimMatch` と `replayMatchCommands` の両方）。
+- `sim:balance` は `--board` に実験盤面を、`--variants <json>` にカスタム条件を渡せる。
+
+## 実行
+
+このディレクトリのスクリプトは、すべてリポジトリの根から実行する（Node 24）。
+
+```bash
+node scripts/balance-research/<スクリプト> [局数] [追加引数]
+```
+
+## 情報前提（`infoRegime`）と霧設定
+
+スクリプトによって、AI が使える情報が違う。結果を読むときは混ぜない。シードは `20261205` からの連番に固定している。
+
+| 情報前提 | `infoRegime` | 霧設定 | 対象スクリプト |
+|---|---|---|---|
+| 観測のみ（霧あり遵守・非チート） | `observation_only_fog_on` | `fogEnabled=true` | `noisy-heuristic` 同士を使う全スクリプト（`civ-mcts.ts` 以外。`boards-symmetry.ts` は AI を使わない） |
+| 全情報 MCTS（霧無視・EngineState 直接探索） | `full_info_ignores_fog` | ルール上は `fogEnabled=true` だが、AI の探索は霧を無視する | `civ-mcts.ts` |
+
+- `noisy` 群は観測射影だけで判断する。霧ありのルールを守っているので、実戦に近い。
+- `civ-mcts.ts` の MCTS は相手の位置・経済も見える。霧ありの実戦で同じ結果になるとは限らない。各スクリプトは結果の先頭に情報前提を 1 行出力する。
+
+### 並列化（`lib/`）
+
+`boards-symmetry.ts`・`econ-tiles-reach.ts` 以外は、`lib/` の共通部品で worker スレッドを使って並列に回す。
+
+- `lib/cell.ts`：1条件ぶんの試合を回し、1局ごとの記録（勝者・勝ち方・ターン・攻撃回数・撃破数など）を返す。文明ボーナスも名前で定義している。
+- `lib/parallel.ts`・`lib/cell-worker.ts`：各条件を50局ずつの塊に分けて worker に配り、局の順につなぎ直す。
+- 環境変数 `JOBS` で並列数を指定する。既定は論理コア数 − 2。`CHUNK` で塊の大きさを指定する（既定50）。
+- 局ごとのシードと「混合戦でどちらを攻撃型にするか」は局の番号で決まる。並列数や塊の大きさを変えても結果は変わらない。逐次版で作った結果ファイルと、全スクリプトで1文字単位で一致することを確認した。
+- この10コア機（高性能4＋高効率6）では、8並列で逐次の約3倍速だった。
+
+## スクリプトと結果
+
+| スクリプト | 何を測るか | 結果（`results/`） | 計画の問い |
+|---|---|---|---|
+| `boards-symmetry.ts` | 各盤面の対称性・地形の内訳・首都間の陸路の距離 | `boards-symmetry.md` | Q2 |
+| `econ-tiles-reach.ts` | 7×7 で各局の最大接続マス数・国庫を計測（econ-tiles-12/16 が同じ結果になる原因） | `econ-tiles-reach.md` | Q4 |
+| `science-cost.ts` | 中世の解禁コスト・前提技術数 × 盤面（4×5・7×7） | `science-cost.md` | Q3 |
+| `science-econ-tighten.ts` | 科学と経済を同時に締めた場合と、両方を切った参考条件 | `science-econ-tighten.md` | Q1・Q3 |
+| `combat-sweep.ts` | 戦闘値と AI の性格の掃引。第2引数 `raceoff`（科学・経済勝利なし）か `current` | `combat-sweep-raceoff.md`・`combat-sweep-current.md` | Q2 |
+| `midboard-sweep.ts` | 盤面4種 × 移動3・勝利条件の締め付け・攻撃力3、AI はバランス型・攻撃型・混合 | `midboard-sweep.md` | Q2 |
+| `midboard-resource-science.ts` | 上に、資源から入る科学を0にする条件を足したもの | `midboard-resource-science.md` | Q3 |
+| `round-end-capital.ts` | 判定のタイミング3通り（即時 / 科学・経済をラウンド末 / 首都陥落もラウンド末）。第2引数 `victory` で首都陥落の行を省く | `round-end-capital.md`・`round-end-victory.md`（`victory` 指定） | Q1 |
+| `civ-roundrobin.ts` | 初期値に一律のボーナスを足す4文明の総当たり（noisy） | `civ-roundrobin.md` | Q5 |
+| `civ-mcts.ts` | 文明と無印の対戦を MCTS 同士で（6×6 の候補ルール） | `civ-mcts.md` | Q5 |
+
+`results/` には、ほかに `sim:balance` 本体の出力もある。
+
+- `initial-sweep-mcts10-noisy100.log`：最初の実行（MCTS 10局・noisy 100局）
+- `sweep-noisy1000-7x7.md`・`sweep-noisy1000-10x10.md`：noisy 1000局の掃引
+- `baseline-noisy1000-4x5.md`・`baseline-noisy1000-7x7.md`：基準条件だけの盤面比較
+
+## 所要時間の目安
+
+いずれも逐次の場合。並列にすると、この機械で約3分の1になる。
+
+- noisy：1000局あたり約3秒（7×7、決着の早い条件）。科学・経済勝利を切って10ターン戦わせると数倍かかる。
+- MCTS：1局あたり約0.7秒（40回の読み・7×7）。

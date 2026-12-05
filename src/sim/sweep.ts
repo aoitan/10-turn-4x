@@ -1,9 +1,13 @@
 // M7a-04: grid7x7_hex 上のルール値掃引（基準＋4 軸）と統計・注目局の抽出。
 // 同一のシード群（baseSeed + 0..n-1）を全条件・全探索エンジンで使い、横並び比較にする。IO・時刻・乱数に依存しない。
-import type { BoardId, TechId, VictoryReason } from "../core/types.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../core/ruleset.ts"
+import type { RuleConfig } from "../core/ruleset.ts"
+import type { TechId, VictoryReason } from "../core/types.ts"
 import { TECH_IDS } from "../core/types.ts"
+import type { SimBoardId } from "./experimental-boards.ts"
 import { DEFAULT_MCTS_ITERATIONS, DEFAULT_MCTS_ROLLOUT_STEPS } from "./mcts.ts"
 import { playSimMatch, resolvePolicyInfoRegime } from "./policies.ts"
+import { CUSTOM_GROUP_ID } from "./types.ts"
 import type {
   ExtractedReplay,
   InfoRegime,
@@ -46,10 +50,15 @@ export const SWEEP_GROUP_IDS = ["baseline", "resource", "ruins", "econ-treasury"
 export const DEFAULT_BASE_SEED = 20261205
 
 export interface BalanceSweepOptions {
-  readonly boardId: BoardId
+  readonly boardId: SimBoardId
   readonly group: SweepGroupId | "all"
   /** 指定すると、その条件（と基準）だけを実行する。 */
   readonly variantId?: string
+  /**
+   * カスタム条件（--variants JSON）。指定すると既定の 10 条件の代わりに、基準＋この条件を実行する。
+   * group は無視され、スイートの group は "custom" になる。variantId はこの配列から選ぶ。
+   */
+  readonly variants?: readonly RuleSweepVariant[]
   readonly mctsGames: number
   readonly noisyGames: number
   readonly iterations: number
@@ -59,8 +68,8 @@ export interface BalanceSweepOptions {
 }
 
 export interface BalanceSweepSuite {
-  readonly boardId: BoardId
-  readonly group: SweepGroupId | "all"
+  readonly boardId: SimBoardId
+  readonly group: SweepGroupId | "all" | typeof CUSTOM_GROUP_ID
   readonly baseSeed: number
   readonly mctsGames: number
   readonly noisyGames: number
@@ -74,7 +83,7 @@ export interface BalanceSweepSuite {
   readonly elapsedMs?: number
 }
 
-export const DEFAULT_SWEEP_OPTIONS: Required<Omit<BalanceSweepOptions, "variantId" | "onProgress">> = Object.freeze({
+export const DEFAULT_SWEEP_OPTIONS: Required<Omit<BalanceSweepOptions, "variantId" | "variants" | "onProgress">> = Object.freeze({
   boardId: "grid7x7_hex",
   group: "all",
   mctsGames: 4,
@@ -90,6 +99,52 @@ export function selectVariants(group: SweepGroupId | "all", variantId?: string):
   const rest = BALANCE_SWEEP_VARIANTS.filter((v) => v.id !== baseline.id)
   const picked = variantId !== undefined ? rest.filter((v) => v.id === variantId) : group === "all" ? rest : rest.filter((v) => v.group === group)
   return [baseline, ...picked]
+}
+
+const BASELINE_VARIANT_ID = BALANCE_SWEEP_VARIANTS[0].id
+const RULE_CONFIG_KEYS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_RULE_CONFIG))
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+
+/**
+ * --variants の JSON（パース済みの値）を掃引条件へ検証・正規化する。不正なら、どの要素のどこが悪いかを書いた Error を投げる。
+ * 必須: id（非空・重複なし・"baseline" は予約）/ label / configOverrides（RuleConfig の既知キーで createRuleConfig を通る値）。
+ * 省略可: description（既定 ""）/ group（既定 "custom"）/ fogEnabled（既定 true）。基準条件は掃引側が先頭に足す。
+ */
+export function parseSweepVariants(input: unknown): RuleSweepVariant[] {
+  if (!Array.isArray(input)) throw new Error("variants は条件オブジェクトの配列でなければならない")
+  if (input.length === 0) throw new Error("variants は 1 件以上の条件が必要（空配列は不可）")
+  const seen = new Set<string>()
+  return input.map((raw: unknown, index: number): RuleSweepVariant => {
+    const at = `variants[${index}]`
+    if (!isRecord(raw)) throw new Error(`${at} はオブジェクトでなければならない`)
+    const { id, label, description, group, fogEnabled, configOverrides } = raw
+    if (typeof id !== "string" || id.trim() === "") throw new Error(`${at}.id は空でない文字列が必要`)
+    if (id === BASELINE_VARIANT_ID) throw new Error(`${at}.id に "${BASELINE_VARIANT_ID}" は使えない（基準条件の予約 ID）`)
+    if (seen.has(id)) throw new Error(`${at}.id が重複している: ${id}`)
+    seen.add(id)
+    if (typeof label !== "string" || label.trim() === "") throw new Error(`${at}（${id}）.label は空でない文字列が必要`)
+    if (description !== undefined && typeof description !== "string") throw new Error(`${at}（${id}）.description は文字列でなければならない`)
+    if (group !== undefined && (typeof group !== "string" || group.trim() === "")) throw new Error(`${at}（${id}）.group は空でない文字列でなければならない`)
+    if (fogEnabled !== undefined && typeof fogEnabled !== "boolean") throw new Error(`${at}（${id}）.fogEnabled は真偽値でなければならない`)
+    if (!isRecord(configOverrides)) throw new Error(`${at}（${id}）.configOverrides はオブジェクトが必要`)
+    for (const key of Object.keys(configOverrides)) {
+      if (!RULE_CONFIG_KEYS.has(key)) throw new Error(`${at}（${id}）.configOverrides に未知のルール値がある: ${key}`)
+    }
+    try {
+      createRuleConfig({ ...(configOverrides as Partial<RuleConfig>), fogEnabled: fogEnabled ?? true })
+    } catch (e) {
+      throw new Error(`${at}（${id}）.configOverrides が不正: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    return {
+      id,
+      group: group ?? CUSTOM_GROUP_ID,
+      label,
+      description: description ?? "",
+      fogEnabled: fogEnabled ?? true,
+      configOverrides: configOverrides as Partial<RuleConfig>,
+    }
+  })
 }
 
 const mean = (xs: readonly number[]): number => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length)
@@ -137,6 +192,13 @@ export function extractReplays(matches: readonly SimMatchResult[]): ExtractedRep
   return out
 }
 
+/** 実行する条件。カスタム条件があれば基準＋カスタム（variantId で絞れる）、なければ既定の掃引。 */
+function selectRunVariants(options: BalanceSweepOptions): readonly RuleSweepVariant[] {
+  if (options.variants === undefined) return selectVariants(options.group, options.variantId)
+  const picked = options.variantId !== undefined ? options.variants.filter((v) => v.id === options.variantId) : options.variants
+  return [BALANCE_SWEEP_VARIANTS[0], ...picked]
+}
+
 /** 同一条件・同一情報前提の試合群を集計する。 */
 export function summarizeMatches(variantDef: RuleSweepVariant, infoRegime: InfoRegime, matches: readonly SimMatchResult[]): VariantSweepSummary {
   const games = matches.length
@@ -181,7 +243,7 @@ export function summarizeMatches(variantDef: RuleSweepVariant, infoRegime: InfoR
 
 /** 掃引を実行する。mcts-fullinfo 同士（霧無視）と noisy-heuristic 同士（霧遵守）の 2 つの情報前提で、同一シード群を回す。 */
 export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite {
-  const variants = selectVariants(options.group, options.variantId)
+  const variants = selectRunVariants(options)
   const summaries: VariantSweepSummary[] = []
   const seeds = (n: number): number[] => Array.from({ length: n }, (_, i) => options.baseSeed + i)
   const mctsOptions = { iterations: options.iterations, maxRolloutSteps: options.rolloutSteps }
@@ -205,7 +267,7 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
   }
   return {
     boardId: options.boardId,
-    group: options.group,
+    group: options.variants === undefined ? options.group : CUSTOM_GROUP_ID,
     baseSeed: options.baseSeed,
     mctsGames: options.mctsGames,
     noisyGames: options.noisyGames,

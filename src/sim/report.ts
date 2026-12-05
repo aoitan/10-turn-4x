@@ -3,9 +3,9 @@
 // 純粋な文字列整形だけ。IO・時刻・乱数に依存しない。
 import { formatCommandShort } from "./actions.ts"
 import type { BalanceSweepSuite } from "./sweep.ts"
-import { SWEEP_GROUP_IDS } from "./sweep.ts"
+import { BALANCE_SWEEP_VARIANTS, SWEEP_GROUP_IDS } from "./sweep.ts"
 import { formatInfoRegimeJa } from "./types.ts"
-import type { ExtractedReplay, InfoRegime, SweepGroupId, VariantSweepSummary } from "./types.ts"
+import type { ExtractedReplay, InfoRegime, VariantSweepSummary } from "./types.ts"
 
 const REGIME_ORDER: readonly InfoRegime[] = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off"]
 const REPLAY_EXCERPT = 12
@@ -47,12 +47,16 @@ function tableRow(s: VariantSweepSummary): string {
   ].reduce((line, cell) => `${line} ${cell} |`, "|")
 }
 
-function summariesOf(suite: BalanceSweepSuite, regime: InfoRegime, group: SweepGroupId): VariantSweepSummary[] {
+function summariesOf(suite: BalanceSweepSuite, regime: InfoRegime, group: string): VariantSweepSummary[] {
   return suite.summaries.filter((s) => s.infoRegime === regime && (s.variant.id === "baseline" || s.variant.group === group))
 }
 
-function activeGroups(suite: BalanceSweepSuite): SweepGroupId[] {
-  const groups = SWEEP_GROUP_IDS.filter((g) => g !== "baseline" && suite.variants.some((v) => v.group === g))
+/** 基準以外の条件グループ。既定の掃引グループを先に、--variants などのカスタムグループを出現順に続ける（全条件が表に出る）。 */
+function activeGroups(suite: BalanceSweepSuite): string[] {
+  const present = new Set(suite.variants.filter((v) => v.id !== "baseline").map((v) => v.group))
+  const known = SWEEP_GROUP_IDS.filter((g) => g !== "baseline" && present.has(g))
+  const custom = [...present].filter((g) => g !== "baseline" && !(SWEEP_GROUP_IDS as readonly string[]).includes(g))
+  const groups = [...known, ...custom]
   return groups.length > 0 ? groups : ["baseline"]
 }
 
@@ -105,7 +109,7 @@ function introSection(suite: BalanceSweepSuite): string {
   return lines.join("\n")
 }
 
-function tableSection(suite: BalanceSweepSuite, regime: InfoRegime, group: SweepGroupId): string {
+function tableSection(suite: BalanceSweepSuite, regime: InfoRegime, group: string): string {
   const rows = summariesOf(suite, regime, group)
   return [
     `## 比較表: ${group} — ${formatInfoRegimeJa(regime)}（${regimeFog(suite, regime)}）`,
@@ -147,9 +151,12 @@ function commandExcerpt(replay: ExtractedReplay): string {
 
 function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string {
   const full = replay.infoRegime === "full_info_ignores_fog"
+  const builtin = BALANCE_SWEEP_VARIANTS.some((v) => v.id === replay.variantId)
   const repro = [
     "npm run sim:balance --",
     `--board ${replay.boardId}`,
+    // カスタム条件（--variants JSON）は、同じ JSON ファイルを渡して条件 ID で絞る。
+    ...(builtin ? [] : ["--variants <variants.json>"]),
     `--variant ${replay.variantId}`,
     `--seed ${replay.seed}`,
     full ? "--mcts-games 1 --noisy-games 0" : "--mcts-games 0 --noisy-games 1",

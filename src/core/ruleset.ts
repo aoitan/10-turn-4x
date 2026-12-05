@@ -97,6 +97,10 @@ export interface RuleConfig {
   // ---- M5c ----
   /** 遺跡の初回領有で報酬選択フェーズ（RuinsRewardChoice）に入るか（M5c-01）。false なら従来どおり即時適用。 */
   readonly ruinsChoiceEnabled: boolean
+  /** 実験: 科学・経済勝利をラウンド末（B の手番終了）にまとめて判定する。中世の解禁は即時決着しない。同時達成は VP で決める。 */
+  readonly roundEndVictory: boolean
+  /** 実験: 首都陥落も B の手番終了でだけ判定する（A が奪った首都を B は自分の手番で取り返せる）。 */
+  readonly roundEndCapitalFall: boolean
   /** 遺跡で提示する候補数（1以上の整数、M5c-02）。プールがこれ以下なら抽選せず乱数を消費しない。 */
   readonly ruinsCandidateCount: number
 }
@@ -172,6 +176,8 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   fogEnabled: false,
   ruinsChoiceEnabled: false,
   ruinsCandidateCount: 1,
+  roundEndVictory: false,
+  roundEndCapitalFall: false,
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -328,6 +334,8 @@ const BOOLEAN_KEYS = [
   "rangedRequiresCombatTech",
   "fogEnabled",
   "ruinsChoiceEnabled",
+  "roundEndVictory",
+  "roundEndCapitalFall",
 ] as const
 
 /** 既定値に上書きを重ねた、凍結済みの設定を返す。不正な値は RangeError。 */
