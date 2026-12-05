@@ -158,6 +158,36 @@ worktree `../10-turn-4x-balance-research` から研究計画推進用の部品�
   - 候補軸としては **(1) `roundEndVictory: true`＋`roundEndCapitalFall: false`**（`noisy` A 勝率 55%・制覇 18.6%・経済 17.1%、MCTS A 勝率 41% で案B 許容範囲内）をベースにしつつ、同時達成時の VP 非対称（`−44.7 VP` 問題）および MCTS の 41% 偏りをさらに詰めるなら **「A の経済達成ロックイン（B 手番での接続破壊を許さない）または先着優位／科学消費非減算 VP 裁定」** が有力対策候補になる。
 - **次の問い**: **Q2（制覇が成立する条件・盤面規模と移動/攻撃の切り分け）**、または上記 Q1 対策候補（経済ロックイン／同時達成引き分け・非減算ルール）の追加検証と並行して **Q3（科学 64.3% を 15〜35% へ抑える調整）** へ進む。
 
+### Q3・Q2 計測結果（2026-12-06 / `q3-science-levers.ts`）
+
+- **条件**: 共通ベース `roundEndVictory=true, roundEndCapitalFall=false, moveLimit=3, attackPower=3, resourceScience=0` 上で、Stage 1（18 条件 × `balanced`/`mix` × 各 1,000 局、シード `20261205〜20262204`）と Stage 2（上位 2 候補 × `mcts-fullinfo` 各 100 局）を実行。結果: `scripts/balance-research/results/q3-science-levers.md`・`scripts/balance-research/results/q3-mcts-top2.md`。
+- **情報前提**: Stage 1 = **観測のみ（霧あり遵守 `observation_only_fog_on` / `fogEnabled=true`）**、Stage 2 = **全情報 MCTS（霧無視 `full_info_ignores_fog` / `fogEnabled=true`）**。
+- **主な数字**:
+  1. **Q3 科学抑制 3 レバーの単体効力（`grid6x6_hex`、`balanced`）**:
+     - `q1-base`: A勝率 55% / 制覇 19% / 科学 **64%** / 経済 17% / 平均 6.9T（追加研究 6.4 回/局）
+     - **追加研究 `6→2` (`addres-6-2`)**: 科学 **48%（−16pt）**・経済 31%・7.4T（追加研究 4.9 回）— **最大レバー**。
+     - **中世コスト `36` (`med-36`)**: 科学 **49%（−15pt）**・経済 32%・7.5T。
+     - **科学施設出力 `1` (`scifac-1`)**: 科学 **59%（−5pt）**・経済 24%・7.2T（他レバーに比べ影響小）。
+     - **資源科学 `1/1/0` 維持＋`addres-6-2`＋`med-30` (`res-keep-addres-6-2`)**: 科学 **54%** に留まり、`resourceScience=0` が依然必要。
+  2. **Q2 盤面・距離・攻撃力の比較（`addres-6-2+med30+econ72` 基準、`noisy`）**:
+     - `grid7x7_hex` `move3`: `balanced` 制覇 **11%**・`mix` 経済 **74%**・攻撃型勝率 **88%**（首都に届かず敵領奪取経済勝ち）。
+     - `grid7x7_hex` `road1`: 制覇 **9%**・経済が **56%/77%** へさらに偏る。
+     - `grid7x7_hex` `move4`: 制覇 17%/31% に戻るが `mix` 攻撃型勝率 **83%**。
+     - `grid6x6_hex` `move3` `atk2`: `balanced` A勝率 48%・8.4T だが制覇 **4%** に減少。
+     - ⇒ **`grid6x6_hex`＋`moveLimit=3`＋`attackPower=3`** が制覇と決着ターンの土台として最有力。
+  3. **上位 2 候補（`grid6x6_hex`）の Stage 1 (`noisy`) → Stage 2 (`mcts-fullinfo`) 比較**:
+     - **`addres-8-3+scifac1+med30+econ72`**:
+       - `noisy` (`balanced`): A勝率 55% / 完全決着 95% / 制覇 **20%** / 科学 **32%** / 経済 43% / 平均 **8.2T**（`mix`: 決着 92% / 攻撃型 75%）。
+       - **`mcts-fullinfo` (100局)**: **A勝率 31%（B 68%/1分）/ 制覇 20% / 科学 2% / 経済 77%（独占） / 平均 6.2T**。科学を締めすぎたため MCTS が科学を捨てて経済 77% に集中し、Q1 構造で B 優位へ傾いた。
+     - **`addres-6-2+med36+econ80`（最有望候補）**:
+       - `noisy` (`balanced`): A勝率 56% / 完全決着 97% / 制覇 **21%** / 科学 43% / 経済 **34%** / 平均 **8.1T**（`mix`: 完全決着 **88%**・VP 12% / 経済 33% / 平均 7.1T / 攻撃型 70%）。
+       - **`mcts-fullinfo` (100局)**: **A勝率 37%（B 63%）/ 完全決着 100% / 制覇 18%（8/10）/ 科学 22%（4/18）/ 経済 60%（25/35）/ 平均 6.5T**。**制覇・科学・経済の全 3 系統が約 20% 前後以上で共存し 70% 超独占なし、平均 6.5T も達成。**
+- **結論**:
+  - 科学抑制は **追加研究の弱体化（`6→2` 等）＋中世コスト増（`30〜36`）** の併用が有効。一方 `addres-8-3 + scifac-1` は MCTS で科学を `2%` に消滅させるため過剰抑制。
+  - 現時点の基準候補は **`grid6x6_hex`＋`moveLimit=3`＋`attackPower=3`＋`addres-6-2`＋`med36`＋`econ80`＋`resourceScience=0`＋`roundEndVictory=true`＋`roundEndCapitalFall=false`**。
+  - 残る課題は MCTS の A 勝率 `37%`（40〜60% あと 3pt）、MCTS 経済 `60%` 寄り、および `mix` の攻撃型勝率 `70%`。すべて **経済勝利条件（接続マス数・占領領土の扱い・Q1 経済ロックイン／同時達成 VP）** に原因が集中している。
+- **次の問い**: **Q4（経済勝利の定義：接続マス閾値 `8 vs 9/10`・占領敵領土の接続算入可否／減衰）** と **Q1 同時達成・経済ロックイン調整** の検証へ進む。
+
 ---
 
 ## 6. バックログ（追わない疑問の置き場）
