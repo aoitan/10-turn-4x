@@ -30,7 +30,7 @@
 4. **Minor 4 (`src/sim/report.ts`)**:
    - `fogEnabled: false` を含む掃引結果で、全条件 `fogEnabled=true` 前提の固定文言や矛盾する「該当しない」文言が出ず、`fogOffCount` に応じた注記になること。また `baseline` 行がない情報前提の比較表では「先頭行が基準」と誤記せず `baseline 行なし` を明示すること。
 5. **Minor 5 (`src/core/ruleset.ts`, `tests/unit/core-round-end-flags.test.ts`)**:
-   - `resolveRuleConfig` / `RuleConfig` の JSDoc に `roundEndVictory` / `roundEndCapitalFall` の `undefined` 時は省略扱い（デフォルトフォールバック）で、明示的非 boolean 値（数値・文字列・null・オブジェクト・配列・bigint 等）は `RangeError` を送出することが明文化され、テストで検証されていること。
+   - `createRuleConfig` / `RuleConfig` の JSDoc に `roundEndVictory` / `roundEndCapitalFall` の `undefined` 時は省略扱い（デフォルトフォールバック）で、明示的非 boolean 値（数値・文字列・null・オブジェクト・配列・bigint 等）は `RangeError` を送出することが明文化され、テストで検証されていること。
 6. **Minor 6 (`scripts/balance-research/boards-symmetry.ts`, `scripts/balance-research/README.md`)**:
    - `node scripts/balance-research/boards-symmetry.ts` の標準出力先頭が `情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）` であり、`README.md` と一致していること。
 
@@ -45,8 +45,8 @@
    - `M4A_RULE_CONFIG` および全派生プリセットで `roundEndVictory: false`, `roundEndCapitalFall: false` がデフォルト維持されていること。
 3. **隔離ビルド・型チェック・全ユニットテスト件数整合**:
    - 隔離 `/tmp` コピー内で `npm run typecheck` および `npm run build` が exit 0 であること。
-   - 隔離 `/tmp` コピー内で `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot` が **Test Files 65 passed (65) / Tests 1886 passed (1886) / 0 failed** で通ること。
-   - **件数差分の根拠確認**: ワークスペース実測値 `1894` 件との差 `-8` 件は、`tests/unit/f1-turn-witness.test.ts` が `.gitignore` 対象の `artifacts/v3-witnesses/*.itf.json`（8 ファイル）を動的にスキャンする仕様によるものであり、`git archive HEAD` の隔離コピーでは `f1-turn-witness.test.ts` 内の動的ケースが 0 件となるため `1894 - 8 = 1886` 件に一致することをコード確認（`tests/unit/f1-turn-witness.test.ts` の該当箇所）で裏付けること。
+   - 隔離 `/tmp` コピー内で `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot` が **Test Files 65 passed (65) / Tests 1887 passed (1887) / 0 failed** で通ること。
+   - **件数差分の根拠確認**: ワークスペース実測値 `1895` 件との差 `-8` 件は、`tests/unit/f1-turn-witness.test.ts` が `.gitignore` 対象の `artifacts/v3-witnesses/*.itf.json`（8 ファイル）を動的にスキャンする仕様によるものであり、`git archive HEAD` の隔離コピーでは `f1-turn-witness.test.ts` 内の動的ケースが 0 件となるため `1895 - 8 = 1887` 件に一致することをコード確認（`tests/unit/f1-turn-witness.test.ts` の該当箇所）で裏付けること。
 
 ## 1b. 再監査第1回指摘（Major 1 + Minor 1）の追加検証
 
@@ -55,11 +55,12 @@
 2. **Minor 1 (`src/core/ruleset.ts`, `tests/unit/core-round-end-flags.test.ts`)**:
    - `roundEndVictory` / `roundEndCapitalFall`（および `createRuleConfig` の検証エラー全般）に対し `Object.create(null)`、`{ toString: null, valueOf: null }`、`1n`、`Symbol("flag")` を渡しても `TypeError` にならず必ず `RangeError` を送出すること。`RuleConfig` の両プロパティの JSDoc から `createRuleConfig` の省略・例外契約が参照できること。
 
-## 1c. 再監査第2回・第3回指摘（CommonMark コードスパン・制御文字単一行引用）の追加検証
+## 1c. 再監査第2回〜第4回指摘（CommonMark コードスパン・制御文字単一行引用・文書全体構文保護）の追加検証
 
-1. **CommonMark コードスパン生成・ANSI-C 単一行引用 (`src/sim/report.ts`)**:
+1. **CommonMark コードスパン生成・ANSI-C 単一行引用・表示エスケープ (`src/sim/report.ts`)**:
    - パス ``variants `tick`.json`` や ID ``custom `tick` id`` のようにバッククォートを含む場合でも、最長バッククォート列より長いフェンスと必要時の前後スペース付与により CommonMark 表示で文字欠損せず、復号テキストを `zsh -c` で実行して exit 0・元設定一致となること。
-   - バッククォートおよび LF 改行を含むパス（例: ``"variants `tick`\nline.json"``）・ID（例: ``"custom `tick`\nid"``）でも、再現コマンド行が単一行の ANSI-C `$'...'` 引用で出力され、CommonMark 表示テキストから `zsh -c` および `sh -c` で exit 0・元設定一致で再実行できること。両回帰テストが `tests/unit/sim-m7b-research-import.test.ts` に存在すること。
+   - バッククォートおよび LF 改行を含むパス（例: ``"variants `tick`\nline.json"``）・ID（例: ``"custom `tick`\nid"``）でも、再現コマンド行が単一行の ANSI-C `$'...'` 引用で出力され、CommonMark 表示テキストから `zsh -c` および `sh -c` で exit 0・元設定一致で再実行できること。
+   - ``"custom `tick`\n<!--\nid"``・``"label\n<!--\n|pipe"``・``"grp\n<!--"`` のような制御文字・HTML コメント開始列を含む ID／label／group でも、文書全体の CommonMark 描画で再現コマンドのインライン `<code>` が欠落せず、表示テキストから `zsh -c` / `sh -c` で再実行できること。各回帰テストが `tests/unit/sim-m7b-research-import.test.ts` に存在すること。
 
 ## 3. 出力形式
 
@@ -67,4 +68,4 @@
 
 - 判定: `APPROVE` または `REQUEST_CHANGES`
 - 指摘件数: `Blocker: X / Major: Y / Minor: Z / Question: W`
-- 検証環境・`node_modules/.vite` 前後 stat・`SANY*` 増分・隔離テスト結果・Pass 1（6件）および Pass 2（不変条件・1886/1894 件整合）の証跡一覧
+- 検証環境・`node_modules/.vite` 前後 stat・`SANY*` 増分・隔離テスト結果・Pass 1（6件）および Pass 2（不変条件・1887/1895 件整合）の証跡一覧

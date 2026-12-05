@@ -9,7 +9,7 @@ M7b で、試作変更を本番の盤面一覧・形式モデルから分離し�
 - 実験盤面：`grid5x5_hex`・`grid6x6_hex`・`grid10x10_hex` は `src/sim/experimental-boards.ts`（`SIM_BOARD_IDS` / `getSimBoardPreset`）にある。本番の `BOARD_IDS`（4 盤面）・`BOARD_PRESETS` には入っていない。
 - 実験用フラグ：`roundEndVictory`・`roundEndCapitalFall`（`src/core/ruleset.ts`・`src/core/resolver.ts`。既定はオフで、既定ルール・形式モデル・MBT の挙動は変わらない）。
 - 初期状態の差し込み口：`transformInitialState`（`playSimMatch` と `replayMatchCommands` の両方）。
-- `boards-symmetry.ts` は盤面の構造検査専用（AI・対戦・霧探索なし）のため、先頭に `情報前提: 該当なし` を出力する。
+- `boards-symmetry.ts` は盤面の構造検査専用（AI・対戦・霧探索なし）のため、先頭に `情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）` を出力する。
 - `sim:balance` は `--board` に実験盤面を、`--variants <json>` にカスタム条件を渡せる。
 
 ## 実行

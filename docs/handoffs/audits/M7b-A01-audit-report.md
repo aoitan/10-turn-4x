@@ -1,172 +1,177 @@
-# M7b-A01 統合再監査報告書
+# M7b-A01 統合再監査報告
 
-- 判定: `REQUEST_CHANGES`
-- 指摘件数: `Blocker: 0 / Major: 0 / Minor: 1 / Question: 0`
-- 対象は `HEAD 3859383351a1a6dce6c983b726ea608e357ec31a`。比較基準は `v0.7-m7a-approved`（`8175abfd8583f63c97f25b1f5b344ae408170719`）。`git merge-base --is-ancestor f22ade5 HEAD` は exit 0。
-- 検証環境は macOS 26.6.2（25G83、arm64）、Apple Git 2.50.1、Node v24.19.0、npm 12.0.2、Vite 8.3.8、Vitest 5.1.1、zsh 5.9、Pandoc 3.8.3。
-- Pass 1 の6件と Pass 2 は通過。全ユニットはアーカイブのみで **65ファイル、1,885件成功、失敗0**、無視対象の ITF 8本を追加した隔離実行で **65ファイル、1,893件成功、失敗0**。§1b と §1c の指定例は通過し、改行を含む引数で表示からの再実行に失敗した。
-- 元の `node_modules/.vite` の inode・mtime・size は `101535181|1796454050|128` で前後一致。元の `TMPDIR` 直下の `SANY*` は **1,134 → 1,134（増分 +0）**。隔離ディレクトリは削除済み。
+- 判定: **REQUEST_CHANGES**
+- 指摘件数: **Blocker: 0 / Major: 1 / Minor: 2 / Question: 0**
+- 対象: `v0.7-m7a-approved` (`8175abfd8583f63c97f25b1f5b344ae408170719`) から `HEAD` (`05e100de498a979a7835595235596a95b7fc06ae`) まで。`M7b-fix1` (`f22ade5`) と追加修正 `76d51fb`、`3859383`、`05e100d` を含む。
+- 実行環境: macOS 26.6.2 (25G83, arm64)、Node 24.19.0、npm 12.0.2、Vite 8.3.8、Vitest 5.1.1、zsh 5.9、`/bin/sh` は Bash 3.2.57、CommonMark レンダラー `commonmark==0.9.1`。
+- 隔離結果: `node_modules/.vite` の前後 `101535181|1796454050|128`、OS の `TMPDIR` で読み取り可能だった範囲の `SANY*` は前後とも 1,140 件、増分 **+0**。隔離コピーは 65 ファイル・1,886 件成功、witness 8 本だけを追加した隔離再計測は 65 ファイル・1,894 件成功。いずれも失敗 0 件。
+- 監査資料 [統合再監査ブリーフ](M7b-A01-reaudit1-brief.md)、[Pass 1 報告](M7b-A01-sol-report.md)、[Pass 2 報告](M7b-A01-luna-report.md)、[修正報告](../tasks/M7b-fix1-report.md)。
 
-[再監査ブリーフ](M7b-A01-reaudit1-brief.md) · [Pass 1 Sol](M7b-A01-sol-report.md) · [Pass 2 Luna](M7b-A01-luna-report.md) · [M7b-fix1 実装報告](../tasks/M7b-fix1-report.md)
+## 指摘
 
-## Minor 1 — バッククォートと改行を含む引数が CommonMark 表示で変わる
+1. **Major｜§1c — LF を含む有効な ID で、CommonMark 表示から再現コマンドが消える。** ファイル名を `` variants `tick`\nhtml.json ``、ID を `` custom `tick`\n<!--\nid `` とした。`\n` は入力の実 LF を表す。CLI は終了 0、元の Markdown にはカスタム局の単一行 ANSI-C 再現コマンドが 2 行あった。CommonMark で文書全体を描画すると、ID がそのまま差し込まれた行の `<!--` から HTML コメントブロックが始まり、カスタム局のコマンドを持つインライン `<code>` は 0 件になった。生 Markdown のスパン内容を取り出した対照実験では `zsh -c` が終了 0。条件名を表示する箇所で制御文字を可視化し、Markdown 構文として解釈されない表記にしてから、文書全体を CommonMark で描画する回帰テストを追加すれば再検証できる。[入力検証](../../../src/sim/sweep.ts#L117) · [冒頭の条件名](../../../src/sim/report.ts#L109) · [再生見出し](../../../src/sim/report.ts#L230)
+2. **Minor｜Pass 1 Minor 5 — ブリーフが指定する `resolveRuleConfig` の JSDoc を確認できない。** 基準タグと HEAD の両方で `git grep -n resolveRuleConfig <rev> -- src tests` は一致なし、終了 1。実装名は `createRuleConfig` で、その JSDoc と `RuleConfig` の両プロパティの JSDoc は要求された契約を記載している。実行プローブも合格。ブリーフの参照名を実装に合わせれば、この項目を記載どおり検証できる。[ブリーフ §1](M7b-A01-reaudit1-brief.md#1-pass-1sol-指摘-6-件の修正検証) · [RuleConfig](../../../src/core/ruleset.ts#L100) · [createRuleConfig](../../../src/core/ruleset.ts#L349)
+3. **Minor｜Pass 1 Minor 6 — README が stdout 先頭行の全文と一致しない。** stdout は指定文を完全一致で出力する。README は `情報前提: 該当なし` の部分だけを出力例とし、除外理由は周囲の説明文に置いている。意味は一致するが、厳密な文言照合は不合格。README に stdout の先頭行全文を載せ、テストで全行を照合できる。[README](../../../scripts/balance-research/README.md#L12) · [出力元](../../../scripts/balance-research/boards-symmetry.ts#L4) · [既存テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L432)
 
-`--variants` のファイル名を `"variants \u0060tick\u0060\nline.json"`、ID を `"custom \u0060tick\u0060\nid"` とした。ここで `\n` は実際の LF。初回 CLI は両引数を受理して exit 0。生成 Markdown のソースから LF を保持して取り出したコマンドも `zsh -c` で exit 0 となり、ID と資金閾値999を確認した。レポート全体を `pandoc -f commonmark -t json` に渡すと、コードスパン内の LF が空白に正規化された。その `Code` ノードのコマンドを無加工で実行すると、空白入りの別パスを開こうとして `ENOENT`、exit 2 になった。[ID の入力検証](../../../src/sim/sweep.ts#L125) · [シェル引用](../../../src/sim/report.ts#L160) · [コードスパン生成](../../../src/sim/report.ts#L165)
+## 隔離と非接触の証跡
 
-CLI が受理する引数を表示から再実行できるよう、改行をシェル評価時に復元する一行の表現に変換し、CommonMark の表示テキストから同じ argv に戻ることを回帰テストに追加する。単独のバッククォートと最長3連続のバッククォートは、それぞれ2本と4本の区切りおよび両端1スペースで保持できた。今回の指摘は、§1b の特殊文字と §1c のコードスパンに共通する同じ1件として数えた。
+| 計測コマンド | 実行前 | 実行後 |
+|---|---:|---:|
+| `stat -f '%i\|%m\|%z' node_modules/.vite` | `101535181\|1796454050\|128` | `101535181\|1796454050\|128` |
+| `find "$TMPDIR" -name 'SANY*' -print \| wc -l` | 1,140 | 1,140 |
+| `git --no-optional-locks status --porcelain=v1` | 出力なし | 報告書を書き込む直前まで出力なし |
 
-## Pass 1 と追加検証
+OS の `TMPDIR` の再帰走査では、macOS の保護済み `TemporaryItems` に `Operation not permitted` が出た。前後の 1,140 は同じコマンドで読めた範囲の件数。監査プロセスの一時ファイル先は下記の隔離ディレクトリに固定した。前後とも既存 Vite の PID 73394 とポート 5173 に対する操作を行わず、隣接ワークツリーの読み書きや Git 操作も行っていない。
 
-| 項目 | コードと実行の証跡 |
-| --- | --- |
-| Pass 1 Major 1 | `getSimBoardPreset(spec.board)` で取得した `preset` を `track: true` 経路の `createInitialState` の第3引数へ渡す。両スモークとも exit 0。`grid5x5_hex`、`grid6x6_hex`、`grid7x7_hex` の集計行と首都隣到達列を確認。 [cell.ts](../../../scripts/balance-research/lib/cell.ts#L80) |
-| Pass 1 Major 2 | `activeGroups` は予約 ID `baseline` を除いてグループを集める。混在 JSON 入力では `比較表: baseline` と `比較表: sol` が各3表あり、前者に `econ-treasury-48`、後者に `sol-other` が出た。 [report.ts](../../../src/sim/report.ts#L55) |
-| Pass 1 Major 3 | CLI が `variantsPath` を掃引結果まで引き渡す。組み込みと同名の `econ-treasury-48` にも `--variants` の実パスと `--variant econ-treasury-48` が出た。表示をそのまま実行し、両ラウンド末フラグ `true`、資金閾値999、霧なし、局結果と棋譜情報の一致を確認。 [cli.ts](../../../src/sim/cli.ts#L100) · [sweep.ts](../../../src/sim/sweep.ts#L275) · [report.ts](../../../src/sim/report.ts#L179) |
-| Pass 1 Minor 4 | 霧なし1条件と3条件の実行で各件数の注記を確認。混在時に「すべて fogEnabled=true」「該当しない」は0件。`observation_only_fog_off` の比較表2枚は「baseline 行なし」を表示し、「先頭行が基準」は0件。霧ありのみの対照では「すべて fogEnabled=true なので該当しない」を確認。 [注記](../../../src/sim/report.ts#L72) · [比較表](../../../src/sim/report.ts#L119) |
-| Pass 1 Minor 5 | 現行の設定解決関数 `createRuleConfig` と `RuleConfig` の両プロパティに、`undefined` の省略扱いと非 boolean の `RangeError` が明記されている。両フラグの `undefined`・`true`・`false` の結果と、数値2種、文字列、null、オブジェクト、配列、bigint の拒否を直接確認し、既存テストも成功。 [RuleConfig](../../../src/core/ruleset.ts#L100) · [createRuleConfig](../../../src/core/ruleset.ts#L349) · [テスト](../../../tests/unit/core-round-end-flags.test.ts#L32) |
-| Pass 1 Minor 6 | `boards-symmetry.ts` の標準出力先頭は `情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）`。README の先頭出力要件と説明に一致。5盤面が `symmetric= true`、首都間距離は 5 / 6 / 8 / 10 / 14。 [スクリプト](../../../scripts/balance-research/boards-symmetry.ts#L4) · [README](../../../scripts/balance-research/README.md#L12) |
-| §1b Major 1 | `variants with space.json` と `custom id`、および空白・単一引用符・`&`・括弧を含むパスと ID で、表示から得た `npm run sim:balance` コマンドが `zsh -c` で exit 0。設定と局結果は元と一致。空白入り引数の回帰テストが存在し成功。LF を含むケースは Minor 1。 [回帰テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L332) |
-| §1b Minor 1 | `Object.create(null)`、`{ toString: null, valueOf: null }`、`1n`、`Symbol("flag")` を両フラグを含む既定値の全71キーへ個別に渡し、全284件がキー名付きの `RangeError`。`treasurySlotThresholds` の不正要素4件も `RangeError`。両プロパティの JSDoc が `{@link createRuleConfig}` を参照。 [例外整形](../../../src/core/ruleset.ts#L341) · [フラグの回帰テスト](../../../tests/unit/core-round-end-flags.test.ts#L32) |
-| §1c | 指定のバッククォート入りパスと ID、および連続列・ID 先頭末尾のバッククォートを含む入力で、`最長列 + 1` 本の区切りと前後パディングを確認。Pandoc の `Code` は各1個で、コマンド本体と一致。`zsh -c` で exit 0・元設定一致。回帰テストが存在し成功。LF を併用したケースは Minor 1。 [フォーマッター](../../../src/sim/report.ts#L165) · [回帰テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L358) |
+~~~sh
+audit_dir=$(mktemp -d /tmp/m7b-audit-XXXXXXXX)
+git archive HEAD | tar -x -C "$audit_dir"
+# 実際のパスは /tmp/m7b-audit-8E8ImGty（macOS の実体は /private/tmp 配下）
+# node_modules は shutil.copytree(..., symlinks=True) で物理コピー。
+# .vite / .vite-temp / .cache を除外し、残るリンクの解決先がコピー内にあることを全件確認。
+cd "$audit_dir"
+mkdir -p .audit/{tmp,npm,cache,zsh}
+export TMPDIR="$PWD/.audit/tmp" TMP="$PWD/.audit/tmp" TEMP="$PWD/.audit/tmp"
+export XDG_CACHE_HOME="$PWD/.audit/cache" npm_config_cache="$PWD/.audit/npm"
+export ZDOTDIR="$PWD/.audit/zsh" npm_config_update_notifier=false
+~~~
 
-## Pass 2
+Vite と Vitest のキャッシュはコピー側の `node_modules` に生成された。必須の `npm run build` と `--configLoader runner` 付きのビルドをともに実行した。検証終了後に隔離ディレクトリを削除し、削除後の `test ! -e /tmp/m7b-audit-8E8ImGty` を確認した。
 
-- `git diff --name-only v0.7-m7a-approved..HEAD` の対象パスを確認。`git diff --name-only v0.7-m7a-approved..HEAD -- formal/ src/core/types.ts src/core/map-graph.ts src/web/ index.html tests/mbt/` は exit 0・出力0行。`git ls-tree -r --name-only HEAD tests/regressions/itf/` と、元ツリーおよび隔離先での `find tests/regressions/itf -mindepth 1 -print` は、いずれも `tests/regressions/itf/.gitkeep` の1行。
-- `rg -n '^(import|export)|\bfs\b|process\.|console\.|import\(' src/sim` で import/export と副作用の参照を確認。`src/web/` への依存は0件。`node:fs` と `process.exit` は CLI 境界だけで、`console.*` は0件。 [CLI 境界](../../../src/sim/cli.ts#L5)
-- `M4A_RULE_CONFIG` の定義は両フラグ `false`。派生の `M4B_RULE_CONFIG`、`M5A_RULE_CONFIG`、`DEFAULT_RULE_CONFIG`、`M3_RULE_CONFIG` も全て `false / false` を直接アサートした。 [プリセット定義](../../../src/core/ruleset.ts#L179)
-- `git check-ignore -v artifacts/v3-witnesses/*.itf.json` は `W-01.itf.json` から `W-08.itf.json` の全8本で `.gitignore:4:artifacts/` に一致。隔離直後の `test ! -e "$audit_dir/artifacts/v3-witnesses"` は exit 0。テストは存在する3ディレクトリを `existsSync` と `readdirSync` で列挙し、`it.each(files)` で各ファイル1件を登録する。固定8本と別経路2本は両実行に含まれ、無視対象の8本に由来する追加ケースだけが 0 → 8 に変わる。隔離先に `mkdir -p "$audit_dir/artifacts/v3-witnesses"` と `cp artifacts/v3-witnesses/*.itf.json "$audit_dir/artifacts/v3-witnesses/"` を行ってから同じ全ユニットコマンドを再実行し、**1,893 − 8 = 1,885** を再現した。 [動的ケースの登録](../../../tests/unit/f1-turn-witness.test.ts#L528)
-- §3 の「1883/1891」は `M7b-fix1` 時点の件数。以降に §1b と §1c の回帰テストが各1件追加され、現 HEAD は §2 が指定する **1885/1893** と一致する。 [§1b の追加テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L332) · [§1c の追加テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L358)
+## Pass 1 — 6 件の照合
 
-### 隔離実行のコマンドと結果
+| 要件 | 結果 | 証跡 |
+|---|---|---|
+| Major 1 — `track: true` と実験盤面 | 合格 | `runCell` が `getSimBoardPreset(spec.board)` で取得した `preset` を `createInitialState` の第3引数に渡す。`midboard-sweep.ts` は 60 条件、`midboard-resource-science.ts` は 18 条件完走。両方で 5×5、6×6、7×7 の出力行を確認。 |
+| Major 2 — カスタムの `baseline` と `sol` | 合格 | `activeGroups` は基準 **ID** のみをグループ収集から除く。実 CLI の比較表で `baseline` グループに `econ-treasury-48（Sol custom）`、`sol` に `sol-other（Other）` を確認。 |
+| Major 3 — 組み込み ID と衝突するカスタム条件 | 合格 | `cli.ts` → `sweep.ts` → `report.ts` で `variantsPath` を保持。生成されたカスタム局 4 件すべてに実パスと `--variant econ-treasury-48` があり、実コマンドを `zsh -c` で再実行するとすべて終了 0。`economicVictoryTreasury=999`、`roundEndVictory=true`、`fogEnabled=false` に加え、盤面・シード・結果・コマンド列抜粋が元の局と一致。 |
+| Minor 4 — 霧と基準行の注記 | 合格 | `fogOffCount` の 0・1・2 条件を CLI で再現。1・2 のとき件数を表示し、全条件 `fogEnabled=true` や「該当しない」の文言は出なかった。`observation_only_fog_off` の基準行なしの表は「baseline 行なし」を表示し、「先頭行が基準」は出なかった。 |
+| Minor 5 — 省略と例外 | 挙動は合格、参照名は不一致 | 両フラグで `undefined` が既定値を継承し、`null`、`0`、`1`、文字列、オブジェクト、配列、bigint、symbol、null prototype、破損した変換メソッドの各指定は `RangeError`。実装と型の JSDoc、およびユニットテストでも確認。指定された関数名は指摘 2。 |
+| Minor 6 — 対称性スクリプトの先頭行 | stdout は合格、README 全文は不一致 | 先頭行は `情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）`。5 盤面すべて `symmetric=true`、首都間距離 5 / 6 / 8 / 10 / 14。README は指摘 3。 |
 
-| コマンド | 終了コード | 結果 |
-| --- | ---: | --- |
+コード照合先 [cell.ts](../../../scripts/balance-research/lib/cell.ts#L59) · [report.ts](../../../src/sim/report.ts#L55) · [CLI](../../../src/sim/cli.ts#L100) · [sweep.ts](../../../src/sim/sweep.ts#L272) · [フラグのテスト](../../../tests/unit/core-round-end-flags.test.ts#L26)。
+
+## Pass 2 — 不変条件と件数
+
+- **禁止領域**。`git diff --name-only v0.7-m7a-approved..HEAD -- formal/ src/core/types.ts src/core/map-graph.ts src/web/ index.html tests/mbt/` は出力なし。`git ls-files -- 'formal/*.qnt'` に対応する 20 本（直下 12 本、`formal/witnesses/` 8 本）の全 SHA-256 が基準タグと一致。`git ls-tree -r --name-only HEAD -- tests/regressions/itf/` と実ファイルの `find` は `tests/regressions/itf/.gitkeep` のみ。
+- **境界**。`src/sim/` の import と API 使用箇所を確認。`src/web/` への依存は 0。`process.exit`、`node:fs`、ファイル入出力は `src/sim/cli.ts` にあり、純粋モジュールにこれらや直接の `console.*` は 0。公開プリセット `M4A_RULE_CONFIG`、`M4B_RULE_CONFIG`、`M5A_RULE_CONFIG`、`DEFAULT_RULE_CONFIG`、`M3_RULE_CONFIG` を Node で import し、両フラグの計 10 値がすべて `false` と確認。
+- **件数**。`.gitignore` の `artifacts/` に該当するワークスペースの `W-01.itf.json` から `W-08.itf.json` を `git check-ignore -v` で確認。クリーンアーカイブにはこのディレクトリがなく、固定 8 本と別経路 2 本はある。`existsSync` → `readdirSync` → `it.each(files)` が存在する witness につき 1 ケースを登録する。最初の隔離実行が 1,886 件、無変更の隔離コピーに当該 8 ファイルだけ追加した再実行が 1,894 件。したがって `1894 - 8 = 1886`。追加コピーは再実行後に除去した。[動的登録](../../../tests/unit/f1-turn-witness.test.ts#L528) · [ignore 設定](../../../.gitignore#L4)
+
+~~~sh
+git archive v0.7-m7a-approved formal | tar -x -C "$audit_dir/.audit/base"
+# 以下は隔離コピー内で実行
+find formal -type f -name '*.qnt' | LC_ALL=C sort | xargs shasum -a 256 > .audit/formal.head.sha
+(cd .audit/base && find formal -type f -name '*.qnt' | LC_ALL=C sort | xargs shasum -a 256) > .audit/formal.base.sha
+diff -u .audit/formal.base.sha .audit/formal.head.sha
+wc -l .audit/formal.head.sha
+shasum -a 256 .audit/formal.head.sha .audit/formal.base.sha
+~~~
+
+`diff` は終了 0・出力なし。`wc` は 20。ファイル名付き SHA-256 一覧そのものの SHA-256 は両方とも `d53277110d07c8a52c37a9f14848b8784db0a4ee0283a793fe3bd49c8478c63b`。
+
+## §1b — シェル引用と RangeError
+
+- `variants with space.json` と `custom id`、さらにアポストロフィ・`&`・`$`・セミコロン入りのパスと ID を実 CLI から生成。表示された `npm run sim:balance -- ...` を置換せず `zsh -c` で各 2 回再実行し、すべて終了 0。設定と試合データが元と一致。空白パスの回帰テストは存在し、テスト内では npm ラッパーを Node 呼び出しに置き換えて `sh` を使用。[回帰テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L332)
+- `Object.create(null)`、`{ toString: null, valueOf: null }`、`1n`、`Symbol("flag")` の 4 値を `DEFAULT_RULE_CONFIG` の 71 キーすべてと `treasurySlotThresholds: [0, value]` に渡し、288 件すべて `RangeError`。両フラグの `undefined` と不正値 20 入力も独立に確認。両プロパティの JSDoc に `{@link createRuleConfig}` と契約本文がある。[検証実装](../../../src/core/ruleset.ts#L341) · [回帰テスト](../../../tests/unit/core-round-end-flags.test.ts#L32)
+
+~~~js
+// 隔離ルートで node --input-type=module に入力した検証の主要部
+import assert from 'node:assert/strict'
+import * as rule from './src/core/ruleset.ts'
+const flags = ['roundEndVictory', 'roundEndCapitalFall']
+const values = [Object.create(null), {toString: null, valueOf: null}, 1n, Symbol('flag')]
+for (const [key, preset] of Object.entries(rule).filter(([key]) => key.endsWith('_RULE_CONFIG'))) {
+  for (const flag of flags) assert.equal(preset[flag], false, key)
+}
+for (const flag of flags) {
+  assert.equal(rule.createRuleConfig({[flag]: undefined})[flag], rule.DEFAULT_RULE_CONFIG[flag])
+  for (const value of [null, 0, 1, 'yes', {}, [], ...values]) {
+    assert.throws(() => rule.createRuleConfig({[flag]: value}), RangeError)
+  }
+}
+for (const key of Object.keys(rule.DEFAULT_RULE_CONFIG)) {
+  for (const value of values) {
+    assert.throws(() => rule.createRuleConfig({[key]: value}), RangeError)
+  }
+}
+for (const value of values) {
+  assert.throws(() => rule.createRuleConfig({treasurySlotThresholds: [0, value]}), RangeError)
+}
+~~~
+
+## §1c — CommonMark と LF
+
+- 指定のバッククォート例は、本文の最長 1 個に対してフェンス 2 個、前後にスペースを 1 個ずつ出力。最長 3 個と `&<` を混ぜた追加例でもフェンス 4 個で、HTML から復号したテキストが損失なく一致。各例のカスタム局 2 件を `zsh -c` で再実行し、すべて終了 0。
+- 指定のバッククォート＋LF 例は実ファイル名と実 ID に LF を含む。カスタム局 2 件の再現コマンドはそれぞれ物理的に 1 行で、パスと ID の両方を ANSI-C `$'...'` で引用し、実 LF を `\n` と表現。文書全体を `commonmark.commonmark(stdout)` で描画し、Python `HTMLParser(convert_charrefs=True)` で子要素のコードテキストを取得。取得したコマンドを変更せず `zsh -c` と `sh -c` に渡し、計 4 回すべて終了 0。JSON 設定・霧・情報前提・盤面とシード・結果・棋譜抜粋の 6 項目が元の局と一致した。
+- 両回帰テストは存在し、全件ユニット実行で成功。回帰テストはスパンを独自復号するため、文書の周辺構造まで評価する独立プローブを追加した。その結果は指摘 1。 [コードスパン生成](../../../src/sim/report.ts#L191) · [バッククォートの回帰テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L371) · [LF の回帰テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L399)
+
+## 実行コマンドと出力
+
+| 隔離ルートでのコマンド | 終了コード | 出力・確認結果 |
+|---|---:|---|
 | `npm run typecheck` | 0 | `tsc --noEmit` |
-| `npm run build` | 0 | `vite build`、24モジュール、`dist/index.html` と `dist/assets/index-GZpjqIQg.js`、95ms |
-| `npm run build -- --configLoader runner` | 0 | 同じ24モジュールと成果物、99ms |
-| `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot` | 0 | `Test Files 65 passed (65)`、`Tests 1885 passed (1885)`、失敗0 |
-| `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot`（ITF 8本追加後） | 0 | `Test Files 65 passed (65)`、`Tests 1893 passed (1893)`、失敗0 |
-| `npx --no-install vitest run tests/unit/core-round-end-flags.test.ts tests/unit/sim-m7b-research-import.test.ts --configLoader runner --reporter=dot` | 0 | `Test Files 2 passed (2)`、`Tests 63 passed (63)`、失敗0 |
-| `JOBS=2 node scripts/balance-research/midboard-sweep.ts 1` | 0 | `60/60` 条件、`N=1`。4×5、5×5、6×6、7×7に各15行、`observation_only_fog_on / fogEnabled=true` |
-| `JOBS=2 node scripts/balance-research/midboard-resource-science.ts 1` | 0 | `18/18` 条件、`N=1`。5×5、6×6、7×7に各6行、`observation_only_fog_on / fogEnabled=true` |
-| `node scripts/balance-research/boards-symmetry.ts` | 0 | 指定の先頭行と全5盤面の対称性 |
-| `JOBS=2 node scripts/balance-research/round-end-capital.ts 4 victory` | 0 | 32条件 × 4局、`observation_only_fog_on / fogEnabled=true` |
-| `JOBS=2 node scripts/balance-research/civ-mcts.ts 1` | 0 | 7組 × 1局、`full_info_ignores_fog / fogEnabled=true` |
-| `node .audit/probe.mjs` | 0 | CLI・CommonMark・シェルの下記コマンド、比較表と注記、プリセットと例外型のアサーション。既知の LF ケースでは期待した失敗コード2を検出 |
-| `node --input-type=module`（標準入力の追加プローブ） | 0 | LF ケースの Markdown ソースからコマンド本体を抽出し `zsh -c` に渡すと exit 0。元の LF と資金閾値999を確認 |
+| `npm run build` | 0 | `vite build`、24 modules transformed、`dist/index.html` と `dist/assets/index-GZpjqIQg.js` |
+| `npm run build -- --configLoader runner` | 0 | 24 modules transformed、同じ出力ファイル名 |
+| `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot` | 0 | `Test Files 65 passed (65)` / `Tests 1886 passed (1886)` / failed 0 |
+| `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot`（witness 8 本を隔離側だけに追加） | 0 | `Test Files 65 passed (65)` / `Tests 1894 passed (1894)` / failed 0 |
+| `JOBS=2 node scripts/balance-research/midboard-sweep.ts 1` | 0 | `60/60 塊（60 条件・2 並列）`。`grid4x5_hex`、`grid5x5_hex`、`grid6x6_hex`、`grid7x7_hex` 各 15 行 |
+| `JOBS=2 node scripts/balance-research/midboard-resource-science.ts 1` | 0 | `18/18 塊（18 条件・2 並列）`。`grid5x5_hex`、`grid6x6_hex`、`grid7x7_hex` 各 6 行 |
+| `node scripts/balance-research/boards-symmetry.ts` | 0 | 指定の情報前提行、5 盤面対称 |
+| `python3 -m pip --isolated --disable-pip-version-check install --no-cache-dir --target "$PWD/.audit/parser" commonmark==0.9.1` | 0 | CommonMark レンダラーを隔離先にインストール |
+| `PYTHONPATH="$PWD/.audit/parser" PYTHONDONTWRITEBYTECODE=1 python3 .audit/replay.py` | 0 | 下記の通常ケースの argv、レンダリング結果、再実行結果を記録 |
 
-### CLI と CommonMark の実行証跡
+### CLI プローブの入力と argv
 
-`v.json` の通常の混在実行は次の2条件を使用した。霧ありのみの対照は2番目だけ。霧なし3条件の対照は同じ2条件に、1番目と同じ上書き・`group: "sol"` で ID が `custom id` と `custom 'id' & (special)` の2条件を加えた。その他の JSON は1条件で、上書きと霧設定は1番目と同じ、グループは `sol`、ID はそれぞれ argv に記録した値。
+カスタム条件の共通値は `{"label":"Sol custom","fogEnabled":false,"configOverrides":{"roundEndVictory":true,"economicVictoryTreasury":999}}`。衝突ケースは `id="econ-treasury-48"`、`group="baseline"` と、`{"id":"sol-other","label":"Other","group":"sol","fogEnabled":true,"configOverrides":{}}` を同じ配列に格納。空白・特殊文字・バッククォート・LF の各ケースは該当 ID を `group="sol"` で作成した。霧の対照実験は霧あり 1 条件と霧なし 2 条件。以下は `subprocess.run` に渡した argv の JSON 表記。`\n` は引数配列では LF、再実行用シェル文字列の `\\n` はバックスラッシュと `n` を表す。
 
-```json
-[
-  {"id":"econ-treasury-48","label":"Sol custom","group":"baseline","fogEnabled":false,"configOverrides":{"roundEndVictory":true,"roundEndCapitalFall":true,"economicVictoryTreasury":999}},
-  {"id":"sol-other","label":"Other","group":"sol","fogEnabled":true,"configOverrides":{}}
-]
-```
+~~~text
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/v.json", "--mcts-games", "1", "--noisy-games", "4", "--iterations", "20"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-8E8ImGty/.audit/v.json --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-8E8ImGty/.audit/v.json --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-8E8ImGty/.audit/v.json --variant econ-treasury-48 --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 20 --rollout-steps 48"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-8E8ImGty/.audit/v.json --variant econ-treasury-48 --seed 20261206 --mcts-games 0 --noisy-games 1 --iterations 20 --rollout-steps 48"] exit 0
+collision verified 4 report replay(s); fences, HTML text, argv and match data
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/variants with space.json", "--mcts-games", "0", "--noisy-games", "1", "--iterations", "2", "--rollout-steps", "4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants with space.json' --variant 'custom id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants with space.json' --variant 'custom id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+space verified 2 report replay(s); fences, HTML text, argv and match data
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/variants apostrophe's & $ ;.json", "--mcts-games", "0", "--noisy-games", "1", "--iterations", "2", "--rollout-steps", "4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants apostrophe'\\''s & $ ;.json' --variant 'custom apostrophe'\\''s & $ ; id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants apostrophe'\\''s & $ ;.json' --variant 'custom apostrophe'\\''s & $ ; id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+special verified 2 report replay(s); fences, HTML text, argv and match data
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`.json", "--mcts-games", "0", "--noisy-games", "1", "--iterations", "2", "--rollout-steps", "4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`.json' --variant 'custom `tick` id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`.json' --variant 'custom `tick` id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+tick verified 2 report replay(s); fences, HTML text, argv and match data
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick```&<.json", "--mcts-games", "0", "--noisy-games", "1", "--iterations", "2", "--rollout-steps", "4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick```&<.json' --variant 'custom `tick```&< id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick```&<.json' --variant 'custom `tick```&< id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+ticks verified 2 report replay(s); fences, HTML text, argv and match data
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`\nline.json", "--mcts-games", "0", "--noisy-games", "1", "--iterations", "2", "--rollout-steps", "4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants $'/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`\\nline.json' --variant $'custom `tick`\\nid' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+["sh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants $'/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`\\nline.json' --variant $'custom `tick`\\nid' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+["zsh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants $'/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`\\nline.json' --variant $'custom `tick`\\nid' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+["sh", "-c", "npm run sim:balance -- --board grid6x6_hex --variants $'/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`\\nline.json' --variant $'custom `tick`\\nid' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4"] exit 0
+lf verified 2 report replay(s); fences, HTML text, argv and match data
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/fog-zero.json", "--mcts-games", "0", "--noisy-games", "1", "--iterations", "2"] exit 0
+fog-zero verified
+["npm", "run", "sim:balance", "--", "--board", "grid6x6_hex", "--variants", "/private/tmp/m7b-audit-8E8ImGty/.audit/fog-two.json", "--mcts-games", "0", "--noisy-games", "1", "--iterations", "2"] exit 0
+fog-two verified
 
-パーサーには生成された再現コマンドの Markdown 行を標準入力で渡した。LF ケースではレポート全文を渡した。Pandoc JSON から `t === "Code"` の `c[1]` を取得し、`spawnSync("zsh", ["-c", code])` の引数1個として無加工で渡した。成功した5つの再現すべてで、元と再現の ID・overrides・霧・情報前提・シードと盤面・勝敗と VP・棋譜抜粋と全手数の7行が一致した。以下は argv と終了コードの実ログ。JSON の `\n` は引数内の実際の LF を示す。
+~~~
 
-~~~~text
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/v.json"]
-exit=0
-mixed: baseline=3, sol=3, fogOffTables=2, fogOffCount=1
-["pandoc","-f","commonmark","-t","json"]
-exit=0
-Markdown="- 再現コマンド: `npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-jTSwic9F/.audit/v.json --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48`"
-["zsh","-c","npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-jTSwic9F/.audit/v.json --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"]
-exit=0
-- 結果: winner=WinnerB / victoryReason=ScienceVictory / 4 ターン / VP A 96 : B 98
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/v.json","--variant","sol-other"]
-exit=0
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/v.json"]
-exit=0
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/variants with space.json","--variant","custom id"]
-exit=0
-["pandoc","-f","commonmark","-t","json"]
-exit=0
-Markdown="- 再現コマンド: `npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants with space.json' --variant 'custom id' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48`"
-["zsh","-c","npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants with space.json' --variant 'custom id' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"]
-exit=0
-- 結果: winner=WinnerB / victoryReason=ScienceVictory / 4 ターン / VP A 96 : B 98
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/variants with 'space' & (special).json","--variant","custom 'id' & (special)"]
-exit=0
-["pandoc","-f","commonmark","-t","json"]
-exit=0
-Markdown="- 再現コマンド: `npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants with '\\''space'\\'' & (special).json' --variant 'custom '\\''id'\\'' & (special)' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48`"
-["zsh","-c","npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants with '\\''space'\\'' & (special).json' --variant 'custom '\\''id'\\'' & (special)' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"]
-exit=0
-- 結果: winner=WinnerB / victoryReason=ScienceVictory / 4 ターン / VP A 96 : B 98
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick`.json","--variant","custom `tick` id"]
-exit=0
-["pandoc","-f","commonmark","-t","json"]
-exit=0
-Markdown="- 再現コマンド: `` npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick`.json' --variant 'custom `tick` id' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48 ``"
-["zsh","-c","npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick`.json' --variant 'custom `tick` id' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"]
-exit=0
-- 結果: winner=WinnerB / victoryReason=ScienceVictory / 4 ターン / VP A 96 : B 98
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/variants `` and ``` ticks.json","--variant","```custom ``tick` id`"]
-exit=0
-["pandoc","-f","commonmark","-t","json"]
-exit=0
-Markdown="- 再現コマンド: ```` npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants `` and ``` ticks.json' --variant '```custom ``tick` id`' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48 ````"
-["zsh","-c","npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants `` and ``` ticks.json' --variant '```custom ``tick` id`' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"]
-exit=0
-- 結果: winner=WinnerB / victoryReason=ScienceVictory / 4 ターン / VP A 96 : B 98
-["npm","run","sim:balance","--","--board","grid6x6_hex","--mcts-games","1","--noisy-games","4","--iterations","20","--rollout-steps","48","--seed","20261205","--variants","/private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick`\nline.json","--variant","custom `tick`\nid"]
-exit=0
-["pandoc","-f","commonmark","-t","json"]
-exit=0
-["zsh","-c","npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick` line.json' --variant 'custom `tick` id' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"]
-exit=2
-sim:balance: --variants のファイルを読めない: /private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick` line.json（ENOENT: no such file or directory, open '/private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick` line.json'）
-["zsh","-c","npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-jTSwic9F/.audit/variants `tick`\nline.json' --variant 'custom `tick`\nid' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48"]
-exit=0
-economicVictoryTreasury=999; ID includes LF
-~~~~
+### §1c の不合格ケースのコマンド証跡
 
-### 形式仕様の SHA-256
+入力 JSON の `id` は `` "custom `tick`\n<!--\nid" ``。`group="sol"` と上記の共通設定を使用した。CLI 実行後、stdout 全体を `commonmark.commonmark(stdout)` に渡した。
 
-`git ls-tree -r --name-only "$ref" formal/ | rg '\.qnt$'` を両 ref で実行し、一覧を `cmp` で比較した。各ファイルを `git show "v0.7-m7a-approved:$f" | shasum -a 256` と `shasum -a 256 "$audit_dir/$f"` で照合し、サブディレクトリを含む20本すべてで一致した。
+~~~text
+["npm","run","sim:balance","--","--board","grid6x6_hex","--variants","/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`\nhtml.json","--mcts-games","0","--noisy-games","1","--iterations","2","--rollout-steps","4"] exit 0
+生 Markdown で --variants を含む再現コマンド行: 2
+表示 HTML のインライン <code> で --variants を含む再現コマンド: 0
+~~~
 
-```text
-e5fea21894d009c6bc4eb270d18798346fd265033d49e3ae592770089ae54ef1  formal/f0_mvp_integrated.qnt
-3a99a517aa86bc6cda7dfe5e0aa526d8432212b64156976658710b7f4804d132  formal/f1_turn_movement.qnt
-2cd0167ff924354cebe52a555df65d3b94ac23976fe0e06e50949b00c4fca14c  formal/f1_turn_types.qnt
-cdd3c51b77de52a2bd6f6af501f0c1da2e6b6e2056fd3c5b75d73e585975277c  formal/f1_turn_types_tests.qnt
-8eb25f2d0f5df53bf65c1c75caceef62d5925d362371fa458b605f904a4cd9db  formal/f2_road_supply.qnt
-eebccb550846f54b2d41d60d4daf36a0fbce215dba7d694484457e27bf015c6e  formal/f3_economy_turn.qnt
-cd5d43dcb1fed61fbdc0d6ab7404ca2f537791b2b3159b17483f7af748cea836  formal/f4_domestic_combat.qnt
-7e5c0e5b35d87788a023716808d2a470f92ad061f7cc6684a5dd3be9b33551fe  formal/f5_tech_ranged.qnt
-9b64e2902814bc71e8003ca43b16f87b7d08dab7b5e4bc53d2dd4a0fc9a1563f  formal/f6_hybrid_fog.qnt
-441445d0acfc02d4d1fc2b27b29a5b0e1e4046e6dbb28489c7d83ca9f5e45762  formal/f7_ruins_choice.qnt
-10e027e01cf6eb43cc78b68b5387d355af7dee126cfaf6521e2db2b0f06a6f49  formal/poc_minimal.qnt
-6fd611d340ec4a382fe92cc61111a380765f24fd42513afc3e36b36c28d74c7b  formal/toolchain-smoke.qnt
-9157bca3184bef5efbec3c3df1bdc2fad63ed17cb22a4865456be8a0d7c8c008  formal/witnesses/f0_witnesses.qnt
-ebff27e665979623c380b3229c5bf688a841804b4f59c8750edd824e17a5264c  formal/witnesses/f1_turn_witnesses.qnt
-484d85100946849baa75daf85f777603ea0be48e26605e7ddcee01e39d97de6a  formal/witnesses/f2_witnesses.qnt
-cbe259c758e13d034652559be49299c8ac101cf58013bfbabc5111ea781677fb  formal/witnesses/f3_witnesses.qnt
-0270fb760e0307590921872db11c8b8f74d3e808046004b184da502f7eccd5ff  formal/witnesses/f4_witnesses.qnt
-dd966f50c0f2a1ce355dbaf61fd1fc679f9bc78d2cb57b1adf092b4be212df95  formal/witnesses/f5_witnesses.qnt
-76f7f7395c0531f09d3a55c7700e4d44c1336f991fcd71c713c9c677ebebe909  formal/witnesses/f6_witnesses.qnt
-91d5ad9cf8da358a3e2889d3c815b7a60ae62c25e25db4347ddff03027453f0a  formal/witnesses/f7_witnesses.qnt
-```
+生スパンの内容を直接渡す対照も実行した。以下は `zsh -c` に1引数として渡した内容で、終了コードは 0。
 
-## 隔離と後片付け
-
-`mktemp -d /tmp/m7b-audit-XXXXXXXX` で `/tmp/m7b-audit-jTSwic9F` を作り、`git archive HEAD | tar -x -C "$audit_dir"` で追跡ファイルを展開した。`cp -RP node_modules "$audit_dir/node_modules"` で依存を複製し、隔離先の依存に含まれるシンボリックリンク10本を解決して隔離先の外への参照が0本であることを確認した。隔離先だけで Vite/Vitest の `cacheDir` に `./.audit/vite-cache` と `./.audit/vitest-cache` を指定。実行時の `TMPDIR`・`TMP`・`TEMP` は隔離先の `.audit/tmp`、`npm_config_cache` は `.audit/npm`、`XDG_CACHE_HOME` は `.audit/cache`。テスト・ビルド・スモーク・一時 JSON・プローブ・ログを隔離先に置き、通常ビルドと runner ビルドは順に再実行して確認した。PID `73394`、port `5173`、隣接ワークツリー `../10-turn-4x-balance-research` への操作は行っていない。
-
-| 計測コマンド | 実行前 | 削除後 |
-| --- | --- | --- |
-| `stat -f '%i|%m|%z' node_modules/.vite` | `101535181|1796454050|128` | `101535181|1796454050|128` |
-| `find "$TMPDIR" -maxdepth 1 -name 'SANY*' -prune -print \| LC_ALL=C sort` | 1134件 | 1134件、増分 +0、ソート済み一覧が完全一致 |
-| `find "$TMPDIR" -name 'SANY*'` の読み取り可能範囲 | 1140件 | 1140件、増分 +0 |
-
-再帰計数の前後とも、macOS に読み取りを制限された `TemporaryItems` で `Operation not permitted` が出た。直下の一覧取得は前後とも正常終了。`rm -rf /tmp/m7b-audit-jTSwic9F` と `test ! -e /tmp/m7b-audit-jTSwic9F` は exit 0。
-
-作業開始時の `git --no-optional-locks status --porcelain=v1 --untracked-files=all` は出力0行。報告書の保存後は以下の1行。
-
-```text
- M docs/handoffs/audits/M7b-A01-audit-report.md
-```
+~~~sh
+npm run sim:balance -- --board grid6x6_hex --variants $'/private/tmp/m7b-audit-8E8ImGty/.audit/variants `tick`\nhtml.json' --variant $'custom `tick`\n<!--\nid' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 2 --rollout-steps 4
+~~~

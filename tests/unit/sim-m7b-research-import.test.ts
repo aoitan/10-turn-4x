@@ -429,10 +429,54 @@ describe("M7b-fix1 監査指摘の修正", () => {
     }
   })
 
-  it("Minor6: boards-symmetry.ts は先頭に情報前提 該当なし を出力し、README にも明記される", () => {
+  it("Major1/Reaudit4: LF と HTML コメントを含む ID・label・group でも文書全体の Markdown 構文を壊さず再現コマンドを再実行できる", () => {
+    const dir = mkdtempSync(join(tmpdir(), "m7b-html-"))
+    try {
+      const path = join(dir, "variants `tick`\nhtml.json")
+      const nastyId = "custom `tick`\n<!--\nid"
+      const nastyVariant: RuleSweepVariant = {
+        ...econFogOff,
+        id: nastyId,
+        label: "label\n<!--\n|pipe",
+        group: "grp\n<!--",
+      }
+      writeFileSync(path, JSON.stringify([nastyVariant]), "utf8")
+      const r = spawnSync(
+        process.execPath,
+        ["src/sim/cli.ts", "--board", "grid3x3_hex", "--variants", path, "--mcts-games", "0", "--noisy-games", "2", "--iterations", "2", "--rollout-steps", "4"],
+        { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 },
+      )
+      expect(r.status).toBe(0)
+      // 行頭に生の HTML コメントや非エスケープ <!-- が残ると CommonMark で後続の再現コマンドがコメント内に飲み込まれる
+      expect(r.stdout).not.toMatch(/^\s*<!--/m)
+      const outsideCodeSpans = r.stdout.replace(/(?<!\\)(`+)[\s\S]*?\1/g, "")
+      expect(outsideCodeSpans).not.toMatch(/(?<!\\)<!--/)
+      const customSections = r.stdout.split("\n### ").filter((s) => s.includes("\"economicVictoryTreasury\":999"))
+      expect(customSections.length).toBeGreaterThan(0)
+      const marker = "\n- 再現コマンド: "
+      for (const sec of customSections) {
+        const idx = sec.indexOf(marker)
+        expect(idx).toBeGreaterThanOrEqual(0)
+        const reproLine = sec.slice(idx + marker.length).split("\n")[0]!
+        const rawCmd = decodeCommonMarkCodeSpan(reproLine)
+        expect(rawCmd).not.toContain("\n")
+        const shellCmd = rawCmd.replace(/^npm run sim:balance -- /, `${process.execPath} src/sim/cli.ts `)
+        for (const shBin of ["sh", "zsh"]) {
+          const replayRun = spawnSync(shBin, ["-c", shellCmd], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
+          expect(replayRun.status).toBe(0)
+          expect(replayRun.stdout).toContain("\"economicVictoryTreasury\":999")
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("Minor6: boards-symmetry.ts は先頭に情報前提 該当なし 全文を出力し、README にも全文が記載される", () => {
+    const expectedLine = "情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）"
     const r = spawnSync(process.execPath, ["scripts/balance-research/boards-symmetry.ts"], { cwd: ROOT.pathname, encoding: "utf8", timeout: 60_000 })
     expect(r.status).toBe(0)
-    expect(r.stdout.split("\n")[0]).toContain("情報前提: 該当なし")
-    expect(readFileSync(new URL("scripts/balance-research/README.md", ROOT), "utf8")).toContain("情報前提: 該当なし")
+    expect(r.stdout.split("\n")[0]).toBe(expectedLine)
+    expect(readFileSync(new URL("scripts/balance-research/README.md", ROOT), "utf8")).toContain(expectedLine)
   })
 })

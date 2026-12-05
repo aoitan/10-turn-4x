@@ -24,12 +24,50 @@ const TABLE_HEADER =
   "| 情報前提 (infoRegime) | 霧設定 (fogEnabled) | 条件 | 局数 | A勝率 | B勝率 | 分 | 勝利理由内訳 | 平均ターン(最短) | 平均VP A/B(差A−B) | 中世解禁率 | 戦闘/航海/内政解禁率 | 施設 | 徴兵 | 不発 | 追加研究 | 遺跡探索 |"
 const TABLE_SEPARATOR = "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |"
 
+function visualizeControlChars(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0x20 && code !== 0x7f) {
+      out += text[i]!
+      continue
+    }
+    switch (code) {
+      case 0x08:
+        out += "\\b"
+        break
+      case 0x09:
+        out += "\\t"
+        break
+      case 0x0a:
+        out += "\\n"
+        break
+      case 0x0b:
+        out += "\\v"
+        break
+      case 0x0c:
+        out += "\\f"
+        break
+      case 0x0d:
+        out += "\\r"
+        break
+      default:
+        out += `\\x${code.toString(16).padStart(2, "0")}`
+    }
+  }
+  return out
+}
+
+function escapeMarkdownText(text: string): string {
+  return visualizeControlChars(text).replace(/[\\<>`|~]/g, "\\$&")
+}
+
 function tableRow(s: VariantSweepSummary): string {
   const r = s.techUnlockRates
   return [
     regimeCell(s.infoRegime),
     fogText(s.fogEnabled),
-    `${s.variant.id}（${s.variant.label}）`,
+    `${escapeMarkdownText(s.variant.id)}（${escapeMarkdownText(s.variant.label)}）`,
     String(s.games),
     `${pct(s.winRateA)}（${s.winsA}）`,
     `${pct(s.winRateB)}（${s.winsB}）`,
@@ -106,7 +144,7 @@ function introSection(suite: BalanceSweepSuite): string {
     "### 実行条件",
     "",
     `- 盤面: ${suite.boardId}${suite.boardId === "grid7x7_hex" ? "（49 マス・陸 38・資源 6・遺跡 3）" : ""}`,
-    `- 条件グループ: ${suite.group}（${suite.variants.map((v) => v.id).join(", ")}）`,
+    `- 条件グループ: ${escapeMarkdownText(suite.group)}（${suite.variants.map((v) => escapeMarkdownText(v.id)).join(", ")}）`,
     `- シード群: ${suite.baseSeed} から連番（mcts-fullinfo ${suite.mctsGames} 局・noisy-heuristic ${suite.noisyGames} 局）`,
     `- MCTS: 1 手あたり ${suite.iterations} イテレーション・ロールアウト最大 ${suite.rolloutSteps} 手`,
   )
@@ -118,7 +156,7 @@ function tableSection(suite: BalanceSweepSuite, regime: InfoRegime, group: strin
   const rows = summariesOf(suite, regime, group)
   const baseNote = rows.some((r) => r.variant.id === "baseline") ? "先頭行が基準。" : "（この情報前提には baseline 行なし）。"
   return [
-    `## 比較表: ${group} — ${formatInfoRegimeJa(regime)}（${regimeFog(suite, regime)}）`,
+    `## 比較表: ${escapeMarkdownText(group)} — ${formatInfoRegimeJa(regime)}（${regimeFog(suite, regime)}）`,
     "",
     `情報前提 (infoRegime): ${regime} ／ 霧設定: ${regimeFog(suite, regime)}。${baseNote}`,
     "",
@@ -143,7 +181,7 @@ function deltaSection(suite: BalanceSweepSuite, regime: InfoRegime): string {
     for (const s of rows.filter((r) => r.variant.id !== "baseline")) {
       const d = (x: number): string => `${x >= 0 ? "+" : ""}${x.toFixed(1)}`
       lines.push(
-        `| ${regimeCell(regime)} | ${fogText(s.fogEnabled)} | ${s.variant.id} | ${d((s.winRateA - base.winRateA) * 100)} | ${d((s.drawRate - base.drawRate) * 100)} | ${d(s.avgTurns - base.avgTurns)} | ${d(s.avgVpDiffA - base.avgVpDiffA)} | ${d(s.avgRecruitMisfires - base.avgRecruitMisfires)} |`,
+        `| ${regimeCell(regime)} | ${fogText(s.fogEnabled)} | ${escapeMarkdownText(s.variant.id)} | ${d((s.winRateA - base.winRateA) * 100)} | ${d((s.drawRate - base.drawRate) * 100)} | ${d(s.avgTurns - base.avgTurns)} | ${d(s.avgVpDiffA - base.avgVpDiffA)} | ${d(s.avgRecruitMisfires - base.avgRecruitMisfires)} |`,
       )
     }
   }
@@ -227,9 +265,9 @@ function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string 
     `--rollout-steps ${suite.rolloutSteps}`,
   ].join(" ")
   return [
-    `### ${replay.variantId} — ${replay.title}［${formatInfoRegimeJa(replay.infoRegime)}・${fogText(replay.fogEnabled)}］`,
+    `### ${escapeMarkdownText(replay.variantId)} — ${replay.title}［${formatInfoRegimeJa(replay.infoRegime)}・${fogText(replay.fogEnabled)}］`,
     "",
-    `- variantId: ${formatMarkdownCodeSpan(replay.variantId)}`,
+    `- variantId: ${formatMarkdownCodeSpan(visualizeControlChars(replay.variantId))}`,
     `- configOverrides: ${formatMarkdownCodeSpan(JSON.stringify(replay.configOverrides))}`,
     `- fogEnabled: ${replay.fogEnabled}`,
     `- infoRegime: ${regimeCell(replay.infoRegime)}`,
