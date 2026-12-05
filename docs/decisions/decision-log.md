@@ -250,3 +250,18 @@ M6a 承認（`v0.6-m6a-approved`、`f6e3e8a`）およびオーナー指示に基
 | **M6b-03** | ズーム中心維持・フォーカス・カメラUI境界 | 縮尺操作バー（`#zoom-fit`「全体フィット」/`#zoom-out`「−」/`#zoom-reset`「100%」/`#zoom-in`「＋」/`#zoom-status`）を `.board-section` 内 `<div class="board-header">` に配置し、`<main>` 直下 5 セクション構成を維持する。純粋関数 `computeScrollForZoom` により、縮尺変更前後で `#board` ビューポート中心の盤面比率を維持してスクロールを補正する（タップ時 `scrollPreserveTest` の 5 行と 1 タップ `setApp(..., false)` は維持）。`FocusTargetId` / `FOCUS_ORDER`（`restart` の直後、`tile` の直前）と `pickFocusFallback`（`zoom-out` / `zoom-in` の端無効化時退避）を統合し、AI 手番・読み取り専用視点・遺跡選択中・決着後でもカメラ縮尺操作を可能とする。 |
 | **M6b-04** | 変更禁止範囲と `src/web/` 6ファイル制約 | `formal/` 全 20 本の `.qnt`、`src/core/`、`tests/mbt/` は一切変更しない。`tests/regressions/itf/` は `.gitkeep` のみ維持する。`src/web/` は既存 6 ファイル（`board.ts`, `controller.ts`, `focus.ts`, `keyboard.ts`, `main.ts`, `messages.ts`）を増減せず維持し（`webFilesExistTest`）、SVG に `<rect` を一切出さない（`squareRemovedTest`）。 |
 | **M6b-05** | M6b の範囲外 | タッチ 1 タップ選択・ブラウザ標準ズームと競合するピンチジェスチャー／ドラッグパン実装、本番イラストアート、BGM/SE、ルール・バランス変更は M6b のスコープ外とする。 |
+
+---
+
+## 15. M7a 移行決定事項（2026-12-05 / ルール値比較つきモンテカルロ探索シミュレータ）
+
+M6b 承認（`v0.6-m6b-approved`、`45d74d8`）およびオーナー指示に基づき、既存決定論ヒューリスティック AI（`src/core/ai.ts`）では探索できない勝利経路・先手偏り・壊れ筋を調べ、ルール値変更（資源資金ボーナス・遺跡報酬・経済勝利の資金と接続マス数）の影響を横並びで比較する **M7a（ルール値比較つきモンテカルロ探索シミュレータ）** の仕様を確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M7a-01** | 情報前提の型分離と 3 箇所必須明記 | 情報前提を `InfoRegime = "full_info_ignores_fog" \| "observation_only_fog_on" \| "observation_only_fog_off"` として型で分離し、全試合・全掃引条件・全抽出リプレイに `fogEnabled`（ルール上の霧設定）と `infoRegime`（AI の情報前提）を保持する。Markdown レポートでは **①冒頭前提ブロック、②全比較テーブルの各行／見出し、③全抽出リプレイ** の 3 箇所に `全情報 MCTS（霧無視・EngineState 直接探索）` / `観測のみ（霧あり遵守・非チート）` / `観測のみ（霧なし公開盤面）` と `fogEnabled` を必ず明記する。 |
+| **M7a-02** | 合法手列挙と満杯徴兵・再現リプレイ（`src/sim/actions.ts`） | `src/core/engine.ts` の公開検証器のみを用いて確定的昇順で全合法 `AiCommand` を列挙する。満杯時（`getAvailableRecruitTiles(state).length === 0`）に `validateRecruitUnit(state, undefined).ok === true` なら `{ kind: "Recruit" }`（`tile` 省略）を 1 件だけ列挙し、`InvalidRecruitTile` を避けて不発還元も探索可能にする。また `replayMatchCommands(boardId, config, commands)` で極端局・最短勝利局を決定論的に完全再現できるようにする。 |
+| **M7a-03** | 複数行動手番対応の決定論 UCT-MCTS＋ガイド付きロールアウト（`src/sim/mcts.ts`） | 乱数は `src/core/rng.ts`（`nextRngUint32` / Mulberry32）のみを使用し、`Math.random()` を一切使わない。1 手番中に同一勢力が連続行動できる逐次手番に対応するため、木ノードは単純 negamax ではなく **「勢力 A から見た価値 `valueForA ∈ [0, 1]`」** を統一保持し、親ノードの `activePlayer === "A"` なら `meanForA`、`"B"` なら `1 - meanForA` を UCT で最大化する。終局報酬は勝利 > 引き分け（`0.5`）> 敗北かつ早期勝利加点、未決着上限時は `evaluateTurnLimitVp` の VP 差シグモイドとする。ロールアウトは `epsilon` ランダム＋軽量事前スコアのガイド付きとし、根の選択は最多訪問数（同点は期待値降順→`commandKey` 昇順）とする。 |
+| **M7a-04** | 観測のみ確率探索・ルール値掃引比較・CLI | 霧遵守側の探索として `rankAiCandidates` の上位 `topK=5` から Mulberry32 Softmax 温度サンプリングを行う `noisy-heuristic` を用意し、観測射影境界・情報非干渉を維持したまま探索範囲を広げる。掃引条件は **`grid7x7_hex`**（陸 38・資源 6・遺跡 3、`DEFAULT_RULE_CONFIG` 基準）上で 4 軸（`resource`: `+2/+1/0`、`ruins`: `+4+4/資金+4・科学0/資金0・科学+4/0・0`、`econ-treasury`: `36/48/60`、`econ-tiles`: `8 (21%) / 12 (32%) / 16 (42%)`）＋`baseline` を同一シード群で比較し、`npm run sim:balance` CLI で実行・`docs/reports/M7a-balance-sweep.md` へ実測レポートを出力する。 |
+| **M7a-05** | 変更禁止範囲とモジュール境界 | `formal/` 全 20 本の `.qnt`、`src/core/`、`src/web/`、`index.html`、`tests/mbt/` は一切変更しない。`tests/regressions/itf/` は `.gitkeep` のみ維持する。`src/sim/` は `src/web/` を import せず、`Math.random()` / DOM に依存しない（Node 24 ネイティブ実行互換のため `enum` / parameter property 不使用、IO は `src/sim/cli.ts` のみに限定）。 |
+| **M7a-06** | M7a の範囲外 | Web UI への MCTS 搭載（[decision-log.md](decision-log.md) §11 `M5b-06` と [tests/unit/web-boundary.test.ts](../../tests/unit/web-boundary.test.ts) の境界維持）、`DEFAULT_RULE_CONFIG` の本番数値変更、強化学習、IS-MCTS の信念サンプリングは M7a に含めない（実測レポートを踏まえて後続で判断する）。 |
