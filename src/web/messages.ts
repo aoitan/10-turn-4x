@@ -129,10 +129,15 @@ export function formatBuildButtonLabel(facility: FacilityType, cost: number): st
   return `${FACILITY_TEXT[facility]}(${cost})`
 }
 
-/** 徴兵ボタンの文言。候補が複数なら候補数、候補がなく実行できるなら不発を添える。 */
+/** 徴兵ボタンの文言。候補が複数なら候補数、候補がなく実行できるなら満杯（不発還元）を添える。 */
 export function formatRecruitButtonLabel(cost: number, candidates: readonly TileId[], misfireReady: boolean): string {
-  const note = candidates.length >= 2 ? `・候補${candidates.length}マス` : misfireReady ? "・不発" : ""
+  const note = candidates.length >= 2 ? `・候補${candidates.length}マス` : misfireReady ? "・満杯(不発還元)" : ""
   return `徴兵(${cost})${note}`
+}
+
+/** 徴兵ボタン近くの案内。配置先が満杯で押すと不発還元になるときだけ文を返し、そうでなければ空。 */
+export function formatRecruitMisfireNote(misfireReady: boolean, treasuryBonus: number, scienceBonus: number): string {
+  return misfireReady ? `配置先が満杯です（押すと費用0・行動枠1で資金+${treasuryBonus}・科学+${scienceBonus}の不発還元を得ます）` : ""
 }
 
 const TECH_TEXT = { Combat: "戦闘", Navigation: "航海", Domestic: "内政", Medieval: "中世" } as const satisfies Record<TechId, string>

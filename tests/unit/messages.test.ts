@@ -17,6 +17,7 @@ import {
   formatSystemMessage,
   formatBuildButtonLabel,
   formatRecruitButtonLabel,
+  formatRecruitMisfireNote,
   formatVpBreakdown,
   formatVpBreakdownFull,
   formatVictoryReason,
@@ -452,14 +453,19 @@ describe("M4a の文言（M4a-T04）", () => {
     expect(formatInputHint({ kind: "RecruitMisfireReady" })).toContain("不発")
   })
 
-  it("buttonLabelsTest: 建設ボタンは費用、徴兵ボタンは費用と候補数・不発を出す", () => {
+  it("buttonLabelsTest: 建設ボタンは費用、徴兵ボタンは費用と候補数・満杯(不発還元)を出す", () => {
     expect(formatBuildButtonLabel("Economic", 6)).toBe("経済施設(6)")
     expect(formatBuildButtonLabel("Science", 7)).toBe("科学施設(7)")
     expect(formatBuildButtonLabel("Defense", 5)).toBe("防衛施設(5)")
     expect(formatRecruitButtonLabel(8, [0], false)).toBe("徴兵(8)")
     expect(formatRecruitButtonLabel(8, [5, 0], false)).toBe("徴兵(8)・候補2マス")
-    expect(formatRecruitButtonLabel(8, [], true)).toBe("徴兵(8)・不発")
+    expect(formatRecruitButtonLabel(8, [], true)).toBe("徴兵(8)・満杯(不発還元)")
     expect(formatRecruitButtonLabel(8, [], false)).toBe("徴兵(8)")
+  })
+
+  it("recruitMisfireNoteTest: 満杯のときだけ不発還元の案内文（還元額つき）を返す", () => {
+    expect(formatRecruitMisfireNote(true, 2, 2)).toBe("配置先が満杯です（押すと費用0・行動枠1で資金+2・科学+2の不発還元を得ます）")
+    expect(formatRecruitMisfireNote(false, 2, 2)).toBe("")
   })
 
   it("allRejectionReasonsTest: 全29種の拒否理由が互いに異なる日本語で、画面文に変換できる", () => {

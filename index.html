@@ -18,9 +18,16 @@
       header { padding: 8px 16px; border-bottom: 1px solid var(--line); background: #fff; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
       header h1 { font-size: 16px; margin: 0; }
       #status { font-weight: bold; }
-      main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 16px; padding: 16px; align-items: start; }
-      @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
-      section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+      main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); column-gap: 16px; padding: 16px; align-items: start; grid-template-rows: auto auto auto 1fr; }
+      section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 16px; min-width: 0; }
+      /* デスクトップ: 左列に盤面・詳細・状況・凡例、右列に手番操作パネル（4 行にまたがる）。 */
+      .board-section, .detail-section, .economy-section, .legend-section { grid-column: 1; }
+      .turn-section { grid-column: 2; grid-row: 1 / span 4; }
+      /* スマホ幅: 1 カラムにし、盤面のすぐ直下に手番操作パネルを置く（DOM 順どおり）。 */
+      @media (max-width: 900px) {
+        main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+        .board-section, .turn-section, .detail-section, .economy-section, .legend-section { grid-column: 1; grid-row: auto; }
+      }
       h2 { font-size: 14px; margin: 0 0 8px; }
       #board { overflow: auto; -webkit-overflow-scrolling: touch; }
       #board svg { display: block; width: 100%; height: auto; }
@@ -32,6 +39,7 @@
       .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 12px; font-size: 13px; }
       .legend li { display: flex; gap: 8px; align-items: baseline; }
       .legend-symbol { min-width: 6.5em; font-weight: bold; }
+      .legend-swatch { display: inline-block; flex: none; width: 18px; height: 18px; border-radius: 4px; border: 1px solid #57534e; align-self: center; }
       button { font: inherit; padding: 4px 10px; border: 1px solid #78716c; border-radius: 6px; background: #fff; cursor: pointer; }
       button:disabled { opacity: 0.45; cursor: not-allowed; }
       button[aria-pressed="true"] { background: #fef3c7; border-color: #f59e0b; border-width: 2px; }
@@ -72,7 +80,7 @@
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧・M5b AI 対戦・M5c 遺跡の選択式報酬）</h1>
+      <h1>10ターン4X ルール確認版（M5a ハイブリッド霧・M5b AI 対戦・M5c 遺跡の選択式報酬・M6a スマホ操作性と地形色分け）</h1>
       <label>盤面
         <select id="board-select"></select>
       </label>
@@ -106,70 +114,67 @@
       <span id="status" role="status" aria-live="polite"></span>
     </header>
     <main>
-      <div>
-        <section aria-labelledby="board-title">
-          <h2 id="board-title">盤面</h2>
-          <div id="board"></div>
-        </section>
-        <section aria-labelledby="tile-detail-title">
-          <h2 id="tile-detail-title">カーソルのマスの詳細</h2>
-          <div id="tile-detail" aria-live="polite"></div>
-        </section>
-        <section aria-labelledby="economy-title">
-          <h2 id="economy-title">状況（所持資金・接続領土・経済勝利・VP）</h2>
-          <div id="economy-hud" role="region" aria-live="polite" aria-label="勢力ごとの経済状況"></div>
-        </section>
-        <section aria-labelledby="legend-title">
-          <h2 id="legend-title">凡例（色＋形/記号）</h2>
-          <div id="legend"></div>
-          <p class="note">用語は <code>docs/glossary.md</code> を参照。HP と攻撃力は内部値（HP4 = 表示2）。</p>
-        </section>
+    <section class="board-section" aria-labelledby="board-title">
+      <h2 id="board-title">盤面</h2>
+      <div id="board"></div>
+    </section>
+    <section class="turn-section" aria-labelledby="turn-title">
+      <h2 id="turn-title">手番操作・選択部隊・アクション</h2>
+      <p><strong id="turn-label"></strong></p>
+      <p id="selection" role="status" aria-live="polite" class="note"></p>
+      <p id="hint" role="status" aria-live="polite"></p>
+      <p id="rejection" role="alert"></p>
+      <div class="actions">
+        <button id="end-turn" type="button">手番終了</button>
+        <button id="deselect" type="button">選択解除 (Esc)</button>
       </div>
-      <div>
-        <section aria-labelledby="turn-title">
-          <h2 id="turn-title">手番操作・選択部隊・アクション</h2>
-          <p><strong id="turn-label"></strong></p>
-          <p id="selection" role="status" aria-live="polite" class="note"></p>
-          <p id="hint" role="status" aria-live="polite"></p>
-          <p id="rejection" role="alert"></p>
-          <div class="actions">
-            <button id="end-turn" type="button">手番終了</button>
-            <button id="deselect" type="button">選択解除 (Esc)</button>
-          </div>
-          <div id="ruins-choice-panel" role="region" aria-labelledby="ruins-choice-title" hidden>
-            <h3 id="ruins-choice-title">遺跡の探索報酬を選択</h3>
-            <p id="ruins-choice-prompt" role="status" aria-live="polite"></p>
-            <div id="ruins-choice-options" class="actions" role="group" aria-labelledby="ruins-choice-title"></div>
-          </div>
-          <div class="actions" role="group" aria-label="施設の建設と徴兵">
-            <button id="build-economic" type="button">経済施設</button>
-            <button id="build-science" type="button">科学施設</button>
-            <button id="build-defense" type="button">防衛施設</button>
-            <button id="recruit" type="button">徴兵</button>
-          </div>
-          <p class="note">建設は、まだ歩いていない部隊を選び、その部隊がいる自国の陸マスに建てる。徴兵は、首都とその隣の接続した自領の空きマスに新部隊を出す（候補がなければ不発）。</p>
-          <h3 id="tech-title">技術と追加研究</h3>
-          <div class="actions" id="tech-panel" role="group" aria-labelledby="tech-title">
-            <button id="tech-combat" type="button">戦闘</button>
-            <button id="tech-navigation" type="button">航海</button>
-            <button id="tech-domestic" type="button">内政</button>
-            <button id="tech-medieval" type="button">中世</button>
-            <button id="additional-research" type="button">追加研究</button>
-          </div>
-          <ul id="tech-status" class="note"></ul>
-          <p class="note">技術は科学を払って解禁する（行動枠は使わない）。中世は先行3系統のうち2つで解禁でき、解禁すると科学勝利。追加研究は行動枠1と資金で科学を得る（失敗すると半減）。長距離攻撃は、歩く前の部隊で距離2の敵「射(n)」のマスをクリックする。</p>
-          <h3 id="ai-title">AI 対戦</h3>
-          <div class="actions" role="group" aria-labelledby="ai-title">
-            <button id="ai-step" type="button">AI 1手進める</button>
-            <button id="ai-run-turn" type="button">AI 手番完了</button>
-          </div>
-          <p id="ai-status" role="status" aria-live="polite" class="note"></p>
-          <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、29種の拒否理由の文言を確認する）</label>
-          <h3>キー操作ガイド</h3>
-          <ul id="key-guide" class="legend"></ul>
-          <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は、移動力が残る限り続けて動ける（1歩止めは Esc または同じ部隊を再クリック）。</p>
-        </section>
+      <div id="ruins-choice-panel" role="region" aria-labelledby="ruins-choice-title" hidden>
+        <h3 id="ruins-choice-title">遺跡の探索報酬を選択</h3>
+        <p id="ruins-choice-prompt" role="status" aria-live="polite"></p>
+        <div id="ruins-choice-options" class="actions" role="group" aria-labelledby="ruins-choice-title"></div>
       </div>
+      <div class="actions" role="group" aria-label="施設の建設と徴兵">
+        <button id="build-economic" type="button">経済施設</button>
+        <button id="build-science" type="button">科学施設</button>
+        <button id="build-defense" type="button">防衛施設</button>
+        <button id="recruit" type="button">徴兵</button>
+      </div>
+      <p id="recruit-note" class="note" role="status" aria-live="polite" hidden></p>
+      <p class="note">建設は、まだ歩いていない部隊を選び、その部隊がいる自国の陸マスに建てる。徴兵は、首都とその隣の接続した自領の空きマスに新部隊を出す（候補がなければ不発）。</p>
+      <h3 id="tech-title">技術と追加研究</h3>
+      <div class="actions" id="tech-panel" role="group" aria-labelledby="tech-title">
+        <button id="tech-combat" type="button">戦闘</button>
+        <button id="tech-navigation" type="button">航海</button>
+        <button id="tech-domestic" type="button">内政</button>
+        <button id="tech-medieval" type="button">中世</button>
+        <button id="additional-research" type="button">追加研究</button>
+      </div>
+      <ul id="tech-status" class="note"></ul>
+      <p class="note">技術は科学を払って解禁する（行動枠は使わない）。中世は先行3系統のうち2つで解禁でき、解禁すると科学勝利。追加研究は行動枠1と資金で科学を得る（失敗すると半減）。長距離攻撃は、歩く前の部隊で距離2の敵「射(n)」のマスをクリックする。</p>
+      <h3 id="ai-title">AI 対戦</h3>
+      <div class="actions" role="group" aria-labelledby="ai-title">
+        <button id="ai-step" type="button">AI 1手進める</button>
+        <button id="ai-run-turn" type="button">AI 手番完了</button>
+      </div>
+      <p id="ai-status" role="status" aria-live="polite" class="note"></p>
+      <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、29種の拒否理由の文言を確認する）</label>
+      <h3>キー操作ガイド</h3>
+      <ul id="key-guide" class="legend"></ul>
+      <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は、移動力が残る限り続けて動ける（1歩止めは Esc または同じ部隊を再クリック）。</p>
+    </section>
+    <section class="detail-section" aria-labelledby="tile-detail-title">
+      <h2 id="tile-detail-title">カーソルのマスの詳細</h2>
+      <div id="tile-detail" aria-live="polite"></div>
+    </section>
+    <section class="economy-section" aria-labelledby="economy-title">
+      <h2 id="economy-title">状況（所持資金・接続領土・経済勝利・VP）</h2>
+      <div id="economy-hud" role="region" aria-live="polite" aria-label="勢力ごとの経済状況"></div>
+    </section>
+    <section class="legend-section" aria-labelledby="legend-title">
+      <h2 id="legend-title">凡例（色＋形/記号）</h2>
+      <div id="legend"></div>
+      <p class="note">用語は <code>docs/glossary.md</code> を参照。HP と攻撃力は内部値（HP4 = 表示2）。</p>
+    </section>
     </main>
     <div class="bottom">
       <section aria-labelledby="log-title">

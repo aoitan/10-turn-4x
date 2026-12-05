@@ -54,6 +54,7 @@ import {
   KEY_GUIDE,
   formatBuildButtonLabel,
   formatRecruitButtonLabel,
+  formatRecruitMisfireNote,
   MEMO_FIELDS,
   formatGameStatusSummary,
   formatInputHint,
@@ -89,6 +90,7 @@ const seaPassableEl = element<HTMLInputElement>("sea-passable")
 const fogEnabledEl = element<HTMLInputElement>("fog-enabled")
 const viewModeEl = element<HTMLSelectElement>("view-mode")
 const recruitButton = element<HTMLButtonElement>("recruit")
+const recruitNoteEl = element("recruit-note")
 const buildButtons: Readonly<Record<FacilityType, HTMLButtonElement>> = {
   Economic: element<HTMLButtonElement>("build-economic"),
   Science: element<HTMLButtonElement>("build-science"),
@@ -219,7 +221,12 @@ function render(): void {
   statusEl.textContent = formatGameStatusSummary(app.game, viewer)
   turnLabelEl.textContent = app.game.status === "Playing" ? formatPlayerTurnLabel(app.game.turn, app.game.activePlayer) : "決着済み"
   boardSelect.value = app.boardId
+  // 盤面を差し替えると scroll が 0 に戻るので、前後で保存・復元する（M6a-03）。
+  const prevScrollLeft = boardEl.scrollLeft
+  const prevScrollTop = boardEl.scrollTop
   boardEl.innerHTML = renderBoardSvg(buildBoardView(app))
+  boardEl.scrollLeft = prevScrollLeft
+  boardEl.scrollTop = prevScrollTop
   economyHudEl.innerHTML = renderEconomyHudHtml(buildEconomyHud(app.game, viewer))
   selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
   hintEl.textContent = feedback.hint === null ? "" : formatInputHint(feedback.hint)
@@ -243,6 +250,10 @@ function render(): void {
   }
   recruitButton.textContent = formatRecruitButtonLabel(app.game.config.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
   recruitButton.disabled = !actions.canRecruit
+  const recruitNote = formatRecruitMisfireNote(actions.recruitMisfireReady, app.game.config.recruitMisfireTreasuryBonus, app.game.config.recruitMisfireScienceBonus)
+  recruitButton.title = recruitNote
+  recruitNoteEl.textContent = recruitNote
+  recruitNoteEl.hidden = recruitNote === ""
   recruitButton.setAttribute("aria-pressed", String(app.recruiting))
   renderRuinsChoicePanel()
   renderTechPanel(actions)
@@ -305,7 +316,8 @@ boardEl.addEventListener("mousedown", () => pointerGuard.pointerDown())
 boardEl.addEventListener("click", (event) => {
   pointerGuard.click()
   const tile = tileOf(event.target)
-  if (tile !== null) setApp(clickOrActivateTile(app, tile))
+  // タップ・クリックでは focusAndRevealTile（scrollIntoView）を呼ばず、スクロール位置を保つ（M6a-03）。
+  if (tile !== null) setApp(clickOrActivateTile(app, tile), false)
 })
 // 盤面外で離すと click が来ないので、window 側でも解除する（タッチ・ペンは短時間のフォールバックタイマー）。
 window.addEventListener("pointerup", (event) => pointerGuard.pointerUp(queueMicrotask, event.pointerType))

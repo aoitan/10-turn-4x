@@ -21,11 +21,6 @@ export const MIN_TEXT_SCALE = 0.9
 const COLOR = {
   A: "#1d4ed8",
   B: "#b91c1c",
-  ownerFillA: "#dbeafe",
-  ownerFillB: "#fee2e2",
-  land: "#f3efe0",
-  sea: "#cfe6f5",
-  mountain: "#d6d3d1",
   neutralStroke: "#78716c",
   select: "#f59e0b",
   move: "#15803d",
@@ -39,8 +34,37 @@ const COLOR = {
   memoryText: "#57534e",
 } as const
 
-/** 探索済み（記憶）のマスは、明度・彩度を抑えた色で描く。 */
-const MEMORY_FILL = { A: "#e4e9f2", B: "#efe3e3", Land: "#e8e5db", Sea: "#d9e1e7", Mountain: "#cfcdcb" } as const
+/** 色分けの種別。陸は特徴（遺跡は探索済みで別色）、海・山は地形そのもの。 */
+export type FillKind = LandFeature | "RuinsExplored" | "Sea" | "Mountain"
+
+/** 視界内（Visible）のベース塗り。特徴・地形ごとに色を分け、領有はティントと枠で重ねる（M6a-01）。 */
+export const FEATURE_FILL: Readonly<Record<FillKind, string>> = {
+  Plain: "#d9f0b8",
+  Forest: "#8fd19e",
+  Hill: "#deb887",
+  Resource: "#f4e285",
+  Ruins: "#dfd3f2",
+  RuinsExplored: "#dcd8cc",
+  Sea: "#bae6fd",
+  Mountain: "#cbd5e1",
+}
+
+/** 探索済み（記憶）の陸の特徴の塗り。視界内より明度・彩度を落とし、霧（fogFill）とも分ける。 */
+export const MEMORY_FEATURE_FILL: Readonly<Record<LandFeature | "RuinsExplored", string>> = {
+  Plain: "#e6ecd8",
+  Forest: "#b9cfbd",
+  Hill: "#d4c3ae",
+  Resource: "#e3dcb6",
+  Ruins: "#d9d3e3",
+  RuinsExplored: "#d6d4cd",
+}
+
+/** 探索済み（記憶）の海・山の塗り。 */
+export const MEMORY_TERRAIN_FILL: Readonly<Record<"Sea" | "Mountain", string>> = { Sea: "#d3dfe6", Mountain: "#cfd2d6" }
+
+/** 領有ティント（下地の特徴色の上に重ねる薄い勢力色）。 */
+const OWNER_TINT = { A: "#3b82f6", B: "#ef4444" } as const
+const TINT_OPACITY = { visible: "0.22", memory: "0.14" } as const
 
 export interface TileShape {
   readonly id: TileId
@@ -176,7 +200,6 @@ const FACILITY_NAME: Readonly<Record<FacilityType, string>> = { Economic: "経�
 
 /** 施設を固定順（経・科・防）にそろえる。 */
 const orderedFacilities = (facilities: readonly FacilityType[]): FacilityType[] => FACILITY_TYPES.filter((f) => facilities.includes(f))
-const TERRAIN_FILL = { Land: COLOR.land, Sea: COLOR.sea, Mountain: COLOR.mountain } as const
 
 interface TextStyle {
   readonly bold?: boolean
@@ -337,13 +360,18 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
       : 0
 
   const memory = !visible
-  const fill = owner === "A" ? (memory ? MEMORY_FILL.A : COLOR.ownerFillA) : owner === "B" ? (memory ? MEMORY_FILL.B : COLOR.ownerFillB) : memory ? MEMORY_FILL[tileTerrain] : TERRAIN_FILL[tileTerrain]
+  const fillKind: FillKind = isLand ? (feature === "Ruins" && ruinsExplored ? "RuinsExplored" : feature) : tileTerrain === "Sea" ? "Sea" : "Mountain"
+  const fill = !memory ? FEATURE_FILL[fillKind] : fillKind === "Sea" || fillKind === "Mountain" ? MEMORY_TERRAIN_FILL[fillKind] : MEMORY_FEATURE_FILL[fillKind]
   const stroke = owner === "A" ? COLOR.A : owner === "B" ? COLOR.B : COLOR.neutralStroke
   const strokeWidth = owner === null ? 1.5 : supply === "enclave" ? 3 : memory ? 3 : supply === null ? 4 : 5
   const dash = owner === "B" ? ' stroke-dasharray="9 5"' : ""
   const parts: string[] = [
     `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`,
   ]
+  // 領有は下地の特徴色を潰さず、内側の薄い勢力ティントと外周の太枠（A 実線・B 破線）で示す。
+  if (owner !== null) {
+    parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius - 3)}" fill="${OWNER_TINT[owner]}" fill-opacity="${memory ? TINT_OPACITY.memory : TINT_OPACITY.visible}" stroke="none"/>`)
+  }
   // 道路は太線の縁取りでも示す（色に頼らない）。飛び地は内側の破線の縁取りで接続と区別する。
   if (hasRoad) parts.push(ring(shape, 9, COLOR.text, 3, "2 3"))
   if (supply === "enclave") parts.push(ring(shape, 15, stroke, 2.5, "3 4"))
@@ -409,6 +437,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const attrs = [
     `data-tile-id="${id}"`,
     `data-visibility="${visibility}"`,
+    `data-fill-kind="${fillKind}"`,
     `data-owner="${owner ?? "none"}"`,
     ...(supply !== null ? [`data-supply="${supply}"`] : []),
     ...(isLand ? [`data-feature="${feature}"`] : []),
@@ -496,25 +525,32 @@ export function describeSelection(game: EngineState, selected: UnitId | null, vi
 export interface LegendEntry {
   readonly symbol: string
   readonly label: string
+  /** 色見本の塗り（任意）。記号・文字と一緒に出し、色だけに頼らない。 */
+  readonly swatchColor?: string
+  /** 色見本の枠色（任意。勢力の枠の見本）。 */
+  readonly swatchBorder?: string
+  /** 色見本の枠線の種類（B は破線）。 */
+  readonly swatchDashed?: boolean
 }
 
 /** 色＋形/記号の対応表。色が見分けにくくても、記号と文字で読めるようにする。 */
 export const LEGEND_ENTRIES: readonly LegendEntry[] = [
-  { symbol: "♣森", label: "森（防御側のとき先制ダメージを軽減）" },
-  { symbol: "△丘", label: "丘（動かず滞在した部隊の先制攻撃を加算）" },
-  { symbol: "◆資源", label: "資源（先着・生産が増える陸マス）" },
-  { symbol: "☆遺跡", label: "遺跡（初めて領有すると探索。探索済みは「遺跡済」）" },
-  { symbol: "遺跡済", label: "探索済みの遺跡（もう探索しない）" },
-  { symbol: "海 〜", label: "海（通常は進入できない。「海へ進入可（航路テスト）」を入れると進入でき、通行2回で航路になる）" },
-  { symbol: "▲山", label: "山（進入できない）" },
+  { symbol: "陸", label: "平地（特徴のない陸マス。黄緑）", swatchColor: FEATURE_FILL.Plain },
+  { symbol: "♣森", label: "森（防御側のとき先制ダメージを軽減）", swatchColor: FEATURE_FILL.Forest },
+  { symbol: "△丘", label: "丘（動かず滞在した部隊の先制攻撃を加算）", swatchColor: FEATURE_FILL.Hill },
+  { symbol: "◆資源", label: "資源（先着・生産が増える陸マス）", swatchColor: FEATURE_FILL.Resource },
+  { symbol: "☆遺跡", label: "遺跡（初めて領有すると探索。探索済みは「遺跡済」）", swatchColor: FEATURE_FILL.Ruins },
+  { symbol: "遺跡済", label: "探索済みの遺跡（もう探索しない）", swatchColor: FEATURE_FILL.RuinsExplored },
+  { symbol: "海 〜", label: "海（通常は進入できない。「海へ進入可（航路テスト）」を入れると進入でき、通行2回で航路になる）", swatchColor: FEATURE_FILL.Sea },
+  { symbol: "▲山", label: "山（進入できない）", swatchColor: FEATURE_FILL.Mountain },
   { symbol: "[経]", label: "経済施設（収入が増える。複数あれば [経・防] のように並ぶ）" },
   { symbol: "[科]", label: "科学施設（科学が増える）" },
   { symbol: "[防]", label: "防衛施設（ここにいる防衛側の被ダメージを軽減。占領で破壊）" },
   { symbol: "募", label: "徴兵の配置候補マス（「徴兵」で候補が複数のときに枠で強調）" },
   { symbol: "新・行動済", label: "徴兵されたばかりの部隊。この手番は行動できない" },
   { symbol: "★首都A / ★首都B", label: "首都（領有されると決着）" },
-  { symbol: "[A]", label: "勢力Aの領有（青、実線の枠）" },
-  { symbol: "[B]", label: "勢力Bの領有（赤、破線の枠）" },
+  { symbol: "[A]", label: "勢力Aの領有（青、実線の枠。下地の地形色の上に薄い青のティントを重ねる）", swatchColor: OWNER_TINT.A, swatchBorder: COLOR.A },
+  { symbol: "[B]", label: "勢力Bの領有（赤、破線の枠。下地の地形色の上に薄い赤のティントを重ねる）", swatchColor: OWNER_TINT.B, swatchBorder: COLOR.B, swatchDashed: true },
   { symbol: "・", label: "領有なし（手番終了時に自軍部隊が滞在していれば領有）" },
   { symbol: "終領→A", label: "手番終了で領有される予定（自軍部隊が滞在中の非自領マス）" },
   { symbol: "通:N", label: "通行回数（N回通った）" },
@@ -536,8 +572,8 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
   { symbol: "航路 通:n", label: "海マスは航海技術または「海へ進入可」で進入でき、通行2回で航路（海上の部隊は〜と重ならない位置に部隊の表示が出る）" },
   { symbol: "科学勝利", label: "中世技術を解禁した勢力の即時勝利" },
   { symbol: "航路テスト", label: "ヘッダーの「海へ進入可」で、海マスにも進入して航路を試せる（最初からやり直し）" },
-  { symbol: "? 未探索", label: "戦場の霧で見えていないマス（暗色）。地形・施設・領有・通行は一切描かない。1歩外にいる敵部隊だけ重ねて見える" },
-  { symbol: "記憶", label: "探索済みで今は視界外のマス（淡色）。最後に見た時点の領有・施設・道を描き、その後の変化は反映しない" },
+  { symbol: "? 未探索", label: "戦場の霧で見えていないマス（暗色）。地形・施設・領有・通行は一切描かない。1歩外にいる敵部隊だけ重ねて見える", swatchColor: COLOR.fogFill },
+  { symbol: "記憶", label: "探索済みで今は視界外のマス（淡色）。最後に見た時点の領有・施設・道を描き、その後の変化は反映しない。地形・特徴ごとに視界内より落ち着いた色で塗る", swatchColor: MEMORY_FEATURE_FILL.Plain },
   { symbol: "攻(?) / 射(?)", label: "視界外（未探索・記憶）にいる敵への攻撃・長距離攻撃。地形や防衛施設による予測ダメージは不明のため数値を出さない" },
   { symbol: "資金 ? / 科学 ?", label: "霧で見えない相手勢力の経済（資金・科学・接続領土・遺跡）。決着後・全公開（God）・霧なしでは数値が出る" },
   { symbol: "カーソル", label: "キーボードカーソル（黒と白の二重枠）。選択中の部隊は黄の太枠" },
@@ -546,11 +582,17 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
 const escapeHtml = (value: string): string =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
-const row = (symbol: string, label: string): string =>
-  `<li><span class="legend-symbol">${escapeHtml(symbol)}</span><span>${escapeHtml(label)}</span></li>`
+const swatch = (entry: LegendEntry): string => {
+  if (entry.swatchColor === undefined) return ""
+  const border = entry.swatchBorder === undefined ? "" : `;border:3px ${entry.swatchDashed === true ? "dashed" : "solid"} ${entry.swatchBorder}`
+  return `<span class="legend-swatch" aria-hidden="true" style="background:${entry.swatchColor}${border}"></span>`
+}
+
+const row = (symbol: string, label: string, entry?: LegendEntry): string =>
+  `<li>${entry === undefined ? "" : swatch(entry)}<span class="legend-symbol">${escapeHtml(symbol)}</span><span>${escapeHtml(label)}</span></li>`
 
 export function renderLegendHtml(): string {
-  const marks = LEGEND_ENTRIES.map((entry) => row(entry.symbol, entry.label)).join("")
+  const marks = LEGEND_ENTRIES.map((entry) => row(entry.symbol, entry.label, entry)).join("")
   const keys = KEY_GUIDE.map((entry) => row(entry.keys, entry.action)).join("")
   return `<ul class="legend">${marks}</ul><h3>キー操作</h3><ul class="legend">${keys}</ul>`
 }
