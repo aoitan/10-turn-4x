@@ -8,7 +8,7 @@ import { createInitialState } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
 import { initRngState, nextRngUint32 } from "../core/rng.ts"
 import type { BoardId } from "../core/types.ts"
-import { applyAiCommand, createVariantConfig, enumerateLegalCommands } from "./actions.ts"
+import { applyAiCommand, createVariantConfig } from "./actions.ts"
 import { decideMctsCommand } from "./mcts.ts"
 import type { MctsOptions } from "./mcts.ts"
 import type { InfoRegime, RuleSweepVariant, SimMatchResult, SimPolicyName } from "./types.ts"
@@ -96,15 +96,13 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
   let recruitMisfireCount = 0
   let researchCount = 0
 
-  const record = (before: EngineState, command: AiCommand): void => {
+  const record = (events: readonly { readonly kind: string }[], command: AiCommand): void => {
     commands.push(command)
     if (command.kind === "BuildFacility") facilitiesBuilt++
     else if (command.kind === "AdditionalResearch") researchCount++
     else if (command.kind === "Recruit") {
       recruitCount++
-      if (command.targetTile === undefined && enumerateLegalCommands(before).some((c) => c.kind === "Recruit" && c.targetTile === undefined)) {
-        recruitMisfireCount++
-      }
+      if (events.some((e) => e.kind === "RecruitMisfired")) recruitMisfireCount++
     }
   }
 
@@ -114,26 +112,26 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     return out.decision
   }
 
-  while (state.status === "Playing" && commands.length < maxTotal + 64) {
+  const closeStep = (): void => {
+    const command = closingCommand(state)
+    const result = applyAiCommand(state, command)
+    if (!result.ok) throw new Error(`強制終了の手が拒否された: ${result.reason}`)
+    record(result.events, command)
+    state = result.state
+  }
+
+  // 通常の探索ループ。早期脱出しても未決着なら下の強制終了ループへ引き継ぐ。
+  while (state.status === "Playing" && commands.length < maxTotal) {
     const player = state.activePlayer
     const policy = player === "A" ? policyA : policyB
     const profile: AiProfile = (player === "A" ? options.profileA : options.profileB) ?? "balanced"
-    const before = state
-    if (commands.length >= maxTotal) {
-      const command = closingCommand(state)
-      const result = applyAiCommand(state, command)
-      if (!result.ok) throw new Error(`強制終了の手が拒否された: ${result.reason}`)
-      record(before, command)
-      state = result.state
-      continue
-    }
     if (policy === "mcts-fullinfo") {
       const draw = nextRngUint32(aiRng)
       aiRng = draw.nextState
       const { command } = decideMctsCommand(state, { ...options.mctsOptions, rngSeed: draw.value })
       const result = applyAiCommand(state, command)
       if (!result.ok) throw new Error(`MCTS の手が拒否された: ${result.reason}`)
-      record(before, command)
+      record(result.events, command)
       state = result.state
       continue
     }
@@ -149,9 +147,18 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     })
     if (!out.advanced || out.decision === null) break
     blocked = out.blockedUnexploredTiles
-    record(before, out.decision.command)
+    record(out.events, out.decision.command)
     state = out.state
   }
+
+  // 強制終了ループ: 残り手番数と保留遺跡キューから有限かつ十分な予算を算出し、必ず決着まで進める。
+  if (state.status === "Playing") {
+    const remainingTurns = Math.max(1, state.config.maxTurns - state.turn + 1)
+    const closingBudget = remainingTurns * 2 + state.pendingRuinsChoices.length + 16
+    const hardLimit = commands.length + Math.max(64, closingBudget)
+    while (state.status === "Playing" && commands.length < hardLimit) closeStep()
+  }
+  if (state.status !== "Finished") throw new Error("強制終了後も未決着の局が残った（引き分け集計に混ぜない）")
 
   const vpA = state.vpBreakdown?.A.total ?? 0
   const vpB = state.vpBreakdown?.B.total ?? 0

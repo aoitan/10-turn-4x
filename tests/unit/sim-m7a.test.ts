@@ -281,6 +281,45 @@ describe("policies（M7a-04）", () => {
       expect(replay.state.status).toBe("Finished")
     }
   }, 60_000)
+
+  it("longMatchCompletionTest: 上限到達後も強制終了で必ず Finished になり、全コマンドが再生一致する（M7a-fix1）", () => {
+    const longOverrides = { maxTurns: 100, economicVictoryTiles: 1000, initialHp: 10000, techEnabled: false }
+    const cases = [
+      { overrides: longOverrides, maxTotalSteps: 320 },
+      { overrides: { ...longOverrides, maxTurns: 30 }, maxTotalSteps: 320 },
+      { overrides: { ...longOverrides, maxTurns: 100 }, maxTotalSteps: 5 },
+      { overrides: { ...longOverrides, maxTurns: 100 }, maxTotalSteps: 1 },
+    ]
+    for (const c of cases) {
+      const m = playSimMatch({
+        boardId: "grid7x7_hex",
+        variant: { ...BASELINE, configOverrides: c.overrides },
+        seed: 20261205,
+        policyA: "noisy-heuristic",
+        policyB: "noisy-heuristic",
+        maxTotalSteps: c.maxTotalSteps,
+      })
+      expect(m.winner).not.toBe("NoWinner")
+      expect(m.turns).toBe(c.overrides.maxTurns)
+      expect(m.vpA + m.vpB).toBeGreaterThan(0)
+      const config = createRuleConfig({ ...m.configOverrides, fogEnabled: m.fogEnabled, rngSeed: m.seed })
+      const replay = replayMatchCommands(m.boardId, config, m.commands)
+      expect(replay.rejectedAt).toBeNull()
+      expect(replay.state.status).toBe("Finished")
+      expect(replay.state.winner).toBe(m.winner)
+      expect(replay.state.vpBreakdown?.A.total ?? 0).toBe(m.vpA)
+      expect(replay.state.vpBreakdown?.B.total ?? 0).toBe(m.vpB)
+    }
+  }, 120_000)
+
+  it("autoRecruitFormatTest: 配置先省略の徴兵は結果を断定せず、自動配置の成功では不発に数えない（M7a-fix1）", () => {
+    expect(formatCommandShort({ kind: "Recruit" })).toBe("徴兵(配置先自動)")
+    expect(formatCommandShort({ kind: "Recruit" })).not.toContain("満杯不発")
+    expect(formatCommandShort({ kind: "Recruit", targetTile: 3 })).toBe("徴兵@3")
+    const m = playSimMatch({ boardId: "grid7x7_hex", variant: BASELINE, seed: 20261225, policyA: "noisy-heuristic", policyB: "noisy-heuristic" })
+    expect(m.recruitCount).toBeGreaterThan(0)
+    expect(m.recruitMisfireCount).toBe(0)
+  }, 60_000)
 })
 
 describe("sweep・report（M7a-04・M7a-01）", () => {

@@ -27,7 +27,7 @@
 - 条件グループ: all（baseline, resource-bonus-1, resource-bonus-0, ruins-treasury-only, ruins-science-only, ruins-none, econ-treasury-48, econ-treasury-60, econ-tiles-12, econ-tiles-16）
 - シード群: 20261205 から連番（mcts-fullinfo 4 局・noisy-heuristic 24 局）
 - MCTS: 1 手あたり 40 イテレーション・ロールアウト最大 48 手
-- 所要時間: 39.2 秒
+- 所要時間: 39.9 秒
 
 ## 比較表: resource — 全情報 MCTS（霧無視・EngineState 直接探索）（fogEnabled=true）
 
@@ -529,7 +529,7 @@
 - infoRegime: 観測のみ（霧あり遵守・非チート）（observation_only_fog_on）
 - seed: 20261225（盤面 grid7x7_hex）
 - 結果: winner=WinnerA / victoryReason=EconomicVictory / 6 ターン / VP A 152 : B 84
-- コマンド列抜粋（先頭 12 / 全 69 件）: A1→8 → A1→16 → A0→4 → A0→11 → 手番終了 → B1→43 → B1→35 → B0→46 → B0→39 → 手番終了 → 遺跡報酬#0 → 徴兵(満杯不発) → …
+- コマンド列抜粋（先頭 12 / 全 69 件）: A1→8 → A1→16 → A0→4 → A0→11 → 手番終了 → B1→43 → B1→35 → B0→46 → B0→39 → 手番終了 → 遺跡報酬#0 → 徴兵(配置先自動) → …
 - 再現コマンド: `npm run sim:balance -- --board grid7x7_hex --variant ruins-treasury-only --seed 20261225 --mcts-games 0 --noisy-games 1 --iterations 40 --rollout-steps 48`
 
 ### ruins-treasury-only — 少数勝利種別局（EconomicVictory・6 局）［観測のみ（霧あり遵守・非チート）・fogEnabled=true］

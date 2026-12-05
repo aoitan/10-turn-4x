@@ -100,7 +100,7 @@ export function formatCommandShort(cmd: AiCommand): string {
     case "BuildFacility":
       return `${cmd.unitId}建設:${cmd.facility}`
     case "Recruit":
-      return cmd.targetTile === undefined ? "徴兵(満杯不発)" : `徴兵@${cmd.targetTile}`
+      return cmd.targetTile === undefined ? "徴兵(配置先自動)" : `徴兵@${cmd.targetTile}`
     case "UnlockTech":
       return `技術:${cmd.tech}`
     case "AdditionalResearch":
