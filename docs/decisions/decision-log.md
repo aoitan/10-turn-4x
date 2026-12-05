@@ -265,3 +265,16 @@ M6b 承認（`v0.6-m6b-approved`、`45d74d8`）およびオーナー指示に基
 | **M7a-04** | 観測のみ確率探索・ルール値掃引比較・CLI | 霧遵守側の探索として `rankAiCandidates` の上位 `topK=5` から Mulberry32 Softmax 温度サンプリングを行う `noisy-heuristic` を用意し、観測射影境界・情報非干渉を維持したまま探索範囲を広げる。掃引条件は **`grid7x7_hex`**（陸 38・資源 6・遺跡 3、`DEFAULT_RULE_CONFIG` 基準）上で 4 軸（`resource`: `+2/+1/0`、`ruins`: `+4+4/資金+4・科学0/資金0・科学+4/0・0`、`econ-treasury`: `36/48/60`、`econ-tiles`: `8 (21%) / 12 (32%) / 16 (42%)`）＋`baseline` を同一シード群で比較し、`npm run sim:balance` CLI で実行・`docs/reports/M7a-balance-sweep.md` へ実測レポートを出力する。 |
 | **M7a-05** | 変更禁止範囲とモジュール境界 | `formal/` 全 20 本の `.qnt`、`src/core/`、`src/web/`、`index.html`、`tests/mbt/` は一切変更しない。`tests/regressions/itf/` は `.gitkeep` のみ維持する。`src/sim/` は `src/web/` を import せず、`Math.random()` / DOM に依存しない（Node 24 ネイティブ実行互換のため `enum` / parameter property 不使用、IO は `src/sim/cli.ts` のみに限定）。 |
 | **M7a-06** | M7a の範囲外 | Web UI への MCTS 搭載（[decision-log.md](decision-log.md) §11 `M5b-06` と [tests/unit/web-boundary.test.ts](../../tests/unit/web-boundary.test.ts) の境界維持）、`DEFAULT_RULE_CONFIG` の本番数値変更、強化学習、IS-MCTS の信念サンプリングは M7a に含めない（実測レポートを踏まえて後続で判断する）。 |
+
+---
+
+## 16. M7b 移行決定事項（2026-12-06 / バランス研究計画の確定と実験基盤の取り込み）
+
+M7a 承認（`v0.7-m7a-approved`、`d149b1b`）およびオーナー指示に基づき、[`docs/balance-research-plan.md`](../balance-research-plan.md) のレビュー手直しと、`../10-turn-4x-balance-research` worktree で検証された実験基盤・並列研究スクリプトのクリーンな取り込み（**M7b**）を確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M7b-01** | 実験盤面と本番 `BOARD_IDS` の分離（`src/sim/experimental-boards.ts`） | worktree で試作された 3 盤面（`grid5x5_hex`, `grid6x6_hex`, `grid10x10_hex`）を `src/core/map-graph.ts` / `src/core/types.ts` ではなく **`src/sim/experimental-boards.ts`** に配置する。これにより本番 `BOARD_IDS`（4 盤面固定）と `BOARD_PRESETS`、既存 Web・コア単体テスト・形式モデルを一切破壊せず、シミュレータ（`SimBoardId`）および `scripts/balance-research/` から実験盤面を利用できる。 |
+| **M7b-02** | 実験用ラウンド末判定フラグ（`roundEndVictory` / `roundEndCapitalFall`） | `src/core/ruleset.ts`・`src/core/resolver.ts` に `roundEndVictory: boolean`（中世科学勝利・経済勝利を B の手番終了時へ遅延し、同時達成時は VP 判定）と `roundEndCapitalFall: boolean`（A 手番での相手首都占領を B 手番終了時まで遅延）を追加する。**両フラグとも `M4A_RULE_CONFIG` 以降すべての既定プリセットで `false`** とし、既定ルール・形式モデル `F0`〜`F7`・MBT 適合の挙動を 1 ステップも変えない。`BOOLEAN_KEYS` に登録し非 boolean 値は `RangeError` で拒否する。 |
+| **M7b-03** | シミュレータ拡張・並列研究スクリプト・情報前提明記 | `src/sim/` に `transformInitialState`（`playSimMatch` / `replayMatchCommands` 共通）および CLI `--variants <json>` を追加する。worktree の `scripts/balance-research/`（並列ワーカー `lib/`・Q1〜Q5 スクリプト・結果・`README.md`）を取り込み、参照先を `src/sim/experimental-boards.ts` に切り替えるとともに、`civ-mcts.ts`（`全情報 MCTS（霧無視・fogEnabled=true）`）と `noisy` 群（`観測のみ（霧あり遵守）`）の `infoRegime` を `README.md`・出力とも正確に明記する。 |
+| **M7b-04** | 変更禁止範囲とバランス研究計画の位置づけ | `formal/` 全 20 本の `.qnt`、`src/core/types.ts`、`src/core/map-graph.ts`、`src/web/` 6 ファイル、`index.html`、`tests/mbt/` は一切変更しない。`tests/regressions/itf/` は `.gitkeep` のみ維持する。[`docs/balance-research-plan.md`](../balance-research-plan.md) に §1.0（VP 決着ベース型 vs 即時勝利レース型）、Q1 MCTS 31% 後手偏りの 3 構造仮説、Q3 追加研究レバー、二段階検証ゲート、AI バイアス分離を明文化する。実際のルール数値変更は本研究フェーズの対象外とする。 |
