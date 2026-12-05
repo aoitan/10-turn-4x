@@ -236,3 +236,17 @@ M5c 承認（`v0.5-m5c-approved`、`d87972d`）およびオーナー指示に基
 | **M6a-03** | タップ時の左上スクロール戻り解消（`P2-UI-LAYOUT` ②） | `src/web/main.ts` で `boardEl.innerHTML` を差し替える前後で `#board` の `scrollLeft`・`scrollTop` を必ず保存・復元する。また、盤面のクリック／タップ（`click` イベント）は `setApp(clickOrActivateTile(app, tile), false)` とし、タップ直後の `focusAndRevealTile`（`scrollIntoView`）を発火させないことで、タップによる左上方向への意図しないスクロール戻りを解消する。キーボード操作（`handleKeyDown`）および非ポインタの `focusin` では従来どおり `focusAndRevealTile` で可視領域追従を維持する。 |
 | **M6a-04** | 徴兵満杯時のボタン表記・案内改善（`P2-UI-LAYOUT` ③） | `formatRecruitButtonLabel` の満杯時（`misfireReady === true`）表記を「徴兵(8)・不発」から **「徴兵(8)・満杯(不発還元)」** に改め、直前の徴兵が失敗したかのような誤認を防ぐ。あわせて `#recruit` の `title` 属性および補足表示（`#recruit-note`）に、配置先が満杯のため押すと費用 0・行動枠 1 で資金・科学の不発還元を得られる旨を案内する。 |
 | **M6a-05** | 変更禁止範囲と `M6b`（マップ縮尺）分離 | `formal/` 全 20 本の `.qnt`、`src/core/`、`tests/mbt/` は一切変更しない。**マップの縮尺変更（ズーム・全体フィット・パン）**はタッチ 1 タップ選択との競合回避・`MIN_TEXT_SCALE` 整合・フォーカス追従等の独立論点が多いため **M6b** として分離し、M6a には含めない。本番イラストアート・BGM/SE も引き続き範囲外とする。 |
+
+---
+
+## 14. M6b 移行決定事項（2026-12-05 / マップ縮尺・全体フィット／ズーム）
+
+M6a 承認（`v0.6-m6a-approved`、`f6e3e8a`）およびオーナー指示に基づき、[`open-questions.md`](open-questions.md) で次段分離していた `M6b-ZOOM`（マップ縮尺・全体フィット／ズーム）を **M6b** として確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M6b-01** | 縮尺モデルと段階遷移（`controller.ts`） | 縮尺状態 `BoardZoom = "fit" \| 50 \| 75 \| 100 \| 125 \| 150`（既定 `DEFAULT_BOARD_ZOOM = 100`）を `AppState` の `boardZoom` に保持し、`EngineState` には一切触れない。盤面切替・やり直し・霧切替・海進入切替でも選択中縮尺を引き継ぐ。数値段階は `[50, 75, 100, 125, 150]` で1段階ずつ増減（端でクランプ）、`"fit"` からの段階遷移は実効表示倍率（既定アンカー `75`）を基準に「拡大 (`in`) は真に大きい最小ステップ」「縮小 (`out`) は真に小さい最大ステップ」へ移し、逆方向への飛びや無効操作を防ぐ（`canStepBoardZoom` / `stepBoardZoom`）。 |
+| **M6b-02** | SVG 表示幅・可読性・既存テスト両立（`board.ts` / `index.html`） | `BoardView` に任意 `zoom?: BoardZoom` を持たせ、基準幅を `computeBoardBaseWidth(layoutWidth) = Math.ceil(layoutWidth * MIN_TEXT_SCALE)` とする。表示幅 `computeBoardDisplayWidth(layoutWidth, zoom)` は `"fit"` で `null`（`style="width:100%;min-width:0"`、`data-zoom="fit"`）、`100`（既定・省略時）で `style="min-width:${displayWidth}px"`・`data-zoom="100"`（既存 `minWidthTest` 維持）、`50 \| 75 \| 125 \| 150` で `style="width:${displayWidth}px;min-width:${displayWidth}px"`・`data-zoom="${zoom}"` とする。CSS `#board svg { width: var(--board-svg-width, 100%); margin: 0 auto; }` と `main.ts` からの `--board-svg-width` 同期により、`3×3` を含む全盤面で `50% < 75% < 100% < 125% < 150%` の厳密単調増加と `"fit"` の横スクロール 0 を保証する。 |
+| **M6b-03** | ズーム中心維持・フォーカス・カメラUI境界 | 縮尺操作バー（`#zoom-fit`「全体フィット」/`#zoom-out`「−」/`#zoom-reset`「100%」/`#zoom-in`「＋」/`#zoom-status`）を `.board-section` 内 `<div class="board-header">` に配置し、`<main>` 直下 5 セクション構成を維持する。純粋関数 `computeScrollForZoom` により、縮尺変更前後で `#board` ビューポート中心の盤面比率を維持してスクロールを補正する（タップ時 `scrollPreserveTest` の 5 行と 1 タップ `setApp(..., false)` は維持）。`FocusTargetId` / `FOCUS_ORDER`（`restart` の直後、`tile` の直前）と `pickFocusFallback`（`zoom-out` / `zoom-in` の端無効化時退避）を統合し、AI 手番・読み取り専用視点・遺跡選択中・決着後でもカメラ縮尺操作を可能とする。 |
+| **M6b-04** | 変更禁止範囲と `src/web/` 6ファイル制約 | `formal/` 全 20 本の `.qnt`、`src/core/`、`tests/mbt/` は一切変更しない。`tests/regressions/itf/` は `.gitkeep` のみ維持する。`src/web/` は既存 6 ファイル（`board.ts`, `controller.ts`, `focus.ts`, `keyboard.ts`, `main.ts`, `messages.ts`）を増減せず維持し（`webFilesExistTest`）、SVG に `<rect` を一切出さない（`squareRemovedTest`）。 |
+| **M6b-05** | M6b の範囲外 | タッチ 1 タップ選択・ブラウザ標準ズームと競合するピンチジェスチャー／ドラッグパン実装、本番イラストアート、BGM/SE、ルール・バランス変更は M6b のスコープ外とする。 |
