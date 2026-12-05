@@ -162,6 +162,16 @@ function quoteShellArg(arg: string): string {
   return `'${arg.replace(/'/g, "'\\''")}'`
 }
 
+function formatMarkdownCodeSpan(code: string): string {
+  let maxTicks = 0
+  for (const m of code.matchAll(/`+/g)) {
+    if (m[0].length > maxTicks) maxTicks = m[0].length
+  }
+  const fence = "`".repeat(maxTicks + 1)
+  const needsPad = maxTicks > 0 || code.startsWith("`") || code.endsWith("`") || (code.startsWith(" ") && code.endsWith(" "))
+  return needsPad ? `${fence} ${code} ${fence}` : `${fence}${code}${fence}`
+}
+
 function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string {
   const full = replay.infoRegime === "full_info_ignores_fog"
   // 出所は ID の一致だけで判定しない。--variants 経由のスイートなら、組み込みと同じ ID でもカスタム条件。
@@ -183,14 +193,14 @@ function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string 
   return [
     `### ${replay.variantId} — ${replay.title}［${formatInfoRegimeJa(replay.infoRegime)}・${fogText(replay.fogEnabled)}］`,
     "",
-    `- variantId: \`${replay.variantId}\``,
-    `- configOverrides: \`${JSON.stringify(replay.configOverrides)}\``,
+    `- variantId: ${formatMarkdownCodeSpan(replay.variantId)}`,
+    `- configOverrides: ${formatMarkdownCodeSpan(JSON.stringify(replay.configOverrides))}`,
     `- fogEnabled: ${replay.fogEnabled}`,
     `- infoRegime: ${regimeCell(replay.infoRegime)}`,
     `- seed: ${replay.seed}（盤面 ${replay.boardId}）`,
     `- 結果: winner=${replay.winner} / victoryReason=${replay.victoryReason} / ${replay.turns} ターン / VP A ${replay.vpA} : B ${replay.vpB}`,
     `- コマンド列抜粋（先頭 ${Math.min(REPLAY_EXCERPT, replay.commands.length)} / 全 ${replay.commands.length} 件）: ${commandExcerpt(replay)}`,
-    `- 再現コマンド: \`${repro}\``,
+    `- 再現コマンド: ${formatMarkdownCodeSpan(repro)}`,
   ].join("\n")
 }
 

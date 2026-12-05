@@ -1,109 +1,134 @@
 # M7b-A01 統合再監査報告書
 
 - 判定: `REQUEST_CHANGES`
-- 指摘件数: `Blocker: 0 / Major: 1 / Minor: 1 / Question: 0`
-- 対象: `HEAD 655348ee415bf4c8a09fa4539fdd7d1d0719949a`（`M7b-fix1 f22ade5` を含む）。基準: `v0.7-m7a-approved`（`8175abfd8583f63c97f25b1f5b344ae408170719`）。
-- 検証環境: macOS 26.6.2、Apple Git 2.50.1、Node v24.19.0、npm 12.0.2、Vite 8.3.8、Vitest 5.1.1。隔離先は `/tmp/m7b-audit-stiDYpKl`。検証後に削除済み。
-- 隔離の前後: 元の `node_modules/.vite` の inode・mtime・size はともに `101535181|1796454050|128`。元の `TMPDIR` 直下の `SANY*` は 1,134 → 1,134、読み取り可能な範囲の再帰計数は 1,140 → 1,140。いずれも増分 `+0`。
-- Pass 1 の証跡は下記の6項目と実行コマンドを参照。Pass 2 は禁止領域の差分0件、形式仕様20本の SHA-256 一致、純粋性検査、全5プリセットの既定値を確認。隔離ビルドと型チェックは exit 0。全ユニットはアーカイブのみで **65 ファイル・1,883 件・失敗0**、無視対象 ITF 8 ファイルを加えた隔離再実行で **65 ファイル・1,891 件・失敗0**。
+- 指摘件数: `Blocker: 0 / Major: 0 / Minor: 1 / Question: 0`
+- 対象は `HEAD 76d51fb67b5e71b758ea3893dd5bf59209a18798`（`M7b-fix1 f22ade5` を含む）。比較基準は `v0.7-m7a-approved`（`8175abfd8583f63c97f25b1f5b344ae408170719`）。
+- macOS 26.6.2、Apple Git 2.50.1、Node v24.19.0、npm 12.0.2、Vite 8.3.8、Vitest 5.1.1、zsh 5.9 で検証した。
+- 隔離ビルドと型チェックは exit 0。全ユニットはアーカイブのみで **65ファイル・1884件成功・失敗0**、無視対象 ITF 8本を加えた隔離再実行で **65ファイル・1892件成功・失敗0**。
+- 元の `node_modules/.vite` の inode・mtime・size は実行前後とも `101535181|1796454050|128`。元の `TMPDIR` 直下の `SANY*` は 1134 → 1134（増分 +0）。隔離先は削除済み。
+- Pass 1 の6件、Pass 2 の禁止領域・境界・件数、§1b の空白入り再現コマンドと例外型を下記に記録した。バッククォート入り引数の再現コマンドに表示上の不具合が1件残る。
 
-[再監査ブリーフ](M7b-A01-reaudit1-brief.md) · [前回 Sol 監査](M7b-A01-sol-report.md) · [前回 Luna 監査](M7b-A01-luna-report.md) · [M7b-fix1 実装報告](../tasks/M7b-fix1-report.md)
+[再監査ブリーフ](M7b-A01-reaudit1-brief.md) · [Sol 監査](M7b-A01-sol-report.md) · [Luna 監査](M7b-A01-luna-report.md) · [M7b-fix1 実装報告](../tasks/M7b-fix1-report.md)
 
 ## 指摘
 
-1. **Major 1 — 空白を含む JSON パスで生成された再現コマンドが失敗する（Pass 1 の Major 3）。** CLI は引用符付きで渡されたパスを受理して掃引を実行する。レポートは `variantsPath` を引用せず埋め込むため、出力をそのまま zsh で再実行するとパスが分割され、`sim:balance: 不明な引数: with`、exit 2 となった。出力のパスに引用符を付けると exit 0 となり、元の設定と結果が一致した。パスとバリアント ID をそれぞれ1つのシェル引数として安全に引用し、生成したコマンドを実行する回帰テストを追加する。 [report.ts](../../../src/sim/report.ts#L168) · [CLI の引数処理](../../../src/sim/cli.ts#L68)
-2. **Minor 1 — ラウンド末フラグの不正値が常に `RangeError` になるという契約を満たさない（Pass 1 の Minor 5）。** 両フラグに `Object.create(null)` または `{ toString: null, valueOf: null }` を渡すと、エラー文の `String(merged[key])` が先に失敗し、`TypeError: Cannot convert object to primitive value` が発生した。通常のオブジェクト・配列・bigint などはプローブで `RangeError` を確認した。リポジトリのテストは bigint とこのオブジェクト境界をカバーしていない。値の文字列化に依存せず `RangeError` を送出し、両フラグのテストに上記境界と bigint を加える。設定を解決する実装名は `createRuleConfig`。その JSDoc には省略と例外の契約があるので、`RuleConfig` の関連プロパティの JSDoc からも参照できるようにする。 [ruleset.ts](../../../src/core/ruleset.ts#L341) · [例外生成](../../../src/core/ruleset.ts#L378) · [フラグのテスト](../../../tests/unit/core-round-end-flags.test.ts#L28)
+**Minor 1 — バッククォートを含む再現コマンドが Markdown 表示で欠損する。** CLI が受理するパス ``variants `tick`.json`` と ID ``custom `tick` id`` を指定した。シェル引用されたコマンドを Markdown のソースから取り出せば exit 0 になる。レポートはコマンド全体を単一バッククォートで囲むため、CommonMark で表示すると引数内のバッククォートが区切りに消費される。表示テキストからコピーしたコマンドはパスと ID が変わり、CLI がファイルを開けず exit 2 になった。コマンド本体に含まれる最長のバッククォート列より長い区切りで囲み、表示から取得したテキストが元のコマンドと一致する回帰テストを追加する。 [シェル引用](../../../src/sim/report.ts#L160) · [Markdown の組み立て](../../../src/sim/report.ts#L193)
 
-## Pass 1 — Sol 指摘6件
+## Pass 1 と §1b
 
-| 元の指摘 | コードと実行の確認結果 |
+| 項目 | コード確認と実測 |
 | --- | --- |
-| Major 1 | 解消。関数入口で `getSimBoardPreset(spec.board)` から取得した `preset` を `spec.track` 内で `createInitialState` の第3引数に渡す。ブリーフの `spec.preset` に相当する値はローカル変数で保持する。両スクリプトは exit 0。各出力に 5×5・6×6・7×7 の行と首都隣到達の集計がある。 [cell.ts](../../../scripts/balance-research/lib/cell.ts#L58) |
-| Major 2 | 解消。`activeGroups` は予約された基準 **ID** だけを除外してグループを集める。掃引で `比較表: baseline` に `econ-treasury-48（Sol custom）`、`比較表: sol` に `sol-other（Other）` が出た。 [report.ts](../../../src/sim/report.ts#L55) |
-| Major 3 | 一部解消。CLI で保持したパスをスイートに伝搬し、組み込みと同名でもカスタム条件の実パスを出力する。空白のないパスでは、出力をそのまま実行して設定・霧・情報前提・シード・勝敗・VP・棋譜抜粋が元の局と一致した。空白を含むパスでは上記 Major 1 が残る。 [cli.ts](../../../src/sim/cli.ts#L100) · [sweep.ts](../../../src/sim/sweep.ts#L272) · [report.ts](../../../src/sim/report.ts#L158) |
-| Minor 4 | 解消。混在入力の冒頭注記は「今回は fogEnabled=false の 1 条件に適用」。出力全体に「今回の掃引条件はすべて」「該当しない」がなく、`observation_only_fog_off` の比較表2枚には「baseline 行なし」があり「先頭行が基準」がないことを確認した。 [report.ts](../../../src/sim/report.ts#L72) · [表の注記](../../../src/sim/report.ts#L117) |
-| Minor 5 | 一部解消。`createRuleConfig` の JSDoc は `undefined` を省略として扱うことと、両フラグの非 boolean に対する `RangeError` を記述する。単体テストと直接呼び出しで両フラグの `undefined → false`、`true → true` を確認した。例外型の境界とテストの不足は上記 Minor 1 を参照。 [ruleset.ts](../../../src/core/ruleset.ts#L341) |
-| Minor 6 | 解消。標準出力の先頭は `情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）`。README の「構造検査専用・AI／対戦／霧探索なし・先頭に情報前提の適用外を表示」と整合し、5盤面がすべて `symmetric= true`。 [boards-symmetry.ts](../../../scripts/balance-research/boards-symmetry.ts#L4) · [README](../../../scripts/balance-research/README.md#L12) |
+| Pass 1 Major 1 | `getSimBoardPreset(spec.board)` から得た `preset` を追跡経路の `createInitialState` の第3引数に渡す。両スクリプトが完走し、5×5・6×6・7×7の各行に首都隣到達の集計が出た。 [cell.ts](../../../scripts/balance-research/lib/cell.ts#L58) |
+| Pass 1 Major 2 | `activeGroups` は予約された基準 ID だけを外してグループを集める。CLI 掃引の `比較表: baseline` に `econ-treasury-48（Sol custom）`、`比較表: sol` に `sol-other（Other）` が出た。両グループに3種の情報前提の表がある。 [report.ts](../../../src/sim/report.ts#L54) |
+| Pass 1 Major 3 | `cli.ts` から `sweep.ts` に渡した `variantsPath` をレポートで使う。組み込みと同名の `econ-treasury-48` にも実パスが出た。生成コマンドをそのまま再実行し資金閾値999、両ラウンド末フラグ true、霧なしと同じ結果を確認した。 [cli.ts](../../../src/sim/cli.ts#L100) · [sweep.ts](../../../src/sim/sweep.ts#L272) · [report.ts](../../../src/sim/report.ts#L165) |
+| Pass 1 Minor 4 | 霧なし3条件の混在掃引で「今回は fogEnabled=false の 3 条件に適用」。霧なし1条件に絞ると「1 条件に適用」。混在掃引に「該当しない」はなく、霧なし観測の比較表2枚には「baseline 行なし」があり「先頭行が基準」は出なかった。霧あり条件だけの対照では「該当しない」と「先頭行が基準」が出た。 [注記](../../../src/sim/report.ts#L72) · [比較表](../../../src/sim/report.ts#L119) |
+| Pass 1 Minor 5 | 実装名 `createRuleConfig` と `RuleConfig` 両プロパティの JSDoc が `undefined` の省略扱いと非 boolean の `RangeError` を明記。両フラグで `undefined → false`、`true → true`、数値・文字列・null・オブジェクト・配列・bigint の拒否を実測した。 [RuleConfig](../../../src/core/ruleset.ts#L100) · [createRuleConfig](../../../src/core/ruleset.ts#L349) · [テスト](../../../tests/unit/core-round-end-flags.test.ts#L28) |
+| Pass 1 Minor 6 | 標準出力の先頭は「情報前提: 該当なし（盤面の幾何・距離検査のみで AI・対戦・霧探索を実行しない）」。README の説明と一致し、5盤面すべて `symmetric= true`。首都間距離は 5 / 6 / 8 / 10 / 14。 [出力](../../../scripts/balance-research/boards-symmetry.ts#L4) · [README](../../../scripts/balance-research/README.md#L12) |
+| §1b Major 1 | `variants with space.json` と `custom id`、および空白・単一引用符・`&`・括弧を組み合わせた実パスと ID で、npm を含む生成コマンドを無加工で `zsh -c` に渡し exit 0。設定と局結果は元と一致した。既存回帰テストは空白入りパスと ID のコマンドを Node CLI に差し替えて `sh -c` で実行する。バッククォートの表示上の失敗は上記 Minor 1。 [引用処理](../../../src/sim/report.ts#L158) · [回帰テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L332) |
+| §1b Minor 1 | 両フラグの各4入力 `Object.create(null)`、`{ toString: null, valueOf: null }`、`1n`、`Symbol("flag")` はすべて `RangeError`。同じ入力を既定設定の全71キーへ個別に渡し、さらに `treasurySlotThresholds` の不正要素として渡した計288件でも `RangeError` を確認した。全キーの個別指定284件では例外文のキー名も照合した。両プロパティの JSDoc が `{@link createRuleConfig}` を参照する。 [例外文の値変換](../../../src/core/ruleset.ts#L341) · [回帰テスト](../../../tests/unit/core-round-end-flags.test.ts#L32) |
 
-### 研究スクリプトと関連テスト
+### 隔離実行
 
-| 隔離先で実行したコマンド | exit | 実測 |
+| コマンド | 終了コード | 結果 |
 | --- | ---: | --- |
-| `JOBS=2 node scripts/balance-research/midboard-sweep.ts 1` | 0 | 60/60 条件完走、各1局。4×5・5×5・6×6・7×7 の各15行。 |
-| `JOBS=2 node scripts/balance-research/midboard-resource-science.ts 1` | 0 | 18/18 条件完走、各1局。5×5・6×6・7×7 の各6行。 |
-| `node scripts/balance-research/boards-symmetry.ts` | 0 | 指定の情報前提が先頭。首都間距離は盤面順に 5・6・8・10・14。 |
-| `JOBS=2 node scripts/balance-research/round-end-capital.ts 4 victory` | 0 | 32 条件×4局、`observation_only_fog_on / fogEnabled=true`。 |
+| `JOBS=2 node scripts/balance-research/midboard-sweep.ts 1` | 0 | 60/60条件、各1局。4×5・5×5・6×6・7×7に各15行。 |
+| `JOBS=2 node scripts/balance-research/midboard-resource-science.ts 1` | 0 | 18/18条件、各1局。5×5・6×6・7×7に各6行。 |
+| `node scripts/balance-research/boards-symmetry.ts` | 0 | 指定の標準出力先頭と全5盤面の対称性を確認。 |
+| `JOBS=2 node scripts/balance-research/round-end-capital.ts 4 victory` | 0 | 32条件×4局、`observation_only_fog_on / fogEnabled=true`。 |
 | `JOBS=2 node scripts/balance-research/civ-mcts.ts 1` | 0 | 7組×1局、`full_info_ignores_fog / fogEnabled=true`。 |
-| `npx --no-install vitest run tests/unit/core-round-end-flags.test.ts tests/unit/sim-m7b-research-import.test.ts --configLoader runner --reporter=dot` | 0 | 2ファイル・61件成功。 |
+| `npm run typecheck` | 0 | `tsc --noEmit` 成功。 |
+| `npm run build -- --configLoader runner` | 0 | 24モジュール、`dist/index.html` と `dist/assets/index-GZpjqIQg.js`。 |
+| `npm run build` | 0 | 同じ24モジュールと2成果物。 |
+| `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot` | 0 | アーカイブのみで `Test Files 65 passed (65)`、`Tests 1884 passed (1884)`、失敗0。 |
+| 同じ全ユニットコマンドに ITF 8本を追加した隔離コピーを使用 | 0 | `Test Files 65 passed (65)`、`Tests 1892 passed (1892)`、失敗0。 |
+| `npx --no-install vitest run tests/unit/core-round-end-flags.test.ts tests/unit/sim-m7b-research-import.test.ts --configLoader runner --reporter=dot` | 0 | 2ファイル・62件成功。 |
+| `node audit-replay.mjs` | 0 | 下記の CLI 掃引、比較表と霧の注記のアサーション、生成コマンドの再実行。初回の監査用スクリプトは見出しから英語の情報前提 ID を探して失敗したため、表内の情報前提行を検査するよう訂正して再実行した。 |
+| `node audit-rules.mjs` | 0 | 5プリセット、両フラグと全71設定キーの例外型をアサーション。 |
+| `node audit-render.mjs` | 0 | 下記の表示欠損と終了コードをアサーションして再現。 |
 
-### CLI の入力と再実行
+### CLI 入力とコマンド証跡
 
-隔離先の `.audit/variants.json` を次の内容で作り、同じ内容を `.audit/variants with space.json` にコピーした。これらのパスは macOS 上の実行ログでは `/private/tmp` として出力された。
+隔離先の `variants with space.json` と `variants with 'space' & (special).json` は同じ内容。
 
 ```json
 [
-  {"id":"econ-treasury-48","label":"Sol custom","group":"baseline","fogEnabled":false,"configOverrides":{"roundEndVictory":true,"economicVictoryTreasury":999}},
-  {"id":"sol-other","label":"Other","group":"sol","configOverrides":{}}
+  {"id":"econ-treasury-48","label":"Sol custom","group":"baseline","fogEnabled":false,"configOverrides":{"roundEndVictory":true,"roundEndCapitalFall":true,"economicVictoryTreasury":999}},
+  {"id":"sol-other","label":"Other","group":"sol","fogEnabled":true,"configOverrides":{}},
+  {"id":"custom id","label":"Spaced custom","group":"sol","fogEnabled":false,"configOverrides":{"roundEndVictory":true,"roundEndCapitalFall":true,"economicVictoryTreasury":999}},
+  {"id":"custom 'id' & (special)","label":"Special custom","group":"sol","fogEnabled":false,"configOverrides":{"roundEndVictory":true,"roundEndCapitalFall":true,"economicVictoryTreasury":999}}
 ]
 ```
 
-実行した掃引と再現コマンド。再現出力は指定のバリアント・シードの先頭リプレイから採取し、表示されたコマンドをそのまま `zsh -c` で実行した。
+下記の4掃引はすべて exit 0。macOS 上の実行ログでは隔離先の実パスが `/private/tmp` から始まる。
 
 ```sh
-npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-stiDYpKl/.audit/variants.json --mcts-games 1 --noisy-games 4 --iterations 20
-npm run sim:balance -- --board grid6x6_hex --variants "/private/tmp/m7b-audit-stiDYpKl/.audit/variants with space.json" --mcts-games 1 --noisy-games 4 --iterations 20
-zsh -c 'npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-stiDYpKl/.audit/variants.json --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48'
-zsh -c 'npm run sim:balance -- --board grid6x6_hex --variants /private/tmp/m7b-audit-stiDYpKl/.audit/variants with space.json --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48'
-zsh -c 'npm run sim:balance -- --board grid6x6_hex --variants "/private/tmp/m7b-audit-stiDYpKl/.audit/variants with space.json" --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48'
-npm run sim:balance -- --board grid6x6_hex --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48
+npm run sim:balance -- --variants '/private/tmp/m7b-audit-G73Lu8F5/variants with space.json' --board grid6x6_hex --mcts-games 1 --noisy-games 4 --iterations 20 --rollout-steps 48 --seed 20261205
+npm run sim:balance -- --variants '/private/tmp/m7b-audit-G73Lu8F5/variants with space.json' --variant sol-other --board grid6x6_hex --mcts-games 1 --noisy-games 4 --iterations 20 --rollout-steps 48 --seed 20261205
+npm run sim:balance -- --variants '/private/tmp/m7b-audit-G73Lu8F5/variants with space.json' --variant econ-treasury-48 --board grid6x6_hex --mcts-games 1 --noisy-games 4 --iterations 20 --rollout-steps 48 --seed 20261205
+npm run sim:balance -- --variants "/private/tmp/m7b-audit-G73Lu8F5/variants with 'space' & (special).json" --variant "custom 'id' & (special)" --board grid6x6_hex --mcts-games 1 --noisy-games 4 --iterations 20 --rollout-steps 48 --seed 20261205
 ```
 
-順に exit **0 / 0 / 0 / 2 / 0 / 0**。3行目と5行目は元のカスタム局と同じく `economicVictoryTreasury=999`、`roundEndVictory=true`、`fogEnabled=false`、`WinnerB / ScienceVictory`、4ターン、VP A 96 : B 98、棋譜43手。6行目の組み込み対照では `economicVictoryTreasury=48`、`fogEnabled=true`、`WinnerA / ScienceVictory`、3ターン、VP A 53 : B 45、棋譜22手。
+下記の各行を1引数として `spawnSync("zsh", ["-c", command])` へ渡した。すべて exit 0。元と再現の ID、overrides、霧、情報前提、シードと盤面、勝敗と VP、棋譜抜粋と全手数の表示を照合した。3局とも `full_info_ignores_fog / fogEnabled=false`、シード20261205、`WinnerB / ScienceVictory`、4ターン、VP A 96 : B 98、全43手。
 
-### 設定の直接プローブ
+```sh
+npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-G73Lu8F5/variants with space.json' --variant econ-treasury-48 --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48
+npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-G73Lu8F5/variants with space.json' --variant 'custom id' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48
+npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-G73Lu8F5/variants with '\''space'\'' & (special).json' --variant 'custom '\''id'\'' & (special)' --seed 20261205 --mcts-games 1 --noisy-games 0 --iterations 20 --rollout-steps 48
+```
 
-隔離先で `node --input-type=module` に次を渡した。exit 0。5プリセットで両フラグが `false`。両フラグで `undefined` と `true` のアサーションが通り、通常の不正値は各9入力で `RangeError`。最後の2種類は両フラグで `TypeError` を出力した。
+### Minor 1 の再現コマンド
+
+``variants `tick`.json`` の内容は ``[{"id":"custom `tick` id","label":"Backtick","group":"sol","fogEnabled":false,"configOverrides":{"roundEndVictory":true,"economicVictoryTreasury":999}}]``。初回 CLI を次の1行目として実行し exit 0。生成された Markdown ソースから区切りだけを外したコマンドが2行目。表示から取得した全文は3行目に変わった。2〜3行目はそれぞれ `zsh -c` に渡した。
+
+```sh
+npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-G73Lu8F5/variants `tick`.json' --variant 'custom `tick` id' --mcts-games 0 --noisy-games 1 --iterations 20 --rollout-steps 48
+npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-G73Lu8F5/variants `tick`.json' --variant 'custom `tick` id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 20 --rollout-steps 48
+npm run sim:balance -- --board grid6x6_hex --variants '/private/tmp/m7b-audit-G73Lu8F5/variants tick.json' --variant 'custom tick id' --seed 20261205 --mcts-games 0 --noisy-games 1 --iterations 20 --rollout-steps 48
+```
+
+2行目は exit 0。生成された「再現コマンド」の Markdown 1行を `pandoc -f commonmark -t html`（3.8.3、exit 0）の標準入力に渡すと、HTML は `<code>…/variants </code>tick<code>.json' --variant 'custom </code>tick<code> id' …</code>` になった。最初のコード要素だけを実行すると exit 1、`zsh:1: unmatched '`。全表示テキストの3行目では exit 2、`sim:balance: --variants のファイルを読めない`（`ENOENT`）。
+
+### ルール設定の直接プローブ
+
+隔離先の `audit-rules.mjs` の検証本体。ランタイムで受け取った全対象キーについて、非 boolean や数値以外の値が例外文の整形を経由しても `RangeError` になることを検証した。
 
 ```js
-import assert from "node:assert/strict";
-import * as config from "./src/core/ruleset.ts";
-const flags = ["roundEndVictory", "roundEndCapitalFall"];
-for (const [name, preset] of Object.entries(config)) {
-  if (!name.endsWith("_RULE_CONFIG")) continue;
-  for (const flag of flags) assert.equal(preset[flag], false);
+import assert from 'node:assert/strict'
+import * as rules from './src/core/ruleset.ts'
+const { createRuleConfig, DEFAULT_RULE_CONFIG, M4A_RULE_CONFIG } = rules
+const flags = ['roundEndVictory', 'roundEndCapitalFall']
+for (const [name, config] of Object.entries(rules)) {
+  if (name.endsWith('_RULE_CONFIG')) assert.deepEqual(flags.map(f => config[f]), [false, false])
 }
+const bad = [Object.create(null), { toString: null, valueOf: null }, 1n, Symbol('flag')]
 for (const flag of flags) {
-  assert.equal(config.createRuleConfig({ [flag]: undefined })[flag], false);
-  assert.equal(config.createRuleConfig({ [flag]: true })[flag], true);
-  for (const value of [null, 0, 1, "yes", {}, [], 1n, Symbol("flag"), () => {}]) {
-    assert.throws(() => config.createRuleConfig({ [flag]: value }), RangeError);
-  }
-  for (const value of [Object.create(null), { toString: null, valueOf: null }]) {
-    try { config.createRuleConfig({ [flag]: value }); }
-    catch (error) { console.log(flag, error.name, error.message); }
+  assert.equal(createRuleConfig({ [flag]: undefined })[flag], M4A_RULE_CONFIG[flag])
+  assert.equal(createRuleConfig({ [flag]: true })[flag], true)
+  for (const value of [null, 0, 1, 'yes', {}, []]) {
+    assert.throws(() => createRuleConfig({ [flag]: value }), RangeError)
   }
 }
+for (const key of Object.keys(DEFAULT_RULE_CONFIG)) {
+  for (const value of bad) {
+    assert.throws(() => createRuleConfig({ [key]: value }), {
+      name: 'RangeError',
+      message: new RegExp('RuleConfig\\.' + key + ' '),
+    })
+  }
+}
+for (const value of bad) assert.throws(() => createRuleConfig({ treasurySlotThresholds: [value] }), RangeError)
 ```
 
-## Pass 2 — 不変条件と件数
+## Pass 2 — 禁止領域・境界・件数
 
-- `git diff --name-only v0.7-m7a-approved..HEAD` 全体を確認した。追加で `git diff --exit-code --name-only v0.7-m7a-approved..HEAD -- formal/ src/core/types.ts src/core/map-graph.ts src/web/ index.html tests/mbt/` は出力なし、exit 0。元の作業ツリーで `find tests/regressions/itf -mindepth 1 -print` を実行し、`git archive HEAD tests/regressions/itf | tar -tf -` でも確認した。含まれるファイルはいずれも `tests/regressions/itf/.gitkeep` の1件。
-- `rg -n 'from |import\(|require\(|process\.exit|console\.|node:fs' src/sim` で import を確認し、web への依存は0件。さらに `rg -n --glob '*.ts' '(\.\./web|src/web/|node:fs|process\s*\.\s*exit\b|console\s*\.)' src/sim` の実コード該当は CLI 境界の `node:fs` と `process.exit(2)` のみ。純粋モジュールにファイル I/O、強制終了、直接の `console.*` 呼び出しはなかった。 [CLI 境界](../../../src/sim/cli.ts#L5)
-- `M4A_RULE_CONFIG` で両フラグを `false` と定義。派生の `M4B_RULE_CONFIG`、`M5A_RULE_CONFIG`、`DEFAULT_RULE_CONFIG`、`M3_RULE_CONFIG` もコードと直接プローブの双方で `false / false`。 [ruleset.ts](../../../src/core/ruleset.ts#L179)
-
-| 隔離先で実行したコマンド | exit | 実測 |
-| --- | ---: | --- |
-| `npm run typecheck` | 0 | `tsc --noEmit` 成功。 |
-| `npm run build` | 0 | Vite 8.3.8、24モジュール、`dist/index.html` と `dist/assets/index-DS5lRMfI.js` を生成。 |
-| `npm run build -- --configLoader runner` | 0 | 24モジュール、同じ2成果物を生成。 |
-| `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot` | 0 | アーカイブのみで `Test Files 65 passed (65)` / `Tests 1883 passed (1883)` / 失敗0。 |
-| `npx --no-install vitest run tests/unit --configLoader runner --reporter=dot` | 0 | 同じ隔離先に ITF 8本を追加後、`Test Files 65 passed (65)` / `Tests 1891 passed (1891)` / 失敗0。 |
-
-`tests/unit/f1-turn-witness.test.ts:528–539` は `existsSync` で存在するディレクトリを選び、`readdirSync` で集めた `*.itf.json` ごとに `it.each(files)` を1ケース登録する。隔離先には追跡済みの標準8本と別経路2本があるが、`artifacts/v3-witnesses` ディレクトリは存在せず、そこから登録されるケースは0件。元の作業ツリーの `W-01.itf.json` から `W-08.itf.json` までは `find artifacts/v3-witnesses -maxdepth 1 -type f -name '*.itf.json' -print` で8本を確認。 `git ls-files artifacts/v3-witnesses` は出力なし、`git check-ignore -v artifacts/v3-witnesses/*.itf.json` は全8本で `.gitignore:4:artifacts/`。その8本だけを隔離先の同じ相対パスにコピーして、同じコマンドで1,891件を再現した。よって **1,891 − 8 = 1,883**。 [動的登録](../../../tests/unit/f1-turn-witness.test.ts#L528)
+- `git diff --name-only v0.7-m7a-approved..HEAD` の全体を読み、`git diff --name-only v0.7-m7a-approved..HEAD -- formal/ src/core/types.ts src/core/map-graph.ts src/web/ index.html tests/mbt/` は出力0行。 `git ls-tree -r --name-only HEAD tests/regressions/itf/` と `find tests/regressions/itf -mindepth 1 -print` はともに `tests/regressions/itf/.gitkeep` だけを出力。
+- `src/sim/` の import/export と `rg -n 'src/web|[/.]web/|process\.exit|node:fs|console\.' src/sim` の結果を確認。Web 依存は0件。実コードのファイル I/O と `process.exit` の参照は `cli.ts` だけで、直接の `console.*` も0件。 [CLI 境界](../../../src/sim/cli.ts#L5)
+- `M4A_RULE_CONFIG` の両既定値は `false`。派生の `M4B_RULE_CONFIG`、`M5A_RULE_CONFIG`、`DEFAULT_RULE_CONFIG`、`M3_RULE_CONFIG` でも両方 `false` を直接プローブで確認。 [定義と派生](../../../src/core/ruleset.ts#L179)
+- `f1-turn-witness.test.ts` は存在する3ディレクトリの `*.itf.json` を列挙し、`it.each(files)` で1本につき1件登録する。アーカイブには固定8本と別経路2本があり、`test ! -e "$audit_dir/artifacts/v3-witnesses"` は成功した。元ツリーの `W-01.itf.json` から `W-08.itf.json` は `git check-ignore -v artifacts/v3-witnesses/*.itf.json` で全8本が `.gitignore:4:artifacts/` に一致。 `cp artifacts/v3-witnesses/*.itf.json "$audit_dir/artifacts/v3-witnesses/"` でその8本を隔離先に加え、同じ全ユニットコマンドで **1892 − 8 = 1884** を再現した。ブリーフ §3 の 1883/1891 は前回の値。今回の HEAD では §1b の空白入り再現コマンドの回帰テストが1件増えており、§2 の 1884/1892 と実測が一致する。 [動的登録](../../../tests/unit/f1-turn-witness.test.ts#L528) · [追加テスト](../../../tests/unit/sim-m7b-research-import.test.ts#L332)
 
 ### 形式仕様の SHA-256
 
-`git ls-tree -r --name-only v0.7-m7a-approved -- formal/` と `git ls-tree -r --name-only HEAD -- formal/` の出力をそれぞれ `rg '\.qnt$'` で絞り、パス一覧を `diff -u` で照合した。各パスの基準タグ版は `git show "v0.7-m7a-approved:$entry" | shasum -a 256`、HEAD 版はアーカイブ内で `shasum -a 256 "$entry"` を実行。パス一覧とハッシュ一覧はいずれも `diff -u` が出力なし、exit 0。両方の SHA-256 を以下に示す。
+`git ls-tree -r --name-only v0.7-m7a-approved formal/` と `git ls-tree -r --name-only HEAD formal/` をそれぞれ `rg '\.qnt$'` で絞り、一覧を `cmp` で照合した。各パスで `git show "v0.7-m7a-approved:$f" | shasum -a 256` と `shasum -a 256 "$audit_dir/$f"` の値を比較。サブディレクトリを含む20ファイルのパスと SHA-256 がすべて一致した。
 
 ```text
 e5fea21894d009c6bc4eb270d18798346fd265033d49e3ae592770089ae54ef1  formal/f0_mvp_integrated.qnt
@@ -130,8 +155,16 @@ dd966f50c0f2a1ce355dbaf61fd1fc679f9bc78d2cb57b1adf092b4be212df95  formal/witness
 
 ## 隔離と後片付け
 
-- 元の作業ツリーから `mktemp -d /tmp/m7b-audit-XXXXXXXX`、`git archive HEAD | tar -x -C "/tmp/m7b-audit-stiDYpKl"`、`cp -RP node_modules "/tmp/m7b-audit-stiDYpKl/node_modules"` を実行。依存内のシンボリックリンクはすべて隔離先に解決された。コピーした Vite キャッシュを隔離先で除去し、アーカイブ側の一時設定のみで `cacheDir` を Vite は `./.audit/vite-cache`、Vitest は `./.audit/vitest-cache` に指定。検証プロセスの `TMPDIR`、`TMP`、`TEMP`、`npm_config_cache`、`XDG_CACHE_HOME` を隔離先の `.audit/` 配下に向けた。ログ、JSON、コピーした ITF、ビルド出力も同じ隔離先に置いた。
-- 初回の隔離用設定で `configLoader: "runner"` を Vite の設定オブジェクトに入れたため、初回の `npm run typecheck` は `TS2769`、exit 1。隔離用設定からこのプロパティを取り除き、上表の型チェックとビルドを再実行した。runner は Vitest と追加の Vite ビルドで CLI フラグとして指定した。初回ビルド自体は exit 0。
-- `stat -f '%i|%m|%z' node_modules/.vite` は実行前・隔離先削除後とも `101535181|1796454050|128`。元の `TMPDIR` で `find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'SANY*' -print | wc -l` を測り、再帰では `find "${TMPDIR:-/tmp}" -name 'SANY*' -print | LC_ALL=C sort` の前後のパス一覧を照合した。再帰で macOS によりアクセスを拒否されたパスは前後とも同じ42件。監査プロセスは隔離先の一時ディレクトリを使用し、その配下の `SANY*` は0件。
-- Vite PID `73394` とポート `5173` への操作・接続、隣接ワークツリー `../10-turn-4x-balance-research` への読み書き・Git 操作は行っていない。
-- Python の `shutil.rmtree` で上記の隔離ディレクトリを削除し、`test ! -e "/tmp/m7b-audit-stiDYpKl"` は exit 0。元の `git --no-optional-locks status --short` は監査開始前と隔離先の削除後、報告書を書く直前に出力なし。
+`mktemp -d /tmp/m7b-audit-XXXXXXXX` で `/tmp/m7b-audit-G73Lu8F5` を確保し、`git archive HEAD | tar -x -C "$audit_dir"` で展開した。依存は `rsync -a --exclude=/.vite --exclude=/.vite-temp node_modules/ "$audit_dir/node_modules/"` で独立コピーとし、コピー外を参照するシンボリックリンクは0件。隔離コピー内の設定で `cacheDir` を Vite は `./logs/vite-cache`、Vitest は `./logs/vitest-cache` に指定した。全ユニットおよび関連テストと主ビルドは `--configLoader runner` を使用し、通常の `npm run build` も隔離先で実行した。実行時の `TMPDIR`・`TMP`・`TEMP`・npm キャッシュ・XDG キャッシュ、プローブ、出力はすべて隔離先配下。既存 Vite（PID 73394、port 5173）および隣接ワークツリーへの操作は行っていない。
+
+| 確認 | 実行前 | 隔離先削除後 |
+| --- | --- | --- |
+| `stat -f '%i|%m|%z' node_modules/.vite` | `101535181|1796454050|128` | `101535181|1796454050|128` |
+| `find "$TMPDIR" -maxdepth 1 -name 'SANY*' -prune -print` | 1134件 | 1134件（増分 +0、ソートした一覧も一致） |
+| `find "$TMPDIR" -name 'SANY*' -prune -print` の読み取り可能範囲 | 1140件 | 1140件（増分 +0） |
+
+再帰計数は macOS がアクセスを制限する `TemporaryItems` で前後とも読み取りエラーが出たため、読み取り可能範囲の値。直下の計数と一覧比較は正常終了した。隔離先を削除し、ディレクトリが存在しないことを確認してから本報告書を保存した。作業開始時の `GIT_OPTIONAL_LOCKS=0 git status --porcelain=v1 --untracked-files=all` は空で、保存後の出力は以下の1行。
+
+```text
+ M docs/handoffs/audits/M7b-A01-audit-report.md
+```

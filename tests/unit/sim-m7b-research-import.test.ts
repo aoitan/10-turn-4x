@@ -355,6 +355,45 @@ describe("M7b-fix1 監査指摘の修正", () => {
     }
   })
 
+  it("Minor1/Reaudit2: バッククォートを含む --variants パス・variant ID は CommonMark コードスパンで欠損せずそのまま実行できる", () => {
+    const decodeCommonMarkCodeSpan = (span: string): string => {
+      const m = /^(`+)([\s\S]*?)\1$/.exec(span)
+      expect(m).not.toBeNull()
+      let inner = m![2]!
+      // CommonMark §6.1: 先頭・末尾がスペースで中身がスペースのみでない場合、両端の1スペースを取り除く
+      if (inner.length >= 2 && inner.startsWith(" ") && inner.endsWith(" ") && /[^ ]/.test(inner)) {
+        inner = inner.slice(1, -1)
+      }
+      expect(inner).not.toContain(m![1]!)
+      return inner
+    }
+    const dir = mkdtempSync(join(tmpdir(), "m7b-tick-"))
+    try {
+      const path = join(dir, "variants `tick`.json")
+      const tickId = "custom `tick` id"
+      const tickVariant: RuleSweepVariant = { ...econFogOff, id: tickId, group: "sol" }
+      writeFileSync(path, JSON.stringify([tickVariant]), "utf8")
+      const r = spawnSync(
+        process.execPath,
+        ["src/sim/cli.ts", "--board", "grid3x3_hex", "--variants", path, "--mcts-games", "0", "--noisy-games", "2", "--iterations", "2", "--rollout-steps", "4"],
+        { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 },
+      )
+      expect(r.status).toBe(0)
+      const reproLine = r.stdout.split("\n").find((l) => l.startsWith("- 再現コマンド: ") && l.includes("custom `tick` id"))
+      expect(reproLine).toBeDefined()
+      const rawCmd = decodeCommonMarkCodeSpan(reproLine!.slice("- 再現コマンド: ".length))
+      expect(rawCmd).toContain("--variants ")
+      expect(rawCmd).toContain("variants `tick`.json")
+      expect(rawCmd).toContain(tickId)
+      const shellCmd = rawCmd.replace(/^npm run sim:balance -- /, `${process.execPath} src/sim/cli.ts `)
+      const replayRun = spawnSync("sh", ["-c", shellCmd], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
+      expect(replayRun.status).toBe(0)
+      expect(replayRun.stdout).toContain("\"economicVictoryTreasury\":999")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("Minor6: boards-symmetry.ts は先頭に情報前提 該当なし を出力し、README にも明記される", () => {
     const r = spawnSync(process.execPath, ["scripts/balance-research/boards-symmetry.ts"], { cwd: ROOT.pathname, encoding: "utf8", timeout: 60_000 })
     expect(r.status).toBe(0)
