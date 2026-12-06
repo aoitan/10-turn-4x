@@ -235,6 +235,19 @@ worktree `../10-turn-4x-balance-research` から研究計画推進用の部品�
   - **文明設計指針（次フェーズ向け）**: 毎ターン+2 累積産出を持つ「首都施設」付与は +16〜18pt の壊れ性能になり、さらに `経済_商都` は資金を科学変換してしまう。文明差は **非累積かつ勝ち方直結の小規模ボーナス**（初期 `Combat` 程度の制覇寄り・経済閾値や科学施設コストの微割引・1 回限り資源+3〜4 など、上限 +3〜5pt 規模）に設計すべき。
 - **次のフェーズ**: 本研究結果をもとに、オーナー判断で本番適用（別マイルストーンで `DEFAULT_RULE_CONFIG`・仕様書・形式モデルの更新判断、および三択報酬の `ai.ts` 探索バイアス微調整や軽微な文明ボーナス設計）へ進む。
 
+### Q6 計測結果（2026-12-06 / `q6-resource-variants.ts`）
+
+- **条件**: Q5 勝者（`t8-tr80-exclCap-lockin-refund` + `tribe-3choice`）をベースに、`resourceVariants` opt-in を用いて単一資源 `baseline` vs 2種（麦＋鉱石 / 徴兵鉄 / 回復鉄 / 攻撃鉄）vs 3資源盤面（`grid6x6_3res` 4→6資源）の 9 条件を比較。Stage 1 = `noisy-heuristic` 霧あり（各 1,000 局 × `balanced`/`mix`）、Stage 2 = `mcts-fullinfo` 全情報（代表 6 条件 × 100 局ミラー）。結果: `scripts/balance-research/results/q6-resource-variants.md`・`scripts/balance-research/results/q6-mcts-check.md`。
+- **主な数字（Stage 2 全情報 MCTS・N=100）**:
+  - `baseline`（単一資源 4 マス）: **A 51% / B 49% / 分 0 / 完全決着 100% / 制覇 16%・科学 16%・経済 68% / 6.5T**（外周確保率 25%、確保側勝率 60%）。
+  - `2kind-ore1`（外周=鉱石+1）: A 41% / B 58% / 分 1（外周確保率 17% へ低下、確保側勝率 50%）。
+  - `2kind-iron-rec`（外周=徴兵-2鉄）: **A 48% / B 52% / 分 0 / 決着 100% / 制覇 17%・科学 8%・経済 75%**（敵側外周奪取率 13% → **21%**、確保側勝率 61%）。
+  - `2kind-iron-atk`（対照・攻撃+1鉄）: A 44% / B 56% / **制覇 25%（A 17 / B 8）** へ偏重。
+  - `3kind-baseline` / `3kind-ore1-rec`（6 資源化）: **経済 74〜79%・B 60%** へ崩壊。
+- **Q1〜Q6 最終結論（研究フェーズ完了）**:
+  - **M8 本番採用ルール**: **`t8-tr80-exclCap-lockin-refund` + `tribe-3choice` + `grid6x6_hex`（単一資源維持）** と確定。Q6 の結果より、現時点では単一資源 `baseline`（51/49）が最も均衡に優れるため、文明ボーナス（Q5）と資源バリエーション（Q6）は M9 へ分離して再設計する。
+  - **参照レポート一覧**: `scripts/balance-research/results/` 配下の `q1-mcts-asymmetry.md`, `q3-science-levers.md`, `q3-mcts-top2.md`, `q4-econ-and-lockin.md`, `q4-mcts-top3.md`, `q5-ruins-and-civs.md`, `q5-mcts-check.md`, `q6-resource-variants.md`, `q6-mcts-check.md`。
+
 ---
 
 ## 6. バックログ（追わない疑問の置き場）
