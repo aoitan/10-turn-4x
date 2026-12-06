@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import { endPlayerTurn } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { projectObservation } from "../../src/core/observation.ts"
+import { M5C_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { renderRuinsChoiceOptionsHtml } from "../../src/web/board.ts"
 import {
   advanceAiStep,
@@ -34,7 +35,7 @@ const read = (path: string): string => readFileSync(new URL(`../../${path}`, imp
 
 /** 7×7 の開始状態に、部隊の位置などを書き換えたゲームを載せた画面状態。 */
 const scene = (options: CreateAppOptions, patch: Patch): AppState => {
-  const app = createAppState({ boardId: "grid7x7_hex", ...options })
+  const app = createAppState({ boardId: "grid7x7_hex", config: M5C_RULE_CONFIG, ...options })
   return { ...app, game: craft(app.game, patch) }
 }
 
@@ -311,7 +312,7 @@ describe("M5c-T04: AI 手番・対戦モード", () => {
  * AI 自動進行は外し、advanceAiStep で 1 手ずつ進める（M5c-A01 SOL-01 の再現手順）。
  */
 function aiPendingChoice(): AppState {
-  let app = endCurrentTurn(createAppState({ boardId: "grid7x7_hex", fogEnabled: true, matchMode: "human-vs-ai", aiAutoPlay: false }))
+  let app = endCurrentTurn(createAppState({ boardId: "grid7x7_hex", config: M5C_RULE_CONFIG, fogEnabled: true, matchMode: "human-vs-ai", aiAutoPlay: false }))
   expect(app.game.activePlayer).toBe("B")
   for (let i = 0; i < 40 && !(app.game.phase === "RuinsRewardChoice" && app.game.activePlayer === "B"); i++) {
     const next = advanceAiStep(app)

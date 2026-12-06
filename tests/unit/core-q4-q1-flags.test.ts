@@ -12,6 +12,8 @@ import {
   M4A_RULE_CONFIG,
   M4B_RULE_CONFIG,
   M5A_RULE_CONFIG,
+  M5C_RULE_CONFIG,
+  M8_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -28,23 +30,31 @@ const Q4_Q1_FLAGS = [
 const endTurn = (s: EngineState): EngineState => ok(endPlayerTurn(s)).state
 
 describe("既定値と境界検証（Q4/Q1 フラグ）", () => {
-  const presets: ReadonlyArray<readonly [string, RuleConfig]> = [
-    ["DEFAULT_RULE_CONFIG", DEFAULT_RULE_CONFIG],
+  const legacyPresets: ReadonlyArray<readonly [string, RuleConfig]> = [
+    ["M5C_RULE_CONFIG", M5C_RULE_CONFIG],
     ["M5A_RULE_CONFIG", M5A_RULE_CONFIG],
     ["M4B_RULE_CONFIG", M4B_RULE_CONFIG],
     ["M4A_RULE_CONFIG", M4A_RULE_CONFIG],
     ["M3_RULE_CONFIG", M3_RULE_CONFIG],
   ]
-  for (const [name, config] of presets) {
+  for (const [name, config] of legacyPresets) {
     it(`${name} は 4 フラグすべて false`, () => {
       for (const flag of Q4_Q1_FLAGS) expect(config[flag]).toBe(false)
     })
   }
+  it("M8_RULE_CONFIG（DEFAULT_RULE_CONFIG）は lockIn/refund/exclCap=true, simDraw=false", () => {
+    expect(M8_RULE_CONFIG.roundEndEconomicLockIn).toBe(true)
+    expect(M8_RULE_CONFIG.roundEndRefundScienceVp).toBe(true)
+    expect(M8_RULE_CONFIG.economicExcludeCapturedTiles).toBe(true)
+    expect(M8_RULE_CONFIG.roundEndSimultaneousDraw).toBe(false)
+    expect(DEFAULT_RULE_CONFIG).toBe(M8_RULE_CONFIG)
+  })
 
   for (const flag of Q4_Q1_FLAGS) {
-    it(`${flag}: undefined は省略扱いで既定 false を継承し、不正値は常に RangeError`, () => {
-      expect(createRuleConfig({ [flag]: undefined } as Partial<RuleConfig>)[flag]).toBe(false)
+    it(`${flag}: undefined は省略扱いで DEFAULT_RULE_CONFIG を継承し、不正値は常に RangeError`, () => {
+      expect(createRuleConfig({ [flag]: undefined } as Partial<RuleConfig>)[flag]).toBe(DEFAULT_RULE_CONFIG[flag])
       expect(createRuleConfig({ [flag]: true })[flag]).toBe(true)
+      expect(createRuleConfig({ [flag]: false })[flag]).toBe(false)
       const brokenToString = { toString: null, valueOf: null }
       for (const bad of [null, 0, 1, "yes", {}, [], 1n, Symbol("flag"), Object.create(null), brokenToString]) {
         expect(() => createRuleConfig({ [flag]: bad } as unknown as Partial<RuleConfig>)).toThrow(RangeError)

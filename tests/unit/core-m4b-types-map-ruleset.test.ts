@@ -9,6 +9,8 @@ import {
   M4A_RULE_CONFIG,
   M4B_RULE_CONFIG,
   M5A_RULE_CONFIG,
+  M5C_RULE_CONFIG,
+  M8_RULE_CONFIG,
   createRuleConfig,
   getTechCost,
 } from "../../src/core/ruleset.ts"
@@ -87,7 +89,8 @@ describe("ruleset: M4b 設定", () => {
     })
     expect(Object.isFrozen(M4B_RULE_CONFIG)).toBe(true)
     expect(M5A_RULE_CONFIG).toEqual({ ...M4B_RULE_CONFIG, fogEnabled: true })
-    expect(DEFAULT_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true })
+    expect(M5C_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true })
+    expect(DEFAULT_RULE_CONFIG).toBe(M8_RULE_CONFIG)
     expect(Object.isFrozen(DEFAULT_RULE_CONFIG)).toBe(true)
     expect(M3_RULE_CONFIG).toMatchObject({ slotsPerTurn: 2, techEnabled: false, combatTechCost: 6, vpPerScience: 0, critRatePercent: 0 })
   })

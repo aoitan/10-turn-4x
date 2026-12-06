@@ -219,11 +219,11 @@ describe("性質が空虚でないこと（探索が M3 の事象へ届く）", 
   })
 })
 
-// ---- 対称盤面（grid2x4_hex・grid4x5_hex・grid7x7_hex）の勢力入れ替え可換性 ----
+// ---- 対称盤面（grid2x4_hex・grid4x5_hex・grid6x6_hex・grid7x7_hex）の勢力入れ替え可換性 ----
 describe("対称盤面の勢力入れ替え可換性（7×7 上下鏡映を含む）", () => {
   const symmetric = BOARD_IDS.filter((id) => isMirrorSymmetric(BOARD_PRESETS[id]))
-  it("対称盤面は 2x4・4x5・7x7 の3つで、7×7 の写像は (r,c) -> (6-r,c)", () => {
-    expect([...symmetric].sort()).toEqual(["grid2x4_hex", "grid4x5_hex", "grid7x7_hex"])
+  it("対称盤面は 2x4・4x5・6x6・7x7 の4つで、7×7 の写像は (r,c) -> (6-r,c)", () => {
+    expect([...symmetric].sort()).toEqual(["grid2x4_hex", "grid4x5_hex", "grid6x6_hex", "grid7x7_hex"])
     const m = BOARD_PRESETS.grid7x7_hex.mirrorMap as ReadonlyMap<number, number>
     for (let id = 0; id < 49; id++) expect(m.get(id)).toBe((6 - Math.floor(id / 7)) * 7 + (id % 7))
   })

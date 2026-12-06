@@ -131,7 +131,7 @@ describe("moveLimit", () => {
     expect(stepUnit(s, "A1", back)).toMatchObject({ ok: false, reason: "NoMovementPoints" })
   })
   it("既定の moveLimit = 2 では同じ経路の3歩目が拒否される", () => {
-    let s = createInitialState("grid4x5_hex")
+    let s = createInitialState("grid4x5_hex", createM3RuleConfig())
     for (let i = 0; i < 2; i++) s = ok(stepUnit(s, "A1", getAvailableMoves(s, "A1")[0]))
     expect(getAvailableMoves(s, "A1")).toEqual([])
   })

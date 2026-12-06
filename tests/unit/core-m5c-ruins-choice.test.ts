@@ -40,6 +40,8 @@ import {
   M4A_RULE_CONFIG,
   M4B_RULE_CONFIG,
   M5A_RULE_CONFIG,
+  M5C_RULE_CONFIG,
+  M8_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -54,7 +56,7 @@ import { craft, ok, reasonOf } from "./helpers/m4a-craft.ts"
 import type { Patch } from "./helpers/m4a-craft.ts"
 
 const init = (overrides: Partial<RuleConfig> = {}): EngineState =>
-  createInitialState("grid7x7_hex", createRuleConfig(overrides))
+  createInitialState("grid7x7_hex", createRuleConfig({ ...M5C_RULE_CONFIG, ...overrides }))
 
 /** 遺跡の上に部隊を置いた A の手番（終了直前）。 */
 const onRuins = (config: Partial<RuleConfig>, units: Readonly<Record<UnitId, { pos: TileId }>>, extra: Patch = {}): EngineState =>
@@ -77,13 +79,14 @@ const option = (id: string, effects: RuinsRewardOption["effects"], tags?: readon
 })
 
 describe("M5c-T02: 型・設定・プール（M5c-02）", () => {
-  it("ruinsConfigPresetTest: M3・M4A・M4B・M5A は選択なし、DEFAULT は M5A に選択だけを重ねた値", () => {
+  it("ruinsConfigPresetTest: M3・M4A・M4B・M5A は選択なし、M5C は M5A に選択だけを重ねた値、DEFAULT は M8", () => {
     for (const config of [M3_RULE_CONFIG, M4A_RULE_CONFIG, M4B_RULE_CONFIG, M5A_RULE_CONFIG]) {
       expect(config.ruinsChoiceEnabled).toBe(false)
       expect(config.ruinsCandidateCount).toBe(1)
     }
     expect(M5A_RULE_CONFIG).toEqual({ ...M4B_RULE_CONFIG, fogEnabled: true, ruinsChoiceEnabled: false, ruinsCandidateCount: 1 })
-    expect(DEFAULT_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true, ruinsCandidateCount: 1 })
+    expect(M5C_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true, ruinsCandidateCount: 1 })
+    expect(DEFAULT_RULE_CONFIG).toBe(M8_RULE_CONFIG)
     expect(Object.isFrozen(M5A_RULE_CONFIG)).toBe(true)
     expect(M5A_FROM_ENGINE).toBe(M5A_RULE_CONFIG)
   })
@@ -101,13 +104,13 @@ describe("M5c-T02: 型・設定・プール（M5c-02）", () => {
     expect(GAME_EVENT_KINDS).toContain("RuinsRewardOffered")
   })
 
-  it("ruinsPoolTest: 既定プールは classic_ruins_cache の1種で、効果は従来の遺跡報酬と同値", () => {
+  it("ruinsPoolTest: M5C 既定プールは classic_ruins_cache の1種で、効果は従来の遺跡報酬と同値", () => {
     expect(CLASSIC_RUINS_OPTION_ID).toBe("classic_ruins_cache")
-    const pool = getRuinsRewardPool(DEFAULT_RULE_CONFIG)
+    const pool = getRuinsRewardPool(M5C_RULE_CONFIG)
     expect(pool).toHaveLength(1)
     expect(pool[0]).toMatchObject({
       id: CLASSIC_RUINS_OPTION_ID,
-      effects: { treasury: DEFAULT_RULE_CONFIG.ruinsExploreTreasury, science: DEFAULT_RULE_CONFIG.ruinsExploreScience },
+      effects: { treasury: M5C_RULE_CONFIG.ruinsExploreTreasury, science: M5C_RULE_CONFIG.ruinsExploreScience },
       tags: ["economy", "science"],
       tier: 1,
     })
@@ -153,7 +156,7 @@ describe("M5c-T02: 抽選（drawRuinsCandidates）", () => {
       expect(out.nextRngState).toBe(12345)
       expect(out.candidates).toEqual(pool)
     }
-    const single = getRuinsRewardPool(DEFAULT_RULE_CONFIG)
+    const single = getRuinsRewardPool(M5C_RULE_CONFIG)
     expect(drawRuinsCandidates(single, 1, 999)).toEqual({ candidates: single, nextRngState: 999 })
   })
 
@@ -592,7 +595,7 @@ describe("M5c-T02: AI 対 AI の完走（選択フェーズを含む、M5c-04）
     for (const a of AI_PROFILES) {
       for (const b of AI_PROFILES) {
         it(`aiMatchWithRuinsChoiceTest: ${boardId} A=${a} B=${b} が選択フェーズを挟んでも合法に完走する`, () => {
-          const result = simulateAiMatch({ boardId, profiles: { A: a, B: b } })
+          const result = simulateAiMatch({ boardId, config: M5C_RULE_CONFIG, profiles: { A: a, B: b } })
           expect(result.finished).toBe(true)
           expect(result.state.status).toBe("Finished")
           expect(result.state.turn).toBeLessThanOrEqual(10)

@@ -55,7 +55,7 @@ const BOARD_2X6_F5: BoardPreset = {
 }
 
 const init = (overrides: Partial<RuleConfig> = {}): EngineState =>
-  createInitialState("grid2x4_hex", createRuleConfig(overrides), BOARD_2X6_F5)
+  createInitialState("grid2x4_hex", createRuleConfig({ ...M4B_RULE_CONFIG, ...overrides }), BOARD_2X6_F5)
 const initM4a = (overrides: Partial<RuleConfig> = {}): EngineState => init({ ...M4A_RULE_CONFIG, ...overrides })
 
 interface UnitPatch {
@@ -132,8 +132,8 @@ function rejected(result: CommandResult): string {
 const withCombat = (patch: Patch = {}): EngineState => craft(init(), { techs: { A: ["Combat"] }, ...patch })
 
 describe("M4b 既定値と M4a・M3 互換", () => {
-  it("DEFAULT_RULE_CONFIG は M4b の規定値を持つ", () => {
-    expect(DEFAULT_RULE_CONFIG).toMatchObject({
+  it("M4B_RULE_CONFIG は M4b の規定値を持つ", () => {
+    expect(M4B_RULE_CONFIG).toMatchObject({
       techEnabled: true,
       defenseRequiresCombatTech: true,
       rangedRequiresCombatTech: true,
@@ -623,7 +623,7 @@ describe("内政技術の安定生産", () => {
       ruinsExplored: false,
       facilities: ["Economic", "Science"],
     }
-    const c = DEFAULT_RULE_CONFIG
+    const c = M4B_RULE_CONFIG
     expect(stableTreasuryOf(tile, true, c, true) - stableTreasuryOf(tile, true, c)).toBe(1)
     expect(stableTreasuryOf(tile, false, c, true) - stableTreasuryOf(tile, false, c, false)).toBe(1)
     expect(stableScienceOf(tile, true, false, c, true) - stableScienceOf(tile, true, false, c)).toBe(1)

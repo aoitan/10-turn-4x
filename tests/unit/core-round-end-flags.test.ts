@@ -3,7 +3,16 @@
 import { describe, expect, it } from "vitest"
 import { attackUnit, endPlayerTurn, stepUnit, unlockTech } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, M4B_RULE_CONFIG, M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import {
+  DEFAULT_RULE_CONFIG,
+  M3_RULE_CONFIG,
+  M4A_RULE_CONFIG,
+  M4B_RULE_CONFIG,
+  M5A_RULE_CONFIG,
+  M5C_RULE_CONFIG,
+  M8_RULE_CONFIG,
+  createRuleConfig,
+} from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { craftB, init7b, ok } from "./helpers/m4b-craft.ts"
 import type { PatchB } from "./helpers/m4b-craft.ts"
@@ -11,35 +20,43 @@ import type { PatchB } from "./helpers/m4b-craft.ts"
 const FLAGS = ["roundEndVictory", "roundEndCapitalFall"] as const
 
 describe("既定値と検証", () => {
-  const presets: ReadonlyArray<readonly [string, RuleConfig]> = [
-    ["DEFAULT_RULE_CONFIG", DEFAULT_RULE_CONFIG],
+  const legacyPresets: ReadonlyArray<readonly [string, RuleConfig]> = [
+    ["M5C_RULE_CONFIG", M5C_RULE_CONFIG],
     ["M5A_RULE_CONFIG", M5A_RULE_CONFIG],
     ["M4B_RULE_CONFIG", M4B_RULE_CONFIG],
     ["M4A_RULE_CONFIG", M4A_RULE_CONFIG],
     ["M3_RULE_CONFIG", M3_RULE_CONFIG],
   ]
-  for (const [name, config] of presets) {
+  for (const [name, config] of legacyPresets) {
     it(`${name} は両フラグとも false`, () => {
       for (const flag of FLAGS) expect(config[flag]).toBe(false)
     })
   }
+  it("M8_RULE_CONFIG（DEFAULT_RULE_CONFIG）は roundEndVictory=true・roundEndCapitalFall=false", () => {
+    expect(M8_RULE_CONFIG.roundEndVictory).toBe(true)
+    expect(M8_RULE_CONFIG.roundEndCapitalFall).toBe(false)
+    expect(DEFAULT_RULE_CONFIG.roundEndVictory).toBe(true)
+    expect(DEFAULT_RULE_CONFIG.roundEndCapitalFall).toBe(false)
+  })
 
   for (const flag of FLAGS) {
     it(`${flag} に boolean 以外を渡すと RangeError`, () => {
       expect(() => createRuleConfig({ [flag]: "yes" } as unknown as Partial<RuleConfig>)).toThrow(RangeError)
       expect(() => createRuleConfig({ [flag]: 1 } as unknown as Partial<RuleConfig>)).toThrow(RangeError)
     })
-    it(`${flag}: undefined は省略扱いで既定 false を継承し、null / 0 / 1 / "yes" / {} / [] / bigint / null-proto / 破損 toString は RangeError`, () => {
-      expect(createRuleConfig({ [flag]: undefined } as Partial<RuleConfig>)[flag]).toBe(false)
+    it(`${flag}: undefined は省略扱いで DEFAULT_RULE_CONFIG を継承し、不正値は RangeError`, () => {
+      expect(createRuleConfig({ [flag]: undefined } as Partial<RuleConfig>)[flag]).toBe(DEFAULT_RULE_CONFIG[flag])
       const brokenToString = { toString: null, valueOf: null }
       for (const bad of [null, 0, 1, "yes", {}, [], 1n, Symbol("flag"), Object.create(null), brokenToString]) {
         expect(() => createRuleConfig({ [flag]: bad } as unknown as Partial<RuleConfig>)).toThrow(RangeError)
       }
     })
-    it(`${flag}: true を受け付け、他のキーは変えない`, () => {
-      const c = createRuleConfig({ [flag]: true })
-      expect(c[flag]).toBe(true)
-      expect(c.economicVictoryTreasury).toBe(DEFAULT_RULE_CONFIG.economicVictoryTreasury)
+    it(`${flag}: true/false を受け付け、他のキーは変えない`, () => {
+      const cTrue = createRuleConfig({ [flag]: true })
+      expect(cTrue[flag]).toBe(true)
+      expect(cTrue.economicVictoryTreasury).toBe(DEFAULT_RULE_CONFIG.economicVictoryTreasury)
+      const cFalse = createRuleConfig({ [flag]: false })
+      expect(cFalse[flag]).toBe(false)
     })
   }
 })

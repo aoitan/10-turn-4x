@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { createInitialState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS } from "../../src/core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, M5C_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { getAvailableMoves, getAvailableRecruitTiles } from "../../src/core/engine.ts"
 import { FACILITY_TYPES } from "../../src/core/types.ts"
 import type { UnitId } from "../../src/core/types.ts"
@@ -106,7 +106,7 @@ describe("選択・1歩移動・選択解除", () => {
   })
 
   it("stepKeepsSelectionTest: 1歩動いて移動力が残れば選択を維持し、2歩目の後に解除", () => {
-    let app = click(createAppState(), 5, 11)
+    let app = click(createAppState({ boardId: "grid4x5_hex", config: M5C_RULE_CONFIG }), 5, 11)
     expect(unitPos(app, "A0")).toBe(11)
     expect(app.game.units.A0.mp).toBe(1)
     expect(app.selectedUnitId).toBe("A0")
@@ -302,7 +302,7 @@ describe("moveCursor / applyBoardKey", () => {
 // ---- M3-T04: 経済 HUD と 7×7 操作 ----
 describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破数・VP）", () => {
   it("hudInitialTest: 開始直後は資金0・接続3・飛地0・撃破0、VP は接続×4", () => {
-    const hud = buildEconomyHud(createAppState("grid7x7_hex").game)
+    const hud = buildEconomyHud(createAppState({ boardId: "grid7x7_hex", config: M5C_RULE_CONFIG }).game)
     expect(hud.final).toBe(false)
     for (const player of ["A", "B"] as const) {
       const row = hud.rows[player]
@@ -342,7 +342,7 @@ describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破
   })
 
   it("hudAchievedTest: 接続8以上かつ資金36以上で経済勝利の条件達成と表示する", () => {
-    const base = createAppState("grid7x7_hex").game
+    const base = createAppState({ boardId: "grid7x7_hex", config: M5C_RULE_CONFIG }).game
     const ids = Array.from({ length: 8 }, (_, i) => i)
     const hud = buildEconomyHud({ ...base, connectedTiles: { A: ids, B: base.connectedTiles.B }, treasury: { A: 36, B: 0 } })
     expect(hud.rows.A.progress!.achieved).toBe(true)

@@ -19,7 +19,7 @@ import {
 } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { nextRngUint32 } from "../../src/core/rng.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+import { M5C_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { FACILITY_TYPES } from "../../src/core/types.ts"
 import type { PendingRuinsChoice, PlayerId, RuinsRewardOption, TileId, TileState, UnitId } from "../../src/core/types.ts"
@@ -36,7 +36,7 @@ const LAYOUTS: readonly Readonly<Record<UnitId, { pos: TileId }>>[] = [
 ]
 
 function choiceState(layout: number, seed: number, overrides: Partial<RuleConfig> = {}): EngineState {
-  const base = createInitialState("grid7x7_hex", createRuleConfig({ rngSeed: seed, ...overrides }))
+  const base = createInitialState("grid7x7_hex", createRuleConfig({ ...M5C_RULE_CONFIG, rngSeed: seed, ...overrides }))
   const state = ok(endPlayerTurn(craft(base, { units: LAYOUTS[layout] }))).state
   if (state.phase !== "RuinsRewardChoice") throw new Error(`選択フェーズに入っていない: ${state.phase}`)
   return state

@@ -29,7 +29,7 @@ export type TileId = number
 /** 消滅した部隊の位置。f1_turn_types.qnt の OFF_BOARD と一致させる。 */
 export const OFF_BOARD: TileId = -1
 
-export const BOARD_IDS = ["grid2x4_hex", "grid3x3_hex", "grid4x5_hex", "grid7x7_hex"] as const
+export const BOARD_IDS = ["grid2x4_hex", "grid3x3_hex", "grid4x5_hex", "grid6x6_hex", "grid7x7_hex"] as const
 export type BoardId = (typeof BOARD_IDS)[number]
 
 export type Terrain = "Land" | "Sea" | "Mountain"

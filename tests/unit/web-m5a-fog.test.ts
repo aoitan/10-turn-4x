@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import type { EngineState } from "../../src/core/engine.ts"
 import { projectObservation } from "../../src/core/observation.ts"
-import { M4B_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M4B_RULE_CONFIG, M5C_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { TileState } from "../../src/core/types.ts"
 import { buildBoardView, describeSelection, renderBoardSvg, renderEconomyHudHtml } from "../../src/web/board.ts"
 import {
@@ -56,7 +56,7 @@ const putTile = (game: EngineState, id: number, patch: Partial<TileState>): Engi
 })
 
 /** 4x5: A首都5・B首都14。Aの視界は 0,1,5,6,10,11,15、1歩外は 2,7,12,16 など。 */
-const fresh = (): AppState => createAppState("grid4x5_hex")
+const fresh = (): AppState => createAppState({ boardId: "grid4x5_hex", config: M5C_RULE_CONFIG })
 
 describe("既定と初期観測（M5a-T04）", () => {
   it("fogDefaultTest: 既定は霧あり・手番視点で始まる", () => {

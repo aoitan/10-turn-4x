@@ -222,12 +222,36 @@ export const M5A_RULE_CONFIG: RuleConfig = Object.freeze({
   ruinsCandidateCount: 1,
 })
 
-/** 既定値（M5c）。M5a の値に遺跡の選択式報酬を有効にしたもの（M5c-01・M5c-02）。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = Object.freeze({
+/** M5c の値を保つプリセット（M8 前の後方互換基準）。M5a に遺跡の選択式報酬（候補数 1）を有効にしたもの。 */
+export const M5C_RULE_CONFIG: RuleConfig = Object.freeze({
   ...M5A_RULE_CONFIG,
   ruinsChoiceEnabled: true,
   ruinsCandidateCount: 1,
 })
+
+/** M8 の本番採択規則（Q1〜Q6 バランス研究結果を反映）。 */
+export const M8_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...M5C_RULE_CONFIG,
+  moveLimit: 3,
+  attackPower: 3,
+  medievalTechCost: 36,
+  economicVictoryTreasury: 80,
+  additionalResearchCost: 6,
+  additionalResearchSuccessScience: 2,
+  additionalResearchFumbleScience: 1,
+  resourceFirstArrivalScience: 0,
+  resourceScienceConnected: 0,
+  resourceScienceEnclave: 0,
+  ruinsCandidateCount: 3,
+  ruinsTribePoolEnabled: true,
+  roundEndVictory: true,
+  roundEndEconomicLockIn: true,
+  roundEndRefundScienceVp: true,
+  economicExcludeCapturedTiles: true,
+})
+
+/** 既定値（M8）。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = M8_RULE_CONFIG
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
 export const M3_RULE_CONFIG: RuleConfig = Object.freeze({

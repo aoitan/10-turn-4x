@@ -288,8 +288,8 @@ const m4aView = (s: EngineState) => ({
 })
 
 describe("鏡映対称盤面での M4a 状態の対称性", () => {
-  it("対称盤面は 2×4・4×5・7×7 で、7×7 を含む", () => {
-    expect([...SYMMETRIC].sort()).toEqual(["grid2x4_hex", "grid4x5_hex", "grid7x7_hex"])
+  it("対称盤面は 2×4・4×5・6×6・7×7 で、7×7 を含む", () => {
+    expect([...SYMMETRIC].sort()).toEqual(["grid2x4_hex", "grid4x5_hex", "grid6x6_hex", "grid7x7_hex"])
   })
 
   it("初期状態を写すと自分自身に重なる（資金・科学・遺跡・施設・RNG 状態）", () => {

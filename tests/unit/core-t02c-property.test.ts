@@ -206,8 +206,8 @@ describe("layoutMeta 非依存性", () => {
 
 describe("対称盤面の勢力入れ替えに対する可換性", () => {
   const symmetricBoards = BOARD_IDS.filter((id: BoardId) => isMirrorSymmetric(BOARD_PRESETS[id]))
-  it("対称盤面は grid2x4_hex・grid4x5_hex・grid7x7_hex", () => {
-    expect([...symmetricBoards].sort()).toEqual(["grid2x4_hex", "grid4x5_hex", "grid7x7_hex"])
+  it("対称盤面は grid2x4_hex・grid4x5_hex・grid6x6_hex・grid7x7_hex", () => {
+    expect([...symmetricBoards].sort()).toEqual(["grid2x4_hex", "grid4x5_hex", "grid6x6_hex", "grid7x7_hex"])
   })
   it("初期配置と初期領有は、勢力を入れ替えて写しても自分自身に重なる", () => {
     for (const boardId of symmetricBoards) {

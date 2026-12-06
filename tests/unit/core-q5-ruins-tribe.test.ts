@@ -10,28 +10,35 @@ import {
   M4A_RULE_CONFIG,
   M4B_RULE_CONFIG,
   M5A_RULE_CONFIG,
+  M5C_RULE_CONFIG,
+  M8_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import { craftB, init7b, ok } from "./helpers/m4b-craft.ts"
 
 describe("ruinsTribePoolEnabled 既定値と境界検証", () => {
-  const presets: ReadonlyArray<readonly [string, RuleConfig]> = [
-    ["DEFAULT_RULE_CONFIG", DEFAULT_RULE_CONFIG],
+  const legacyPresets: ReadonlyArray<readonly [string, RuleConfig]> = [
+    ["M5C_RULE_CONFIG", M5C_RULE_CONFIG],
     ["M5A_RULE_CONFIG", M5A_RULE_CONFIG],
     ["M4B_RULE_CONFIG", M4B_RULE_CONFIG],
     ["M4A_RULE_CONFIG", M4A_RULE_CONFIG],
     ["M3_RULE_CONFIG", M3_RULE_CONFIG],
   ]
-  for (const [name, config] of presets) {
+  for (const [name, config] of legacyPresets) {
     it(`${name} は ruinsTribePoolEnabled が false`, () => {
       expect(config.ruinsTribePoolEnabled).toBe(false)
     })
   }
+  it("M8_RULE_CONFIG（DEFAULT_RULE_CONFIG）は ruinsTribePoolEnabled が true", () => {
+    expect(M8_RULE_CONFIG.ruinsTribePoolEnabled).toBe(true)
+    expect(DEFAULT_RULE_CONFIG.ruinsTribePoolEnabled).toBe(true)
+  })
 
-  it("undefined は省略扱いで既定 false を継承し、不正値は常に RangeError", () => {
-    expect(createRuleConfig({ ruinsTribePoolEnabled: undefined }).ruinsTribePoolEnabled).toBe(false)
+  it("undefined は省略扱いで DEFAULT_RULE_CONFIG を継承し、不正値は常に RangeError", () => {
+    expect(createRuleConfig({ ruinsTribePoolEnabled: undefined }).ruinsTribePoolEnabled).toBe(DEFAULT_RULE_CONFIG.ruinsTribePoolEnabled)
     expect(createRuleConfig({ ruinsTribePoolEnabled: true }).ruinsTribePoolEnabled).toBe(true)
+    expect(createRuleConfig({ ruinsTribePoolEnabled: false }).ruinsTribePoolEnabled).toBe(false)
     const brokenToString = { toString: null, valueOf: null }
     for (const bad of [null, 0, 1, "yes", {}, [], 1n, Symbol("flag"), Object.create(null), brokenToString]) {
       expect(() => createRuleConfig({ ruinsTribePoolEnabled: bad } as unknown as Partial<RuleConfig>)).toThrow(RangeError)
@@ -41,7 +48,7 @@ describe("ruinsTribePoolEnabled 既定値と境界検証", () => {
 
 describe("getRuinsRewardPool と三択抽選（ruinsTribePoolEnabled）", () => {
   it("false（または未指定）では従来の classic_ruins_cache 1 件のみ返す", () => {
-    const p1 = getRuinsRewardPool(DEFAULT_RULE_CONFIG)
+    const p1 = getRuinsRewardPool(M5C_RULE_CONFIG)
     const p2 = getRuinsRewardPool({ ruinsExploreTreasury: 4, ruinsExploreScience: 4 })
     expect(p1).toHaveLength(1)
     expect(p1[0]?.id).toBe(CLASSIC_RUINS_OPTION_ID)

@@ -37,15 +37,15 @@ const CUSTOM: readonly RuleSweepVariant[] = [
   { id: "r6-econ-48", group: "q1-extra", label: "経済資金 48", description: "", fogEnabled: true, configOverrides: { economicVictoryTreasury: 48 } },
 ]
 
-describe("本番の盤面一覧と実験盤面の分離（M7b-01）", () => {
-  it("BOARD_IDS は 4 盤面固定で、BOARD_PRESETS に実験盤面が混ざらない", () => {
-    expect([...BOARD_IDS]).toEqual(["grid2x4_hex", "grid3x3_hex", "grid4x5_hex", "grid7x7_hex"])
+describe("本番の盤面一覧と実験盤面の分離（M7b-01 / M8a）", () => {
+  it("BOARD_IDS は 5 盤面で、BOARD_PRESETS に実験盤面が混ざらない", () => {
+    expect([...BOARD_IDS]).toEqual(["grid2x4_hex", "grid3x3_hex", "grid4x5_hex", "grid6x6_hex", "grid7x7_hex"])
     expect(Object.keys(BOARD_PRESETS).sort()).toEqual([...BOARD_IDS].sort())
     for (const id of EXPERIMENTAL_BOARD_IDS) expect(Object.keys(BOARD_PRESETS)).not.toContain(id)
   })
 
-  it("実験盤面は 5×5・6×6・10×10 の 3 つで、SIM_BOARD_IDS は本番 4 ＋ 実験 3", () => {
-    expect([...EXPERIMENTAL_BOARD_IDS]).toEqual(["grid5x5_hex", "grid6x6_hex", "grid10x10_hex"])
+  it("実験盤面は 5×5・10×10 の 2 つで、SIM_BOARD_IDS は本番 5 ＋ 実験 2", () => {
+    expect([...EXPERIMENTAL_BOARD_IDS]).toEqual(["grid5x5_hex", "grid10x10_hex"])
     expect([...SIM_BOARD_IDS]).toEqual([...BOARD_IDS, ...EXPERIMENTAL_BOARD_IDS])
     expect(Object.isFrozen(SIM_BOARD_IDS)).toBe(true)
     expect(Object.keys(EXPERIMENTAL_BOARD_PRESETS).sort()).toEqual([...EXPERIMENTAL_BOARD_IDS].sort())

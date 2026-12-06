@@ -16,12 +16,13 @@ import {
 } from "../../src/core/engine.ts"
 import type { EngineState, PlayerObservation, TileVisibility } from "../../src/core/engine.ts"
 import { syncFogState } from "../../src/core/observation.ts"
-import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, M4B_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, M4B_RULE_CONFIG, M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import type { TileId, TileState } from "../../src/core/types.ts"
 import { craftB, ok } from "./helpers/m4b-craft.ts"
 
-const init = (overrides: Partial<RuleConfig> = {}): EngineState => createInitialState("grid7x7_hex", createRuleConfig(overrides))
+const init = (overrides: Partial<RuleConfig> = {}): EngineState =>
+  createInitialState("grid7x7_hex", createRuleConfig({ ...M5A_RULE_CONFIG, ...overrides }))
 const synced = (s: EngineState): EngineState => ({ ...s, fog: syncFogState(s.fog, s.board, s.tiles, s.units, s.status, s.config) })
 const vis = (o: PlayerObservation, t: TileId): TileVisibility => o.tiles[t].visibility
 const range = (n: number): TileId[] => Array.from({ length: n }, (_, i) => i)

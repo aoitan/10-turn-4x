@@ -333,10 +333,34 @@ const GRID7X7_HEX = preset({
   mirrorMap: verticalMirror(7, 7),
 })
 
+// 6×6: 中央 2 行は両端だけが陸路。点対称 t -> 35-t（36 マス、M8a で本番昇格）。
+//   行0:  L L L L L L      (0-5)   2=A首都
+//   行1:   L L L S L L     (6-11)  海9
+//   行2:  L M S S M L      (12-17) 中央内海14-15・山13,16
+//   行3〜5 は行2〜0 の点対称（33=B首都）。
+const G6_TERRAIN_TOP: readonly Terrain[] = [...[L, L, L, L, L, L], ...[L, L, L, S, L, L], ...[L, M, S, S, M, L]]
+const G6_FEATURE_TOP: readonly LandFeature[] = [...[P, R, P, F, P, H], ...[U, F, P, P, H, R], ...[F, P, P, P, P, U]]
+const GRID6X6_HEX = preset({
+  boardId: "grid6x6_hex",
+  label: "6×6 ヘクス6近傍（内海・中規模）",
+  graph: buildHexGrid({
+    rows: 6,
+    cols: 6,
+    terrain: [...G6_TERRAIN_TOP, ...[...G6_TERRAIN_TOP].reverse()],
+    landFeatures: [...G6_FEATURE_TOP, ...[...G6_FEATURE_TOP].reverse()],
+    offset: "odd-r",
+  }),
+  capitals: { A: 2, B: 33 },
+  initialOwners: ownersFrom(36, { A: [1, 2, 8], B: [27, 33, 34] }),
+  initialUnits: { A0: 2, A1: 1, B0: 33, B1: 34 },
+  mirrorMap: reflection(36),
+})
+
 export const BOARD_PRESETS: Readonly<Record<BoardId, BoardPreset>> = Object.freeze({
   grid2x4_hex: GRID2X4_HEX,
   grid3x3_hex: GRID3X3_HEX,
   grid4x5_hex: GRID4X5_HEX,
+  grid6x6_hex: GRID6X6_HEX,
   grid7x7_hex: GRID7X7_HEX,
 })
 

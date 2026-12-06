@@ -20,7 +20,7 @@ import {
 import type { AiDecision, AiDecisionContext, AiProfile, EngineState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS, buildCustomGraph } from "../../src/core/map-graph.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+import { M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
 import type { BoardId, PlayerId, Terrain, TileId, TurnUnit, UnitId } from "../../src/core/types.ts"
 import { craftB, ok } from "./helpers/m4b-craft.ts"
@@ -29,9 +29,9 @@ import type { PatchB } from "./helpers/m4b-craft.ts"
 const AI_SOURCE = new URL("../../src/core/ai.ts", import.meta.url)
 const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
 
-/** 7×7・霧なし（全公開）の初期状態に、M4a/M4b の craft で書き換えを重ねる。 */
+/** 7×7・霧なし（全公開・M5a 基準）の初期状態に、M4a/M4b の craft で書き換えを重ねる。 */
 const open7 = (patch: PatchB = {}, overrides: Partial<RuleConfig> = {}): EngineState =>
-  craftB(createInitialState("grid7x7_hex", createRuleConfig({ fogEnabled: false, ...overrides })), patch)
+  craftB(createInitialState("grid7x7_hex", createRuleConfig({ ...M5A_RULE_CONFIG, fogEnabled: false, ...overrides })), patch)
 
 /** 部隊の手番中の項目を直接書き換える（凍結しない）。 */
 function withUnits(s: EngineState, patch: Readonly<Record<UnitId, Partial<TurnUnit>>>): EngineState {

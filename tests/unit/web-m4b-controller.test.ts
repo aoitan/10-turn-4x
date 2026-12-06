@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { rangedAttackUnit } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
+import { M5C_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { TECH_IDS } from "../../src/core/types.ts"
 import {
   applyBoardKey,
@@ -20,7 +21,7 @@ import type { PatchB } from "./helpers/m4b-craft.ts"
 
 function scene(patch: PatchB = {}, overrides: Parameters<typeof init7b>[0] = { critRatePercent: 0 }): AppState {
   const game = craftB(init7b(overrides), patch)
-  return { ...createAppState("grid7x7_hex"), game, cursorTile: game.units.A0.pos }
+  return { ...createAppState({ boardId: "grid7x7_hex", config: M5C_RULE_CONFIG }), game, cursorTile: game.units.A0.pos }
 }
 /** A1 を丘16、B1 を森14に置く（山15越しの距離2）。 */
 const RANGED: PatchB = { techs: { A: ["Combat"] }, units: { A1: { pos: 16 }, B1: { pos: 14 } } }

@@ -13,6 +13,7 @@ import { initRngState, nextRngUint32, rollPercent } from "../../src/core/rng.ts"
 import {
   DEFAULT_RULE_CONFIG,
   M3_RULE_CONFIG,
+  M4A_RULE_CONFIG,
   createRuleConfig,
   getFacilityCost,
 } from "../../src/core/ruleset.ts"
@@ -48,8 +49,8 @@ describe("types: 定数と UnitId", () => {
     expect(FACILITY_TYPES).toEqual(["Economic", "Science", "Defense"])
   })
 
-  it("BOARD_IDS は4要素のまま、UNIT_IDS は INITIAL_UNIT_IDS と同一で値が不変", () => {
-    expect(BOARD_IDS).toHaveLength(4)
+  it("BOARD_IDS は5要素（6×6追加）、UNIT_IDS は INITIAL_UNIT_IDS と同一で値が不変", () => {
+    expect(BOARD_IDS).toHaveLength(5)
     expect(INITIAL_UNIT_IDS).toEqual(["A0", "A1", "B0", "B1"])
     expect(UNIT_IDS).toBe(INITIAL_UNIT_IDS)
   })
@@ -81,8 +82,8 @@ describe("types: 定数と UnitId", () => {
 })
 
 describe("ruleset: M4a 既定値と M3 互換プリセット", () => {
-  it("DEFAULT_RULE_CONFIG は plan §2 の M4a 既定値", () => {
-    const c = DEFAULT_RULE_CONFIG
+  it("M4A_RULE_CONFIG は plan §2 の M4a 既定値", () => {
+    const c = M4A_RULE_CONFIG
     expect(c.slotsPerTurn).toBe(3)
     expect(c.treasurySlotThresholds).toEqual([12, 24])
     expect(Object.isFrozen(c.treasurySlotThresholds)).toBe(true)
@@ -317,9 +318,9 @@ describe("map-graph: 7地形", () => {
     expect(isMirrorSymmetric(broken)).toBe(false)
   })
 
-  it("他の盤面は全陸マスが Plain", () => {
+  it("他の盤面（6×6・7×7以外）は全陸マスが Plain", () => {
     for (const boardId of BOARD_IDS) {
-      if (boardId === "grid7x7_hex") continue
+      if (boardId === "grid6x6_hex" || boardId === "grid7x7_hex") continue
       const g = BOARD_PRESETS[boardId].graph
       for (const id of g.tileIds) expect(g.getLandFeature(id)).toBe("Plain")
     }

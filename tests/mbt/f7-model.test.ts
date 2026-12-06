@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest"
 import { endPlayerTurn, projectEventsForPlayer, projectObservation, stepUnit } from "../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG, M5A_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M5A_RULE_CONFIG, M5C_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { getRuinsRewardPool } from "../../src/core/ruins.ts"
 import type { PlayerObservation } from "../../src/core/observation.ts"
 import { F7_INSTANCES as CHECKER_INSTANCES, F7_CANDIDATES as CHECKER_CANDIDATES } from "../../scripts/f7-ruins-choice-witness.mjs"
@@ -65,11 +65,12 @@ describe("F7 の定数の照合（ソースの定数と TS 側の定義）", () 
     expect(BOARD_F7_FALL.capitals).toEqual(F5_BOARD.capitals)
   })
 
-  it("f7ModelConfigSourceTest: F7_MODEL_CONFIG = F6_MODEL_CONFIG（コア・霧あり）＋ ruinsChoiceEnabled = true・候補数1（DEFAULT_RULE_CONFIG 基準）", () => {
+  it("f7ModelConfigSourceTest: F7_MODEL_CONFIG = F6_MODEL_CONFIG（コア・霧あり）＋ ruinsChoiceEnabled = true・候補数1（M5C_RULE_CONFIG 基準）", () => {
     expect(F7).toMatch(/pure val F7_MODEL_CONFIG: F5Config = F6_MODEL_CONFIG\b/)
     expect(F7).toMatch(/pure val F6_MODEL_CONFIG: F5Config = F5_MODEL_CONFIG\b/)
+    expect(M5C_RULE_CONFIG.ruinsChoiceEnabled).toBe(true)
+    expect(M5C_RULE_CONFIG.ruinsCandidateCount).toBe(1)
     expect(DEFAULT_RULE_CONFIG.ruinsChoiceEnabled).toBe(true)
-    expect(DEFAULT_RULE_CONFIG.ruinsCandidateCount).toBe(1)
     expect(M5A_RULE_CONFIG.ruinsChoiceEnabled).toBe(false)
     expect(F7_MODEL_CONFIG).toEqual({ ...F6_MODEL_CONFIG, ruinsChoiceEnabled: true, ruinsCandidateCount: 1 })
     expect(f7RuleConfig(3, true, false)).toEqual(F6_MODEL_CONFIG)

@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import type { AiCommand } from "../../src/core/ai.ts"
 import { buildAiDecisionContext } from "../../src/core/ai-runner.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M5C_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { createInitialState, endPlayerTurn, getAvailableRecruitTiles } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import type { TileState, TurnUnit } from "../../src/core/types.ts"
@@ -29,7 +29,7 @@ const LABEL_FOG_ON = "観測のみ（霧あり遵守・非チート）"
 const LABEL_FOG_OFF = "観測のみ（霧なし公開盤面）"
 
 function freshState(boardId: "grid7x7_hex" | "grid3x3_hex" = "grid7x7_hex", overrides: Parameters<typeof createRuleConfig>[0] = {}): EngineState {
-  return createInitialState(boardId, createRuleConfig({ fogEnabled: true, ...overrides }))
+  return createInitialState(boardId, createRuleConfig({ ...M5C_RULE_CONFIG, fogEnabled: true, ...overrides }))
 }
 
 /** 先頭部隊の複製を空き候補マスに置き、徴兵の出現候補を 0 にした状態。 */
@@ -339,9 +339,9 @@ describe("sweep・report（M7a-04・M7a-01）", () => {
     expect(BALANCE_SWEEP_VARIANTS.every((v) => v.fogEnabled)).toBe(true)
     const base = createRuleConfig(BASELINE.configOverrides)
     expect(base.resourceBonusTreasury).toBe(DEFAULT_RULE_CONFIG.resourceBonusTreasury)
-    expect(base.ruinsExploreTreasury).toBe(4)
-    expect(base.economicVictoryTreasury).toBe(36)
-    expect(base.economicVictoryTiles).toBe(8)
+    expect(base.ruinsExploreTreasury).toBe(DEFAULT_RULE_CONFIG.ruinsExploreTreasury)
+    expect(base.economicVictoryTreasury).toBe(DEFAULT_RULE_CONFIG.economicVictoryTreasury)
+    expect(base.economicVictoryTiles).toBe(DEFAULT_RULE_CONFIG.economicVictoryTiles)
     for (const v of BALANCE_SWEEP_VARIANTS) expect(() => createRuleConfig(v.configOverrides)).not.toThrow()
     expect(BALANCE_SWEEP_VARIANTS.find((v) => v.id === "econ-tiles-16")?.configOverrides).toEqual({ economicVictoryTiles: 16 })
   })

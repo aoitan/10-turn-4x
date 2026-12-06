@@ -9,7 +9,7 @@ describe("core/types (v0.3)", () => {
   it("識別子・盤面ID・OFF_BOARD が仕様どおり", () => {
     expect([...PLAYER_IDS]).toEqual(["A", "B"])
     expect([...UNIT_IDS]).toEqual(["A0", "A1", "B0", "B1"])
-    expect([...BOARD_IDS]).toEqual(["grid2x4_hex", "grid3x3_hex", "grid4x5_hex", "grid7x7_hex"])
+    expect([...BOARD_IDS]).toEqual(["grid2x4_hex", "grid3x3_hex", "grid4x5_hex", "grid6x6_hex", "grid7x7_hex"])
     expect(OFF_BOARD).toBe(-1)
     expect(playerOf("B1")).toBe("B")
     expect(otherPlayer("A")).toBe("B")

@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest"
 import { createInitialState } from "../../src/core/engine.ts"
 import { BOARD_PRESETS } from "../../src/core/map-graph.ts"
-import { M3_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M3_RULE_CONFIG, M5C_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import type { BoardId } from "../../src/core/types.ts"
 import { BOARD_IDS } from "../../src/core/types.ts"
 import {
   LEGEND_ENTRIES,
@@ -31,8 +32,11 @@ import {
 } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
 
-/** M5a-T04 後方互換: M3〜M4b の描画テストは「全マス・両経済が見える」前提なので、全公開（God）視点で確かめる。霧の描画は web-m5a-fog.test.ts。 */
-const createAppState = (...args: Parameters<typeof createFogAppState>): AppState => ({ ...createFogAppState(...args), viewMode: "God" })
+/** M5a-T04 後方互換: M3〜M5c の描画テストは「全マス・両経済・M5c 基準」が見える前提なので、God 視点＋M5C_RULE_CONFIG で確かめる。 */
+const createAppState = (boardId: BoardId = "grid4x5_hex", seaPassable = false): AppState => ({
+  ...createFogAppState({ boardId, seaPassable, config: M5C_RULE_CONFIG }),
+  viewMode: "God",
+})
 
 const svgOf = (app: AppState): string => renderBoardSvg(buildBoardView(app))
 const click = (app: AppState, ...tiles: number[]): AppState => tiles.reduce((s, t) => clickOrActivateTile(s, t), app)
@@ -420,7 +424,7 @@ describe("予測ダメージ（M4a-T04）", () => {
   /** 7×7 で A0 を aPos、B0 を bPos に置く。会心を切って、地形の影響だけを確かめる。 */
   const duel = (aPos: number, bPos: number, overrides = {}): AppState => {
     const board = { ...preset, initialUnits: { ...preset.initialUnits, A0: aPos, B0: bPos } }
-    const game = createInitialState("grid7x7_hex", createRuleConfig({ critRatePercent: 0, ...overrides }), board)
+    const game = createInitialState("grid7x7_hex", createRuleConfig({ ...M5C_RULE_CONFIG, critRatePercent: 0, ...overrides }), board)
     return { ...createAppState("grid7x7_hex"), game }
   }
   const damageOf = (app: AppState, target: number): number => {

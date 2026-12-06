@@ -1,12 +1,12 @@
-// M7b-01: 研究用の実験盤面（5×5・6×6・10×10）。本番の BOARD_IDS（4 盤面固定）・BOARD_PRESETS とは分離して、
-// シミュレータ（SimBoardId）と scripts/balance-research/ だけから使う。src/core/types.ts・src/core/map-graph.ts は変更しない。
+// M7b-01 / M8a: 研究用の実験盤面（5×5・10×10）。6×6（grid6x6_hex）は M8a で本番 BOARD_IDS へ昇格した。
+// 本番の BOARD_IDS・BOARD_PRESETS とは分離して、シミュレータ（SimBoardId）と scripts/balance-research/ だけから使う。
 // 純粋な定数と関数だけ。IO・時刻・乱数に依存しない。
 import { buildHexGrid, getBoardPreset } from "../core/map-graph.ts"
 import type { BoardPreset } from "../core/map-graph.ts"
 import { BOARD_IDS } from "../core/types.ts"
 import type { BoardId, LandFeature, PlayerId, Terrain, TileId } from "../core/types.ts"
 
-export const EXPERIMENTAL_BOARD_IDS = ["grid5x5_hex", "grid6x6_hex", "grid10x10_hex"] as const
+export const EXPERIMENTAL_BOARD_IDS = ["grid5x5_hex", "grid10x10_hex"] as const
 export type ExperimentalBoardId = (typeof EXPERIMENTAL_BOARD_IDS)[number]
 export type SimBoardId = BoardId | ExperimentalBoardId
 
@@ -116,28 +116,8 @@ const GRID5X5_HEX = preset({
   mirrorMap: verticalMirror(5, 5),
 })
 
-// 6×6: 中央 2 行は両端だけが陸路。点対称 t -> 35-t。
-const G6_TERRAIN_TOP: readonly Terrain[] = [...[L, L, L, L, L, L], ...[L, L, L, S, L, L], ...[L, M, S, S, M, L]]
-const G6_FEATURE_TOP: readonly LandFeature[] = [...[P, R, P, F, P, H], ...[U, F, P, P, H, R], ...[F, P, P, P, P, U]]
-const GRID6X6_HEX = preset({
-  boardId: "grid6x6_hex",
-  label: "6×6 ヘクス6近傍（実験）",
-  graph: buildHexGrid({
-    rows: 6,
-    cols: 6,
-    terrain: [...G6_TERRAIN_TOP, ...[...G6_TERRAIN_TOP].reverse()],
-    landFeatures: [...G6_FEATURE_TOP, ...[...G6_FEATURE_TOP].reverse()],
-    offset: "odd-r",
-  }),
-  capitals: { A: 2, B: 33 },
-  initialOwners: ownersFrom(36, { A: [1, 2, 8], B: [27, 33, 34] }),
-  initialUnits: { A0: 2, A1: 1, B0: 33, B1: 34 },
-  mirrorMap: reflection(36),
-})
-
 export const EXPERIMENTAL_BOARD_PRESETS: Readonly<Record<ExperimentalBoardId, BoardPreset>> = Object.freeze({
   grid5x5_hex: GRID5X5_HEX,
-  grid6x6_hex: GRID6X6_HEX,
   grid10x10_hex: GRID10X10_HEX,
 })
 
