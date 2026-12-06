@@ -633,6 +633,31 @@ export const convertF7TlcTraceToItf = createTlcTraceConverter({
   },
 })
 
+// ===== F8（f8_machine、M8a-2） =====
+
+const F8_PHASES = ["F8PlayerTurn", "F8RuinsRewardChoice", "F8GameOver"]
+const F8_OPTION = strictRecord({ id: toItfStr, treasury: tlcInt, science: tlcInt, heal: tlcInt })
+const F8_PENDING_CHOICE = strictRecord({ unitId: toItfStr, tileId: tlcInt, candidates: tlcList(F8_OPTION) })
+
+/** F8（f8_machine の 23 変数: 観測18＋M8固有4（f8Phase・pendingRuinsChoices・tileFirstOwner・roundEndLockedEconA）＋history）。 */
+export const convertF8TlcTraceToItf = createTlcTraceConverter({
+  machine: "f8_machine",
+  vars: {
+    ...F5_OBSERVED,
+    f8Phase: (v, w) => toItfEnum(v, F8_PHASES, w),
+    pendingRuinsChoices: tlcList(F8_PENDING_CHOICE),
+    tileFirstOwner: intKeyMap(toItfOwner),
+    roundEndLockedEconA: toItfBool,
+    history: strictRecord({
+      delayedMedievalA: toItfBool,
+      lockInAfterDisruption: toItfBool,
+      simultaneousRefundWin: toItfBool,
+      capturedExcludedCheck: toItfBool,
+      tribeHealUsed: toItfBool,
+    }),
+  },
+})
+
 /**
  * TLC `-dumpTrace json` の生テキストを parseStrictJson（重複メンバーの拒否）で読み、convert で ITF へ変換する。
  * @template T @param {(raw: unknown) => T} convert @param {string} text @param {string} [where]
