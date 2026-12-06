@@ -243,7 +243,7 @@ export function validateUnlockTech(state: EngineState, tech: TechId): CommandVal
       return reject("TechPrerequisiteNotMet", `先行技術 ${owned} 系統が前提 ${state.config.medievalRequiredTechs} に足りない`)
     }
   }
-  const cost = getTechCost(state.config, tech)
+  const cost = getTechCost(state.config, tech, p)
   if (state.science[p] < cost) return reject("InsufficientScience", `科学 ${state.science[p]} が ${tech} の ${cost} に足りない`)
   return ACCEPTED
 }

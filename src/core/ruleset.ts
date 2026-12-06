@@ -1,6 +1,6 @@
 // 試作パラメータ。ロジック側にマジックナンバーを直書きせず、ここから受け取る。
 // HP と攻撃力は2倍整数スケール（HP4＝表示2、攻撃2＝表示1、決定 #8）。
-import type { FacilityType, TechId, TileId } from "./types.ts"
+import type { FacilityType, PlayerId, TechId, TileId } from "./types.ts"
 
 /** Q6 実験用の資源マスバリエーション。 */
 export const RESOURCE_VARIANTS = Object.freeze(["grain", "ore1", "ore2", "iron_recruit", "iron_heal", "iron_atk"] as const)
@@ -119,6 +119,10 @@ export interface RuleConfig {
   readonly ruinsTribePoolEnabled: boolean
   /** 実験: 資源マスの TileId ごとのバリエーション（空オブジェクトなら従来の均一資源）。 */
   readonly resourceVariants: Readonly<Record<TileId, ResourceVariant>>
+  /** 実験(M9): 勢力別の経済勝利必要資金の割引量（既定 A:0, B:0、非負整数）。 */
+  readonly playerEconomicTreasuryDiscount: Readonly<Record<PlayerId, number>>
+  /** 実験(M9): 勢力別の中世技術解禁コストの割引量（既定 A:0, B:0、非負整数）。 */
+  readonly playerMedievalCostDiscount: Readonly<Record<PlayerId, number>>
 }
 
 /** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
@@ -200,6 +204,8 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   economicExcludeCapturedTiles: false,
   ruinsTribePoolEnabled: false,
   resourceVariants: Object.freeze({}),
+  playerEconomicTreasuryDiscount: Object.freeze({ A: 0, B: 0 }),
+  playerMedievalCostDiscount: Object.freeze({ A: 0, B: 0 }),
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -296,8 +302,8 @@ export function getFacilityCost(config: RuleConfig, facility: FacilityType): num
   }
 }
 
-/** 技術ごとの習得コスト。 */
-export function getTechCost(config: RuleConfig, tech: TechId): number {
+/** 技術ごとの習得コスト（player 指定時は M9 の勢力別中世コスト割引を反映）。 */
+export function getTechCost(config: RuleConfig, tech: TechId, player?: PlayerId): number {
   switch (tech) {
     case "Combat":
       return config.combatTechCost
@@ -305,9 +311,19 @@ export function getTechCost(config: RuleConfig, tech: TechId): number {
       return config.navigationTechCost
     case "Domestic":
       return config.domesticTechCost
-    case "Medieval":
-      return config.medievalTechCost
+    case "Medieval": {
+      const discount = player === undefined ? 0 : (config.playerMedievalCostDiscount?.[player] ?? 0)
+      return Math.max(0, config.medievalTechCost - discount)
+    }
   }
+}
+
+/** 勢力ごとの経済勝利に必要な国庫閾値（M9 の勢力別割引を反映、下限 0）。 */
+export function getEconomicVictoryTreasury(
+  config: Pick<RuleConfig, "economicVictoryTreasury"> & Partial<Pick<RuleConfig, "playerEconomicTreasuryDiscount">>,
+  player: PlayerId,
+): number {
+  return Math.max(0, config.economicVictoryTreasury - (config.playerEconomicTreasuryDiscount?.[player] ?? 0))
 }
 
 const POSITIVE_INTEGER_KEYS = [
@@ -388,6 +404,28 @@ const BOOLEAN_KEYS = [
   "economicExcludeCapturedTiles",
   "ruinsTribePoolEnabled",
 ] as const
+
+function normalizePlayerDiscountMap(value: unknown, fieldName: string): Readonly<Record<PlayerId, number>> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new RangeError(`RuleConfig.${fieldName} はオブジェクトでなければならない: ${formatInvalidValue(value)}`)
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "A" && key !== "B") {
+      throw new RangeError(`RuleConfig.${fieldName} のキーは A または B でなければならない: ${key}`)
+    }
+  }
+  const raw = value as Record<string, unknown>
+  const out = { A: 0, B: 0 }
+  for (const p of ["A", "B"] as const) {
+    const v = raw[p]
+    if (v === undefined) continue
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+      throw new RangeError(`RuleConfig.${fieldName}.${p} は0以上の整数でなければならない: ${formatInvalidValue(v)}`)
+    }
+    out[p] = v
+  }
+  return Object.freeze(out)
+}
 
 function formatInvalidValue(value: unknown): string {
   try {
@@ -477,5 +515,13 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
     cleanVariants[Number(key) as TileId] = variant as ResourceVariant
   }
   writable.resourceVariants = Object.freeze(cleanVariants)
+  writable.playerEconomicTreasuryDiscount = normalizePlayerDiscountMap(
+    merged.playerEconomicTreasuryDiscount,
+    "playerEconomicTreasuryDiscount",
+  )
+  writable.playerMedievalCostDiscount = normalizePlayerDiscountMap(
+    merged.playerMedievalCostDiscount,
+    "playerMedievalCostDiscount",
+  )
   return Object.freeze(merged)
 }

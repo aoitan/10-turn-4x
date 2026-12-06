@@ -78,7 +78,7 @@ export {
 } from "./ai.ts"
 export type { RuinsRewardApplied, RuinsRewardTarget } from "./ruins.ts"
 export { CLASSIC_RUINS_OPTION_ID, applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool } from "./ruins.ts"
-export { M5A_RULE_CONFIG } from "./ruleset.ts"
+export { M5A_RULE_CONFIG, getEconomicVictoryTreasury, getTechCost } from "./ruleset.ts"
 export type { PendingRuinsChoice, RuinsRewardEffects, RuinsRewardOption } from "./types.ts"
 export type {
   AiDecideFn,

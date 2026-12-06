@@ -26,8 +26,8 @@ node scripts/balance-research/<スクリプト> [局数] [追加引数]
 
 | 情報前提 | `infoRegime` | 霧設定 | 対象スクリプト |
 |---|---|---|---|
-| 観測のみ（霧あり遵守・非チート） | `observation_only_fog_on` | `fogEnabled=true` | `noisy-heuristic` 同士を使う全スクリプト（`civ-mcts.ts` 以外。`boards-symmetry.ts` は AI を使わない） |
-| 全情報 MCTS（霧無視・EngineState 直接探索） | `full_info_ignores_fog` | ルール上は `fogEnabled=true` だが、AI の探索は霧を無視する | `civ-mcts.ts` |
+| 観測のみ（霧あり遵守・非チート） | `observation_only_fog_on` | `fogEnabled=true` | `noisy-heuristic` 同士を使う全スクリプト（`civ-mcts.ts` と `--mcts` 指定時以外。`boards-symmetry.ts` は AI を使わない） |
+| 全情報 MCTS（霧無視・EngineState 直接探索） | `full_info_ignores_fog` | ルール上は `fogEnabled=true` だが、AI の探索は霧を無視する | `civ-mcts.ts` および各検証スクリプトの `--mcts` 実行 |
 
 - `noisy` 群は観測射影だけで判断する。霧ありのルールを守っているので、実戦に近い。
 - `civ-mcts.ts` の MCTS は相手の位置・経済も見える。霧ありの実戦で同じ結果になるとは限らない。各スクリプトは結果の先頭に情報前提を 1 行出力する。
@@ -58,6 +58,7 @@ node scripts/balance-research/<スクリプト> [局数] [追加引数]
 | `q3-science-levers.ts` | 科学抑制 3 レバー単体/組合せ・Q2 盤面距離比較（Stage 1: noisy 各1000局）および `--mcts` 上位候補検証（Stage 2: 全情報 MCTS 各100局） | `q3-science-levers.md`・`q3-mcts-top2.md` | Q3・Q2 |
 | `q4-econ-and-lockin.ts` | Q4 経済条件（接続8〜11・資金72〜100・占領敵地除外）＋ Q1 仕上げ（経済ロックイン・科学VP返還・同時Draw）比較および `--mcts` 上位3候補検証 | `q4-econ-and-lockin.md`・`q4-mcts-top3.md` | Q4・Q1 |
 | `q5-ruins-and-civs.ts` | Q5 三択報酬（5種プール）の導入影響・選択率/勝率検証と勝ち筋特化型5文明総当たり（noisy）、および `--mcts` 無印ミラー＋代表2文明検証 | `q5-ruins-and-civs.md`・`q5-mcts-check.md` | Q5 |
+| `m9-civ-study.ts` | M9 フェーズ1（非累積・小規模4系統文明）の Stage 1 キャリブレーション・`--roundrobin` 5×5総当たり（noisy）、および Stage 2 `--mcts` 検証 | `m9-civ-calibration.md`・`m9-civ-roundrobin.md`・`m9-civ-mcts.md` | M9-1 |
 | `civ-roundrobin.ts` | 初期値に一律のボーナスを足す4文明の総当たり（noisy） | `civ-roundrobin.md` | Q5 |
 | `civ-mcts.ts` | 文明と無印の対戦を MCTS 同士で（6×6 の候補ルール） | `civ-mcts.md` | Q5 |
 

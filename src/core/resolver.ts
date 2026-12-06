@@ -15,7 +15,7 @@ import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
 import { syncFogState } from "./observation.ts"
 import { rollPercent } from "./rng.ts"
 import { applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool } from "./ruins.ts"
-import { getFacilityCost, getTechCost } from "./ruleset.ts"
+import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import type {
@@ -402,7 +402,7 @@ export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution 
   const { config } = state
   const log = new EventLog(state.nextSeq, state.turn)
   const p = state.activePlayer
-  const cost = getTechCost(config, tech)
+  const cost = getTechCost(config, tech, p)
   const newScience = state.science[p] - cost
   const science = { ...state.science, [p]: newScience }
   const techs: TechTable = { ...state.techs, [p]: withTech(state.techs[p], tech) }
@@ -844,7 +844,7 @@ function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typ
   const reasonOf = (p: PlayerId): "ScienceVictory" | "EconomicVictory" | null => {
     if (state.techs[p].includes("Medieval")) return "ScienceVictory"
     const lockMet = p === "A" && config.roundEndEconomicLockIn && state.roundEndLockedEconA === true
-    if (lockMet || (econTiles[p].length >= config.economicVictoryTiles && s.treasury[p] >= config.economicVictoryTreasury)) {
+    if (lockMet || (econTiles[p].length >= config.economicVictoryTiles && s.treasury[p] >= getEconomicVictoryTreasury(config, p))) {
       return "EconomicVictory"
     }
     return null
@@ -857,8 +857,8 @@ function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typ
   if (config.roundEndSimultaneousDraw) return { status: "Finished", winner: "Draw", victoryReason: "Draw" }
   const scienceForVp = config.roundEndRefundScienceVp
     ? {
-        A: s.science.A + (state.techs.A.includes("Medieval") ? config.medievalTechCost : 0),
-        B: s.science.B + (state.techs.B.includes("Medieval") ? config.medievalTechCost : 0),
+        A: s.science.A + (state.techs.A.includes("Medieval") ? getTechCost(config, "Medieval", "A") : 0),
+        B: s.science.B + (state.techs.B.includes("Medieval") ? getTechCost(config, "Medieval", "B") : 0),
       }
     : s.science
   const vp = computeVpBreakdown(s.tiles, s.connectedTiles, s.treasury, state.defeatedEnemyCount, config, {
@@ -915,7 +915,7 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
     if (activePlayer === "A") {
       if (config.roundEndEconomicLockIn) {
         const econTiles = economicConnectedTiles(connectedTiles, config, captured.tileFirstOwner)
-        nextLockedEconA = econTiles.A.length >= config.economicVictoryTiles && produced.treasury.A >= config.economicVictoryTreasury
+        nextLockedEconA = econTiles.A.length >= config.economicVictoryTiles && produced.treasury.A >= getEconomicVictoryTreasury(config, "A")
       }
     } else {
       const roundEnd = evaluateRoundEndVictory(state, settled)

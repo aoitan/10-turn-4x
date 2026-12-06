@@ -4,7 +4,7 @@
 // 乱数を使わず、同じ入力には常に同じ AiDecision を返す。DOM・IO・時刻に依存しない。入力は書き換えない。
 // M5c: 遺跡報酬の選択フェーズ（RuinsRewardChoice）では、観測に載った先頭の保留の候補だけを scoreRuinsRewardOption で評価する（M5c-04）。
 import type { ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
-import { getFacilityCost, getTechCost } from "./ruleset.ts"
+import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { ResourceVariant, RuleConfig } from "./ruleset.ts"
 import type { BoardId, FacilityType, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
@@ -338,7 +338,7 @@ function techCandidates(v: View): Scored[] {
   for (const tech of TECH_IDS) {
     if (v.myTechs.includes(tech)) continue
     if (tech === "Medieval" && owned < v.config.medievalRequiredTechs) continue
-    if (v.science < getTechCost(v.config, tech)) continue
+    if (v.science < getTechCost(v.config, tech, v.me)) continue
     if (tech === "Medieval") {
       const reason = v.config.roundEndVictory ? "中世を解禁して科学勝利条件を達成（B手番末判定）" : "中世を解禁して即時の科学勝利"
       out.push({ command: { kind: "UnlockTech", tech }, score: SCIENCE_VICTORY_SCORE, reason })
@@ -359,7 +359,7 @@ function researchCandidates(v: View): Scored[] {
   if (v.myTechs.includes("Medieval")) return []
   if (TECH_IDS.every((t) => v.myTechs.includes(t))) return []
   const cheapest = Math.min(
-    ...TECH_IDS.filter((t) => !v.myTechs.includes(t)).map((t) => getTechCost(v.config, t)),
+    ...TECH_IDS.filter((t) => !v.myTechs.includes(t)).map((t) => getTechCost(v.config, t, v.me)),
   )
   const reaches = v.science < cheapest && v.science + v.config.additionalResearchSuccessScience >= cheapest
   const score = (18 + (reaches ? 10 : 0)) * v.w.research
@@ -530,7 +530,7 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
           if (
             econConnected >= v.config.economicVictoryTiles - 3 &&
             econConnected < v.config.economicVictoryTiles &&
-            v.treasury >= v.config.economicVictoryTreasury * 0.5
+            v.treasury >= getEconomicVictoryTreasury(v.config, v.me) * 0.5
           ) {
             score += 6 * v.w.economy
           }
@@ -654,10 +654,11 @@ export function scoreRuinsRewardOption(
     notes.push(`資金が行動枠の閾値 ${nextThreshold} に届く`)
   }
   // 資金: 自力開拓接続数が閾値を満たしており、この報酬で経済勝利の目標資金に届く。
+  const econTreasuryTarget = getEconomicVictoryTreasury(config, player)
   if (
     treasury > 0 &&
-    treasuryNow < config.economicVictoryTreasury &&
-    treasuryNow + treasury >= config.economicVictoryTreasury &&
+    treasuryNow < econTreasuryTarget &&
+    treasuryNow + treasury >= econTreasuryTarget &&
     (obs.economicConnectedCounts[player] ?? 0) >= config.economicVictoryTiles
   ) {
     score += w.economicReach
@@ -670,7 +671,7 @@ export function scoreRuinsRewardOption(
     const owned = SPREADABLE_TECHS.filter((t) => myTechs.includes(t)).length
     const reachable = TECH_IDS.filter((t) => !myTechs.includes(t) && (t !== "Medieval" || owned >= config.medievalRequiredTechs))
     const newlyReached = reachable.filter((t) => {
-      const cost = getTechCost(config, t)
+      const cost = getTechCost(config, t, player)
       return scienceNow < cost && scienceNow + science >= cost
     })
     if (newlyReached.includes("Medieval")) {
