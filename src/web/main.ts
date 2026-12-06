@@ -337,7 +337,9 @@ function renderTechPanel(actions: ReturnType<typeof availableActions>): void {
     const first = status.firstUnlockedTurn === null ? "未解禁" : `世界初ターン${status.firstUnlockedTurn}`
     const spread = status.spreadTurn === null ? "" : `、ターン${status.spreadTurn}に伝播（あと${status.spreadTurnsRemaining}）`
     const prereq = tech === "Medieval" && !status.prereqMet ? "、前提（先行2系統）未達" : ""
-    items.push(`<li>${formatTechName(tech)}: ${status.unlocked ? "取得済" : "未取得"}（費用${status.cost}・${first}${spread}${prereq}）</li>`)
+    const waitRoundEnd =
+      tech === "Medieval" && status.unlocked && app.game.config.roundEndVictory && app.game.status === "Playing" ? "、B手番末判定待ち" : ""
+    items.push(`<li>${formatTechName(tech)}: ${status.unlocked ? "取得済" : "未取得"}（費用${status.cost}・${first}${spread}${prereq}${waitRoundEnd}）</li>`)
   }
   techStatusEl.innerHTML = items.join("")
   researchButton.textContent = formatResearchButtonLabel(app.game.config.additionalResearchCost)

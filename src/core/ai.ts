@@ -340,7 +340,8 @@ function techCandidates(v: View): Scored[] {
     if (tech === "Medieval" && owned < v.config.medievalRequiredTechs) continue
     if (v.science < getTechCost(v.config, tech)) continue
     if (tech === "Medieval") {
-      out.push({ command: { kind: "UnlockTech", tech }, score: SCIENCE_VICTORY_SCORE, reason: "中世を解禁して即時の科学勝利" })
+      const reason = v.config.roundEndVictory ? "中世を解禁して科学勝利条件を達成（B手番末判定）" : "中世を解禁して即時の科学勝利"
+      out.push({ command: { kind: "UnlockTech", tech }, score: SCIENCE_VICTORY_SCORE, reason })
       continue
     }
     let base = tech === "Combat" ? 55 : tech === "Domestic" ? 45 : 40
@@ -355,6 +356,7 @@ function techCandidates(v: View): Scored[] {
 
 function researchCandidates(v: View): Scored[] {
   if (!v.config.techEnabled || v.slots < 1 || v.treasury < v.config.additionalResearchCost) return []
+  if (v.myTechs.includes("Medieval")) return []
   if (TECH_IDS.every((t) => v.myTechs.includes(t))) return []
   const cheapest = Math.min(
     ...TECH_IDS.filter((t) => !v.myTechs.includes(t)).map((t) => getTechCost(v.config, t)),
@@ -518,8 +520,21 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
       const owner = tile.snapshot?.owner ?? null
       if (tile.terrain === "Land" && owner !== v.me) {
         score += (owner === v.foe ? 16 : 10) * v.w.expand
-        if (tile.feature === "Resource") score += 12 * v.w.resource
+        if (tile.feature === "Resource") {
+          const resourceProvidesScience = v.config.resourceFirstArrivalScience > 0 || v.config.resourceScienceConnected > 0
+          score += resourceProvidesScience ? 12 * v.w.resource : 10 * v.w.economy
+        }
         if (tile.feature === "Ruins" && tile.snapshot?.ruinsExplored !== true) score += 30 * v.w.ruins
+        if (v.config.economicExcludeCapturedTiles && owner === null) {
+          const econConnected = v.obs.economicConnectedCounts[v.me] ?? 0
+          if (
+            econConnected >= v.config.economicVictoryTiles - 3 &&
+            econConnected < v.config.economicVictoryTiles &&
+            v.treasury >= v.config.economicVictoryTreasury * 0.5
+          ) {
+            score += 6 * v.w.economy
+          }
+        }
         notes.push(owner === v.foe ? "敵領を奪う" : "領土を広げる")
       }
       if (tile.feature === "Hill") score += 2
@@ -562,25 +577,46 @@ interface RuinsWeights {
   /** 未解禁の技術のコストに届く科学のボーナス（中世は科学勝利に届くので別に大きく見る）。 */
   readonly techReach: number
   readonly medievalReach: number
+  /** 自力開拓接続数が閾値以上で、この資金報酬により経済勝利の資金目標へ届くときのボーナス。 */
+  readonly economicReach: number
   /** タグの加点（効果と別に、将来の候補の性格を見る）。 */
   readonly tags: Readonly<Record<string, number>>
 }
 
 const RUINS_WEIGHTS: Readonly<Record<AiProfile, RuinsWeights>> = {
-  // 資金・科学・回復を均等に見る。
-  balanced: { treasury: 1, science: 1, heal: 1, slotThreshold: 6, techReach: 6, medievalReach: 40, tags: {} },
+  // 資金・科学・回復を均等に見る（M8 攻撃力3基準で 1 撃圏内脱出の価値をやや重視）。
+  balanced: {
+    treasury: 1,
+    science: 1,
+    heal: 1.5,
+    slotThreshold: 6,
+    techReach: 6,
+    medievalReach: 40,
+    economicReach: 60,
+    tags: { economy: 0.5 },
+  },
   // 行動枠閾値に届く資金と、前線の部隊の回復・戦闘支援を重く見る。
   aggressive: {
     treasury: 1.4,
     science: 0.5,
-    heal: 1.5,
+    heal: 2.0,
     slotThreshold: 12,
     techReach: 2,
     medievalReach: 20,
+    economicReach: 40,
     tags: { combat: 3, heal: 1 },
   },
   // 科学（次の技術・中世の科学勝利）を最も重く見る。
-  science: { treasury: 0.6, science: 1.6, heal: 0.8, slotThreshold: 2, techReach: 12, medievalReach: 200, tags: { science: 1 } },
+  science: {
+    treasury: 0.6,
+    science: 1.6,
+    heal: 0.8,
+    slotThreshold: 2,
+    techReach: 12,
+    medievalReach: 200,
+    economicReach: 40,
+    tags: { science: 1 },
+  },
 }
 
 /** 効果の値（未設定・不正値・負値は 0。ruins.ts の適用と同じ解釈）。 */
@@ -617,6 +653,16 @@ export function scoreRuinsRewardOption(
     score += w.slotThreshold
     notes.push(`資金が行動枠の閾値 ${nextThreshold} に届く`)
   }
+  // 資金: 自力開拓接続数が閾値を満たしており、この報酬で経済勝利の目標資金に届く。
+  if (
+    treasury > 0 &&
+    treasuryNow < config.economicVictoryTreasury &&
+    treasuryNow + treasury >= config.economicVictoryTreasury &&
+    (obs.economicConnectedCounts[player] ?? 0) >= config.economicVictoryTiles
+  ) {
+    score += w.economicReach
+    notes.push("経済勝利の資金に届く")
+  }
 
   // 科学: 未解禁の技術のコストに新たに届くか。
   if (science > 0 && config.techEnabled) {
@@ -636,13 +682,17 @@ export function scoreRuinsRewardOption(
     }
   }
 
-  // 回復: 探索した部隊（観測上の保留の unitId）の不足 HP までだけ価値がある。
+  // 回復: 探索した部隊（観測上の保留の unitId）の不足 HP までだけ価値がある（1撃圏内からの脱出を加点）。
   if (healRequested > 0) {
     const unitId = obs.pendingRuinsChoice?.unitId
     const unit = unitId === undefined ? undefined : context.ownUnits[unitId]
     const heal = unit === undefined ? 0 : Math.max(0, Math.min(healRequested, config.initialHp - unit.hp))
     score += heal * w.heal
     if (heal > 0) notes.push(`${unitId} を ${heal} 回復`)
+    if (heal > 0 && unit !== undefined && unit.hp <= config.attackPower && unit.hp + heal > config.attackPower) {
+      score += 4 * w.heal
+      notes.push("1撃圏内から回復")
+    }
   }
 
   const tags = Array.isArray(option.tags) ? option.tags : []

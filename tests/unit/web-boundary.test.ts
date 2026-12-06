@@ -210,7 +210,7 @@ describe("src/web の M5b 範囲（M5b-T02）", () => {
 })
 
 describe("src/web の M5c 範囲（M5c-T04）", () => {
-  it("m5cWebBoundaryTest: 遺跡選択は core の chooseRuinsReward に任せ、画面は観測射影だけを読む。3択化・国家特性・音は入れない", () => {
+  it("m5cWebBoundaryTest: 遺跡選択は core の chooseRuinsReward に任せ、画面は観測射影だけを読む。国家特性・音は入れない（3択は M8b で本番反映）", () => {
     const controller = read("controller.ts")
     expect(controller).toMatch(/\bchooseRuinsReward\b/)
     for (const file of ["board.ts", "main.ts", "messages.ts"]) {
@@ -222,6 +222,20 @@ describe("src/web の M5c 範囲（M5c-T04）", () => {
     }
     const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
     expect(html).toContain("29種の拒否理由")
-    expect(html).not.toMatch(/国家特性|3択|<audio|\.mp3/)
+    expect(html).not.toMatch(/国家特性|<audio|\.mp3/)
+  })
+})
+
+describe("src/web の M8b 範囲", () => {
+  it("m8bWebBoundaryTest: src/web は tileFirstOwner / roundEndLockedEconA を直接読まず、観測射影だけを参照する", () => {
+    for (const file of files) {
+      const code = read(file)
+      expect(code, file).not.toMatch(/\bgame\.tileFirstOwner\b|\bgame\.roundEndLockedEconA\b/)
+      expect(code, file).not.toMatch(/\bstate\.tileFirstOwner\b|\bstate\.roundEndLockedEconA\b/)
+    }
+    const controller = read("controller.ts")
+    expect(controller).toMatch(/SELECTABLE_BOARDS\s*=\s*\[\s*"grid6x6_hex"/)
+    expect(controller).toMatch(/\bobs\.economicConnectedCounts\b/)
+    expect(controller).toMatch(/\bobs\.roundEndLockedEconA\b/)
   })
 })

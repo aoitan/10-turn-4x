@@ -143,6 +143,8 @@ export {
   validateUnlockTech,
 } from "./validation.ts"
 
+export { assertNotFinished, filterEconomicConnectedTiles, isFinished } from "./victory.ts"
+
 /** 1操作の結果。events はこの操作で起きたことだけを持つ。拒否なら state は入力そのもの。 */
 export type CommandResult =
   | { readonly ok: true; readonly state: EngineState; readonly events: readonly GameEvent[] }

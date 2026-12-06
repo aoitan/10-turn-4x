@@ -44,8 +44,8 @@ export type BoardZoomPercent = (typeof BOARD_ZOOM_PERCENTS)[number]
 export type BoardZoom = "fit" | BoardZoomPercent
 export const DEFAULT_BOARD_ZOOM: BoardZoom = 100
 
-/** 画面から切り替えられる固定盤面。既定は 4×5。7×7 は M3 の内海・半島型。 */
-export const SELECTABLE_BOARDS = ["grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"] as const satisfies readonly BoardId[]
+/** 画面から切り替えられる固定盤面（M8 で 6×6 を本番既定へ昇格）。7×7 は M3 の内海・半島型。 */
+export const SELECTABLE_BOARDS = ["grid6x6_hex", "grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"] as const satisfies readonly BoardId[]
 
 export type LogTone = "system" | "event" | "rejection"
 
@@ -380,12 +380,12 @@ export interface CreateAppOptions {
 }
 
 /** 記録を持たない開始状態。第1引数は盤面 ID、またはオプション（config で M4B_RULE_CONFIG などを指定できる）。 */
-export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "grid4x5_hex", seaPassableArg = false): AppState {
+export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "grid6x6_hex", seaPassableArg = false): AppState {
   const options: CreateAppOptions = typeof boardOrOptions === "string" ? { boardId: boardOrOptions, seaPassable: seaPassableArg } : boardOrOptions
   const baseConfig = options.config ?? DEFAULT_RULE_CONFIG
   return buildState(
     {
-      boardId: options.boardId ?? "grid4x5_hex",
+      boardId: options.boardId ?? "grid6x6_hex",
       unchecked: false,
       seaPassable: options.seaPassable ?? baseConfig.seaPassable,
       fogEnabled: options.fogEnabled ?? baseConfig.fogEnabled,
@@ -857,14 +857,18 @@ export function applyBoardKey(state: AppState, key: string, tagName?: string, fo
   }
 }
 
-/** 経済勝利の進捗（接続領土と所持資金が、それぞれ必要数にどこまで届いたか）。 */
+/** 経済勝利の進捗（自力開拓の接続領土と所持資金が、それぞれ必要数にどこまで届いたか）。 */
 export interface EconomyProgress {
   readonly connected: number
   readonly connectedTarget: number
   readonly treasury: number
   readonly treasuryTarget: number
-  /** 両方の条件を満たしている。 */
+  /** 両方の条件を満たしている（A の経済ロックイン済みを含む）。 */
   readonly achieved: boolean
+  /** 占領敵地を除外して数えているか（M8 の自力接続モード）。 */
+  readonly excludeCaptured: boolean
+  /** roundEndVictory 下で A が同ラウンド B 手番末までの経済達成をロックイン済みか。 */
+  readonly lockedIn: boolean
 }
 
 /**
@@ -895,6 +899,8 @@ export interface EconomyHudRow {
   /** 決定論 RNG（会心判定）の初期シード。 */
   readonly rngSeed: number
   readonly progress: EconomyProgress | null
+  /** roundEndVictory 進行中に表示可能な B 手番末判定待ち条件（中世解禁・自軍経済達成）。霧中の敵経済は null。 */
+  readonly pendingRoundEndVictory: "ScienceVictory" | "EconomicVictory" | null
   /** 進行中は見込み、決着後は決着時の確定値。霧ありの進行中は null（非表示）。 */
   readonly vp: VpBreakdown | null
 }
@@ -907,6 +913,8 @@ export interface EconomyHud {
   readonly activePlayer: PlayerId
   /** VP 内訳を表示してよい（霧なし・決着後・God）。 */
   readonly vpShown: boolean
+  /** B 手番末まとめ判定ルール（roundEndVictory）が有効か。 */
+  readonly roundEndVictory: boolean
 }
 
 /**
@@ -926,8 +934,10 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
       .filter((tile) => tile.snapshot !== null && tile.terrain !== null)
       .map((tile) => [tile.id, { owner: tile.snapshot?.owner ?? null, terrain: tile.terrain, facilities: tile.snapshot?.facilities ?? [] }]),
   ) as unknown as Parameters<typeof countConnectedAndEnclave>[0]
+  const roundEndActive = game.config.roundEndVictory && obs.status === "Playing"
   const row = (player: PlayerId): EconomyHudRow => {
     const economy = obs.economy[player]
+    const hasMedieval = obs.techs[player].includes("Medieval")
     const base = {
       player,
       defeatedEnemies: obs.defeatedEnemyCount[player],
@@ -938,17 +948,34 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
       vp: vp === null ? null : vp[player],
     }
     if (!economy.shown) {
-      return { ...base, shown: false, treasury: null, connectedTiles: null, enclaveTiles: null, science: null, facilities: null, exploredRuins: null, progress: null }
+      return {
+        ...base,
+        shown: false,
+        treasury: null,
+        connectedTiles: null,
+        enclaveTiles: null,
+        science: null,
+        facilities: null,
+        exploredRuins: null,
+        progress: null,
+        pendingRoundEndVictory: roundEndActive && hasMedieval ? "ScienceVictory" : null,
+      }
     }
     const { connected, enclave } = countConnectedAndEnclave(observedTiles, economy.connectedTiles, player)
     const facilities = countOwnedFacilities(observedTiles as unknown as Parameters<typeof countOwnedFacilities>[0], player)
+    const econConnected = obs.economicConnectedCounts[player] ?? economy.connectedTiles.length
+    const lockedIn = player === "A" && obs.roundEndLockedEconA === true
+    const achieved = lockedIn || (econConnected >= game.config.economicVictoryTiles && economy.treasury >= game.config.economicVictoryTreasury)
     const progress: EconomyProgress = {
-      connected: economy.connectedTiles.length,
+      connected: econConnected,
       connectedTarget: game.config.economicVictoryTiles,
       treasury: economy.treasury,
       treasuryTarget: game.config.economicVictoryTreasury,
-      achieved: economy.connectedTiles.length >= game.config.economicVictoryTiles && economy.treasury >= game.config.economicVictoryTreasury,
+      achieved,
+      excludeCaptured: game.config.economicExcludeCapturedTiles,
+      lockedIn,
     }
+    const pendingRoundEndVictory = !roundEndActive ? null : hasMedieval ? "ScienceVictory" : achieved ? "EconomicVictory" : null
     return {
       ...base,
       shown: true,
@@ -959,7 +986,14 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
       facilities,
       exploredRuins: economy.exploredRuinsCount,
       progress,
+      pendingRoundEndVictory,
     }
   }
-  return { rows: { A: row("A"), B: row("B") }, final: obs.vpBreakdown !== null, activePlayer: obs.activePlayer, vpShown: vp !== null }
+  return {
+    rows: { A: row("A"), B: row("B") },
+    final: obs.vpBreakdown !== null,
+    activePlayer: obs.activePlayer,
+    vpShown: vp !== null,
+    roundEndVictory: game.config.roundEndVictory,
+  }
 }

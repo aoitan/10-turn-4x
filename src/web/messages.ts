@@ -5,8 +5,14 @@ import type { EngineState } from "../core/engine.ts"
 import type { BoardZoom } from "./controller.ts"
 import { projectObservation } from "../core/observation.ts"
 import type { ObservationViewer } from "../core/observation.ts"
-import { CLASSIC_RUINS_OPTION_ID } from "../core/ruins.ts"
+import { CLASSIC_RUINS_OPTION_ID, getRuinsRewardPool } from "../core/ruins.ts"
 import type { CommandRejectionReason, FacilityType, PendingRuinsChoice, PlayerId, RuinsRewardOption, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
+import { PLAYER_IDS } from "../core/types.ts"
+
+const RUINS_REWARD_LABELS: Readonly<Record<string, string>> = Object.fromEntries([
+  [CLASSIC_RUINS_OPTION_ID, "古代の遺物"],
+  ...getRuinsRewardPool({ ruinsExploreTreasury: 0, ruinsExploreScience: 0, ruinsTribePoolEnabled: true }).map((o) => [o.id, o.label] as const),
+])
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
@@ -199,14 +205,22 @@ export function formatVpBreakdownFull(vp: VpBreakdown): string {
   )
 }
 
-/** 経済勝利の進捗。例: 接続 3 / 8・資金 12 / 36。 */
+/** 経済勝利の進捗。例: 接続 3 / 8・資金 12 / 36（excludeCaptured 時は「自力接続」）。 */
 export function formatEconomyProgress(progress: {
   readonly connected: number
   readonly connectedTarget: number
   readonly treasury: number
   readonly treasuryTarget: number
+  readonly excludeCaptured?: boolean
 }): string {
-  return `接続 ${progress.connected} / ${progress.connectedTarget}・資金 ${progress.treasury} / ${progress.treasuryTarget}`
+  const prefix = progress.excludeCaptured === true ? "自力接続" : "接続"
+  return `${prefix} ${progress.connected} / ${progress.connectedTarget}・資金 ${progress.treasury} / ${progress.treasuryTarget}`
+}
+
+/** B 手番末まとめ判定（roundEndVictory）での条件達成・判定待ち文言。 */
+export function formatPendingRoundEndLabel(reason: "ScienceVictory" | "EconomicVictory", lockedIn?: boolean): string {
+  if (reason === "ScienceVictory") return "科学勝利条件達成（B手番末待ち）"
+  return lockedIn ? "経済勝利条件達成・ロックイン済（B手番末待ち）" : "経済勝利条件達成（B手番末待ち）"
 }
 
 /** 10ターン決着の決め手（VP合計 → 接続領土数 → 所持資金）。VP 勝利と VP 完全同点のときだけ書く。 */
@@ -298,8 +312,13 @@ export function formatEventMessage(event: GameEvent): string {
       return `徴兵: ${formatPlayer(event.player)}が${formatTile(event.tileId)}に${event.unitId}を配置（費用${event.cost}・所持資金${event.newTreasury}）`
     case "RecruitMisfired":
       return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
-    case "RuinsExplored":
-      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${event.rewardId === undefined ? "" : `・報酬${event.rewardId}${event.rewardId === CLASSIC_RUINS_OPTION_ID ? "（古代の遺物）" : ""}`}）`
+    case "RuinsExplored": {
+      const rewardLabel =
+        event.rewardId === undefined
+          ? ""
+          : `・報酬${event.rewardId}${Object.hasOwn(RUINS_REWARD_LABELS, event.rewardId) ? `（${RUINS_REWARD_LABELS[event.rewardId]}）` : ""}`
+      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${rewardLabel}）`
+    }
     case "RuinsRewardOffered":
       return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${c.label} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
     case "RangedCombatResolved": {
@@ -480,8 +499,28 @@ export function formatGameStatusSummary(state: EngineState, viewer: ObservationV
     if (owner !== null && owner !== undefined && tile.terrain === "Land") territory[owner] += 1
   }
   const reason = formatVictoryReason(obs.victoryReason)
+  const pendingRoundEnd: string[] = []
+  if (obs.status === "Playing" && state.config.roundEndVictory) {
+    for (const p of PLAYER_IDS) {
+      if (obs.techs[p].includes("Medieval")) {
+        pendingRoundEnd.push(`${p}:科学`)
+        continue
+      }
+      const eco = obs.economy[p]
+      if (!eco.shown) continue
+      const locked = p === "A" && obs.roundEndLockedEconA === true
+      const econCount = obs.economicConnectedCounts[p] ?? eco.connectedTiles.length
+      if (locked || (econCount >= state.config.economicVictoryTiles && eco.treasury >= state.config.economicVictoryTreasury)) {
+        pendingRoundEnd.push(`${p}:経済`)
+      }
+    }
+  }
   const decision =
-    obs.status === "Finished" ? `決着: ${formatWinner(obs.winner)}${reason === "" ? "" : `（${reason}）`}` : "決着: なし"
+    obs.status === "Finished"
+      ? `決着: ${formatWinner(obs.winner)}${reason === "" ? "" : `（${reason}）`}`
+      : pendingRoundEnd.length === 0
+        ? "決着: なし"
+        : `決着: なし（B手番末判定待ち: ${pendingRoundEnd.join("・")}）`
   const slots = obs.remainingSlots === null || obs.maxSlotsThisTurn === null ? "残り行動枠: 非公開" : `行動枠${obs.remainingSlots}/${obs.maxSlotsThisTurn}`
   const turn =
     obs.status === "Finished"

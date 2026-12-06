@@ -213,7 +213,7 @@ describe("AI 手番中の操作ガード（M5b-T02）", () => {
     expect(availableActions(app).endTurn).toBe(true)
     expect(advanceAiStep(app)).toBe(app)
     expect(advanceAiTurn(app)).toBe(app)
-    const picked = clickOrActivateTile(app, 5)
+    const picked = clickOrActivateTile(app, app.game.units.A0.pos)
     expect(picked.selectedUnitId).not.toBeNull()
   })
 })

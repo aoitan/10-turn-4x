@@ -31,6 +31,7 @@ import type {
 } from "./types.ts"
 import { PLAYER_IDS, otherPlayer, sortedUnitIds } from "./types.ts"
 import type { EngineState } from "./validation.ts"
+import { filterEconomicConnectedTiles } from "./victory.ts"
 
 // ---- 型（f6_types と1対1） ----
 
@@ -133,6 +134,16 @@ export interface PlayerObservation {
   readonly techs: Readonly<Record<PlayerId, readonly TechId[]>>
   readonly techFirstUnlockedTurn: Readonly<Record<TechId, number | null>>
   readonly defeatedEnemyCount: Readonly<Record<PlayerId, number>>
+  /**
+   * 経済勝利条件の計算に使う自力開拓接続マス数（M8: economicExcludeCapturedTiles 時は占領敵地を除外）。
+   * 経済が公開されている勢力（自軍・全公開）のみ数値を入れ、霧あり進行中の相手勢力は null（秘匿）。
+   */
+  readonly economicConnectedCounts: Readonly<Record<PlayerId, number | null>>
+  /**
+   * roundEndVictory 下で、勢力 A が同ラウンド B 手番末までの経済勝利達成をロックイン済みか。
+   * 霧あり進行中の B 視点では秘匿（null）。A 視点・全公開では真偽値。
+   */
+  readonly roundEndLockedEconA: boolean | null
   /**
    * 選択待ちの遺跡の先頭（M5c-01・M5c-03）。全公開か手番側のときだけ真値で、霧ありの進行中の相手には null
    * （このとき phase も PlayerTurn に正規化し、相手が選択フェーズにいること自体を秘匿する）。
@@ -315,18 +326,27 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
   }
 
   const economy = {} as Record<PlayerId, ObservedEconomyView>
+  const economicConnectedCounts = {} as Record<PlayerId, number | null>
   for (const q of PLAYER_IDS) {
-    economy[q] =
-      isPublic || q === viewer
-        ? {
-            shown: true,
-            treasury: state.treasury[q],
-            science: state.science[q],
-            connectedTiles: [...state.connectedTiles[q]],
-            exploredRuinsCount: state.exploredRuinsCount[q],
-          }
-        : HIDDEN_ECONOMY
+    const shown = isPublic || q === viewer
+    economy[q] = shown
+      ? {
+          shown: true,
+          treasury: state.treasury[q],
+          science: state.science[q],
+          connectedTiles: [...state.connectedTiles[q]],
+          exploredRuinsCount: state.exploredRuinsCount[q],
+        }
+      : HIDDEN_ECONOMY
+    economicConnectedCounts[q] = shown
+      ? filterEconomicConnectedTiles(state.connectedTiles[q], q, state.config, state.tileFirstOwner).length
+      : null
   }
+
+  const lockInShown = isPublic || viewer === "A"
+  const roundEndLockedEconA = lockInShown
+    ? state.config.roundEndVictory && state.config.roundEndEconomicLockIn && state.roundEndLockedEconA === true
+    : null
 
   const slotsShown = isPublic || state.activePlayer === viewer
   // M5c-03: 霧ありの進行中、相手の選択フェーズ・候補・キューは秘匿する（手番中と区別できないよう PlayerTurn に正規化）。
@@ -353,6 +373,8 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
     techs: state.techs,
     techFirstUnlockedTurn: state.techFirstUnlockedTurn,
     defeatedEnemyCount: state.defeatedEnemyCount,
+    economicConnectedCounts,
+    roundEndLockedEconA,
     pendingRuinsChoice: choiceShown ? (state.pendingRuinsChoices[0] ?? null) : null,
   }
 }

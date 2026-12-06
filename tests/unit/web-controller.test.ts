@@ -40,6 +40,8 @@ function faceOff(): AppState {
 
 const click = (app: AppState, ...tiles: number[]): AppState => tiles.reduce((s, t) => clickOrActivateTile(s, t), app)
 const unitPos = (app: AppState, id: UnitId): number => app.game.units[id].pos
+/** 4×5 盤のマス番号を使う既存回帰テスト用の開始状態。 */
+const app4x5 = (): AppState => createAppState("grid4x5_hex")
 
 function finish(app: AppState): AppState {
   let s = app
@@ -48,9 +50,9 @@ function finish(app: AppState): AppState {
 }
 
 describe("盤面の選択と開始状態", () => {
-  it("selectableBoardsTest: 切り替えられるのはヘクス4盤面で、既定は4x5", () => {
-    expect(SELECTABLE_BOARDS).toEqual(["grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"])
-    expect(createAppState().boardId).toBe("grid4x5_hex")
+  it("selectableBoardsTest: 切り替えられるのはヘクス5盤面で、既定は6x6", () => {
+    expect(SELECTABLE_BOARDS).toEqual(["grid6x6_hex", "grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"])
+    expect(createAppState().boardId).toBe("grid6x6_hex")
   })
 
   for (const boardId of SELECTABLE_BOARDS) {
@@ -66,7 +68,7 @@ describe("盤面の選択と開始状態", () => {
   }
 
   it("selectBoardTest: 盤面を替えると最初から始め、検証モードは保つ", () => {
-    let app = toggleUncheckedMode(click(createAppState(), 5))
+    let app = toggleUncheckedMode(click(app4x5(), 5))
     app = selectBoard(app, "grid3x3_hex")
     expect(app.boardId).toBe("grid3x3_hex")
     expect(app.selectedUnitId).toBeNull()
@@ -79,13 +81,13 @@ describe("盤面の選択と開始状態", () => {
     const app = restartGame(endCurrentTurn(createAppState()))
     expect(app.game.turn).toBe(1)
     expect(app.game.activePlayer).toBe("A")
-    expect(app.boardId).toBe("grid4x5_hex")
+    expect(app.boardId).toBe("grid6x6_hex")
   })
 })
 
 describe("選択・1歩移動・選択解除", () => {
   it("selectOwnUnitTest: 自軍部隊のマスで選択し、同じ部隊の再クリックで解除（1歩止め）", () => {
-    let app = click(createAppState(), 5)
+    let app = click(app4x5(), 5)
     expect(app.selectedUnitId).toBe("A0")
     expect(app.cursorTile).toBe(5)
     app = click(app, 5)
@@ -93,12 +95,12 @@ describe("選択・1歩移動・選択解除", () => {
   })
 
   it("switchUnitTest: 別の自軍部隊のマスで選択を切り替える", () => {
-    const app = click(createAppState(), 5, 10)
+    const app = click(app4x5(), 5, 10)
     expect(app.selectedUnitId).toBe("A1")
   })
 
   it("emptyClickWithoutSelectionTest: 未選択で空マスや敵をクリックしても状態は進まず、案内が出る", () => {
-    const app = click(createAppState(), 11)
+    const app = click(app4x5(), 11)
     expect(app.selectedUnitId).toBeNull()
     expect(app.game.nextSeq).toBe(0)
     expect(app.hint).not.toBeNull()
@@ -118,7 +120,7 @@ describe("選択・1歩移動・選択解除", () => {
   })
 
   it("candidateOnlyTest: 通常モードで移動候補外のマスは無視し案内を出す（エンジンへ渡さない）", () => {
-    const app = click(createAppState(), 5, 6, 19)
+    const app = click(app4x5(), 5, 6, 19)
     expect(unitPos(app, "A0")).toBe(5)
     expect(app.selectedUnitId).toBe("A0")
     expect(app.lastRejection).toBeNull()
@@ -127,7 +129,7 @@ describe("選択・1歩移動・選択解除", () => {
   })
 
   it("deselectTest: deselectUnit は選択を解除する", () => {
-    const app = deselectUnit(click(createAppState(), 5))
+    const app = deselectUnit(click(app4x5(), 5))
     expect(app.selectedUnitId).toBeNull()
     expect(deselectUnit(app)).toEqual(app)
   })
@@ -156,7 +158,7 @@ describe("攻撃", () => {
 
 describe("無制限入力テストモード（拒否文言の確認）", () => {
   it("uncheckedImpassableTest: 山へのクリックをそのままエンジンに渡し、拒否文言を出す", () => {
-    const app = click(toggleUncheckedMode(createAppState()), 5, 6)
+    const app = click(toggleUncheckedMode(app4x5()), 5, 6)
     expect(app.lastRejection).toContain(formatRejectionReason("ImpassableTerrain"))
     expect(app.game.nextSeq).toBe(0)
     expect(app.selectedUnitId).toBe("A0")
@@ -164,22 +166,22 @@ describe("無制限入力テストモード（拒否文言の確認）", () => {
   })
 
   it("uncheckedNotAdjacentTest: 非隣接マス", () => {
-    const app = click(toggleUncheckedMode(createAppState()), 5, 19)
+    const app = click(toggleUncheckedMode(app4x5()), 5, 19)
     expect(app.lastRejection).toContain(formatRejectionReason("NotAdjacent"))
   })
 
   it("uncheckedRevisitTest: 同じ手番に訪問済みのマスへ戻る", () => {
-    const app = click(toggleUncheckedMode(createAppState()), 5, 11, 5)
+    const app = click(toggleUncheckedMode(app4x5()), 5, 11, 5)
     expect(app.lastRejection).toContain(formatRejectionReason("RevisitInSameTurn"))
   })
 
   it("uncheckedEnemyUnitTest: 敵部隊だけ選ぼうとすると手番外の拒否文言", () => {
-    const app = click(toggleUncheckedMode(createAppState()), 14)
+    const app = click(toggleUncheckedMode(app4x5()), 14)
     expect(app.lastRejection).toContain(formatRejectionReason("NotOwnUnit"))
   })
 
   it("rejectionClearedTest: 次の成功した操作で拒否表示を消す", () => {
-    const app = click(toggleUncheckedMode(createAppState()), 5, 6, 11)
+    const app = click(toggleUncheckedMode(app4x5()), 5, 6, 11)
     expect(app.lastRejection).toBeNull()
     expect(unitPos(app, "A0")).toBe(11)
   })
@@ -192,7 +194,7 @@ describe("無制限入力テストモード（拒否文言の確認）", () => {
 
 describe("手番終了と決着後ロック", () => {
   it("endTurnTest: 手番終了で B に移り、選択解除・カーソルは B の最初の部隊へ", () => {
-    const app = endCurrentTurn(click(createAppState(), 5, 11))
+    const app = endCurrentTurn(click(app4x5(), 5, 11))
     expect(app.game.activePlayer).toBe("B")
     expect(app.selectedUnitId).toBeNull()
     expect(app.cursorTile).toBe(app.game.units.B0.pos)
@@ -233,7 +235,7 @@ describe("手番終了と決着後ロック", () => {
 
 describe("availableActions", () => {
   it("actionsPlayingTest: 進行中は手番終了と盤面操作が有効、選択解除は選択中だけ", () => {
-    const app = createAppState()
+    const app = app4x5()
     expect(availableActions(app)).toMatchObject({ endTurn: true, deselect: false, canControlBoard: true })
     expect(availableActions(click(app, 5)).deselect).toBe(true)
   })
@@ -241,14 +243,14 @@ describe("availableActions", () => {
 
 describe("moveCursor / applyBoardKey", () => {
   it("moveCursorTest: カーソルだけ動き、ゲーム状態は変わらない", () => {
-    const app = createAppState()
+    const app = app4x5()
     const moved = moveCursor(app, "Right")
     expect(moved.cursorTile).toBe(6)
     expect(moved.game).toBe(app.game)
   })
 
   it("keyCursorTest: 矢印・WASD・QEZC でカーソルが動く", () => {
-    const base = createAppState()
+    const base = app4x5()
     expect(applyBoardKey(base, "ArrowRight").state.cursorTile).toBe(6)
     expect(applyBoardKey(base, "d").state.cursorTile).toBe(6)
     expect(applyBoardKey(base, "q").state.cursorTile).toBe(0)
@@ -269,7 +271,7 @@ describe("moveCursor / applyBoardKey", () => {
     expect(s.game.units.B0.hp).toBe(2)
     expect(s.selectedUnitId).toBeNull()
 
-    let t = createAppState()
+    let t = app4x5()
     t = applyBoardKey(applyBoardKey(t, "Enter").state, "C").state
     t = applyBoardKey(t, " ").state
     expect(unitPos(t, "A0")).toBe(11)
@@ -277,7 +279,7 @@ describe("moveCursor / applyBoardKey", () => {
   })
 
   it("keyFormProtectionTest: textarea 入力中は盤面キーを奪わない", () => {
-    const app = createAppState()
+    const app = app4x5()
     for (const key of ["a", "Enter", " ", "Escape", "ArrowRight"]) {
       const result = applyBoardKey(app, key, "TEXTAREA")
       expect(result.handled).toBe(false)
@@ -311,7 +313,15 @@ describe("buildEconomyHud（資金・接続/飛地・経済勝利進捗・撃破
       expect(row.connectedTiles).toBe(3)
       expect(row.enclaveTiles).toBe(0)
       expect(row.defeatedEnemies).toBe(0)
-      expect(row.progress).toEqual({ connected: 3, connectedTarget: 8, treasury: 0, treasuryTarget: 36, achieved: false })
+      expect(row.progress).toEqual({
+        connected: 3,
+        connectedTarget: 8,
+        treasury: 0,
+        treasuryTarget: 36,
+        achieved: false,
+        excludeCaptured: false,
+        lockedIn: false,
+      })
       expect(row.vp).toEqual({ connectedTiles: 12, enclaveTiles: 0, treasury: 0, defeatedEnemies: 0, facilities: 0, science: 0, ruinsExplored: 0, techs: 0, total: 12 })
     }
   })
@@ -511,7 +521,7 @@ describe("海進入トグル（M4a-T04）", () => {
 
 describe("施設の建設（D-08）", () => {
   it("buildNeedUnitTest: 通常モードで部隊を選んでいなければ案内だけで、状態は進まない", () => {
-    const app = rich(createAppState())
+    const app = rich(app4x5())
     const next = buildFacilityForSelection(app, "Economic")
     expect(next.hint).toEqual({ kind: "BuildNeedUnit" })
     expect(next.game).toBe(app.game)
@@ -541,18 +551,18 @@ describe("施設の建設（D-08）", () => {
   })
 
   it("uncheckedBuildTest: 無制限モードでは部隊未選択でもカーソル上の部隊で建設を試す", () => {
-    const app = toggleUncheckedMode(rich(createAppState()))
+    const app = toggleUncheckedMode(rich(app4x5()))
     const next = buildFacilityForSelection(app, "Science")
     expect(next.game.tiles[5].facilities).toContain("Science")
   })
 
   it("uncheckedFallbackTest: カーソル上に部隊がなければ手番の先頭部隊を使う", () => {
-    const app = { ...toggleUncheckedMode(rich(createAppState())), cursorTile: 0 }
+    const app = { ...toggleUncheckedMode(rich(app4x5())), cursorTile: 0 }
     expect(buildFacilityForSelection(app, "Science").game.tiles[5].facilities).toContain("Science")
   })
 
   it("uncheckedRejectionsTest: MovedBeforeBuild・NotOwnedLandForBuild・NotOwnUnit・InsufficientTreasury の文言を確認できる", () => {
-    const base = toggleUncheckedMode(rich(createAppState()))
+    const base = toggleUncheckedMode(rich(app4x5()))
     const moved = click(base, 5, 11)
     expect(buildFacilityForSelection(moved, "Economic").lastRejection).toContain("歩く前")
     const elsewhere = { ...moved, selectedUnitId: null, cursorTile: 10 }
@@ -562,12 +572,12 @@ describe("施設の建設（D-08）", () => {
     expect(buildFacilityForSelection({ ...neutral, cursorTile: 11 }, "Economic").lastRejection).toContain("自国の陸マス")
     const enemy = { ...base, cursorTile: 14 }
     expect(buildFacilityForSelection(enemy, "Economic").lastRejection).toContain("手番の勢力の部隊ではない")
-    const poor = toggleUncheckedMode(createAppState())
+    const poor = toggleUncheckedMode(app4x5())
     expect(buildFacilityForSelection({ ...poor, cursorTile: 5 }, "Economic").lastRejection).toContain("所持資金が足りない")
   })
 
   it("buildLockedTest: 決着後は建設も徴兵も盤面ロックの案内になる", () => {
-    const done = finish(createAppState("grid4x5_hex"))
+    const done = finish(app4x5())
     expect(buildFacilityForSelection(done, "Economic").hint).toEqual({ kind: "Locked" })
     expect(triggerRecruit(done).hint).toEqual({ kind: "Locked" })
   })
@@ -576,13 +586,13 @@ describe("施設の建設（D-08）", () => {
 describe("徴兵と不発（D-09）", () => {
   /** 4x5 で A0 を #11 へ動かし、首都 #5 と #0 の2候補を作る。 */
   const twoCandidates = (): AppState => {
-    const app = rich(click(createAppState(), 5, 11))
+    const app = rich(click(app4x5(), 5, 11))
     expect(getAvailableRecruitTiles(app.game)).toEqual([5, 0])
     return { ...app, selectedUnitId: null }
   }
 
   it("singleCandidateTest: 候補が1マスなら即配置し、費用が引かれ、新部隊 A2 ができる", () => {
-    const app = rich(createAppState())
+    const app = rich(app4x5())
     expect(getAvailableRecruitTiles(app.game)).toEqual([0])
     const next = triggerRecruit(app)
     expect(next.game.units.A2.pos).toBe(0)
@@ -603,7 +613,7 @@ describe("徴兵と不発（D-09）", () => {
   })
 
   it("poorRecruitTest: 資金不足は拒否文言で、状態は進まない", () => {
-    const app = createAppState()
+    const app = app4x5()
     const next = triggerRecruit(app)
     expect(next.lastRejection).toContain("所持資金が足りない")
     expect(next.game).toBe(app.game)
@@ -653,7 +663,7 @@ describe("徴兵と不発（D-09）", () => {
   })
 
   it("recruitedUnitCannotActTest: 徴兵直後の部隊の建設は NewlyRecruited で拒否される（無制限モード）", () => {
-    const app = triggerRecruit(toggleUncheckedMode(rich(createAppState())))
+    const app = triggerRecruit(toggleUncheckedMode(rich(app4x5())))
     const next = buildFacilityForSelection({ ...app, cursorTile: 0, selectedUnitId: null }, "Economic")
     expect(next.lastRejection).toContain("徴兵されたばかり")
   })
@@ -661,7 +671,7 @@ describe("徴兵と不発（D-09）", () => {
 
 describe("動的ユニットとカーソル（M4a-T04）", () => {
   it("firstUnitTileDynamicTest: A0・A1 が消えても、手番開始のカーソルは生存する A2 のマスへ移る", () => {
-    const app = triggerRecruit(rich(createAppState()))
+    const app = triggerRecruit(rich(app4x5()))
     const units = { ...app.game.units, A0: { ...app.game.units.A0, hp: 0 }, A1: { ...app.game.units.A1, hp: 0 } }
     const next = endCurrentTurn(endCurrentTurn(withGame(app, { units })))
     expect(next.game.activePlayer).toBe("A")
@@ -669,7 +679,7 @@ describe("動的ユニットとカーソル（M4a-T04）", () => {
   })
 
   it("recruitedSelectableTest: 次の手番では徴兵した部隊を選んで動かせる", () => {
-    const app = triggerRecruit(rich(createAppState()))
+    const app = triggerRecruit(rich(app4x5()))
     const turn = endCurrentTurn(endCurrentTurn(app))
     expect(turn.game.units.A2.newlyRecruited).toBe(false)
     expect(click(turn, 0).selectedUnitId).toBe("A2")
@@ -678,32 +688,32 @@ describe("動的ユニットとカーソル（M4a-T04）", () => {
 
 describe("availableActions（M4a-T04）", () => {
   it("canBuildTest: 選択中の部隊と資金で建設ボタンの活性が決まる", () => {
-    const none = availableActions(rich(createAppState()))
+    const none = availableActions(rich(app4x5()))
     expect(none.canBuild).toEqual({ Economic: false, Science: false, Defense: false })
     expect(availableActions(click(rich(m4aApp()), 5)).canBuild).toEqual({ Economic: true, Science: true, Defense: true })
     expect(availableActions(click(m4aApp(), 5)).canBuild).toEqual({ Economic: false, Science: false, Defense: false })
     // M4b 既定では、戦闘技術なしの防衛施設は建てられない（DefenseTechRequired）。
-    expect(availableActions(click(rich(createAppState()), 5)).canBuild).toEqual({ Economic: true, Science: true, Defense: false })
+    expect(availableActions(click(rich(app4x5()), 5)).canBuild).toEqual({ Economic: true, Science: true, Defense: false })
   })
 
   it("canBuildUncheckedTest: 無制限モードでは進行中なら常に押せる", () => {
-    expect(availableActions(toggleUncheckedMode(createAppState())).canBuild).toEqual({ Economic: true, Science: true, Defense: true })
-    expect(availableActions(finish(toggleUncheckedMode(createAppState()))).canBuild).toEqual({ Economic: false, Science: false, Defense: false })
+    expect(availableActions(toggleUncheckedMode(app4x5())).canBuild).toEqual({ Economic: true, Science: true, Defense: true })
+    expect(availableActions(finish(toggleUncheckedMode(app4x5()))).canBuild).toEqual({ Economic: false, Science: false, Defense: false })
   })
 
   it("canRecruitTest: 資金・行動枠・候補と不発の準備を返す", () => {
-    const poor = availableActions(createAppState())
+    const poor = availableActions(app4x5())
     expect(poor.canRecruit).toBe(false)
     expect(poor.recruitCandidates).toEqual([0])
     expect(poor.recruitMisfireReady).toBe(false)
-    const ok = availableActions(rich(createAppState()))
+    const ok = availableActions(rich(app4x5()))
     expect(ok.canRecruit).toBe(true)
     expect(ok.recruitMisfireReady).toBe(false)
     const misfire = availableActions(rich(createAppState("grid3x3_hex")))
     expect(misfire.recruitCandidates).toEqual([])
     expect(misfire.recruitMisfireReady).toBe(true)
-    expect(availableActions(toggleUncheckedMode(createAppState())).canRecruit).toBe(true)
-    const done = availableActions(finish(createAppState()))
+    expect(availableActions(toggleUncheckedMode(app4x5())).canRecruit).toBe(true)
+    const done = availableActions(finish(app4x5()))
     expect(done.canRecruit).toBe(false)
     expect(done.recruitCandidates).toEqual([])
   })
@@ -711,7 +721,7 @@ describe("availableActions（M4a-T04）", () => {
 
 describe("buildEconomyHud の M4a 項目", () => {
   it("hudM4aTest: 科学・施設数・遺跡探索数・行動枠・シードを返す", () => {
-    const built = buildFacilityForSelection(click(rich(createAppState()), 5), "Economic")
+    const built = buildFacilityForSelection(click(rich(app4x5()), 5), "Economic")
     const hud = buildEconomyHud(withGame(built, { science: { A: 3, B: 1 }, exploredRuinsCount: { A: 2, B: 0 } }).game)
     expect(hud.rows.A.science).toBe(3)
     expect(hud.rows.B.science).toBe(1)

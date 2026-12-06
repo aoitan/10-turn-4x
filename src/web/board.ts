@@ -10,7 +10,7 @@ import { FACILITY_TYPES, PLAYER_IDS } from "../core/types.ts"
 import { evaluateCapitalFall } from "../core/victory.ts"
 import { DEFAULT_BOARD_ZOOM, effectiveViewer, isReadOnlyView } from "./controller.ts"
 import type { AppState, BoardZoom, EconomyHud, EconomyHudRow } from "./controller.ts"
-import { KEY_GUIDE, formatEconomyProgress, formatPlayer, formatRuinsOptionEffects, formatTechName, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
+import { KEY_GUIDE, formatEconomyProgress, formatPendingRoundEndLabel, formatPlayer, formatRuinsOptionEffects, formatTechName, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 160
@@ -563,8 +563,8 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
   { symbol: "陸", label: "平地（特徴のない陸マス。黄緑）", swatchColor: FEATURE_FILL.Plain },
   { symbol: "♣森", label: "森（防御側のとき先制ダメージを軽減）", swatchColor: FEATURE_FILL.Forest },
   { symbol: "△丘", label: "丘（動かず滞在した部隊の先制攻撃を加算）", swatchColor: FEATURE_FILL.Hill },
-  { symbol: "◆資源", label: "資源（先着・生産が増える陸マス）", swatchColor: FEATURE_FILL.Resource },
-  { symbol: "☆遺跡", label: "遺跡（初めて領有すると探索。探索済みは「遺跡済」）", swatchColor: FEATURE_FILL.Ruins },
+  { symbol: "◆資源", label: "資源（先着・安定生産の資金が増える陸マス。M8既定では科学は増えない）", swatchColor: FEATURE_FILL.Resource },
+  { symbol: "☆遺跡", label: "遺跡（初めて領有すると探索。既定は部族報酬の3候補から選択。探索済みは「遺跡済」）", swatchColor: FEATURE_FILL.Ruins },
   { symbol: "遺跡済", label: "探索済みの遺跡（もう探索しない）", swatchColor: FEATURE_FILL.RuinsExplored },
   { symbol: "海 〜", label: "海（通常は進入できない。「海へ進入可（航路テスト）」を入れると進入でき、通行2回で航路になる）", swatchColor: FEATURE_FILL.Sea },
   { symbol: "▲山", label: "山（進入できない）", swatchColor: FEATURE_FILL.Mountain },
@@ -586,16 +586,17 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
   { symbol: "★済", label: "今ターン収穫済みの陸マス（先着ボーナスか安定生産を済ませた）" },
   { symbol: "未収", label: "今ターンまだ収穫していない陸マス" },
   { symbol: "回復+1", label: "手番末に自動回復する予定（接続した自領にいる手番側の負傷部隊）" },
-  { symbol: "●A0 HP:4 移:2", label: "勢力Aの部隊（青の円）。HPと残り移動力、行動済／未行動" },
+  { symbol: "●A0 HP:4 移:3", label: "勢力Aの部隊（青の円）。HPと残り移動力、行動済／未行動" },
   { symbol: "◆B0 HP:4 移:0", label: "勢力Bの部隊（赤の菱形）" },
   { symbol: "歩", label: "選択中の部隊が1歩で動けるマス（緑の枠）" },
   { symbol: "攻(n)", label: "選択中の部隊が攻撃できるマス（橙の太枠）。n は予測先制ダメージ（会心を除く）" },
   { symbol: "射(n)", label: "選択中の部隊が長距離攻撃できる距離2のマス（紫の二重破線枠）。n は予測先制ダメージ。山越し・海越しでも撃て、進入はしない。歩く前の部隊だけ・戦闘技術が必要" },
   { symbol: "[防] 長距離反撃", label: "防衛施設のある目標は、先制で倒せないと長距離反撃を返す（攻撃側の森・防衛施設で軽減）" },
   { symbol: "技術", label: "戦闘・航海・内政・中世。科学を払って解禁（行動枠は使わない）。技術1つにつき VP を得る" },
-  { symbol: "追加研究", label: "行動枠1と資金を払って科学を得る。たまに失敗（半減）する" },
+  { symbol: "追加研究", label: "行動枠1と資金を払って科学を得る（既定: 資金6→科学2、失敗（半減）で1）" },
   { symbol: "航路 通:n", label: "海マスは航海技術または「海へ進入可」で進入でき、通行2回で航路（海上の部隊は〜と重ならない位置に部隊の表示が出る）" },
-  { symbol: "科学勝利", label: "中世技術を解禁した勢力の即時勝利" },
+  { symbol: "科学勝利", label: "中世技術を解禁して達成。既定（M8）ではB手番末に経済勝利とまとめて判定（同時達成時は中世コスト分の科学VPを戻してVP比較）" },
+  { symbol: "経済勝利", label: "自力開拓の接続領土8以上かつ所持資金80以上で達成（占領敵地は除外）。B手番末に判定し、A手番末の達成は同ラウンドB手番末までロックイン" },
   { symbol: "航路テスト", label: "ヘッダーの「海へ進入可」で、海マスにも進入して航路を試せる（最初からやり直し）" },
   { symbol: "? 未探索", label: "戦場の霧で見えていないマス（暗色）。地形・施設・領有・通行は一切描かない。1歩外にいる敵部隊だけ重ねて見える", swatchColor: COLOR.fogFill },
   { symbol: "記憶", label: "探索済みで今は視界外のマス（淡色）。最後に見た時点の領有・施設・道を描き、その後の変化は反映しない。地形・特徴ごとに視界内より落ち着いた色で塗る", swatchColor: MEMORY_FEATURE_FILL.Plain },
@@ -636,6 +637,20 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           ["VP内訳", formatVpBreakdownFull(row.vp)],
         ]
   const slotItems: readonly (readonly [string, string])[] = active && !hud.final ? [[row.remainingSlots === null ? "残り行動枠" : "行動枠", slots]] : []
+  const pendingItems: readonly (readonly [string, string])[] =
+    row.pendingRoundEndVictory === null
+      ? []
+      : [["判定待ち", formatPendingRoundEndLabel(row.pendingRoundEndVictory, row.progress?.lockedIn)]]
+  const econAchievedNote =
+    row.progress === null
+      ? ""
+      : row.progress.lockedIn
+        ? "（ロックイン済・B手番末待ち）"
+        : row.progress.achieved && hud.roundEndVictory && !hud.final
+          ? "（条件達成・B手番末待ち）"
+          : row.progress.achieved
+            ? "（条件達成）"
+            : ""
   const items: readonly (readonly [string, string])[] =
     row.shown && row.progress !== null
       ? [
@@ -646,7 +661,8 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           ["飛び地", `${row.enclaveTiles}マス`],
           ["施設数", String(row.facilities)],
           ["遺跡探索", String(row.exploredRuins)],
-          ["経済勝利", `${formatEconomyProgress(row.progress)}${row.progress.achieved ? "（条件達成）" : ""}`],
+          ["経済勝利", `${formatEconomyProgress(row.progress)}${econAchievedNote}`],
+          ...pendingItems,
           ["撃破数", String(row.defeatedEnemies)],
           ...slotItems,
           ...vpItems,
@@ -660,6 +676,7 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           ["施設数", "?"],
           ["遺跡探索", "?"],
           ["経済勝利", "?"],
+          ...pendingItems,
           ["撃破数", String(row.defeatedEnemies)],
           ...slotItems,
           ...vpItems,

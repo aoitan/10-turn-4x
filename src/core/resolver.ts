@@ -38,6 +38,7 @@ import {
   evaluateCapitalFall,
   evaluateEconomicVictory,
   evaluateTurnLimitVp,
+  filterEconomicConnectedTiles,
 } from "./victory.ts"
 import type { VictoryOutcome } from "./victory.ts"
 
@@ -830,10 +831,9 @@ function economicConnectedTiles(
   config: RuleConfig,
   tileFirstOwner: Readonly<Record<TileId, PlayerId>> | undefined,
 ): Settled["connectedTiles"] {
-  if (!config.economicExcludeCapturedTiles) return connectedTiles
   return {
-    A: connectedTiles.A.filter((t) => tileFirstOwner?.[t] === "A"),
-    B: connectedTiles.B.filter((t) => tileFirstOwner?.[t] === "B"),
+    A: filterEconomicConnectedTiles(connectedTiles.A, "A", config, tileFirstOwner),
+    B: filterEconomicConnectedTiles(connectedTiles.B, "B", config, tileFirstOwner),
   }
 }
 

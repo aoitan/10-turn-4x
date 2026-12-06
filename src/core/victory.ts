@@ -58,6 +58,20 @@ export function evaluateCapitalFall(
 }
 
 /**
+ * ⑥ 経済勝利用の補給接続マスを抽出する（M8: economicExcludeCapturedTiles 時は初回領有が自勢力のマスだけを残す）。
+ * 安定生産・VP 計算には全 connectedTiles を使い、経済勝利判定と HUD 進捗表示だけがこの関数を参照する。
+ */
+export function filterEconomicConnectedTiles(
+  connectedTiles: readonly TileId[],
+  player: PlayerId,
+  config: Pick<RuleConfig, "economicExcludeCapturedTiles">,
+  tileFirstOwner?: Readonly<Record<TileId, PlayerId>>,
+): readonly TileId[] {
+  if (!config.economicExcludeCapturedTiles) return connectedTiles
+  return connectedTiles.filter((t) => tileFirstOwner?.[t] === player)
+}
+
+/**
  * ⑥ 経済勝利（M3-05）。接続マス数が economicVictoryTiles 以上、かつ国庫が economicVictoryTreasury 以上で達成。
  * 両勢力を判定し、同時達成は引き分け（D-06）。
  */
