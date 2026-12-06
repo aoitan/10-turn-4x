@@ -1,7 +1,7 @@
 # バランス研究計画：勝ち筋の偏りと先手の有利
 
 - **起点**: M7a の `sim:balance` と追加試算（2026-12-05〜06）
-- **状態**: 案B（即時勝利レース型・三択未導入余白付き）確定・Q1 検証中
+- **状態**: 案B（即時勝利レース型）採用で Q1〜Q5 一通りの研究・検証を完了（最有望候補ルール＋三択プール＋文明設計指針を特定）
 
 M7a のシミュレータを回すと、気になる点がすぐ見つかる。それを追うとまた次の疑問が出て、作業が終わらない。この計画では、目指すバランスと問いの順番を先に決める。そのうえで、1 回の作業で問いを 1 つずつ片付ける。
 
@@ -210,6 +210,30 @@ worktree `../10-turn-4x-balance-research` から研究計画推進用の部品�
   - **Q5（文明・三択報酬）へ引き継ぐ基準候補は `t8-tr80-exclCap-lockin-refund`（代替 `t9-tr80-lockin-refund`）**。
   - `economicExcludeCapturedTiles`（または `economicVictoryTiles=9`）＋ `roundEndVictory` ＋ **`roundEndEconomicLockIn`（A 達成の同ラウンド保護）＋ `roundEndRefundScienceVp`（中世コストの VP 返還）** により、`noisy`（霧あり）と `mcts-fullinfo`（全情報 40 iter）の双方で **先手 A 勝率（noisy 55〜56% / MCTS 40〜42%）・全 3 勝利系統の共存・70% 超独占なし・平均ターン（noisy 8.2T / MCTS 6.5T）** の基準が初めて同時に満たされた。
 - **次の問い**: **Q5（文明ボーナス・三択報酬枠組みで必勝択を生まない設計）** へ進む（上記ベース上で `ruinsChoiceEnabled: true` の三択報酬および特化型文明ボーナスの偏り検証）。
+
+### Q5 計測結果（2026-12-06 / `q5-ruins-and-civs.ts`）
+
+- **条件**: Q4 最有望ベース `t8-tr80-exclCap-lockin-refund` 上で `ruinsChoiceEnabled: true`＋`ruinsCandidateCount: 3`＋`ruinsTribePoolEnabled: true`（5 種プール: `tribe_merchant` 資金8 / `tribe_scholars` 科学8 / `tribe_vanguard` 資金4・回復4 / `tribe_balanced` 資金4・科学4 / `tribe_expedition` 資金6・回復2）を導入。Stage 1（三択比較 各 1,000 局＋5 文明総当たり 各 500 局）と Stage 2（`mcts-fullinfo` 三択ミラー 100 局＋代表 2 文明 各 50 局/席）を実行。結果: `scripts/balance-research/results/q5-ruins-and-civs.md`・`scripts/balance-research/results/q5-mcts-check.md`。
+- **情報前提**: Stage 1 = **観測のみ（霧あり遵守 `observation_only_fog_on` / `fogEnabled=true`）**、Stage 2 = **全情報 MCTS（霧無視 `full_info_ignores_fog` / `fogEnabled=true`）**。
+- **主な数字**:
+  1. **Part A: 三択報酬導入の影響＆必勝択チェック**:
+     - `noisy` (`balanced` / `mix`): `classic-1choice` → `tribe-3choice` で完全決着率 `95% → 95%`（平均 **8.2T → 8.2T**）・`83% → 89%`（平均 **7.2T → 7.1T**）。`mix` の攻撃型勝率は `69% → 82%`（経済 `26% → 41%`）へ上昇（`aggressive` が `tribe_expedition` 選択率 61%・勝率 84% と資金直結枠を好むため）。
+     - `noisy balanced` の選択率は `tribe_scholars` 78%・`tribe_balanced` 59%・`tribe_merchant` 25%・`tribe_expedition` 4%・`tribe_vanguard` 0% と偏ったが、`tribe_scholars` 選択側勝率は **48%**（`tribe_merchant` **58%**）。
+     - **`mcts-fullinfo`（無印ミラー 100 局 + 三択全 300 局合算）**:
+       - **無印 vs 無印**: **A 勝率 51%（51/49/0分）・完全決着 100%・制覇 16%（7/9）・科学 16%（4/12）・経済 68%（40/28）・平均 6.5T**！
+       - **MCTS 三択選択率・勝率**: `tribe_merchant` 選択率 **40%（勝率 58%）** / `tribe_expedition` **36%（54%）** / `tribe_vanguard` **31%（57%）** / `tribe_balanced` **31%（51%）** / `tribe_scholars` **28%（48%）**。全情報 MCTS 下では全 5 選択肢が 28〜40% に均等分散し、勝率も 48〜58% に収まって **極端な必勝択ゼロ**（`noisy` の偏りは `ai.ts` 評価バイアス由来と切り分け済み）。
+  2. **Part B: 勝ち筋特化型 5 文明総当たり（`noisy` 500 局/組＋`mcts-fullinfo` 50 局/席）**:
+     - `無印`: `noisy` 座席平均 **42%**（科学 53% / 経済 25% / 制覇 18% / VP 4%）。
+     - `軍事_先鋒`（初期 Combat）: `noisy` 座席平均 **43%**（対無印 +1pt、制覇比率 **21%** へ増加）。
+     - `軍事_1体HP1`（A0/B0 +1HP）: `noisy` 座席平均 **46%**（55%以下 OK、制覇 19%）、ただし **`mcts-fullinfo` 対無印では座席平均 57%（無印比 +7.0pt：A 60% / B 54%）**。
+     - **`経済_商都`**（首都 Economic 施設）: `noisy` 座席平均 **59%（超過）**（対無印 A 72% / B 61%）。毎ターン+2 の資金余剰で追加研究が回り、勝因が **科学 62%** へ流れた。
+     - **`科学_学都`**（首都 Science 施設）: `noisy` 座席平均 **60%（超過）**（対無印 A 73% / B 62%）、**`mcts-fullinfo` 対無印でも座席平均 66%（無印比 +16.0pt：A 64% / B 68%）**。勝因は科学 75% へ分化したが強すぎた。
+- **結論・Q1〜Q5 総合サマリー**:
+  - **最有望ルール土台（Q1〜Q5 到達点）**: **`t8-tr80-exclCap-lockin-refund` + `tribe-3choice`**（`grid6x6_hex` / `move=3, atk=3, med=36, econ=80, exclCap=true, addRes=6→2, resSci=0, roundEndVictory=true, lockIn=true, refund=true, ruinsChoice=true, candidateCount=3, ruinsTribePoolEnabled=true`）
+    - `mcts-fullinfo`（無印 100 局）: **A 勝率 51% / 決着 100% / 制覇 16%・科学 16%・経済 68% / 平均 6.5T**、三択 5 種すべて 28〜40% 選択（必勝択なし）。
+    - `noisy` 霧あり（1,000 局）: `balanced` **完全決着 95% / 制覇 20%・科学 52%・経済 23%・平均 8.2T**（ただし `balanced` A 60%、`mix` 攻撃型 82% は既存 AI 評価と追加研究のバランス課題が残る）。
+  - **文明設計指針（次フェーズ向け）**: 毎ターン+2 累積産出を持つ「首都施設」付与は +16〜18pt の壊れ性能になり、さらに `経済_商都` は資金を科学変換してしまう。文明差は **非累積かつ勝ち方直結の小規模ボーナス**（初期 `Combat` 程度の制覇寄り・経済閾値や科学施設コストの微割引・1 回限り資源+3〜4 など、上限 +3〜5pt 規模）に設計すべき。
+- **次のフェーズ**: 本研究結果をもとに、オーナー判断で本番適用（別マイルストーンで `DEFAULT_RULE_CONFIG`・仕様書・形式モデルの更新判断、および三択報酬の `ai.ts` 探索バイアス微調整や軽微な文明ボーナス設計）へ進む。
 
 ---
 
