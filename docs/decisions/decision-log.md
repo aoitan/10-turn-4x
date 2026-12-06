@@ -289,3 +289,16 @@ M7b 承認（`v0.7-m7b-approved`、`d82ee1c`）およびオーナー判断に基
 |---|---|---|
 | **M7c-01** | 設計軸「案B（即時勝利レース型）」と三択未導入余白 | 全体目標として **案B（即時勝利レース型）** を採用する。後続（Q5）で三択報酬を導入した際に勝利ターンが早まる見込みを踏まえ、三択未導入の Q1〜Q4 時点では完全決着率（即時勝利合計率）の目標を **65〜80%（VP 決着 20〜35% 許容）** へ緩めて余白を確保し、三択導入後に **75〜85%+（VP 決着 15〜25% 以下）** へ着地させる。制覇・科学・経済の内訳目標は三択未導入時 各 15〜35%（最終 各 20%+）、先手 A 勝率は `noisy` 45〜55%（MCTS 確認 40〜60%）、平均決着ターン 7.0 以上とする。 |
 | **M7c-02** | Q1〜Q6 バランス研究完了と M8 本番採択候補の確定 | Q1〜Q6 の 2 段階検証（霧あり `noisy-heuristic` ＋全情報 `mcts-fullinfo`）の結果、本番採択候補を **`t8-tr80-exclCap-lockin-refund` + `tribe-3choice` + `grid6x6_hex`（単一資源維持）** と確定する（MCTS 100局ミラーで **A勝率 51% / 完全決着 100% / 制覇 16%・科学 16%・経済 68% / 平均 6.5T**、部族三択5種 28〜40% 均等）。<br>・Q5 文明ボーナス（首都常駐施設は勝率 59〜66% で過強）および Q6 資源バリエーション（`2kind-iron-rec` で A 48%・敵外周奪取 21% と健闘する一方、科学 8% へ低下し、単一資源 `baseline` 51/49 の均衡が最良）は M8 には同梱せず **M9 へ分離**する。<br>・不採用実験フラグ（`roundEndCapitalFall`, `roundEndSimultaneousDraw`, `resourceVariants`）は研究スクリプト再現性のため opt-in 既定オフ（`false` / `{}`）のまま保持する。 |
+
+---
+
+## 18. M8 移行決定事項（2026-12-06 / M7c 研究成果の本番採択）
+
+`v0.7-m7c-approved`（M7c Q1〜Q6 完了）およびオーナー承認に基づき、本番仕様（`DEFAULT_RULE_CONFIG`・盤面・形式モデル・UI）の移行設計を確定する。
+
+| ID | 論点・項目 | 確定内容 |
+|---|---|---|
+| **M8a-01** | `M8_RULE_CONFIG` と `DEFAULT_RULE_CONFIG` の採択 | 現行 M5c 既定値を `M5C_RULE_CONFIG` として凍結保存し、M3〜M5c の履歴プリセットを一切破壊せず保持した上で、新規 **`M8_RULE_CONFIG`** を定義して `DEFAULT_RULE_CONFIG` とする。<br>変更項目：`moveLimit: 3`, `attackPower: 3`, `medievalTechCost: 36`, `economicVictoryTreasury: 80`（`economicVictoryTiles: 8` 維持）, `additionalResearchCost: 6`, `additionalResearchSuccessScience: 2`, `additionalResearchFumbleScience: 1`, `resourceFirstArrivalScience: 0`, `resourceScienceConnected: 0`, `resourceScienceEnclave: 0`, `ruinsCandidateCount: 3`, `ruinsTribePoolEnabled: true`, `roundEndVictory: true`, `roundEndEconomicLockIn: true`, `roundEndRefundScienceVp: true`, `economicExcludeCapturedTiles: true`。 |
+| **M8a-02** | `grid6x6_hex` の本番昇格 | [`src/sim/experimental-boards.ts`](../../src/sim/experimental-boards.ts) にあった `grid6x6_hex`（36マス・陸26/海6/山4・資源4/遺跡4・点対称）を [`src/core/types.ts`](../../src/core/types.ts)（`BOARD_IDS` 5盤面）および [`src/core/map-graph.ts`](../../src/core/map-graph.ts)（`BOARD_PRESETS`）へ昇格する。`grid5x5_hex` と `grid10x10_hex` は実験盤面（`EXPERIMENTAL_BOARD_IDS`）に留める。Web 既定盤面は M8b で `grid6x6_hex` へ切り替える。 |
+| **M8a-03** | 不採用実験フラグの opt-in 保持 | Q1/Q4/Q6 で本番不採用となった `roundEndCapitalFall`（既定 `false`）・`roundEndSimultaneousDraw`（既定 `false`）・`resourceVariants`（既定 `{}`）は、研究スクリプト（`q1`〜`q6`）の再現性および M9 再利用のため、本番 `M8_RULE_CONFIG` では無効のまま `RuleConfig` に保持する（形式モデル `F8` の対象には含めない）。 |
+| **M8a-04** | マイルストーン分割（M8a-1 / M8a-2 / M8b / M9） | 安全な段階反映のため以下へ分割する：<br>・**M8a-1**: コア規則（`M8_RULE_CONFIG`）・`grid6x6_hex` 本番昇格・後方互換テスト整備・仕様書更新。<br>・**M8a-2**: 既存 `F0`〜`F7` 形式モデル（`.qnt` 20本）を凍結維持したまま、新規形式モデル **`formal/f8_round_end_balance.qnt`**（ラウンド末勝利判定・経済ロックイン・中世VP還元・占領敵地除外・部族三択）と `tests/mbt/f8-*`・TLC 検証を追加。<br>・**M8b**: 観測射影への自力接続数/保留状態追加・Web UI 対応（HUD「自力接続 X / 8」と B手番末判定待ち表示、凡例/ヘルプ文言更新、既定盤面 `grid6x6_hex` 化、`src/core/ai.ts` の遺跡重み・新ルール対応）。<br>・**M9**: 文明ボーナス（非累積・小規模特化型）および資源バリエーションの再設計とバランス検証。 |

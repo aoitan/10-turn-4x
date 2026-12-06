@@ -61,3 +61,27 @@
   - 先着収入・安定生産・補給接続の経済効果・道路の移動コスト軽減効果
   - 施設建設 UI/経済効果・徴兵・追加研究・技術伝播・VP 計算・ハイブリッド霧・クリティカル・長距離攻撃・AI・BGM/SE
   - ※ただし `D-06`〜`D-09` の確定仕様と衝突しない型構造（例：`stationedAtTurnStart`、`hasMovedThisTurn`）はコア層に素直に持たせる。
+
+---
+
+## 4. M8 本番仕様追補（2026-12-06 / M7c バランス研究反映）
+
+M4a〜M5c の拡張要素に加え、M7c（Q1〜Q6）のバランス検証に基づき確定した M8（`M8_RULE_CONFIG` = `DEFAULT_RULE_CONFIG`）の本番仕様を以下に示す。履歴基準（`M3_RULE_CONFIG`〜`M5C_RULE_CONFIG`）もコード上のプリセットとして保持される。
+
+1. **盤面構成（`grid6x6_hex` 昇格）**
+   - [`BOARD_IDS`](../../src/core/types.ts) を 5 盤面（`grid2x4_hex`, `grid3x3_hex`, `grid4x5_hex`, `grid6x6_hex`, `grid7x7_hex`）とする。
+   - 中核対戦盤面 **`grid6x6_hex`（36 マス：陸 26・海 6・山 4、資源 4・遺跡 4、点対称、初期首都 A:2 / B:33、初期部隊 A0:2, A1:1 / B0:33, B1:34）** を本番へ昇格する。
+2. **部隊移動・戦闘・技術・経済の確定数値**
+   - **移動・近接攻撃**：`moveLimit = 3`、`attackPower = 3`（初期 HP 4 の部隊に対する平地単発 3、丘+1 で 4＝一撃、森または防衛施設-1 で 2）。
+   - **技術と追加研究**：`medievalTechCost = 36`（前提 2 系統維持）。`additionalResearchCost = 6`、成功科学 `+2`、ファンブル（15%）科学 `+1`。
+   - **資源マス**：単一資金資源を維持し、科学産出を撤廃（`resourceFirstArrivalScience = 0`, `resourceScienceConnected = 0`, `resourceScienceEnclave = 0`）。資金ボーナス（先着 `+1`・接続 `+2`・飛地 `+1`）は維持。
+   - **経済勝利閾値**：`economicVictoryTiles = 8`、`economicVictoryTreasury = 80`。
+3. **勝利判定タイミングと保護規定**
+   - **首都陥落（即時決着維持）**：手番終了時の滞在マス領有で敵首都を奪った場合、A/B どちらの手番末でも即時 `CapitalFall` で決着する（`roundEndCapitalFall = false`）。
+   - **ラウンド末勝利判定（`roundEndVictory = true`）**：`Medieval` 解禁（科学勝利）および経済勝利条件の勝敗確定は **B の手番終了時** にまとめて判定する（A が自手番で `Medieval` を解禁しても B 手番末までゲームは継続する）。
+   - **経済ロックイン（`roundEndEconomicLockIn = true`）**：A が自分の手番終了時点で経済勝利条件（自力開拓接続 8 以上かつ資金 80 以上）を満たした場合、その事実（`roundEndLockedEconA`）を同ラウンドの B 手番終了まで維持し、B 手番中の妨害による後手偏りを防ぐ。
+   - **占領敵地除外（`economicExcludeCapturedTiles = true`）**：相手勢力が先に初領有（`tileFirstOwner`）したマスを占領しても、経済勝利の接続マス数には数えない（通常の領土収入および 10T 終了時 VP には通常どおり加算する）。
+   - **同時達成と科学 VP 還元（`roundEndRefundScienceVp = true`）**：同一ラウンドの B 手番終了時に両勢力が科学勝利または経済勝利を同時に満たした場合、一律 Draw とはせず（`roundEndSimultaneousDraw = false`）、消費した中世取得コスト（36）分の科学 VP を比較用 VP に戻した上で VP 勝敗を判定する（完全同点のみ `Draw`）。
+4. **遺跡の選択式報酬（部族 5 種三択）**
+   - `ruinsChoiceEnabled = true`、`ruinsCandidateCount = 3`、`ruinsTribePoolEnabled = true`。
+   - 未踏破遺跡の初回領有時、部族 5 種プール（`tribe_merchant` 資金8 / `tribe_scholars` 科学8 / `tribe_vanguard` 資金4・回復4 / `tribe_balanced` 資金4・科学4 / `tribe_expedition` 資金6・回復2）から決定論 PRNG で重複なし 3 候補を抽選提示する。

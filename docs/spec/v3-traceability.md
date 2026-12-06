@@ -87,3 +87,18 @@
 6. **`stationedAtTurnStart` と M3 地形バフ（V3-08 向け確定＋M3実装注意）**：**自手番終了時に滞在していたマスを相手手番中も地形バフ基準に使う**方針で確定。
    - **M3 設計時の注意**：現行 M2 モデル・TS実装の `stationedAtTurnStart` は `startUnit`（自手番開始時）でのみ更新され、`restUnit`（自手番終了時）では更新されずに移動前の位置のまま残る。そのため、M3 で「移動して森で手番を終えた部隊が、直後の相手手番の防衛時に森バフを得る」ようにするには、M3 実装時に `EndPlayerTurn` 側でも `stationedAtTurnStart` を更新するか、防衛側の地形バフ判定に `defender.pos`（相手手番中に防衛側は移動できないため終了時滞在マスと一致）を参照するよう整合を取ること。
 7. **`D-06`（同時勝利＝引き分け）の M3 拡張（確定）**：M3 で経済勝利・科学勝利等を追加した場合も、**同一判定タイミング内の複数条件成立は優先順を設けず一律 `Draw`（引き分け）** とする。
+
+---
+
+## 6. M8 仕様 ⇄ 実装 索引（M8a-1 / 2026-12-06）
+
+M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `DEFAULT_RULE_CONFIG`）の本番反映箇所を示す。既存 `F0`〜`F7` の `.qnt` 20 本は変更せず履歴基準として保持し、M8 用の新規形式モデル `F8`（`formal/f8_round_end_balance.qnt` + `tests/mbt/f8-*`）は M8a-2、Web UI・`ai.ts` 調整は M8b で追加する。
+
+| 仕様ID / 項目 | ルール概要 | M8a-1 状態 | 対応実装 / テスト |
+|---|---|---|---|
+| `M8a-01` (`M8_RULE_CONFIG`) | `moveLimit=3`, `attackPower=3`, `medievalTechCost=36`, `additionalResearch=6→2/1`, 資源科学 `0`, `economicVictoryTreasury=80` | 実装・単体検証済 | [`src/core/ruleset.ts`](../../src/core/ruleset.ts), [`tests/unit/core-m8a-balance-rules.test.ts`](../../tests/unit/core-m8a-balance-rules.test.ts) |
+| `M8a-02` (`grid6x6_hex`) | 6×6 36マス対称盤面を `BOARD_IDS` / `BOARD_PRESETS` へ昇格（`5×5`/`10×10` は実験維持） | 実装・単体検証済 | [`src/core/types.ts`](../../src/core/types.ts), [`src/core/map-graph.ts`](../../src/core/map-graph.ts), [`src/sim/experimental-boards.ts`](../../src/sim/experimental-boards.ts) |
+| `roundEndVictory` / `LockIn` / `RefundScienceVp` | 中世・経済の B 手番末まとめ判定、A 経済達成ロックイン、同時達成時の中世コスト科学 VP 還元（首都陥落は即時維持） | 実装・単体検証済（`F8` は M8a-2） | [`src/core/resolver.ts`](../../src/core/resolver.ts), [`src/core/validation.ts`](../../src/core/validation.ts), [`tests/unit/core-q4-q1-flags.test.ts`](../../tests/unit/core-q4-q1-flags.test.ts), [`tests/unit/core-m8a-balance-rules.test.ts`](../../tests/unit/core-m8a-balance-rules.test.ts) |
+| `economicExcludeCapturedTiles` | `tileFirstOwner` に基づく占領敵地の経済勝利接続カウント除外（収入・VP は対象） | 実装・単体検証済（`F8` は M8a-2） | [`src/core/engine.ts`](../../src/core/engine.ts), [`src/core/resolver.ts`](../../src/core/resolver.ts), [`tests/unit/core-q4-q1-flags.test.ts`](../../tests/unit/core-q4-q1-flags.test.ts) |
+| `ruinsTribePoolEnabled` (`ruinsCandidateCount=3`) | 部族 5 種プールから決定論 PRNG で重複なし 3 候補抽選・適用 | 実装・単体検証済（`F8` は M8a-2） | [`src/core/ruins.ts`](../../src/core/ruins.ts), [`tests/unit/core-q5-ruins-tribe.test.ts`](../../tests/unit/core-q5-ruins-tribe.test.ts), [`tests/unit/core-m8a-balance-rules.test.ts`](../../tests/unit/core-m8a-balance-rules.test.ts) |
+| Web UI / 観測射影 / AI 微調整 | 自力開拓接続カウント・B手番末待ち表示・凡例/ヘルプ文言更新・既定 `grid6x6_hex` 化・`ai.ts` 遺跡重み | **M8b 予定** | M8a-1 では [`src/web/`](../../src/web) 未変更・M5c UI テスト後方互換維持 |
