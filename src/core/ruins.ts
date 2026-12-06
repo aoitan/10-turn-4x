@@ -8,10 +8,50 @@ import type { PlayerId, RuinsRewardEffects, RuinsRewardOption, TurnUnit, UnitId 
 /** 今回の唯一の候補（従来の遺跡報酬と同値）。 */
 export const CLASSIC_RUINS_OPTION_ID = "classic_ruins_cache"
 
-/** 遺跡報酬の候補プール（今回は1種。効果は ruinsExploreTreasury・ruinsExploreScience と同値で、既存バランスを変えない）。 */
+/** 実験用 5 種部族報酬プール（ruinsTribePoolEnabled=true のときだけ使用）。 */
+const TRIBE_RUINS_POOL: readonly RuinsRewardOption[] = Object.freeze([
+  Object.freeze({
+    id: "tribe_merchant",
+    label: "交易商人の貢物",
+    effects: Object.freeze({ treasury: 8 }),
+    tags: Object.freeze(["economy"]),
+    tier: 1,
+  }),
+  Object.freeze({
+    id: "tribe_scholars",
+    label: "古文書庫の賢者",
+    effects: Object.freeze({ science: 8 }),
+    tags: Object.freeze(["science"]),
+    tier: 1,
+  }),
+  Object.freeze({
+    id: "tribe_vanguard",
+    label: "辺境戦士の鼓舞",
+    effects: Object.freeze({ treasury: 4, heal: 4 }),
+    tags: Object.freeze(["combat"]),
+    tier: 1,
+  }),
+  Object.freeze({
+    id: "tribe_balanced",
+    label: "友好部族の歓迎",
+    effects: Object.freeze({ treasury: 4, science: 4 }),
+    tags: Object.freeze(["economy", "science"]),
+    tier: 1,
+  }),
+  Object.freeze({
+    id: "tribe_expedition",
+    label: "案内人の物資支援",
+    effects: Object.freeze({ treasury: 6, heal: 2 }),
+    tags: Object.freeze(["economy", "combat"]),
+    tier: 1,
+  }),
+])
+
+/** 遺跡報酬の候補プール（既定は1種 CLASSIC_RUINS_OPTION_ID。ruinsTribePoolEnabled=true 時は凍結済み5種プール）。 */
 export function getRuinsRewardPool(
-  config: Pick<RuleConfig, "ruinsExploreTreasury" | "ruinsExploreScience">,
+  config: Pick<RuleConfig, "ruinsExploreTreasury" | "ruinsExploreScience"> & Partial<Pick<RuleConfig, "ruinsTribePoolEnabled">>,
 ): readonly RuinsRewardOption[] {
+  if (config.ruinsTribePoolEnabled === true) return TRIBE_RUINS_POOL
   return Object.freeze([
     Object.freeze({
       id: CLASSIC_RUINS_OPTION_ID,
