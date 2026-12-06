@@ -90,15 +90,15 @@
 
 ---
 
-## 6. M8 仕様 ⇄ 実装 索引（M8a-1 / 2026-12-06）
+## 6. M8 仕様 ⇄ 実装 索引（M8a-1 / M8a-2 完了 / 2026-12-06）
 
-M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `DEFAULT_RULE_CONFIG`）の本番反映箇所を示す。既存 `F0`〜`F7` の `.qnt` 20 本は変更せず履歴基準として保持し、M8 用の新規形式モデル `F8`（`formal/f8_round_end_balance.qnt` + `tests/mbt/f8-*`）は M8a-2、Web UI・`ai.ts` 調整は M8b で追加する。
+M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `DEFAULT_RULE_CONFIG`）の本番反映および形式検証・MBT 適合の対応を示す。既存 `F0`〜`F7` の `.qnt` 20 本は変更せず履歴基準として保持し、M8 用の新規形式モデル `F8`（`formal/f8_round_end_balance.qnt` + `tests/mbt/f8-*`）を M8a-2 で追加した（Web UI・`ai.ts` 調整は M8b で実施）。
 
-| 仕様ID / 項目 | ルール概要 | M8a-1 状態 | 対応実装 / テスト |
+| 仕様ID / 項目 | ルール概要 | M8a 状態 | 対応実装 / 形式モデル / テスト |
 |---|---|---|---|
-| `M8a-01` (`M8_RULE_CONFIG`) | `moveLimit=3`, `attackPower=3`, `medievalTechCost=36`, `additionalResearch=6→2/1`, 資源科学 `0`, `economicVictoryTreasury=80` | 実装・単体検証済 | [`src/core/ruleset.ts`](../../src/core/ruleset.ts), [`tests/unit/core-m8a-balance-rules.test.ts`](../../tests/unit/core-m8a-balance-rules.test.ts) |
+| `M8a-01` (`M8_RULE_CONFIG`) | `moveLimit=3`, `attackPower=3`, `medievalTechCost=36`, `additionalResearch=6→2/1`, 資源科学 `0`, `economicVictoryTreasury=80` | 実装・単体・形式検証・MBT 済 | [`src/core/ruleset.ts`](../../src/core/ruleset.ts), [`formal/f8_round_end_balance.qnt`](../../formal/f8_round_end_balance.qnt), [`tests/unit/core-m8a-balance-rules.test.ts`](../../tests/unit/core-m8a-balance-rules.test.ts), [`tests/mbt/f8-model.test.ts`](../../tests/mbt/f8-model.test.ts) |
 | `M8a-02` (`grid6x6_hex`) | 6×6 36マス対称盤面を `BOARD_IDS` / `BOARD_PRESETS` へ昇格（`5×5`/`10×10` は実験維持） | 実装・単体検証済 | [`src/core/types.ts`](../../src/core/types.ts), [`src/core/map-graph.ts`](../../src/core/map-graph.ts), [`src/sim/experimental-boards.ts`](../../src/sim/experimental-boards.ts) |
-| `roundEndVictory` / `LockIn` / `RefundScienceVp` | 中世・経済の B 手番末まとめ判定、A 経済達成ロックイン、同時達成時の中世コスト科学 VP 還元（首都陥落は即時維持） | 実装・単体検証済（`F8` は M8a-2） | [`src/core/resolver.ts`](../../src/core/resolver.ts), [`src/core/validation.ts`](../../src/core/validation.ts), [`tests/unit/core-q4-q1-flags.test.ts`](../../tests/unit/core-q4-q1-flags.test.ts), [`tests/unit/core-m8a-balance-rules.test.ts`](../../tests/unit/core-m8a-balance-rules.test.ts) |
-| `economicExcludeCapturedTiles` | `tileFirstOwner` に基づく占領敵地の経済勝利接続カウント除外（収入・VP は対象） | 実装・単体検証済（`F8` は M8a-2） | [`src/core/engine.ts`](../../src/core/engine.ts), [`src/core/resolver.ts`](../../src/core/resolver.ts), [`tests/unit/core-q4-q1-flags.test.ts`](../../tests/unit/core-q4-q1-flags.test.ts) |
-| `ruinsTribePoolEnabled` (`ruinsCandidateCount=3`) | 部族 5 種プールから決定論 PRNG で重複なし 3 候補抽選・適用 | 実装・単体検証済（`F8` は M8a-2） | [`src/core/ruins.ts`](../../src/core/ruins.ts), [`tests/unit/core-q5-ruins-tribe.test.ts`](../../tests/unit/core-q5-ruins-tribe.test.ts), [`tests/unit/core-m8a-balance-rules.test.ts`](../../tests/unit/core-m8a-balance-rules.test.ts) |
-| Web UI / 観測射影 / AI 微調整 | 自力開拓接続カウント・B手番末待ち表示・凡例/ヘルプ文言更新・既定 `grid6x6_hex` 化・`ai.ts` 遺跡重み | **M8b 予定** | M8a-1 では [`src/web/`](../../src/web) 未変更・M5c UI テスト後方互換維持 |
+| `roundEndVictory` / `LockIn` / `RefundScienceVp` | 中世・経済の B 手番末まとめ判定、A 経済達成ロックイン、同時達成時の中世コスト科学 VP 還元（首都陥落は即時維持） | 実装・TLC 正負例・Witness・MBT・変異検証済 | [`src/core/resolver.ts`](../../src/core/resolver.ts), [`src/core/validation.ts`](../../src/core/validation.ts), [`formal/f8_round_end_balance.qnt`](../../formal/f8_round_end_balance.qnt), [`docs/handoffs/reports/m8a-verification.md`](../handoffs/reports/m8a-verification.md), [`tests/mbt/f8-conformance.test.ts`](../../tests/mbt/f8-conformance.test.ts) |
+| `economicExcludeCapturedTiles` | `tileFirstOwner` に基づく占領敵地の経済勝利接続カウント除外（収入・VP は対象） | 実装・TLC 正負例・Witness・MBT・変異検証済 | [`src/core/engine.ts`](../../src/core/engine.ts), [`src/core/resolver.ts`](../../src/core/resolver.ts), [`formal/f8_round_end_balance.qnt`](../../formal/f8_round_end_balance.qnt), [`docs/handoffs/reports/m8a-verification.md`](../handoffs/reports/m8a-verification.md), [`tests/mbt/f8-conformance.test.ts`](../../tests/mbt/f8-conformance.test.ts) |
+| `ruinsTribePoolEnabled` (`ruinsCandidateCount=3`) | 部族 5 種プールから決定論 PRNG で重複なし 3 候補抽選・適用 | 実装・TLC・Witness・MBT・変異検証済 | [`src/core/ruins.ts`](../../src/core/ruins.ts), [`formal/f8_round_end_balance.qnt`](../../formal/f8_round_end_balance.qnt), [`docs/handoffs/reports/m8a-verification.md`](../handoffs/reports/m8a-verification.md), [`tests/mbt/f8-conformance.test.ts`](../../tests/mbt/f8-conformance.test.ts) |
+| Web UI / 観測射影 / AI 微調整 | 自力開拓接続カウント・B手番末待ち表示・凡例/ヘルプ文言更新・既定 `grid6x6_hex` 化・`ai.ts` 遺跡重み | **M8b 予定** | M8a では [`src/web/`](../../src/web) 未変更・M5c UI テスト後方互換維持 |
