@@ -188,6 +188,29 @@ worktree `../10-turn-4x-balance-research` から研究計画推進用の部品�
   - 残る課題は MCTS の A 勝率 `37%`（40〜60% あと 3pt）、MCTS 経済 `60%` 寄り、および `mix` の攻撃型勝率 `70%`。すべて **経済勝利条件（接続マス数・占領領土の扱い・Q1 経済ロックイン／同時達成 VP）** に原因が集中している。
 - **次の問い**: **Q4（経済勝利の定義：接続マス閾値 `8 vs 9/10`・占領敵領土の接続算入可否／減衰）** と **Q1 同時達成・経済ロックイン調整** の検証へ進む。
 
+### Q4＋Q1 仕上げ計測結果（2026-12-06 / `q4-econ-and-lockin.ts`）
+
+- **条件**: Q3 最有望ベース（`grid6x6_hex` / `moveLimit=3, attackPower=3, medievalTechCost=36, economicVictoryTreasury=80, additionalResearch=6→2, resourceScience=0, roundEndVictory=true, roundEndCapitalFall=false`）上で、Stage 1（18 条件 × `balanced`/`mix` × 各 1,000 局、シード `20261205〜20262204`）と Stage 2（上位 3 候補 × `mcts-fullinfo` 各 100 局）を実行。結果: `scripts/balance-research/results/q4-econ-and-lockin.md`・`scripts/balance-research/results/q4-mcts-top3.md`。
+- **情報前提**: Stage 1 = **観測のみ（霧あり遵守 `observation_only_fog_on` / `fogEnabled=true`）**、Stage 2 = **全情報 MCTS（霧無視 `full_info_ignores_fog` / `fogEnabled=true`）**。
+- **主な数字**:
+  1. **Q4 経済条件単独の効果（Stage 1 `noisy`、`balanced` / `mix`）**:
+     - `q3-base` (`tiles=8, tr=80`): `balanced` 経済 34% / 科学 43%、`mix` 経済 **33%** / VP 12%。
+     - **`economicExcludeCapturedTiles: true` (`t8-tr80-exclCap`)**: `balanced` 経済 **25%**・制覇 21%・科学 49%・平均 8.2T、`mix` 経済 **25%**（−8pt）・VP 17%・決着 83%。占領敵地を数えないため攻撃型の「奪って経済勝ち」を的確に抑えつつ、`t8-tr72-exclCap` でも 28%/27% に収まった。
+     - **接続マス `t9-tr80`**: `balanced` A 勝率 **55%**・制覇 21%・経済 **25%**・科学 50%・8.2T、`mix` 経済 28%・VP 16%。`t10`〜`t11` に上げると経済 5〜14% へ落ち科学 57〜64% へ逆戻りする。
+  2. **Q1 仕上げ 3 フラグ＋上位 3 候補の Stage 2（`mcts-fullinfo` 100 局）結果**:
+     - **`t8-tr80-exclCap-lockin-refund`（最有望本命）**:
+       - **`mcts-fullinfo` (100局)**: **A 勝率 42%（42/58/0分）・完全決着 100%・制覇 15%（11/4）・科学 21%（1/20）・経済 64%（30/34）・平均 6.5T**。**MCTS 許容ライン（A 勝率 40〜60% / 1 系統 70% 超独占なし / 制覇・科学・経済 3 系統すべて 15%+ 共存 / 平均 6.5T 以上）をすべて達成。**
+       - `noisy` (`balanced` / `mix`): `balanced` A 勝率 **56% / 制覇 21% / 科学 49% / 経済 25% / VP 5% / 8.2T**、`mix` 決着 **83%（VP 17%）/ 経済 26% / 7.2T**。
+     - **`t9-tr80-lockin-refund`（接続 9 マス版・代替候補）**:
+       - **`mcts-fullinfo` (100局)**: **A 勝率 40%（40/59/1分）・決着 99%・制覇 22%（14/8）・科学 20%（2/18）・経済 57%（24/33）・平均 6.5T**（3 系統すべて 20%+ 共存）。
+       - `noisy` (`balanced` / `mix`): `balanced` A 勝率 **55% / 制覇 21% / 科学 50% / 経済 25% / VP 5% / 8.2T**、`mix` 決着 85% / 経済 29% / 7.1T。
+     - **`t8-tr72-exclCap-lockin-simdraw`（同時達成 Draw 版）**:
+       - `noisy balanced` では A 勝率 **48% / 決着 79% / 制覇 21% / 科学 35% / 経済 24% / 分 16% / 8.1T** と目標に極めて近いが、`mcts-fullinfo` では **A 勝率 46% / 引分 22% / 科学 5% / 平均 6.1T** と引き分け増・MCTS 科学萎縮の副作用が出た。
+- **結論**:
+  - **Q5（文明・三択報酬）へ引き継ぐ基準候補は `t8-tr80-exclCap-lockin-refund`（代替 `t9-tr80-lockin-refund`）**。
+  - `economicExcludeCapturedTiles`（または `economicVictoryTiles=9`）＋ `roundEndVictory` ＋ **`roundEndEconomicLockIn`（A 達成の同ラウンド保護）＋ `roundEndRefundScienceVp`（中世コストの VP 返還）** により、`noisy`（霧あり）と `mcts-fullinfo`（全情報 40 iter）の双方で **先手 A 勝率（noisy 55〜56% / MCTS 40〜42%）・全 3 勝利系統の共存・70% 超独占なし・平均ターン（noisy 8.2T / MCTS 6.5T）** の基準が初めて同時に満たされた。
+- **次の問い**: **Q5（文明ボーナス・三択報酬枠組みで必勝択を生まない設計）** へ進む（上記ベース上で `ruinsChoiceEnabled: true` の三択報酬および特化型文明ボーナスの偏り検証）。
+
 ---
 
 ## 6. バックログ（追わない疑問の置き場）

@@ -56,6 +56,7 @@ node scripts/balance-research/<スクリプト> [局数] [追加引数]
 | `round-end-capital.ts` | 判定のタイミング3通り（即時 / 科学・経済をラウンド末 / 首都陥落もラウンド末）。第2引数 `victory` で首都陥落の行を省く | `round-end-capital.md`・`round-end-victory.md`（`victory` 指定） | Q1 |
 | `q1-mcts-asymmetry.ts` | 6×6 候補ルールの MCTS（全情報・各100局）と noisy（霧あり/なし・各1000局）で 3 仮説（同時達成 VP 非対称・B 手番妨害・霧有無）を切り分け計測 | `q1-mcts-asymmetry.md` | Q1 |
 | `q3-science-levers.ts` | 科学抑制 3 レバー単体/組合せ・Q2 盤面距離比較（Stage 1: noisy 各1000局）および `--mcts` 上位候補検証（Stage 2: 全情報 MCTS 各100局） | `q3-science-levers.md`・`q3-mcts-top2.md` | Q3・Q2 |
+| `q4-econ-and-lockin.ts` | Q4 経済条件（接続8〜11・資金72〜100・占領敵地除外）＋ Q1 仕上げ（経済ロックイン・科学VP返還・同時Draw）比較および `--mcts` 上位3候補検証 | `q4-econ-and-lockin.md`・`q4-mcts-top3.md` | Q4・Q1 |
 | `civ-roundrobin.ts` | 初期値に一律のボーナスを足す4文明の総当たり（noisy） | `civ-roundrobin.md` | Q5 |
 | `civ-mcts.ts` | 文明と無印の対戦を MCTS 同士で（6×6 の候補ルール） | `civ-mcts.md` | Q5 |
 
