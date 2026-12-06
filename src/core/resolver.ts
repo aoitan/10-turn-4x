@@ -90,6 +90,7 @@ export function freezeState(state: EngineState): EngineState {
   deepFreeze(state.techFirstUnlockedTurn)
   deepFreeze(state.fog)
   deepFreeze(state.pendingRuinsChoices)
+  if (state.tileFirstOwner !== undefined) deepFreeze(state.tileFirstOwner)
   return Object.freeze(state)
 }
 
@@ -582,6 +583,7 @@ interface Captured {
   readonly treasury: Treasury
   readonly science: Science
   readonly exploredRuinsCount: EngineState["exploredRuinsCount"]
+  readonly tileFirstOwner?: Readonly<Record<TileId, PlayerId>>
 }
 
 interface CaptureResult extends Captured {
@@ -603,6 +605,9 @@ function captureStations(state: EngineState, player: PlayerId, log: EventLog): C
   let science: Science = state.science
   let exploredRuinsCount = state.exploredRuinsCount
   let rngState = state.rngState
+  let tileFirstOwner: Record<TileId, PlayerId> | undefined = config.economicExcludeCapturedTiles
+    ? { ...(state.tileFirstOwner ?? {}) }
+    : undefined
   const pending: PendingRuinsChoice[] = []
   for (const id of sortedUnitIds(state.units)) {
     const unit = state.units[id]
@@ -610,6 +615,9 @@ function captureStations(state: EngineState, player: PlayerId, log: EventLog): C
     if (state.board.graph.getTerrain(unit.pos) !== "Land") continue
     const prev = tiles[unit.pos] as TileState
     if (prev.owner === player) continue
+    if (tileFirstOwner !== undefined && prev.owner === null && tileFirstOwner[unit.pos] === undefined) {
+      tileFirstOwner[unit.pos] = player
+    }
     log.push({
       kind: "TilesCapturedAtTurnEnd",
       player,
@@ -653,7 +661,16 @@ function captureStations(state: EngineState, player: PlayerId, log: EventLog): C
     treasury = granted.treasury
     science = granted.science ?? science
   }
-  return { tiles, units: state.units, treasury, science, exploredRuinsCount, pending, rngState }
+  return {
+    tiles,
+    units: state.units,
+    treasury,
+    science,
+    exploredRuinsCount,
+    ...(tileFirstOwner !== undefined ? { tileFirstOwner } : {}),
+    pending,
+    rngState,
+  }
 }
 
 function mapUnits(units: UnitTable, f: (unit: TurnUnit) => TurnUnit): Record<UnitId, TurnUnit> {
@@ -668,6 +685,7 @@ interface Settled {
   readonly science: Science
   readonly exploredRuinsCount: EngineState["exploredRuinsCount"]
   readonly connectedTiles: EngineState["connectedTiles"]
+  readonly tileFirstOwner?: Readonly<Record<TileId, PlayerId>>
 }
 
 /** 決着: 手番・ターンは進めず、収穫済みも解除せず、全部隊を手番外の状態にそろえる。VP 内訳は決着時点で必ず算出する。 */
@@ -708,6 +726,8 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
       connectedTiles,
       vpBreakdown,
       pendingRuinsChoices: NO_PENDING,
+      ...(settled.tileFirstOwner !== undefined ? { tileFirstOwner: settled.tileFirstOwner } : {}),
+      ...(state.roundEndLockedEconA !== undefined ? { roundEndLockedEconA: undefined } : {}),
       nextSeq: log.nextSeq,
     }),
     events: Object.freeze(log.events),
@@ -737,6 +757,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
         science: captured.science,
         rngState: captured.rngState,
         pendingRuinsChoices: captured.pending,
+        ...(captured.tileFirstOwner !== undefined ? { tileFirstOwner: captured.tileFirstOwner } : {}),
         nextSeq: log.nextSeq,
       }),
       events: Object.freeze(log.events),
@@ -789,16 +810,33 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
     treasury: applied.treasury,
     science: applied.science,
     exploredRuinsCount,
+    ...(state.tileFirstOwner !== undefined ? { tileFirstOwner: state.tileFirstOwner } : {}),
   }
   return finalizeEndPlayerTurn(state, captured, log)
 }
 
-/** 実験 roundEndVictory: 両勢力の科学（中世取得）・経済の達成を見る。片方だけならその勝ち、両方なら VP、VP 同点は引き分け。 */
+function economicConnectedTiles(
+  connectedTiles: Settled["connectedTiles"],
+  config: RuleConfig,
+  tileFirstOwner: Readonly<Record<TileId, PlayerId>> | undefined,
+): Settled["connectedTiles"] {
+  if (!config.economicExcludeCapturedTiles) return connectedTiles
+  return {
+    A: connectedTiles.A.filter((t) => tileFirstOwner?.[t] === "A"),
+    B: connectedTiles.B.filter((t) => tileFirstOwner?.[t] === "B"),
+  }
+}
+
+/** 実験 roundEndVictory: 両勢力の科学（中世取得）・経済の達成を見る。片方だけならその勝ち、両方なら VP（または同時 Draw / 科学戻し VP）、VP 同点は引き分け。 */
 function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typeof evaluateEconomicVictory> {
   const { config } = state
+  const econTiles = economicConnectedTiles(s.connectedTiles, config, s.tileFirstOwner)
   const reasonOf = (p: PlayerId): "ScienceVictory" | "EconomicVictory" | null => {
     if (state.techs[p].includes("Medieval")) return "ScienceVictory"
-    if (s.connectedTiles[p].length >= config.economicVictoryTiles && s.treasury[p] >= config.economicVictoryTreasury) return "EconomicVictory"
+    const lockMet = p === "A" && config.roundEndEconomicLockIn && state.roundEndLockedEconA === true
+    if (lockMet || (econTiles[p].length >= config.economicVictoryTiles && s.treasury[p] >= config.economicVictoryTreasury)) {
+      return "EconomicVictory"
+    }
     return null
   }
   const ra = reasonOf("A")
@@ -806,8 +844,15 @@ function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typ
   if (ra === null && rb === null) return { status: "Playing", winner: "NoWinner", victoryReason: "None" }
   if (rb === null) return { status: "Finished", winner: "WinnerA", victoryReason: ra as "ScienceVictory" | "EconomicVictory" }
   if (ra === null) return { status: "Finished", winner: "WinnerB", victoryReason: rb }
+  if (config.roundEndSimultaneousDraw) return { status: "Finished", winner: "Draw", victoryReason: "Draw" }
+  const scienceForVp = config.roundEndRefundScienceVp
+    ? {
+        A: s.science.A + (state.techs.A.includes("Medieval") ? config.medievalTechCost : 0),
+        B: s.science.B + (state.techs.B.includes("Medieval") ? config.medievalTechCost : 0),
+      }
+    : s.science
   const vp = computeVpBreakdown(s.tiles, s.connectedTiles, s.treasury, state.defeatedEnemyCount, config, {
-    science: s.science,
+    science: scienceForVp,
     exploredRuinsCount: s.exploredRuinsCount,
     techs: state.techs,
   })
@@ -852,15 +897,23 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
     exploredRuinsCount: captured.exploredRuinsCount,
     units,
     connectedTiles,
+    ...(captured.tileFirstOwner !== undefined ? { tileFirstOwner: captured.tileFirstOwner } : {}),
   }
+  let nextLockedEconA: boolean | undefined = state.roundEndLockedEconA
   // ⑥（実験 roundEndVictory: B の手番終了でだけ、科学・経済をまとめて判定する）
   if (config.roundEndVictory) {
-    if (activePlayer === "B") {
+    if (activePlayer === "A") {
+      if (config.roundEndEconomicLockIn) {
+        const econTiles = economicConnectedTiles(connectedTiles, config, captured.tileFirstOwner)
+        nextLockedEconA = econTiles.A.length >= config.economicVictoryTiles && produced.treasury.A >= config.economicVictoryTreasury
+      }
+    } else {
       const roundEnd = evaluateRoundEndVictory(state, settled)
       if (roundEnd.status === "Finished") return finish(state, settled, roundEnd, log)
+      nextLockedEconA = undefined
     }
   } else {
-    const economic = evaluateEconomicVictory(connectedTiles, produced.treasury, config)
+    const economic = evaluateEconomicVictory(economicConnectedTiles(connectedTiles, config, captured.tileFirstOwner), produced.treasury, config)
     if (economic.status === "Finished") return finish(state, settled, economic, log)
   }
   // ⑦
@@ -918,6 +971,8 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
       exploredRuinsCount: captured.exploredRuinsCount,
       connectedTiles,
       pendingRuinsChoices: NO_PENDING,
+      ...(captured.tileFirstOwner !== undefined ? { tileFirstOwner: captured.tileFirstOwner } : {}),
+      ...(nextLockedEconA !== undefined ? { roundEndLockedEconA: nextLockedEconA } : state.roundEndLockedEconA !== undefined ? { roundEndLockedEconA: undefined } : {}),
       nextSeq: log.nextSeq,
     }),
     events: Object.freeze(log.events),

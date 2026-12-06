@@ -35,6 +35,7 @@ import type {
   CommandRejectionReason,
   FacilityType,
   Phase,
+  PlayerId,
   TechId,
   TileId,
   TileState,
@@ -243,6 +244,9 @@ export function createInitialState(
   )
   const slots = computeActionSlots(config.initialTreasury, config)
   const status = "Playing"
+  const tileFirstOwner: Record<TileId, PlayerId> | undefined = config.economicExcludeCapturedTiles
+    ? Object.fromEntries([...board.initialOwners.entries()].filter((entry): entry is [TileId, PlayerId] => entry[1] !== null))
+    : undefined
   return freezeState({
     boardId,
     board,
@@ -270,6 +274,7 @@ export function createInitialState(
     nextSeq: 0,
     fog: createInitialFogState(board, tiles, units, status, config),
     pendingRuinsChoices: Object.freeze([]),
+    ...(tileFirstOwner !== undefined ? { tileFirstOwner } : {}),
   })
 }
 

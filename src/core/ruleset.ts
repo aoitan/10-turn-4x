@@ -101,6 +101,14 @@ export interface RuleConfig {
   readonly roundEndVictory: boolean
   /** 実験: 首都陥落も B の手番終了でだけ判定する（A が奪った首都を B は自分の手番で取り返せる）。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
   readonly roundEndCapitalFall: boolean
+  /** 実験: roundEndVictory 下で、A 手番末に経済勝利条件を満たした事実を同ラウンド B 手番終了まで維持する。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
+  readonly roundEndEconomicLockIn: boolean
+  /** 実験: roundEndVictory の同時達成 VP 比較時に、中世取得コスト分の消費科学 VP を戻して比較する。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
+  readonly roundEndRefundScienceVp: boolean
+  /** 実験: roundEndVictory で同ラウンド両者達成なら VP 差に関わらず Draw にする。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
+  readonly roundEndSimultaneousDraw: boolean
+  /** 実験: 相手が先に領有した占領敵地マスを経済勝利の接続マス数から除外し、自力初領有マスのみを数える。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
+  readonly economicExcludeCapturedTiles: boolean
   /** 遺跡で提示する候補数（1以上の整数、M5c-02）。プールがこれ以下なら抽選せず乱数を消費しない。 */
   readonly ruinsCandidateCount: number
 }
@@ -178,6 +186,10 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   ruinsCandidateCount: 1,
   roundEndVictory: false,
   roundEndCapitalFall: false,
+  roundEndEconomicLockIn: false,
+  roundEndRefundScienceVp: false,
+  roundEndSimultaneousDraw: false,
+  economicExcludeCapturedTiles: false,
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -336,6 +348,10 @@ const BOOLEAN_KEYS = [
   "ruinsChoiceEnabled",
   "roundEndVictory",
   "roundEndCapitalFall",
+  "roundEndEconomicLockIn",
+  "roundEndRefundScienceVp",
+  "roundEndSimultaneousDraw",
+  "economicExcludeCapturedTiles",
 ] as const
 
 function formatInvalidValue(value: unknown): string {

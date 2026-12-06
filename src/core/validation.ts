@@ -68,6 +68,10 @@ export interface EngineState {
   readonly fog: FogState
   /** 選択待ちの遺跡（M5c-01。部隊 ID の標準順のキュー）。RuinsRewardChoice のときだけ空でない。 */
   readonly pendingRuinsChoices: readonly PendingRuinsChoice[]
+  /** 実験用: A 手番末に経済勝利条件を満たした事実のロックイン（roundEndEconomicLockIn 時のみ設定）。 */
+  readonly roundEndLockedEconA?: boolean
+  /** 実験用: 各マスの初回領有勢力（economicExcludeCapturedTiles 時のみ設定）。 */
+  readonly tileFirstOwner?: Readonly<Record<TileId, PlayerId>>
 }
 
 export interface CommandRejection {
