@@ -2,7 +2,14 @@
 // formal/f3_economy_turn.qnt の commitInTurn（毎操作後の補給再計算・撃破数）/ endWith（M3-05 の①〜⑧）に対応する純粋関数。
 // 検証は呼び出し側（engine.ts）が validation.ts で済ませている前提。
 // 入力の状態は書き換えず、深く凍結した新しい状態とイベントを返す。
-import { applyAutoHeal, collectStableProduction, grantFirstArrivalIncome, resetHarvestedForNewTurn } from "./economy.ts"
+import {
+  applyAutoHeal,
+  collectStableProduction,
+  getEffectiveMeleeAttackPower,
+  getEffectiveRecruitCost,
+  grantFirstArrivalIncome,
+  resetHarvestedForNewTurn,
+} from "./economy.ts"
 import type { Science, Treasury } from "./economy.ts"
 import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
 import { syncFogState } from "./observation.ts"
@@ -261,9 +268,11 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
   const forestReduction =
     graph.getTerrain(targetTile) === "Land" && graph.getLandFeature(targetTile) === "Forest" ? config.forestDefenseReduction : 0
   const defenseReduction = state.tiles[targetTile].facilities.includes("Defense") ? config.defenseFacilityReduction : 0
-  const firstStrikeDamage = Math.max(1, config.attackPower + hillBonus + critBonus - forestReduction - defenseReduction)
+  const attackerPower = getEffectiveMeleeAttackPower(state, attacker.owner)
+  const defenderPower = getEffectiveMeleeAttackPower(state, defender.owner)
+  const firstStrikeDamage = Math.max(1, attackerPower + hillBonus + critBonus - forestReduction - defenseReduction)
   const killed = defender.hp <= firstStrikeDamage
-  const attackerHp = killed ? attacker.hp : attacker.hp - config.attackPower
+  const attackerHp = killed ? attacker.hp : attacker.hp - defenderPower
   const attackerDied = attackerHp <= 0
 
   let nextAttacker: TurnUnit
@@ -278,7 +287,7 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
     defenderId: defender.id,
     targetTile,
     attackerDamageDealt: firstStrikeDamage,
-    defenderCounterDamage: killed ? 0 : config.attackPower,
+    defenderCounterDamage: killed ? 0 : defenderPower,
     attackerDied,
     defenderDied: killed,
     attackerEntered: killed,
@@ -559,8 +568,9 @@ export function resolveRecruitUnit(state: EngineState, targetTile?: TileId): Res
     newlyRecruited: true,
   }
   const units = { ...state.units, [unitId]: fresh }
-  const newTreasury = state.treasury[p] - config.recruitCost
-  log.push({ kind: "UnitRecruited", player: p, unitId, tileId: spawnTile, cost: config.recruitCost, newTreasury })
+  const cost = getEffectiveRecruitCost(state, p)
+  const newTreasury = state.treasury[p] - cost
+  log.push({ kind: "UnitRecruited", player: p, unitId, tileId: spawnTile, cost, newTreasury })
   return {
     state: commitState({
       ...state,
@@ -889,7 +899,7 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
   )
   const science = produced.science ?? captured.science
   // ⑤
-  const units = applyAutoHeal(captured.units, connectedTiles, activePlayer, config, log)
+  const units = applyAutoHeal(captured.units, connectedTiles, activePlayer, config, log, produced.tiles)
   const settled: Settled = {
     tiles: produced.tiles,
     treasury: produced.treasury,

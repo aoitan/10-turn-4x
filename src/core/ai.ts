@@ -5,7 +5,7 @@
 // M5c: 遺跡報酬の選択フェーズ（RuinsRewardChoice）では、観測に載った先頭の保留の候補だけを scoreRuinsRewardOption で評価する（M5c-04）。
 import type { ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
 import { getFacilityCost, getTechCost } from "./ruleset.ts"
-import type { RuleConfig } from "./ruleset.ts"
+import type { ResourceVariant, RuleConfig } from "./ruleset.ts"
 import type { BoardId, FacilityType, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
 
@@ -378,8 +378,15 @@ function recruitTiles(v: View): TileId[] {
   return out
 }
 
+function hasObservedConnectedVariant(v: View, variant: ResourceVariant): boolean {
+  const economy = v.obs.economy[v.me]
+  if (!economy.shown) return false
+  return economy.connectedTiles.some((t) => tileOf(v, t)?.feature === "Resource" && v.config.resourceVariants[t] === variant)
+}
+
 function recruitCandidates(v: View): Scored[] {
-  if (v.slots < 1 || v.treasury < v.config.recruitCost) return []
+  const effectiveRecruitCost = Math.max(0, v.config.recruitCost - (hasObservedConnectedVariant(v, "iron_recruit") ? 2 : 0))
+  if (v.slots < 1 || v.treasury < effectiveRecruitCost) return []
   if (recruitTiles(v).length === 0) {
     // 候補がなければ不発（資金・科学の少額ボーナス）。
     return [{ command: { kind: "Recruit" }, score: 3, reason: "徴兵の不発ボーナスを得る" }]
@@ -423,6 +430,7 @@ function facilityScore(v: View, facility: FacilityType, onCapital: boolean): num
 
 function meleeCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   if (!canCommand(v, unit)) return []
+  const myAttackPower = v.config.attackPower + (hasObservedConnectedVariant(v, "iron_atk") ? 1 : 0)
   const out: Scored[] = []
   for (const t of neighborsIn(v.ctx.topology, unit.pos)) {
     const enemy = v.unitAtTile.get(t)
@@ -431,7 +439,7 @@ function meleeCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     const target = tileOf(v, t)
     const forest = isForest(target) ? v.config.forestDefenseReduction : 0
     const defense = hasDefense(target) ? v.config.defenseFacilityReduction : 0
-    const damage = Math.max(1, v.config.attackPower + hillBonusOf(v, unit) - forest - defense)
+    const damage = Math.max(1, myAttackPower + hillBonusOf(v, unit) - forest - defense)
     const kills = enemy.hp <= damage
     const command: AiCommand = { kind: "MeleeAttack", unitId: unit.id, targetTile: t }
     if (kills && t === v.foeCapital) {

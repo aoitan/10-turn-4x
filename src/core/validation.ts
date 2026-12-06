@@ -1,5 +1,6 @@
 // 逐次ターンの行動の検証（v0.3）。formal/f1_turn_movement.qnt の canCommand / canStepMove / canMeleeAttack に、
 // 拒否の理由を加えたもの。状態は読むだけで書き換えない。
+import { getEffectiveRecruitCost } from "./economy.ts"
 import type { BoardPreset } from "./map-graph.ts"
 import type { FogState } from "./observation.ts"
 import { getFacilityCost, getTechCost } from "./ruleset.ts"
@@ -316,8 +317,9 @@ export function validateRecruitUnit(state: EngineState, targetTile?: TileId): Co
   if (playing !== null) return playing
   if (state.remainingSlots < 1) return reject("NoActionSlot", "行動枠が残っていない")
   const treasury = state.treasury[state.activePlayer]
-  if (treasury < state.config.recruitCost) {
-    return reject("InsufficientTreasury", `資金 ${treasury} が徴兵費 ${state.config.recruitCost} に足りない`)
+  const recruitCost = getEffectiveRecruitCost(state, state.activePlayer)
+  if (treasury < recruitCost) {
+    return reject("InsufficientTreasury", `資金 ${treasury} が徴兵費 ${recruitCost} に足りない`)
   }
   if (targetTile !== undefined && !getAvailableRecruitTiles(state).includes(targetTile)) {
     return reject("InvalidRecruitTile", `マス ${targetTile} には徴兵できない`)

@@ -2,6 +2,10 @@
 // HP と攻撃力は2倍整数スケール（HP4＝表示2、攻撃2＝表示1、決定 #8）。
 import type { FacilityType, TechId, TileId } from "./types.ts"
 
+/** Q6 実験用の資源マスバリエーション。 */
+export const RESOURCE_VARIANTS = Object.freeze(["grain", "ore1", "ore2", "iron_recruit", "iron_heal", "iron_atk"] as const)
+export type ResourceVariant = (typeof RESOURCE_VARIANTS)[number]
+
 export interface RuleConfig {
   /** 部隊の初期HP（2倍整数スケール）。 */
   readonly initialHp: number
@@ -113,6 +117,8 @@ export interface RuleConfig {
   readonly ruinsCandidateCount: number
   /** 実験: 遺跡選択の候補プールを 5 種部族報酬（三択研究用）へ切り替える。{@link createRuleConfig} で undefined は省略扱い、非 boolean は RangeError。 */
   readonly ruinsTribePoolEnabled: boolean
+  /** 実験: 資源マスの TileId ごとのバリエーション（空オブジェクトなら従来の均一資源）。 */
+  readonly resourceVariants: Readonly<Record<TileId, ResourceVariant>>
 }
 
 /** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
@@ -193,6 +199,7 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   roundEndSimultaneousDraw: false,
   economicExcludeCapturedTiles: false,
   ruinsTribePoolEnabled: false,
+  resourceVariants: Object.freeze({}),
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -426,5 +433,25 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
   if (!Number.isInteger(merged.offBoardTileId) || merged.offBoardTileId >= 0) {
     throw new RangeError(`RuleConfig.offBoardTileId は負の整数でなければならない: ${formatInvalidValue(merged.offBoardTileId)}`)
   }
+  const rv = merged.resourceVariants
+  if (rv === null || typeof rv !== "object" || Array.isArray(rv)) {
+    throw new RangeError(`RuleConfig.resourceVariants はオブジェクトでなければならない: ${formatInvalidValue(rv)}`)
+  }
+  const cleanVariants: Record<TileId, ResourceVariant> = {}
+  const tileKeyRe = /^(0|[1-9]\d*)$/
+  const validVariants: ReadonlySet<string> = new Set(RESOURCE_VARIANTS)
+  for (const key of Object.keys(rv)) {
+    if (!tileKeyRe.test(key)) {
+      throw new RangeError(`RuleConfig.resourceVariants のキーは0以上の整数でなければならない: ${key}`)
+    }
+    const variant = (rv as Record<string, unknown>)[key]
+    if (typeof variant !== "string" || !validVariants.has(variant)) {
+      throw new RangeError(
+        `RuleConfig.resourceVariants[${key}] は既知の資源バリエーションでなければならない: ${formatInvalidValue(variant)}`,
+      )
+    }
+    cleanVariants[Number(key) as TileId] = variant as ResourceVariant
+  }
+  writable.resourceVariants = Object.freeze(cleanVariants)
   return Object.freeze(merged)
 }
