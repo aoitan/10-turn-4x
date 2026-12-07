@@ -158,3 +158,7 @@ scripts/cd/uninstall.sh   # 停止
 ```
 
 配信物とログは `~/.local/share/10-turn-4x-cd/` にあります（`logs/deploy.log`、`logs/build-<フォルダ名>.log`）。
+
+## ライセンス
+
+ソースコードは [MIT License](LICENSE) で公開しています。
