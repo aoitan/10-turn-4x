@@ -1,9 +1,37 @@
-# 10ターン4X — 形式仕様・検証ツール
+# 10ターン4X
 
-2026-11-23に導入した、初期設計を始めるための検証環境です。
-ゲーム仕様の形式化とゲーム本体の実装はこれから行います。
+全10ターンで1つの時代が決着する、軽量マップ＋国家運営型の4Xストラテジーゲームです。ソロ（vs AI）を主軸に、ブラウザで遊べます。
 
-## 導入済み
+- **勝利条件**: 軍事（敵首都の陥落）・科学（最終技術への到達）・経済（接続領土数と所持資金の規定値到達）のいずれかで即勝利。10ターンで決着しなければ総合VPで判定します。
+- **盤面**: ヘクスの内海・半島型マップ。到着したマスだけを領有し、2回通ったマスは全勢力共有の道路・航路になります。
+- **主な要素**: 行動枠制のターン進行、補給と飛び地、施設（経済・科学・防衛）、技術ツリーと技術伝播、ハイブリッドな霧、部族遺跡、4つの文明プリセット。
+
+ルールはQuintで形式化し、Apalache・TLCでの検査と、生成したトレースによるTypeScriptエンジンの照合（モデルベーステスト）で整合性を確かめながら実装しています。
+
+## 現在の状況
+
+ルール確認版の実装・形式検証（M0〜M9）と、バランス調整（M10）が完了しています。現在は、説明なしで遊び始められる完成版（M11 ビジュアル・UI、M12 演出・音響）に向けて開発中です。計画と進捗は [`docs/m10-m12-backlog.md`](docs/m10-m12-backlog.md) にあります。
+
+| ドキュメント | 内容 |
+| --- | --- |
+| [`docs/spec/`](docs/spec/) | ゲームデザイン仕様（v0.2スナップショット、v0.3草案、仕様と検証の対応表） |
+| [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md) | 設計判断の記録 |
+| [`docs/initial-implementation-plan.md`](docs/initial-implementation-plan.md) | 初期実装計画と形式検証の設計 |
+
+## 遊ぶ
+
+Node.js 24（[`.nvmrc`](.nvmrc)）が必要です。
+
+```sh
+npm ci
+npm run dev
+```
+
+表示されたURL（既定は http://localhost:5173 ）をブラウザで開きます。配布用のビルドは `npm run build` で `dist/` に出力されます。
+
+## 形式検証・テストのツールチェーン
+
+### 導入済み
 
 | ツール | バージョン | 用途 |
 | --- | --- | --- |
@@ -20,15 +48,14 @@
 
 Javaと検査器は `.tools/`、npmパッケージは `node_modules/` に配置しています。
 `scripts/quint` がこのフォルダ用の `JAVA_HOME` と `QUINT_HOME` を設定します。
-実行時は次の入口を使ってください。
+リポジトリのルートで、次の入口から実行してください。
 
 ```sh
-cd /Users/aoitan/workspace/100apps/10-turn-4x
 npm run quint -- --version
 npm run check:toolchain
 ```
 
-## 個別の実行
+### 個別の実行
 
 | コマンド | 確認するもの |
 | --- | --- |
@@ -59,7 +86,7 @@ npm run quint -- verify formal/your-model.qnt --backend=tlc --tlc-config=formal/
 Apalache/TLCの利用時はQuintがローカル検査サーバーを起動します。両者は順番に実行してください。
 TLCは動作確認用にヒープ上限1GB・ワーカー1つに設定しています。
 
-## 動作確認用モデル
+### 動作確認用モデル
 
 `formal/toolchain-smoke.qnt` は0→1→2→3→0を繰り返す汎用カウンタです。
 10ターン4Xのルールを表しているものではありません。
@@ -81,7 +108,7 @@ npm run quint -- verify formal/toolchain-smoke.qnt --backend=tlc --invariant=del
 ITF再生は導入確認用の小さな例です。ゲームエンジンと M3 F0 統合モデル（`formal/f0_mvp_integrated.qnt`・`formal/witnesses/f0_witnesses.qnt`）の照合は `tests/mbt/f0-conformance.test.ts` で行い、不一致は元のITFと差分JSONを `tests/regressions/itf/` に保存します。
 有界検査の遷移数と、ゲームのターン数は別です。
 
-## 再インストール
+### 再インストール
 
 npm依存は `package-lock.json` で固定しています。
 
