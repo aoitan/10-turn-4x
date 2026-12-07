@@ -6,6 +6,10 @@ import type { FacilityType, PlayerId, TechId, TileId } from "./types.ts"
 export const RESOURCE_VARIANTS = Object.freeze(["grain", "ore1", "ore2", "iron_recruit", "iron_heal", "iron_atk"] as const)
 export type ResourceVariant = (typeof RESOURCE_VARIANTS)[number]
 
+/** M9 実験用の勢力別偵察視界モード（standard が従来の本番既定）。 */
+export const SCOUT_VISION_MODES = Object.freeze(["standard", "first_step", "every_step", "range2"] as const)
+export type ScoutVisionMode = (typeof SCOUT_VISION_MODES)[number]
+
 export interface RuleConfig {
   /** 部隊の初期HP（2倍整数スケール）。 */
   readonly initialHp: number
@@ -123,6 +127,8 @@ export interface RuleConfig {
   readonly playerEconomicTreasuryDiscount: Readonly<Record<PlayerId, number>>
   /** 実験(M9): 勢力別の中世技術解禁コストの割引量（既定 A:0, B:0、非負整数）。 */
   readonly playerMedievalCostDiscount: Readonly<Record<PlayerId, number>>
+  /** 実験(M9): 勢力別の霧視界拡張モード（既定 standard / first_step / every_step / range2）。 */
+  readonly playerScoutVisionMode: Readonly<Record<PlayerId, ScoutVisionMode>>
 }
 
 /** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
@@ -206,6 +212,7 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   resourceVariants: Object.freeze({}),
   playerEconomicTreasuryDiscount: Object.freeze({ A: 0, B: 0 }),
   playerMedievalCostDiscount: Object.freeze({ A: 0, B: 0 }),
+  playerScoutVisionMode: Object.freeze({ A: "standard", B: "standard" }),
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -405,7 +412,12 @@ const BOOLEAN_KEYS = [
   "ruinsTribePoolEnabled",
 ] as const
 
-function normalizePlayerDiscountMap(value: unknown, fieldName: string): Readonly<Record<PlayerId, number>> {
+function normalizePlayerRecord<T>(
+  value: unknown,
+  fieldName: string,
+  fallback: T,
+  parseEntry: (rawEntry: unknown, player: PlayerId) => T,
+): Readonly<Record<PlayerId, T>> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new RangeError(`RuleConfig.${fieldName} はオブジェクトでなければならない: ${formatInvalidValue(value)}`)
   }
@@ -415,16 +427,32 @@ function normalizePlayerDiscountMap(value: unknown, fieldName: string): Readonly
     }
   }
   const raw = value as Record<string, unknown>
-  const out = { A: 0, B: 0 }
+  const out: Record<PlayerId, T> = { A: fallback, B: fallback }
   for (const p of ["A", "B"] as const) {
-    const v = raw[p]
-    if (v === undefined) continue
+    const entry = raw[p]
+    if (entry !== undefined) out[p] = parseEntry(entry, p)
+  }
+  return Object.freeze(out)
+}
+
+function normalizePlayerDiscountMap(value: unknown, fieldName: string): Readonly<Record<PlayerId, number>> {
+  return normalizePlayerRecord(value, fieldName, 0, (v, p) => {
     if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
       throw new RangeError(`RuleConfig.${fieldName}.${p} は0以上の整数でなければならない: ${formatInvalidValue(v)}`)
     }
-    out[p] = v
-  }
-  return Object.freeze(out)
+    return v
+  })
+}
+
+const VALID_SCOUT_MODES: ReadonlySet<string> = new Set(SCOUT_VISION_MODES)
+
+function normalizeScoutVisionMap(value: unknown): Readonly<Record<PlayerId, ScoutVisionMode>> {
+  return normalizePlayerRecord(value, "playerScoutVisionMode", "standard", (v, p) => {
+    if (typeof v !== "string" || !VALID_SCOUT_MODES.has(v)) {
+      throw new RangeError(`RuleConfig.playerScoutVisionMode.${p} は既知の視界モードでなければならない: ${formatInvalidValue(v)}`)
+    }
+    return v as ScoutVisionMode
+  })
 }
 
 function formatInvalidValue(value: unknown): string {
@@ -523,5 +551,6 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
     merged.playerMedievalCostDiscount,
     "playerMedievalCostDiscount",
   )
+  writable.playerScoutVisionMode = normalizeScoutVisionMap(merged.playerScoutVisionMode)
   return Object.freeze(merged)
 }

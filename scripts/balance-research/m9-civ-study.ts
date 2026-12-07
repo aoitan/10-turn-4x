@@ -1,8 +1,9 @@
 // M9 フェーズ 1: 勝ち筋直結・非累積・小規模 4 文明ボーナスの 2 段階検証スクリプト。
 // 使い方:
 //   Mode 1 (noisy 霧ありキャリブレーション): node scripts/balance-research/m9-civ-study.ts [pairN=500]
-//   Mode 2 (5×5 総当たり noisy 霧あり):      node scripts/balance-research/m9-civ-study.ts --roundrobin <mil,econ,sci,mar> [cellN=400]
+//   Mode 2 (5×5 総当たり noisy 霧あり):      node scripts/balance-research/m9-civ-study.ts --roundrobin <mil,econ,sci,mar> [cellN=400] [outName]
 //   Mode 3 (全情報 MCTS):                   CHUNK=5 node scripts/balance-research/m9-civ-study.ts --mcts <mil,econ,sci,mar> [mirrorN=100] [civN=50]
+//   Mode 4 (偵察3案比較 noisy 霧あり):      node scripts/balance-research/m9-civ-study.ts --scout [pairN=1000]
 import { mkdirSync, writeFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
@@ -24,6 +25,7 @@ interface CellItem {
   readonly profile: "balanced" | "mix"
   readonly civA: M9CivName
   readonly civB: M9CivName
+  readonly trackScoutMetrics?: boolean
   readonly n: number
 }
 
@@ -40,6 +42,7 @@ async function runParallel(items: readonly CellItem[]): Promise<M9GameRecord[][]
           profile: item.profile,
           civA: item.civA,
           civB: item.civB,
+          trackScoutMetrics: item.trackScoutMetrics,
           start: off,
           n: Math.min(step, item.n - off),
           seedBase: SEED_BASE,
@@ -143,6 +146,7 @@ if (mode === "--roundrobin") {
   const selected = parseFourCivs(process.argv[3])
   const roster: readonly M9CivName[] = ["none", ...selected]
   const cellN = Number(process.argv[4] ?? 400)
+  const outFile = process.argv[5] ?? "m9-civ-roundrobin.md"
   const items: CellItem[] = roster.flatMap((ca) =>
     roster.map((cb): CellItem => ({ policy: "noisy-heuristic", profile: "balanced", civA: ca, civB: cb, n: cellN })),
   )
@@ -201,7 +205,65 @@ if (mode === "--roundrobin") {
       `| ${c} | ${pct1(asA)} | ${pct1(asB)} | ${pct1(seatAvg)} | ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}pt | ${okRange} | ${breakdown} |`,
     )
   }
-  const outPath = new URL("m9-civ-roundrobin.md", RESULTS_DIR)
+  const outPath = new URL(outFile, RESULTS_DIR)
+  writeFileSync(outPath, `${lines.join("\n")}\n`, "utf8")
+  console.log(lines.join("\n"))
+} else if (mode === "--scout") {
+  const pairN = Number(process.argv[3] ?? 1000)
+  const mirrorN = pairN * 2
+  const scoutCivs: readonly M9CivName[] = ["scout_step1", "scout_every_step", "scout_range2"]
+  const items: CellItem[] = []
+  for (const profile of ["balanced", "mix"] as const) {
+    items.push({ policy: "noisy-heuristic", profile, civA: "none", civB: "none", trackScoutMetrics: true, n: mirrorN })
+    for (const civ of scoutCivs) {
+      items.push({ policy: "noisy-heuristic", profile, civA: civ, civB: "none", trackScoutMetrics: true, n: pairN })
+      items.push({ policy: "noisy-heuristic", profile, civA: "none", civB: civ, trackScoutMetrics: true, n: pairN })
+    }
+  }
+  const t0 = Date.now()
+  const results = await runParallel(items)
+  const lines: string[] = [
+    `# Stage 1 M9 偵察・探索文明（霧視界 3 案）実測比較（noisy 霧あり / 対無印 N=${pairN}×先後=${pairN * 2}局）`,
+    "",
+    `- 実行日時: ${new Date().toISOString()}`,
+    "- 情報前提: **観測のみ（霧あり遵守・非チート / `infoRegime=observation_only_fog_on`）** / `fogEnabled=true` / `noisy-heuristic`",
+    `- ベース条件: M8 本番既定（grid6x6_hex / DEFAULT_RULE_CONFIG） / シード基準: \`SEED_BASE=${SEED_BASE}\` / 所要 ${((Date.now() - t0) / 1000).toFixed(1)} 秒`,
+    "- 注記: 全情報 MCTS（`full_info_ignores_fog`）は霧を無視するため、霧系ボーナスは全情報下で原理的に +0.0pt（壊れリスク 0）。",
+    "",
+  ]
+  const meanOf = (arr: readonly M9GameRecord[], pick: (g: M9GameRecord) => number): string =>
+    arr.length === 0 ? "-" : (arr.reduce((s, g) => s + pick(g), 0) / arr.length).toFixed(2)
+  let offset = 0
+  for (const profile of ["balanced", "mix"] as const) {
+    const mirror = results[offset++]
+    const baseA = mirror.filter((g) => g.winner === "WinnerA").length / mirrorN
+    const baseB = mirror.filter((g) => g.winner === "WinnerB").length / mirrorN
+    const baseAvg = (baseA + baseB) / 2
+    lines.push(
+      `## profile=${profile}`,
+      "",
+      "| 文明 | A席(対無印) | B席(対無印) | 座席平均勝率 | 無印ミラー比 | 目標(±5pt) | 完全決着 | 平均T | 2T探索マス(自/相手) | 終局前探索マス(自/相手) | 平均探索遺跡(自/相手) | 勝ち方内訳(勝利時) |",
+      "|---|--:|--:|--:|--:|---|--:|--:|--:|--:|--:|---|",
+      `| none (mirror N=${mirrorN}) | ${pct1(baseA)} | ${pct1(baseB)} | ${pct1(baseAvg)} | 0.0pt | 基準 | ${pct(mirror.filter((g) => g.reason !== "VpVictory" && g.reason !== "Draw").length, mirrorN)} | ${avg(mirror.reduce((s, g) => s + g.turns, 0), mirrorN)} | ${meanOf(mirror, (g) => g.exploredT2A ?? 0)}/${meanOf(mirror, (g) => g.exploredT2B ?? 0)} | ${meanOf(mirror, (g) => g.exploredBeforeFinishA ?? 0)}/${meanOf(mirror, (g) => g.exploredBeforeFinishB ?? 0)} | ${meanOf(mirror, (g) => g.ruinsA ?? 0)}/${meanOf(mirror, (g) => g.ruinsB ?? 0)} | - |`,
+    )
+    for (const civ of scoutCivs) {
+      const asA = results[offset++]
+      const asB = results[offset++]
+      const s = summarizeCivWins(asA, asB)
+      const delta = (s.seatAvg - baseAvg) * 100
+      const selfT2 = meanOf([...asA.map((g) => ({ v: g.exploredT2A ?? 0 })), ...asB.map((g) => ({ v: g.exploredT2B ?? 0 }))] as unknown as M9GameRecord[], (x) => (x as unknown as { v: number }).v)
+      const foeT2 = meanOf([...asA.map((g) => ({ v: g.exploredT2B ?? 0 })), ...asB.map((g) => ({ v: g.exploredT2A ?? 0 }))] as unknown as M9GameRecord[], (x) => (x as unknown as { v: number }).v)
+      const selfEnd = meanOf([...asA.map((g) => ({ v: g.exploredBeforeFinishA ?? 0 })), ...asB.map((g) => ({ v: g.exploredBeforeFinishB ?? 0 }))] as unknown as M9GameRecord[], (x) => (x as unknown as { v: number }).v)
+      const foeEnd = meanOf([...asA.map((g) => ({ v: g.exploredBeforeFinishB ?? 0 })), ...asB.map((g) => ({ v: g.exploredBeforeFinishA ?? 0 }))] as unknown as M9GameRecord[], (x) => (x as unknown as { v: number }).v)
+      const selfRuins = meanOf([...asA.map((g) => ({ v: g.ruinsA ?? 0 })), ...asB.map((g) => ({ v: g.ruinsB ?? 0 }))] as unknown as M9GameRecord[], (x) => (x as unknown as { v: number }).v)
+      const foeRuins = meanOf([...asA.map((g) => ({ v: g.ruinsB ?? 0 })), ...asB.map((g) => ({ v: g.ruinsA ?? 0 }))] as unknown as M9GameRecord[], (x) => (x as unknown as { v: number }).v)
+      lines.push(
+        `| ${civ} | ${pct1(s.winA)} | ${pct1(s.winB)} | ${pct1(s.seatAvg)} | ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}pt | ${Math.abs(delta) <= 5 ? "OK" : "超過"} | ${pct1(s.decisiveRate)} | ${s.avgTurns.toFixed(1)} | ${selfT2}/${foeT2} | ${selfEnd}/${foeEnd} | ${selfRuins}/${foeRuins} | ${s.breakdown} |`,
+      )
+    }
+    lines.push("")
+  }
+  const outPath = new URL("m9-scout-study.md", RESULTS_DIR)
   writeFileSync(outPath, `${lines.join("\n")}\n`, "utf8")
   console.log(lines.join("\n"))
 } else if (mode === "--mcts") {

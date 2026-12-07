@@ -2,8 +2,11 @@
 import { parentPort } from "node:worker_threads"
 import { getBoardPreset } from "../../../src/core/map-graph.ts"
 import { DEFAULT_RULE_CONFIG } from "../../../src/core/ruleset.ts"
+import type { ScoutVisionMode } from "../../../src/core/ruleset.ts"
+import { createInitialState } from "../../../src/core/engine.ts"
 import type { EngineState } from "../../../src/core/engine.ts"
 import type { PlayerId } from "../../../src/core/types.ts"
+import { applyAiCommand, createVariantConfig } from "../../../src/sim/actions.ts"
 import { playSimMatch } from "../../../src/sim/policies.ts"
 import type { SimPolicyName } from "../../../src/sim/types.ts"
 
@@ -21,6 +24,9 @@ export const M9_CIV_NAMES = [
   "sci_d8",
   "mar_nav",
   "mar_nav_t2",
+  "scout_step1",
+  "scout_every_step",
+  "scout_range2",
 ] as const
 
 export type M9CivName = (typeof M9_CIV_NAMES)[number]
@@ -39,6 +45,12 @@ const MEDIEVAL_DISCOUNT: Readonly<Partial<Record<M9CivName, number>>> = {
   sci_d8: 8,
 }
 
+const SCOUT_VISION: Readonly<Partial<Record<M9CivName, ScoutVisionMode>>> = {
+  scout_step1: "first_step",
+  scout_every_step: "every_step",
+  scout_range2: "range2",
+}
+
 export function buildM9ConfigOverrides(civA: M9CivName, civB: M9CivName): Record<string, unknown> {
   return {
     ...DEFAULT_RULE_CONFIG,
@@ -49,6 +61,10 @@ export function buildM9ConfigOverrides(civA: M9CivName, civB: M9CivName): Record
     playerMedievalCostDiscount: {
       A: MEDIEVAL_DISCOUNT[civA] ?? 0,
       B: MEDIEVAL_DISCOUNT[civB] ?? 0,
+    },
+    playerScoutVisionMode: {
+      A: SCOUT_VISION[civA] ?? "standard",
+      B: SCOUT_VISION[civB] ?? "standard",
     },
   }
 }
@@ -111,6 +127,7 @@ export interface M9TaskSpec {
   readonly profile: "balanced" | "mix"
   readonly civA: M9CivName
   readonly civB: M9CivName
+  readonly trackScoutMetrics?: boolean
   readonly start: number
   readonly n: number
   readonly seedBase: number
@@ -123,11 +140,16 @@ export interface M9GameRecord {
   readonly aggSide: "A" | "B" | null
   readonly researchCount: number
   readonly facilitiesBuilt: number
+  readonly ruinsA?: number
+  readonly ruinsB?: number
+  readonly exploredT2A?: number
+  readonly exploredT2B?: number
+  readonly exploredBeforeFinishA?: number
+  readonly exploredBeforeFinishB?: number
 }
 
 export function runM9Chunk(spec: M9TaskSpec): M9GameRecord[] {
-  // 盤面プリセットが存在することを事前に確認する。
-  getBoardPreset("grid6x6_hex")
+  const preset = getBoardPreset("grid6x6_hex")
   const variant = {
     id: `m9-${spec.civA}-vs-${spec.civB}`,
     group: "m9",
@@ -161,6 +183,37 @@ export function runM9Chunk(spec: M9TaskSpec): M9GameRecord[] {
       profileB,
       transformInitialState,
     })
+
+    let extra: Pick<M9GameRecord, "ruinsA" | "ruinsB" | "exploredT2A" | "exploredT2B" | "exploredBeforeFinishA" | "exploredBeforeFinishB"> = {}
+    if (spec.trackScoutMetrics) {
+      let s = createInitialState("grid6x6_hex", createVariantConfig(variant.configOverrides, true, seed), preset)
+      if (transformInitialState) s = transformInitialState(s)
+      let exploredT2A = s.fog.A.exploredTiles.length
+      let exploredT2B = s.fog.B.exploredTiles.length
+      let lastPlayingFogA = s.fog.A.exploredTiles.length
+      let lastPlayingFogB = s.fog.B.exploredTiles.length
+      for (const cmd of r.commands) {
+        const next = applyAiCommand(s, cmd).state
+        if (next.status === "Playing") {
+          lastPlayingFogA = next.fog.A.exploredTiles.length
+          lastPlayingFogB = next.fog.B.exploredTiles.length
+          if (next.turn <= 2) {
+            exploredT2A = next.fog.A.exploredTiles.length
+            exploredT2B = next.fog.B.exploredTiles.length
+          }
+        }
+        s = next
+      }
+      extra = {
+        ruinsA: s.exploredRuinsCount.A,
+        ruinsB: s.exploredRuinsCount.B,
+        exploredT2A,
+        exploredT2B,
+        exploredBeforeFinishA: lastPlayingFogA,
+        exploredBeforeFinishB: lastPlayingFogB,
+      }
+    }
+
     out.push({
       winner: r.winner,
       reason: r.victoryReason,
@@ -168,6 +221,7 @@ export function runM9Chunk(spec: M9TaskSpec): M9GameRecord[] {
       aggSide: spec.profile === "mix" ? (aggA ? "A" : "B") : null,
       researchCount: r.researchCount,
       facilitiesBuilt: r.facilitiesBuilt,
+      ...extra,
     })
   }
   return out

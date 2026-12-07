@@ -198,14 +198,24 @@ export function computeVisibleTiles(
 ): readonly TileId[] {
   const graph = board.graph
   if (status === "Finished" || !config.fogEnabled) return ascending(graph.tileIds)
+  const mode = config.playerScoutVisionMode?.[player] ?? "standard"
   const around: TileId[] = graph.tileIds.filter((t) => graph.getTerrain(t) === "Land" && tiles[t]?.owner === player)
+  const range2Centers: TileId[] = []
   const passed: TileId[] = []
   for (const unit of Object.values(units)) {
     if (unit.owner !== player || !alive(unit)) continue
-    if (unit.hasMovedThisTurn) passed.push(...unit.visitedThisTurn)
-    else around.push(unit.pos)
+    if (unit.hasMovedThisTurn) {
+      passed.push(...unit.visitedThisTurn)
+      if (mode === "every_step" || (mode === "first_step" && unit.visitedThisTurn.length <= 2)) {
+        around.push(unit.pos)
+      }
+    } else {
+      around.push(unit.pos)
+      if (mode === "range2") range2Centers.push(unit.pos)
+    }
   }
-  return ascending([...neighborhoodOf(graph, around), ...passed])
+  const extraRange2 = range2Centers.length === 0 ? [] : [...neighborhoodOf(graph, neighborhoodOf(graph, range2Centers))]
+  return ascending([...neighborhoodOf(graph, around), ...extraRange2, ...passed])
 }
 
 /** unitSightTiles(state, p) = visibleTiles(p) とその隣接1マス（formal unitSightOf）。昇順。 */
