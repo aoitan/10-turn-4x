@@ -172,11 +172,11 @@ describe("index.html のレイアウト（M6a-02）", () => {
     expect(html).toMatch(/\.legend-swatch\s*\{[^}]*width:[^}]*border-radius:[^}]*border:/)
   })
 
-  it("faviconAndIdsTest: インライン SVG favicon と全 ID の一意性を維持し、ヘッダーは M6a 表記", () => {
+  it("faviconAndIdsTest: インライン SVG favicon と全 ID の一意性を維持し、ゲームタイトルヘッダーを表示する", () => {
     expect(html).toMatch(/<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,/)
     const ids = html.match(/id="([^"]+)"/g) ?? []
     expect(ids.length).toBe(new Set(ids).size)
-    expect(html).toMatch(/<h1>[^<]*M6a[^<]*<\/h1>/)
+    expect(html).toMatch(/<h1>[^<]*10ターン4X[^<]*<\/h1>/)
     for (const id of ["board", "tile-detail", "economy-hud", "legend", "turn-label", "selection", "tech-panel", "ai-status", "key-guide", "log", "memo-fields"]) expect(html, id).toContain(`id="${id}"`)
   })
 })

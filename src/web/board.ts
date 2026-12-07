@@ -22,6 +22,7 @@ import {
   formatVpBreakdown,
   formatVpBreakdownFull,
 } from "./messages.ts"
+import { CIVILIZATION_FLAVOR, RUINS_FLAVOR, RULE_GUIDE_SECTIONS } from "./flavor.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 160
@@ -255,29 +256,186 @@ function isCapitalFallPending(game: EngineState): boolean {
   return evaluateCapitalFall(tiles, game.board.capitals).status === "Finished"
 }
 
-/** 部隊のマーカーと文言。移動力・行動済みは自軍（または God）の部隊だけ。敵部隊は HP と徴兵直後だけ。 */
+function pillPath(cx: number, cy: number, halfW: number, halfH: number): string {
+  const r = halfH
+  const x0 = cx - halfW + r
+  const x1 = cx + halfW - r
+  const y0 = cy - halfH
+  const y1 = cy + halfH
+  return `M ${fmt(x0)} ${fmt(y0)} L ${fmt(x1)} ${fmt(y0)} A ${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x1)} ${fmt(y1)} L ${fmt(x0)} ${fmt(y1)} A ${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x0)} ${fmt(y0)} Z`
+}
+
+/** 視界内・記憶タイル用のカスタム SVG ベクター地形・特徴アート（矩形要素・fill-opacity 不使用、テスト互換のため内部グループ不使用）。 */
+function renderTerrainArt(
+  shape: TileShape,
+  fillKind: FillKind,
+  capital: PlayerId | undefined,
+  memory: boolean,
+  hasRoad: boolean,
+): string {
+  const { cx, cy } = shape
+  const parts: string[] = []
+  switch (fillKind) {
+    case "Plain": {
+      const c = memory ? "#a6b895" : "#9dc86d"
+      parts.push(
+        `<path data-terrain-art="Plain" d="M ${fmt(cx - 56)} ${fmt(cy + 6)} Q ${fmt(cx - 42)} ${fmt(cy - 2)} ${fmt(cx - 28)} ${fmt(cy + 6)} M ${fmt(cx + 32)} ${fmt(cy - 8)} Q ${fmt(cx + 46)} ${fmt(cy - 16)} ${fmt(cx + 58)} ${fmt(cy - 8)}" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round"/>`,
+      )
+      break
+    }
+    case "Forest": {
+      const dark = memory ? "#688972" : "#3a8f54"
+      const mid = memory ? "#7da087" : "#5cb874"
+      const trunk = memory ? "#78695a" : "#6b4f35"
+      parts.push(
+        `<line data-terrain-art="Forest" x1="${fmt(cx - 48)}" y1="${fmt(cy - 2)}" x2="${fmt(cx - 48)}" y2="${fmt(cy + 8)}" stroke="${trunk}" stroke-width="2.5"/>`,
+        `<polygon points="${fmt(cx - 48)},${fmt(cy - 24)} ${fmt(cx - 38)},${fmt(cy - 4)} ${fmt(cx - 58)},${fmt(cy - 4)}" fill="${dark}"/>`,
+        `<line x1="${fmt(cx + 48)}" y1="${fmt(cy - 6)}" x2="${fmt(cx + 48)}" y2="${fmt(cy + 4)}" stroke="${trunk}" stroke-width="2.5"/>`,
+        `<polygon points="${fmt(cx + 48)},${fmt(cy - 28)} ${fmt(cx + 58)},${fmt(cy - 7)} ${fmt(cx + 38)},${fmt(cy - 7)}" fill="${mid}"/>`,
+      )
+      break
+    }
+    case "Hill": {
+      const fill = memory ? "#b59a7a" : "#c69c6d"
+      const stroke = memory ? "#8e7558" : "#9c7040"
+      parts.push(
+        `<path data-terrain-art="Hill" d="M ${fmt(cx - 60)} ${fmt(cy + 6)} Q ${fmt(cx - 42)} ${fmt(cy - 18)} ${fmt(cx - 24)} ${fmt(cy + 6)} Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
+        `<path d="M ${fmt(cx + 24)} ${fmt(cy + 2)} Q ${fmt(cx + 44)} ${fmt(cy - 22)} ${fmt(cx + 62)} ${fmt(cy + 2)} Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
+      )
+      break
+    }
+    case "Mountain": {
+      const rock = memory ? "#8b929a" : "#64748b"
+      const rockLight = memory ? "#a3aab2" : "#94a3b8"
+      const snow = memory ? "#e2e8f0" : "#f8fafc"
+      parts.push(
+        `<polygon data-terrain-art="Mountain" points="${fmt(cx - 46)},${fmt(cy + 24)} ${fmt(cx - 14)},${fmt(cy - 26)} ${fmt(cx + 16)},${fmt(cy + 24)}" fill="${rock}"/>`,
+        `<polygon points="${fmt(cx - 22)},${fmt(cy - 13)} ${fmt(cx - 14)},${fmt(cy - 26)} ${fmt(cx - 6)},${fmt(cy - 12)} ${fmt(cx - 14)},${fmt(cy - 15)}" fill="${snow}"/>`,
+        `<polygon points="${fmt(cx - 8)},${fmt(cy + 24)} ${fmt(cx + 22)},${fmt(cy - 18)} ${fmt(cx + 50)},${fmt(cy + 24)}" fill="${rockLight}"/>`,
+        `<polygon points="${fmt(cx + 15)},${fmt(cy - 8)} ${fmt(cx + 22)},${fmt(cy - 18)} ${fmt(cx + 29)},${fmt(cy - 7)} ${fmt(cx + 22)},${fmt(cy - 10)}" fill="${snow}"/>`,
+      )
+      break
+    }
+    case "Sea": {
+      const wave = memory ? "#8fa6b5" : "#0ea5e9"
+      const crest = memory ? "#a6bac7" : "#38bdf8"
+      parts.push(
+        `<path data-terrain-art="Sea" d="M ${fmt(cx - 52)} ${fmt(cy - 2)} Q ${fmt(cx - 38)} ${fmt(cy - 10)} ${fmt(cx - 24)} ${fmt(cy - 2)} T ${fmt(cx + 4)} ${fmt(cy - 2)} T ${fmt(cx + 32)} ${fmt(cy - 2)} T ${fmt(cx + 52)} ${fmt(cy - 2)}" fill="none" stroke="${wave}" stroke-width="2" stroke-linecap="round"/>`,
+        `<path d="M ${fmt(cx - 38)} ${fmt(cy + 12)} Q ${fmt(cx - 24)} ${fmt(cy + 5)} ${fmt(cx - 10)} ${fmt(cy + 12)} T ${fmt(cx + 18)} ${fmt(cy + 12)} T ${fmt(cx + 42)} ${fmt(cy + 12)}" fill="none" stroke="${crest}" stroke-width="1.8" stroke-linecap="round"/>`,
+      )
+      if (hasRoad) {
+        parts.push(
+          `<circle cx="${fmt(cx + 46)}" cy="${fmt(cy - 22)}" r="6" fill="none" stroke="${wave}" stroke-width="1.5"/>`,
+          `<path d="M ${fmt(cx + 46)} ${fmt(cy - 29)} L ${fmt(cx + 46)} ${fmt(cy - 15)} M ${fmt(cx + 39)} ${fmt(cy - 22)} L ${fmt(cx + 53)} ${fmt(cy - 22)}" stroke="${wave}" stroke-width="1.4"/>`,
+        )
+      }
+      break
+    }
+    case "Resource": {
+      const gold = memory ? "#bfa965" : "#d97706"
+      const rim = memory ? "#8c7b4a" : "#92400e"
+      parts.push(
+        `<path data-terrain-art="Resource" d="M ${fmt(cx + 42)} ${fmt(cy - 22)} L ${fmt(cx + 52)} ${fmt(cy - 22)} L ${fmt(cx + 49)} ${fmt(cy - 16)} C ${fmt(cx + 56)} ${fmt(cy - 12)} ${fmt(cx + 55)} ${fmt(cy + 2)} ${fmt(cx + 47)} ${fmt(cy + 3)} C ${fmt(cx + 39)} ${fmt(cy + 2)} ${fmt(cx + 38)} ${fmt(cy - 12)} ${fmt(cx + 45)} ${fmt(cy - 16)} Z" fill="${gold}" stroke="${rim}" stroke-width="1.4"/>`,
+      )
+      break
+    }
+    case "ResourceIron": {
+      const iron = memory ? "#707f8f" : "#334155"
+      const hi = memory ? "#94a3b8" : "#64748b"
+      parts.push(
+        `<path data-terrain-art="ResourceIron" d="M ${fmt(cx + 34)} ${fmt(cy - 10)} L ${fmt(cx + 58)} ${fmt(cy - 10)} L ${fmt(cx + 54)} ${fmt(cy - 2)} L ${fmt(cx + 58)} ${fmt(cy + 4)} L ${fmt(cx + 38)} ${fmt(cy + 4)} L ${fmt(cx + 42)} ${fmt(cy - 2)} Z" fill="${iron}" stroke="${hi}" stroke-width="1.2"/>`,
+        `<path d="M ${fmt(cx + 44)} ${fmt(cy - 22)} L ${fmt(cx + 52)} ${fmt(cy - 16)}" stroke="${iron}" stroke-width="3" stroke-linecap="round"/>`,
+      )
+      break
+    }
+    case "ResourceOre": {
+      const gem = memory ? "#7f88b8" : "#4f46e5"
+      const facet = memory ? "#a5add4" : "#818cf8"
+      parts.push(
+        `<polygon data-terrain-art="ResourceOre" points="${fmt(cx + 48)},${fmt(cy - 26)} ${fmt(cx + 57)},${fmt(cy - 13)} ${fmt(cx + 48)},${fmt(cy + 3)} ${fmt(cx + 39)},${fmt(cy - 13)}" fill="${gem}" stroke="${facet}" stroke-width="1.4"/>`,
+        `<line x1="${fmt(cx + 48)}" y1="${fmt(cy - 26)}" x2="${fmt(cx + 48)}" y2="${fmt(cy + 3)}" stroke="${facet}" stroke-width="1.2"/>`,
+      )
+      break
+    }
+    case "Ruins":
+    case "RuinsExplored": {
+      const done = fillKind === "RuinsExplored"
+      const stone = done ? "#a8a29e" : memory ? "#9b92b2" : "#7c3aed"
+      const ped = done ? "#d6d3d1" : memory ? "#b8afd1" : "#a78bfa"
+      parts.push(
+        `<polygon data-terrain-art="${fillKind}" points="${fmt(cx - 58)},${fmt(cy - 16)} ${fmt(cx - 44)},${fmt(cy - 26)} ${fmt(cx - 30)},${fmt(cy - 16)}" fill="${ped}" stroke="${stone}" stroke-width="1.4"/>`,
+        `<line x1="${fmt(cx - 54)}" y1="${fmt(cy - 15)}" x2="${fmt(cx - 54)}" y2="${fmt(cy + 2)}" stroke="${stone}" stroke-width="2.5"/>`,
+        `<line x1="${fmt(cx - 44)}" y1="${fmt(cy - 15)}" x2="${fmt(cx - 44)}" y2="${fmt(cy + 2)}" stroke="${stone}" stroke-width="2.5"/>`,
+        `<line x1="${fmt(cx - 34)}" y1="${fmt(cy - 15)}" x2="${fmt(cx - 34)}" y2="${fmt(cy + 2)}" stroke="${stone}" stroke-width="2.5"/>`,
+        `<line x1="${fmt(cx - 60)}" y1="${fmt(cy + 3)}" x2="${fmt(cx - 28)}" y2="${fmt(cy + 3)}" stroke="${stone}" stroke-width="2"/>`,
+      )
+      break
+    }
+  }
+  if (capital !== undefined) {
+    const capColor = capital === "A" ? COLOR.A : COLOR.B
+    const wall = memory ? "#9ca3af" : "#78716c"
+    parts.push(
+      `<path data-capital-art="${capital}" d="M ${fmt(cx - 58)} ${fmt(cy + 2)} L ${fmt(cx - 58)} ${fmt(cy - 16)} L ${fmt(cx - 53)} ${fmt(cy - 16)} L ${fmt(cx - 53)} ${fmt(cy - 12)} L ${fmt(cx - 47)} ${fmt(cy - 12)} L ${fmt(cx - 47)} ${fmt(cy - 16)} L ${fmt(cx - 42)} ${fmt(cy - 16)} L ${fmt(cx - 42)} ${fmt(cy - 12)} L ${fmt(cx - 36)} ${fmt(cy - 12)} L ${fmt(cx - 36)} ${fmt(cy - 16)} L ${fmt(cx - 31)} ${fmt(cy - 16)} L ${fmt(cx - 31)} ${fmt(cy + 2)} Z" fill="${wall}" stroke="${capColor}" stroke-width="1.5"/>`,
+      `<line x1="${fmt(cx - 44.5)}" y1="${fmt(cy - 16)}" x2="${fmt(cx - 44.5)}" y2="${fmt(cy - 28)}" stroke="${capColor}" stroke-width="1.8"/>`,
+      `<polygon points="${fmt(cx - 44)},${fmt(cy - 28)} ${fmt(cx - 32)},${fmt(cy - 24)} ${fmt(cx - 44)},${fmt(cy - 20)}" fill="${capColor}"/>`,
+    )
+  }
+  return parts.join("")
+}
+
+/** 部隊のマーカーと文言・HPバー・行動可能状態。移動力・行動済みは自軍（または God）の部隊だけ。敵部隊は HP と徴兵直後だけ。 */
 function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: number, playing: boolean, seen: boolean): string[] {
-  const { game } = view
+  const { game, obs } = view
   const parts: string[] = []
   const isA = unit.owner === "A"
   const color = isA ? COLOR.A : COLOR.B
+  const rimColor = isA ? "#1e3a8a" : "#7f1d1d"
   const mark = isA ? "●" : "◆"
   const ux = cx - 50
   const uy = cy + 31
-  const seenAttr = seen ? ' data-unit-seen="true"' : ""
-  parts.push(
-    isA
-      ? `<circle data-unit="${unit.id}"${seenAttr} cx="${fmt(ux)}" cy="${fmt(uy)}" r="6" fill="${color}"/>`
-      : `<polygon data-unit="${unit.id}"${seenAttr} points="${fmt(ux)},${fmt(uy - 8)} ${fmt(ux + 7)},${fmt(uy)} ${fmt(ux)},${fmt(uy + 8)} ${fmt(ux - 7)},${fmt(uy)}" fill="${color}"/>`,
-  )
   const own = view.viewer === "God" || unit.owner === view.viewer
   const detail = own ? game.units[unit.id] : undefined
+  const slotsOpen = obs.remainingSlots !== null && obs.remainingSlots > 0
+  const unitReady =
+    detail !== undefined &&
+    playing &&
+    unit.owner === game.activePlayer &&
+    !detail.newlyRecruited &&
+    detail.mp > 0 &&
+    (detail.actedThisTurn || slotsOpen)
+  const seenAttr = seen ? ' data-unit-seen="true"' : ""
+  const maxHp = Math.max(1, game.config.initialHp)
+  const readyAttr = detail !== undefined && playing && unit.owner === game.activePlayer ? ` data-unit-ready="${unitReady}"` : ""
+  const hpAttr = ` data-unit-hp="${unit.hp}/${maxHp}"`
+
+  if (unitReady) {
+    parts.push(`<circle cx="${fmt(ux)}" cy="${fmt(uy)}" r="13" fill="none" stroke="#d97706" stroke-width="2.4" stroke-dasharray="4 3"/>`)
+  }
+  parts.push(
+    isA
+      ? `<circle data-unit="${unit.id}"${seenAttr}${hpAttr}${readyAttr} cx="${fmt(ux)}" cy="${fmt(uy)}" r="9" fill="${color}" stroke="#ffffff" stroke-width="2"/><circle cx="${fmt(ux)}" cy="${fmt(uy)}" r="5" fill="none" stroke="${rimColor}" stroke-width="1.4"/>`
+      : `<polygon data-unit="${unit.id}"${seenAttr}${hpAttr}${readyAttr} points="${fmt(ux)},${fmt(uy - 10)} ${fmt(ux + 10)},${fmt(uy)} ${fmt(ux)},${fmt(uy + 10)} ${fmt(ux - 10)},${fmt(uy)}" fill="${color}" stroke="#ffffff" stroke-width="2"/><polygon points="${fmt(ux)},${fmt(uy - 5)} ${fmt(ux + 5)},${fmt(uy)} ${fmt(ux)},${fmt(uy + 5)} ${fmt(ux - 5)},${fmt(uy)}" fill="none" stroke="${rimColor}" stroke-width="1.3"/>`,
+  )
+
+  // HP バー（SVG 矩形要素を禁止する仕様のため line の stroke-linecap="round" で描画）
+  const ratio = Math.max(0, Math.min(1, unit.hp / maxHp))
+  const barX0 = ux - 14
+  const barX1 = ux + 14
+  const barY = uy + 14
+  const barFillX = barX0 + (barX1 - barX0) * ratio
+  const barColor = ratio > 0.6 ? "#16a34a" : ratio > 0.3 ? "#d97706" : "#dc2626"
+  parts.push(`<line x1="${fmt(barX0)}" y1="${fmt(barY)}" x2="${fmt(barX1)}" y2="${fmt(barY)}" stroke="#e7e5e4" stroke-width="4.5" stroke-linecap="round"/>`)
+  if (unit.hp > 0) {
+    parts.push(`<line x1="${fmt(barX0)}" y1="${fmt(barY)}" x2="${fmt(barFillX)}" y2="${fmt(barY)}" stroke="${barColor}" stroke-width="3.5" stroke-linecap="round"/>`)
+  }
+
   const label = detail === undefined ? `${mark}${unit.id} HP:${unit.hp}` : `${mark}${unit.id} HP:${unit.hp} 移:${detail.mp}`
   parts.push(text(cx + 14, uy + 4, 12, label, { bold: true, fill: color }))
   // 視界外の敵の徴兵直後フラグは観測射影で null（M5a-T04-fix1 S01）。真のときだけ出す。
   if (unit.newlyRecruited === true) parts.push(text(cx, uy + 22, 12, "新・行動済", { bold: true, fill: color }))
   else if (detail !== undefined && playing && unit.owner === game.activePlayer) {
-    parts.push(text(cx, uy + 22, 12, detail.actedThisTurn ? "行動済" : "未行動", { fill: color }))
+    parts.push(text(cx, uy + 22, 12, detail.actedThisTurn ? "行動済" : "未行動", { bold: unitReady, fill: unitReady ? "#92400e" : color }))
   }
   return parts
 }
@@ -288,16 +446,48 @@ function renderMarks(shape: TileShape, view: BoardView, flags: { canMove: boolea
   const { id, cx, cy } = shape
   const selectedUnit = view.selectedUnitId === null ? undefined : game.units[view.selectedUnitId]
   const parts: string[] = []
-  if (flags.canMove) parts.push(ring(shape, 6, COLOR.move, 3.5), text(cx + 38, cy - 37, 12, "歩", { bold: true, fill: COLOR.move }))
+  if (flags.canMove) {
+    parts.push(
+      ring(shape, 6, COLOR.move, 3.5),
+      `<path d="${pillPath(cx + 38, cy - 41, 14, 9)}" fill="#f0fdf4" stroke="${COLOR.move}" stroke-width="1.5"/>`,
+      text(cx + 38, cy - 37, 12, "歩", { bold: true, fill: COLOR.move }),
+    )
+  }
   const known = flags.predictable && selectedUnit !== undefined
   const predicted = flags.canAttack && known ? predictFirstStrikeDamage(game, selectedUnit.id, id) : 0
-  if (flags.canAttack) parts.push(ring(shape, 5, COLOR.attack, 6), text(cx + 38, cy - 37, 12, known ? `攻(${predicted})` : "攻(?)", { bold: true, fill: COLOR.attack }))
+  if (flags.canAttack) {
+    parts.push(
+      ring(shape, 5, COLOR.attack, 6),
+      `<path d="${pillPath(cx + 38, cy - 41, 22, 9)}" fill="#fff7ed" stroke="${COLOR.attack}" stroke-width="1.5"/>`,
+      text(cx + 38, cy - 37, 12, known ? `攻(${predicted})` : "攻(?)", { bold: true, fill: COLOR.attack }),
+    )
+  }
   const predictedRanged = flags.canRanged && known ? predictRangedDamage(game, selectedUnit.id, id) : 0
   // 長距離は紫の二重の破線枠と「射(n)」。近接の「攻(n)」と同じ位置に置く（同じマスには両立しない）。
-  if (flags.canRanged) parts.push(ring(shape, 8, COLOR.ranged, 4, "10 4"), ring(shape, 15, COLOR.ranged, 2, "4 3"), text(cx + 38, cy - 37, 12, known ? `射(${predictedRanged})` : "射(?)", { bold: true, fill: COLOR.ranged }))
-  if (flags.recruitCandidate) parts.push(ring(shape, 11, COLOR.select, 4, "6 3"), text(cx, cy - 37, 12, "募", { bold: true, fill: COLOR.select }))
+  if (flags.canRanged) {
+    parts.push(
+      ring(shape, 8, COLOR.ranged, 4, "10 4"),
+      ring(shape, 15, COLOR.ranged, 2, "4 3"),
+      `<path d="${pillPath(cx + 38, cy - 41, 22, 9)}" fill="#f5f3ff" stroke="${COLOR.ranged}" stroke-width="1.5"/>`,
+      text(cx + 38, cy - 37, 12, known ? `射(${predictedRanged})` : "射(?)", { bold: true, fill: COLOR.ranged }),
+    )
+  }
+  if (flags.recruitCandidate) {
+    parts.push(
+      ring(shape, 11, COLOR.select, 4, "6 3"),
+      `<path d="${pillPath(cx, cy - 41, 14, 9)}" fill="#fffbeb" stroke="${COLOR.select}" stroke-width="1.5"/>`,
+      text(cx, cy - 37, 12, "募", { bold: true, fill: "#b45309" }),
+    )
+  }
   if (flags.selected) parts.push(ring(shape, -2, COLOR.select, 6))
-  if (flags.isCursor) parts.push(ring(shape, 0, COLOR.cursor, 3), ring(shape, 5, "#ffffff", 2), text(cx - 40, cy - 37, 12, "カーソル", { bold: true }))
+  if (flags.isCursor) {
+    parts.push(
+      ring(shape, 0, COLOR.cursor, 3),
+      ring(shape, 5, "#ffffff", 2),
+      `<path d="${pillPath(cx - 34, cy - 41, 22, 8)}" fill="#f5f3ff" stroke="${COLOR.cursor}" stroke-width="1.2"/>`,
+      text(cx - 34, cy - 37.5, 11, "カーソル", { bold: true, fill: COLOR.cursor }),
+    )
+  }
   return { parts, predicted, predictedRanged }
 }
 
@@ -324,11 +514,14 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
 
   // ---- 未探索: 暗い霧。地形・特徴・道・施設・領有は一切描かない。1歩外の敵部隊だけ重ねる。 ----
   if (unexplored) {
+    const fogCloud =
+      `<path d="M ${fmt(cx - 34)} ${fmt(cy + 14)} Q ${fmt(cx - 14)} ${fmt(cy + 4)} ${fmt(cx + 4)} ${fmt(cy + 14)} T ${fmt(cx + 36)} ${fmt(cy + 14)} M ${fmt(cx - 26)} ${fmt(cy - 28)} Q ${fmt(cx)} ${fmt(cy - 36)} ${fmt(cx + 26)} ${fmt(cy - 28)}" fill="none" stroke="#57534e" stroke-width="2" stroke-linecap="round"/>`
     const parts: string[] = [
       `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${COLOR.fogFill}" stroke="${COLOR.fogStroke}" stroke-width="1.5"/>`,
+      fogCloud,
       ...marks.parts,
       text(cx, cy - 54, 11, `#${id} 未探索`, { bold: true, fill: COLOR.fogText }),
-      text(cx, cy - 12, 28, "?", { bold: true, fill: COLOR.fogText }),
+      text(cx, cy - 10, 26, "?", { bold: true, fill: COLOR.fogText }),
     ]
     if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, true))
     const aria = [
@@ -393,6 +586,8 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   if (owner !== null) {
     parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius - 3)}" fill="${OWNER_TINT[owner]}" fill-opacity="${memory ? TINT_OPACITY.memory : TINT_OPACITY.visible}" stroke="none"/>`)
   }
+  const terrainArt = renderTerrainArt(shape, fillKind, capital, memory, hasRoad)
+  if (terrainArt !== "") parts.push(terrainArt)
   // 道路は太線の縁取りでも示す（色に頼らない）。飛び地は内側の破線の縁取りで接続と区別する。
   if (hasRoad) parts.push(ring(shape, 9, COLOR.text, 3, "2 3"))
   if (supply === "enclave") parts.push(ring(shape, 15, stroke, 2.5, "3 4"))
@@ -680,7 +875,8 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
             ? "（条件達成）"
             : ""
   const civSpec = getCivilizationSpec(row.civilization)
-  const civText = row.civilization === "none" ? civSpec.name : `${civSpec.name}（${civSpec.shortEffect}）`
+  const civFlavor = CIVILIZATION_FLAVOR[row.civilization]
+  const civText = `${civFlavor.emblem} ${civFlavor.title} / ${civSpec.name}${row.civilization === "none" ? "" : `（${civSpec.shortEffect}）`}`
   const items: readonly (readonly [string, string])[] =
     row.shown && row.progress !== null
       ? [
@@ -714,8 +910,21 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           ...vpItems,
         ]
   const list = items.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")
+  let progressBars = ""
+  if (row.shown && row.progress !== null) {
+    const connPct = Math.min(100, Math.round((100 * row.progress.connected) / Math.max(1, row.progress.connectedTarget)))
+    const treasPct = Math.min(100, Math.round((100 * row.progress.treasury) / Math.max(1, row.progress.treasuryTarget)))
+    const sciVal = row.science ?? 0
+    const sciPct = row.unlockedTechs.includes("Medieval") ? 100 : Math.min(100, Math.round((100 * sciVal) / Math.max(1, row.medievalCost)))
+    progressBars =
+      `<div class="hud-bars">` +
+      `<div class="hud-bar-row"><span>開拓 ${row.progress.connected}/${row.progress.connectedTarget}</span><div class="hud-progress"><div class="hud-progress-fill hud-fill-econ" style="width:${connPct}%"></div></div></div>` +
+      `<div class="hud-bar-row"><span>国庫 ${row.progress.treasury}/${row.progress.treasuryTarget}</span><div class="hud-progress"><div class="hud-progress-fill hud-fill-gold" style="width:${treasPct}%"></div></div></div>` +
+      `<div class="hud-bar-row"><span>中世目安 ${sciVal}/${row.medievalCost}</span><div class="hud-progress"><div class="hud-progress-fill hud-fill-sci" style="width:${sciPct}%"></div></div></div>` +
+      `</div>`
+  }
   const hiddenNote = row.shown ? "" : '<p class="note hidden-economy">資金 ? / 科学 ? / 連結 ? / 遺跡 ?</p>'
-  return `<div class="hud-card" data-player="${row.player}" data-economy-shown="${row.shown}" role="group" aria-label="${escapeHtml(name)}の状況"><h3>${mark}${escapeHtml(name)}</h3>${hiddenNote}<dl>${list}</dl></div>`
+  return `<div class="hud-card" data-player="${row.player}" data-economy-shown="${row.shown}" role="group" aria-label="${escapeHtml(name)}の状況"><h3>${mark}${escapeHtml(name)}</h3>${hiddenNote}${progressBars}<dl>${list}</dl></div>`
 }
 
 /** 勢力ごとの所持資金・接続/飛び地・経済勝利進捗・撃破数・VP 内訳のパネル（文字と記号だけで読める）。秘匿された勢力は ? で出す。 */
@@ -731,9 +940,46 @@ export function renderEconomyHudHtml(hud: EconomyHud): string {
  */
 export function renderRuinsChoiceOptionsHtml(pending: PendingRuinsChoice): string {
   return pending.candidates
-    .map(
-      (option, index) =>
-        `<button type="button" data-choice-index="${index}" data-reward-id="${escapeHtml(option.id)}">選択: ${escapeHtml(option.label)}（${escapeHtml(formatRuinsOptionEffects(option))}）</button>`,
-    )
+    .map((option, index) => {
+      const flavor = RUINS_FLAVOR[option.id]
+      const head = flavor === undefined ? option.label : `${flavor.emblem} ${flavor.tribeTitle}（${option.label}）`
+      const storyHtml = flavor === undefined ? "" : `<span class="ruins-story">${escapeHtml(flavor.story)}</span>`
+      return `<button type="button" class="ruins-card" data-choice-index="${index}" data-reward-id="${escapeHtml(option.id)}"><span class="ruins-head">選択: ${escapeHtml(head)}（${escapeHtml(formatRuinsOptionEffects(option))}）</span>${storyHtml}</button>`
+    })
     .join("")
+}
+
+/** 簡易ルールガイドモーダル内のHTML（純粋文字列生成）。 */
+export function renderRuleGuideHtml(): string {
+  return RULE_GUIDE_SECTIONS.map(
+    (sec) =>
+      `<article class="guide-card"><h3><span class="guide-badge">${escapeHtml(sec.badge)}</span>${escapeHtml(sec.title)}</h3><ul>${sec.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></article>`,
+  ).join("")
+}
+
+/** 勝敗リザルトモーダル用の両勢力スコア表HTML（EconomyHud の観測結果だけを入力にする）。 */
+export function renderResultScoresHtml(hud: EconomyHud): string {
+  const cards = PLAYER_IDS.map((player) => {
+    const r = hud.rows[player]
+    const flavor = CIVILIZATION_FLAVOR[r.civilization]
+    const civLabel = `${flavor.emblem} ${flavor.title}`
+    const vpTotal = r.vp === null ? "-" : String(r.vp.total)
+    const techs = r.unlockedTechs.length === 0 ? "なし" : r.unlockedTechs.map(formatTechName).join("・")
+    const rows: readonly (readonly [string, string])[] = [
+      ["総合VP", vpTotal],
+      ["接続 / 飛地", `${r.connectedTiles ?? "?"} / ${r.enclaveTiles ?? "?"}`],
+      ["自力開拓", r.progress === null ? "?" : `${r.progress.connected} / ${r.progress.connectedTarget}`],
+      ["所持資金", r.treasury === null ? "?" : String(r.treasury)],
+      ["科学", r.science === null ? "?" : String(r.science)],
+      ["解禁技術", techs],
+      ["施設 / 遺跡 / 撃破", `${r.facilities ?? "?"} / ${r.exploredRuins ?? "?"} / ${r.defeatedEnemies}`],
+    ]
+    return (
+      `<div class="result-card" data-player="${player}">` +
+      `<h3>${player === "A" ? "●" : "◆"} 勢力${player}：${escapeHtml(civLabel)}</h3>` +
+      `<dl>${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl>` +
+      `</div>`
+    )
+  }).join("")
+  return `<div class="result-grid">${cards}</div>`
 }

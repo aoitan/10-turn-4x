@@ -177,7 +177,7 @@ describe("index.html / main.ts 配線（M6b-03）", () => {
     for (const s of ["board-header", "board-zoom", "--board-svg-width"]) expect(html, s).toContain(s)
     const mainBody = html.slice(html.indexOf("<main>"), html.indexOf("</main>"))
     expect(mainBody.match(/<section\b/g)?.length).toBe(5)
-    expect(html).toMatch(/<h1>[^<]*M6a[^<]*M6b[^<]*<\/h1>/)
+    expect(html).toMatch(/<h1>[^<]*10ターン4X[^<]*<\/h1>/)
     const board = mainBody.slice(mainBody.indexOf('class="board-section"'), mainBody.indexOf('class="turn-section"'))
     expect(board).toContain("zoom-fit")
     expect(board).toContain('id="board"')

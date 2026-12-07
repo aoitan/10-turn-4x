@@ -148,11 +148,11 @@ describe("M9b Web UI: 鉄・鉱石の描画・詳細・霧非漏洩・HTML/凡�
     expect(detail11Text).toContain("先着科学+2")
   })
 
-  it("index.html に #civ-a / #civ-b と M9 説明があり、凡例に ⚒鉄・◈鉱石・文明が含まれる", () => {
+  it("index.html に #civ-a / #civ-b と資源・文明説明があり、凡例に ⚒鉄・◈鉱石・文明が含まれる", () => {
     const html = htmlText()
     expect(html).toContain('id="civ-a"')
     expect(html).toContain('id="civ-b"')
-    expect(html).toContain("M9 文明＆資源バリエーション")
+    expect(html).toContain("初期⚒鉄・外周◈鉱石配置")
 
     const legendText = LEGEND_ENTRIES.map((e) => `${e.symbol} ${e.label}`).join("\n")
     expect(legendText).toContain("⚒鉄")

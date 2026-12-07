@@ -931,6 +931,8 @@ export interface EconomyHudRow {
   readonly player: PlayerId
   /** 選択中の文明 ID（M9）。 */
   readonly civilization: CivilizationId
+  /** この勢力の中世解禁コスト（科学文明の割引反映済み）。 */
+  readonly medievalCost: number
   /** 経済が公開されている（自軍・霧なし・決着後・God）。 */
   readonly shown: boolean
   readonly treasury: number | null
@@ -995,6 +997,7 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
     const base = {
       player,
       civilization: civilizationOfConfig(game.config, player),
+      medievalCost: getTechCost(game.config, "Medieval", player),
       defeatedEnemies: obs.defeatedEnemyCount[player],
       unlockedTechs: obs.techs[player],
       maxSlotsThisTurn: player === obs.activePlayer ? obs.maxSlotsThisTurn : null,

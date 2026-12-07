@@ -77,13 +77,8 @@ export type FocusTargetId =
   | "ai-step"
   | "ai-run-turn"
 
-/** 画面の操作要素のフォーカス順（index.html の並び）。霧と視点のコントロールはヘッダーにあり、盤面より前。 */
+/** 画面の操作要素のフォーカス順（index.html の並び）。 */
 export const FOCUS_ORDER = [
-  "fog-enabled",
-  "view-mode",
-  "match-mode",
-  "ai-profile",
-  "ai-auto",
   "restart",
   "zoom-fit",
   "zoom-out",
@@ -102,6 +97,11 @@ export const FOCUS_ORDER = [
   "tech-domestic",
   "tech-medieval",
   "additional-research",
+  "match-mode",
+  "ai-profile",
+  "view-mode",
+  "ai-auto",
+  "fog-enabled",
   "ai-step",
   "ai-run-turn",
 ] as const satisfies readonly FocusTargetId[]

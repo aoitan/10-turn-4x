@@ -331,3 +331,16 @@ M9 本番運用と探索（[`m10-phase-a-exploration.md`](../../scripts/balance-
 | **M10-02** | **経済文明割引の引き締め（`-8 → -6`）** | [`src/core/civilizations.ts`](../../src/core/civilizations.ts) の `economic` を `economicTreasuryDiscount: 6`（標準 `90→84`）へ調整した。未接触シード `20261400` 霧遵守 AI（`observation_only_fog_on`）で vs 無印 `noisy/balanced` **51.1%**・`noisy/mix` **50.7%**・`heuristic/rotate` **50.0%** と中心値近傍に安定した。 |
 | **M10-03** | **偵察文明の `first_step_once` 化** | [`src/core/ruleset.ts`](../../src/core/ruleset.ts) に `"first_step_once"` を追加し、[`src/core/validation.ts`](../../src/core/validation.ts)（`EngineState.scoutFirstStepUnitId?`）、[`src/core/resolver.ts`](../../src/core/resolver.ts)、[`src/core/observation.ts`](../../src/core/observation.ts) で「1手番の最初の1歩目（1体のみ）だけ到着マス周囲1マスを開き、2歩目・同ターン2体目（1体目が反撃死した場合も含む）には発動せず、手番交代時にリセット」する仕様を実装した（`M3`〜`M9` ではプロパティ自体を生成せず後方互換・霧非漏洩を維持）。霧遵守 AI（`20261400`）で vs 無印 **52.6% / 52.9% / 50.0%**（5×5 総当たり全ペア 48.0–52.0%）。 |
 | **M10-04** | **形式モデル整合 ＆ 承認済みテスト更新理由** | 形式モデル [`formal/f8_round_end_balance.qnt`](../../formal/f8_round_end_balance.qnt) は凍結 `M8_RULE_CONFIG` を検証するモデルであり、M10 の変更は試作パラメータ `economicVictoryTreasury`（80→90）と opt-in 視界モード追加のみで、F0〜F8 の不変条件（行動枠・補給・霧非漏洩・決定論・ラウンド末判定）と矛盾しない（`formal:typecheck:f8` / `formal:test:f8` 全通過、`formal/` 無改変）。`M10_RULE_CONFIG` の `DEFAULT_RULE_CONFIG` 昇格および仕様変更に伴い、`core-m4b`・`core-m5a`・`core-m5c`・`core-m8a`・`core-q4-q1`・`core-m9-civ-config`・`core-m9-production`・`web-m8b-ui`・`web-m9-ui` の既定値期待アサーションのみを M10 値へ同期し、`M3`〜`M9` 歴史的プリセット検証はすべて保持した。 |
+
+---
+
+## 21. M11 ビジュアル・UI・フレーバー決定事項（2026-12-08 / 実ブラウザ評価ループ反映）
+
+ルール確認用の検証画面から、説明なしでも遊べる古代地中海テーマの完成 UI（M11）へ移行した。コアロジック・形式モデル・霧非漏洩の境界は一切変更していない。
+
+| ID | 論点・決定事項 | 決定内容・根拠・テスト整合 |
+|---|---|---|
+| **M11-01** | **純粋フレーバー層（`src/web/flavor.ts`）** | 5文明の称号/紋章/背景・6種遺跡部族物語・4技術/3施設解説・4区分ルールガイド・勝敗×理由別の文明名入りエピローグを [`src/web/flavor.ts`](../../src/web/flavor.ts) へ分離した。[`tests/unit/web-boundary.test.ts`](../../tests/unit/web-boundary.test.ts) の純粋モジュール境界（DOM・時刻・乱数禁止）を維持する。 |
+| **M11-02** | **カスタム SVG 地形アート ＆ ユニット視覚化（`src/web/board.ts`）** | 全地形・資源（`⚒鉄`/`◈鉱石`/`◆麦`）・遺跡・首都にベクター SVG アート（`data-terrain-art`）を描き、未探索マスは霧雲ストロークのみで早期 return して地形・施設・資源の非漏洩を維持した。ユニットは A円/B菱形の盾メダル・`<line stroke-linecap="round">` HPバー・`obs.remainingSlots` 準拠の未行動ハロー（`data-unit-ready`）を描画し、`noRectTest`（`<rect` 禁止）および `tileGroup` 単層 `<g>` 制約・`strictRowGapTest`（`font-size >= 11`・重なりなし）を維持した。 |
+| **M11-03** | **ゲーム画面動線・開発者UI退避・実ブラウザ改善** | [`index.html`](../../index.html) と [`src/web/main.ts`](../../src/web/main.ts) にタイトル＆セットアップ（`#title-overlay`、既定 `human-vs-ai`・`grid6x6_hex`）、ルールガイド（`#rules-modal`）、自動勝敗リザルト（`#result-modal`）を実装し、対戦条件/AI切替/テストモード/メモは `<details id="dev-drawer">` とメモ `<details>` へ折りたたんだ。実ブラウザ評価ループ（`1280x800`・`390x844`）の指摘を受け、「`カーソル` SVGピル化・デスクトップ開始時の `fit` 自動適用・初期状態の `draftSetup` 同期・空 `#rejection` 余白除去・リザルトカードの `h3` 階層統一・モバイル `>=44px` タッチ領域と固定フッター」を反映・再検証した。 |
+| **M11-04** | **`FOCUS_ORDER` 同期 ＆ 旧マイルストーン見出しテストの更新理由** | 開発者設定コントロールを司令パネル末尾の `#dev-drawer` へ移した DOM 順に合わせて [`src/web/focus.ts`](../../src/web/focus.ts) の `FOCUS_ORDER` を同期した（`pickFocusFallback` とタブ移動順の設計意図を保持）。また、画面タイトル・ルール文言を本番ゲーム表現へ改めたため、`web-m6a-ui.test.ts`（`M6a` 見出しチェック）・`web-m6b-zoom.test.ts`（`M6a/M6b` 見出しチェック）・`web-m8b-ui.test.ts`（`M8 バランス本番ルール` 文言チェック）・`web-m9-ui.test.ts`（`M9 文明＆資源バリエーション` 文言チェック）の文言アサーションのみを M11 現行表現へ更新し、レイアウト/ズーム/ID一意性/霧秘匿の機能検証はすべてそのまま保持した。 |

@@ -168,10 +168,10 @@ describe("M8b Web UI: 凡例・HTML ヘルプ・部族報酬ログ", () => {
     expect(renderLegendHtml()).toContain("経済勝利")
 
     const html = htmlText()
-    expect(html).toContain("M8 バランス本番ルール")
+    expect(html).toContain("詳細設定・開発者検証ツール")
     expect(html).toContain("科学36")
     expect(html).toContain("自力接続8以上・資金90以上・占領敵地除外")
-    expect(html).toContain("B手番末にまとめて判定")
+    expect(html).toContain("B手番末に判定")
 
     const tribePool = getRuinsRewardPool(M8_RULE_CONFIG)
     for (const option of tribePool) {

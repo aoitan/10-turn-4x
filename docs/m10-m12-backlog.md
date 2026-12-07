@@ -62,16 +62,16 @@
 | **A2** | Phase A 探索 ＆ 独立ホールドアウト検証 | A1 | 未接触ホールドアウト (`20261400`) で `t8-tr90` / `econ_d6` / `scout_first_step_once` が MCTS ゲート（A 45.0%, 制覇 21.7%, 科学 26.7%, 経済 51.7%）・霧ON 文明偏差・3勝ち筋トレースを達成 | `m10-phase-a.ts --decide`, `--finalize`, `results/m10-phase-a-validation-final.md` | **done** |
 | **A3** | M10 本番統合・形式整合・品質ゲート・Push/CD | A2 | `M10_RULE_CONFIG = DEFAULT_RULE_CONFIG`、`civilizations.ts` 更新、既存テスト/UI同期、`decision-log.md` §20 / `v3-traceability.md` §8 更新、品質ゲート通過・`main` push・CD確認 | `typecheck`, `build`, `vitest --maxWorkers=4`, `formal:typecheck:f8 && formal:test:f8` | **done** |
 
-### Phase B / M11: ビジュアル・UI・フレーバー（次フェーズ）
+### Phase B / M11: ビジュアル・UI・フレーバー（完了）
 
 | ID | タスク | 依存 | 完了条件 | 検証方法 | 状態 |
 |---|---|---|---|---|---|
-| **B1** | フレーバーテキスト・古代地中海ビジュアル設計（`flavor.ts` + CSSテーマ） | A3 | 文明・5部族遺跡・技術・勝利エピローグのフレーバー追加。古代地中海（羊皮紙・地中海青・テラコッタ・オリーブ・青銅金）統一テーマ | `web-boundary.test.ts`（純粋性保持）, ユニットテスト | **pending** |
-| **B2** | カスタムSVGアート・盤面視認性強化（`board.ts`） | B1 | 地形7種＋鉄/鉱石・遺跡・首都・施設3種・部隊駒（HPバー・所有色・選択/行動可バッジ）・霧・移動/攻撃範囲の明確な視覚化。正方形禁止/非漏洩境界遵守 | SVG単体テスト＋スクリーンショット | pending |
-| **B3** | タイトル・セットアップ・HUD・リザルト・ツールチップ・ルールガイド・開発者UI退避 | B1, B2 | 初回起動から対局・結果まで通常画面で完結。開発者機能は `<details>` 等へ折りたたみ（既存テストID維持）。キーボード・ARIA・色覚配慮対応 | `web-m11-ui.test.ts`, `vitest` | pending |
-| **B4** | 実ブラウザ評価ループ ＆ 改善・Push/CD | B3 | `browser` サブエージェントでタイトル→対局→決着・デスクトップ/モバイル・霧非漏洩・視覚問題を複数回確認・修正し、品質ゲート＆Push/CD完了 | `npm run dev` + `browser` subagent, 全ゲート | pending |
+| **B1** | フレーバーテキスト・古代地中海ビジュアル設計（`flavor.ts` + CSSテーマ） | A3 | 文明・5部族遺跡・技術・勝利エピローグのフレーバー追加。古代地中海（羊皮紙・地中海青・テラコッタ・オリーブ・青銅金）統一テーマ | `web-boundary.test.ts`（純粋性保持）, `web-m11-ui.test.ts` | **done** |
+| **B2** | カスタムSVGアート・盤面視認性強化（`board.ts`） | B1 | 地形7種＋鉄/鉱石・遺跡・首都・施設3種・部隊駒（盾紋章・HPバー・行動可能ハロー）・霧雲・移動/攻撃範囲の明確な視覚化。矩形禁止/非漏洩境界遵守 | `web-board.test.ts`, `web-m5a-fog.test.ts`, `web-m6a-ui.test.ts`, `web-m11-ui.test.ts` | **done** |
+| **B3** | タイトル・セットアップ・HUD・リザルト・ツールチップ・ルールガイド・開発者UI退避 | B1, B2 | 初回起動から対局・結果まで通常画面で完結。開発者機能は `<details id="dev-drawer">` へ折りたたみ（既存テストID維持）。フォーカス・ARIA・色覚配慮対応 | `web-m11-ui.test.ts`, `web-focus.test.ts`, `vitest` | **done** |
+| **B4** | 実ブラウザ評価ループ ＆ 改善・Push/CD | B3 | `browser` サブエージェントで `1280x800`・`390x844` 評価→改善→再評価を実施（コンソールエラー0・霧非漏洩・全ボタン/select 44px以上・モバイル横はみ出し0）、全ゲート＆Push/CD完了 | `npm run dev` + `browser` subagent, 全ゲート | **done** |
 
-### Phase C / M12: 演出・手触り・音響
+### Phase C / M12: 演出・手触り・音響（次フェーズ）
 
 | ID | タスク | 依存 | 完了条件 | 検証方法 | 状態 |
 |---|---|---|---|---|---|
@@ -118,4 +118,5 @@
 ---
 
 ## 5. 作業ログ・セッション引き継ぎメモ
-- **2026-12-08**: Phase A（A0〜A3）完了。`t8-tr90` + `econ -6` + `scout first_step_once` を `M10_RULE_CONFIG` (`DEFAULT_RULE_CONFIG`) として本番統合。次は Phase B（M11 ビジュアル・UI・フレーバー）へ進む。
+- **2026-12-08**: Phase A（A0〜A3）完了。`t8-tr90` + `econ -6` + `scout first_step_once` を `M10_RULE_CONFIG` (`DEFAULT_RULE_CONFIG`) として本番統合。
+- **2026-12-08 (Phase B / M11)**: `flavor.ts`（古代地中海フレーバー・ルールガイド・勝利エピローグ）、`board.ts`（ベクター地形アート・盾メダル・HPバー・行動可能ハロー・HUD進捗バー・部族カード・結果カード）、`index.html`＆`main.ts`（タイトル＆セットアップオーバーレイ・ルールガイドモーダル・結果モーダル・開発者UI折りたたみ）を実装。`browser` subagent による実ブラウザ評価（デスクトップ `1280x800`・モバイル `390x844`）で抽出した「`カーソル` SVGピル化・デスクトップ初回 `fit` 自動適用・初期 `human-vs-ai`/`grid6x6_hex` 同期・空 `#rejection` 余白解消・モーダル見出し階層の `h2→h3` 修正・モバイルボタン/select 44px化＆固定フッター化・ヘッダー折り返し防止」を修正し、再評価でコンソールエラー0・霧非漏洩・操作性を確認した。次は Phase C（M12 演出・手触り・音響）へ進む。

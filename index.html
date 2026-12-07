@@ -3,36 +3,85 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>10ターン4X ルール確認版</title>
+    <title>10ターン4X 〜古代地中海覇権記〜</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpolygon points=%228,1 14,4.5 14,11.5 8,15 2,11.5 2,4.5%22 fill=%22%231d4ed8%22/%3E%3Ctext x=%228%22 y=%2211%22 font-size=%227%22 text-anchor=%22middle%22 fill=%22%23fff%22%3E4X%3C/text%3E%3C/svg%3E" />
     <style>
       :root {
+        --parchment: #f6f1e5;
+        --parchment-deep: #ece3d0;
+        --card: #fffdf7;
+        --bronze: #c2b295;
+        --gold: #b45309;
+        --gold-soft: #fef3c7;
+        --sea-frame: #0f3a54;
         --a: #1d4ed8;
         --b: #b91c1c;
-        --line: #d6d3d1;
-        --bg: #fafaf9;
-        --text: #1c1917;
+        --line: #d6cbb5;
+        --bg: var(--parchment);
+        --text: #241e18;
+        --muted: #5c5145;
       }
       * { box-sizing: border-box; }
-      body { margin: 0; font-family: system-ui, "Hiragino Sans", sans-serif; color: var(--text); background: var(--bg); line-height: 1.5; }
-      header { padding: 8px 16px; border-bottom: 1px solid var(--line); background: #fff; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-      header h1 { font-size: 16px; margin: 0; }
-      #status { font-weight: bold; }
-      main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); column-gap: 16px; padding: 16px; align-items: start; grid-template-rows: auto auto auto 1fr; }
-      section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 16px; min-width: 0; }
+      body {
+        margin: 0;
+        font-family: "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+        color: var(--text);
+        background: radial-gradient(circle at top center, #fbf8f0 0%, var(--parchment) 65%, var(--parchment-deep) 100%);
+        line-height: 1.5;
+        min-height: 100vh;
+      }
+      header {
+        padding: 10px 18px;
+        border-bottom: 2px solid var(--bronze);
+        background: linear-gradient(180deg, #fffdf8 0%, #f4ecda 100%);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 14px;
+        align-items: center;
+        justify-content: space-between;
+        box-shadow: 0 2px 8px rgba(36, 30, 24, 0.06);
+      }
+      .brand-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+      header h1 {
+        font-size: 18px;
+        margin: 0;
+        letter-spacing: 0.04em;
+        color: #1f1912;
+      }
+      .header-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      #status { font-weight: bold; font-size: 13px; color: #2b231b; background: #fffaf0; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--bronze); }
+      main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); column-gap: 16px; padding: 16px; align-items: start; grid-template-rows: auto auto auto 1fr; max-width: 1520px; margin: 0 auto; }
+      section {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-top: 3px solid var(--bronze);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 16px;
+        min-width: 0;
+        box-shadow: 0 2px 6px rgba(36, 30, 24, 0.05);
+      }
       /* デスクトップ: 左列に盤面・詳細・状況・凡例、右列に手番操作パネル（4 行にまたがる）。 */
       .board-section, .detail-section, .economy-section, .legend-section { grid-column: 1; }
       .turn-section { grid-column: 2; grid-row: 1 / span 4; }
       /* スマホ幅: 1 カラムにし、盤面のすぐ直下に手番操作パネルを置く（DOM 順どおり）。 */
       @media (max-width: 900px) {
-        main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+        main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 10px; }
         .board-section, .turn-section, .detail-section, .economy-section, .legend-section { grid-column: 1; grid-row: auto; }
+        header { padding: 8px 12px; }
       }
-      h2 { font-size: 14px; margin: 0 0 8px; }
-      #board { overflow: auto; -webkit-overflow-scrolling: touch; }
+      h2 { font-size: 14px; margin: 0 0 8px; color: #3a2d1d; border-bottom: 1px solid #ece3d0; padding-bottom: 4px; }
+      #board {
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+        background: linear-gradient(160deg, #e2eff5 0%, #f3efe4 100%);
+        border: 2px solid var(--bronze);
+        border-radius: 8px;
+        padding: 6px;
+      }
       #board svg { display: block; width: var(--board-svg-width, 100%); height: auto; margin: 0 auto; }
       .board-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-      .board-header h2 { margin: 0; }
+      .board-header h2 { margin: 0; border-bottom: 0; padding-bottom: 0; }
       .board-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       .board-zoom button { min-height: 36px; min-width: 36px; }
       #tile-detail { font-size: 14px; }
@@ -44,26 +93,53 @@
       .legend li { display: flex; gap: 8px; align-items: baseline; }
       .legend-symbol { min-width: 6.5em; font-weight: bold; }
       .legend-swatch { display: inline-block; flex: none; width: 18px; height: 18px; border-radius: 4px; border: 1px solid #57534e; align-self: center; }
-      button { font: inherit; padding: 4px 10px; border: 1px solid #78716c; border-radius: 6px; background: #fff; cursor: pointer; }
-      button:disabled { opacity: 0.45; cursor: not-allowed; }
-      button[aria-pressed="true"] { background: #fef3c7; border-color: #f59e0b; border-width: 2px; }
+      button {
+        font: inherit;
+        padding: 6px 12px;
+        border: 1px solid #8f7e62;
+        border-radius: 7px;
+        background: linear-gradient(180deg, #ffffff 0%, #f7f0e2 100%);
+        color: var(--text);
+        cursor: pointer;
+        transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+      }
+      button:hover:not(:disabled) { border-color: var(--gold); background: #fff9eb; }
+      button:active:not(:disabled) { transform: translateY(1px); }
+      button:disabled { opacity: 0.62; color: #5c5145; cursor: not-allowed; }
+      button[aria-pressed="true"] { background: var(--gold-soft); border-color: var(--gold); border-width: 2px; font-weight: bold; }
+      button.primary-btn {
+        background: linear-gradient(180deg, #c2620f 0%, #9a4708 100%);
+        color: #fffdf7;
+        border-color: #7c3806;
+        font-weight: bold;
+      }
+      button.primary-btn:hover:not(:disabled) { background: linear-gradient(180deg, #d97706 0%, #b45309 100%); border-color: #92400e; }
+      select, input[type="checkbox"] { font: inherit; }
       .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-      .hud { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
-      .hud-card { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+      .hud { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+      .hud-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: #fffefb; }
       .hud-card[data-player="A"] { border-left: 6px solid var(--a); }
       .hud-card[data-player="B"] { border-left: 6px dashed var(--b); }
-      .hud-card h3 { margin: 0 0 4px; }
-      .hud-card dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; font-size: 13px; }
-      .hud-card dt { font-weight: bold; }
+      .hud-card h3 { margin: 0 0 6px; font-size: 14px; }
+      .hud-card dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; font-size: 13px; }
+      .hud-card dt { font-weight: bold; color: var(--muted); }
       .hud-card dd { margin: 0; }
+      .hud-bars { display: grid; gap: 4px; margin: 6px 0; padding: 6px 8px; background: #f8f3e8; border-radius: 6px; border: 1px solid #e7decb; }
+      .hud-bar-row { display: grid; grid-template-columns: 7.8em 1fr; align-items: center; gap: 8px; font-size: 12px; font-weight: bold; }
+      .hud-progress { height: 8px; background: #e5dcc9; border-radius: 999px; overflow: hidden; }
+      .hud-progress-fill { height: 100%; border-radius: 999px; transition: width 0.2s ease; }
+      .hud-fill-econ { background: #15803d; }
+      .hud-fill-gold { background: #d97706; }
+      .hud-fill-sci { background: #1d4ed8; }
       #hint { min-height: 1.5em; font-size: 13px; color: #44403c; }
-      #rejection { margin: 4px 0; min-height: 1.5em; color: #7f1d1d; font-size: 13px; }
+      #rejection { margin: 4px 0; color: #7f1d1d; font-size: 13px; }
+      #rejection:empty { display: none; }
       #rejection:not(:empty) { background: #fee2e2; border: 1px solid var(--b); border-radius: 6px; padding: 4px 8px; }
-      h3 { font-size: 13px; margin: 12px 0 4px; }
+      h3 { font-size: 13px; margin: 12px 0 4px; color: #3a2d1d; }
       g[data-tile-id]:focus-visible { outline: 4px solid #7c3aed; outline-offset: -4px; }
       g[data-tile-id]:focus-visible > polygon:first-child { stroke: #7c3aed; stroke-width: 8; stroke-dasharray: 14 6; }
-      #log { margin: 0; padding: 0; list-style: none; max-height: 280px; overflow-y: auto; font-size: 13px; }
-      #log li { padding: 2px 0; border-bottom: 1px solid #f5f5f4; }
+      #log { margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; font-size: 13px; }
+      #log li { padding: 3px 0; border-bottom: 1px solid #f2eadb; }
       #log .meta { display: inline-block; min-width: 7em; color: #57534e; font-weight: bold; }
       #log .rejection { color: #7f1d1d; }
       #log .system { color: #44403c; font-style: italic; }
@@ -71,62 +147,107 @@
       .memo-grid label { display: block; font-size: 13px; font-weight: bold; }
       textarea { width: 100%; min-height: 4.5em; font: inherit; }
       #memo-output { width: 100%; min-height: 8em; margin-top: 8px; }
-      .bottom { padding: 0 16px 16px; }
-      .actions button { min-height: 32px; }
+      .bottom { padding: 0 16px 24px; max-width: 1480px; margin: 0 auto; }
+      .actions button { min-height: 36px; }
       button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #111827; outline-offset: 2px; }
-      #ruins-choice-panel { border: 2px solid #111827; border-radius: 6px; padding: 8px 12px; margin: 8px 0; background: #fefce8; }
-      #ruins-choice-panel h3 { margin: 0 0 4px; }
-      #ruins-choice-options button { min-height: 44px; }
-      .note { font-size: 12px; color: #57534e; }
+      #ruins-choice-panel { border: 2px solid var(--gold); border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: #fffbeb; }
+      #ruins-choice-panel h3 { margin: 0 0 4px; color: #92400e; }
+      .ruins-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; width: 100%; min-height: 48px; padding: 8px 10px; }
+      .ruins-head { font-weight: bold; }
+      .ruins-story { font-size: 12px; color: var(--muted); }
+      .note { font-size: 12px; color: var(--muted); }
       .hidden-economy { margin: 0 0 4px; font-weight: bold; }
-      .hud-card[data-economy-shown="false"] { background: #f5f5f4; }
+      .hud-card[data-economy-shown="false"] { background: #f5f0e4; }
+      .turn-top-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: #f7f1e3; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+      #turn-label { font-size: 15px; color: #1f1912; }
+      .player-hud-mini { font-size: 12px; font-weight: bold; color: var(--muted); }
+      details.drawer { margin-top: 12px; border: 1px dashed var(--bronze); border-radius: 8px; padding: 8px 10px; background: #faf5ea; }
+      details.drawer > summary { cursor: pointer; font-weight: bold; font-size: 13px; color: #4e4235; }
+      .dev-grid { display: grid; gap: 8px; margin-top: 8px; }
+      .dev-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; }
+      /* オーバーレイ（タイトル・ルールガイド・勝敗リザルト） */
+      .overlay-backdrop[hidden] { display: none; }
+      .overlay-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        background: rgba(24, 18, 12, 0.72);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        overflow-y: auto;
+      }
+      .overlay-card {
+        background: linear-gradient(180deg, #fffef9 0%, #f7f0e0 100%);
+        border: 2px solid var(--bronze);
+        border-top: 5px solid var(--gold);
+        border-radius: 14px;
+        padding: 18px 22px;
+        max-width: 900px;
+        width: 100%;
+        max-height: 92vh;
+        overflow-y: auto;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+      }
+      .overlay-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+      .overlay-header button { flex-shrink: 0; white-space: nowrap; }
+      .overlay-title { font-size: 22px; margin: 0; color: #1f1912; }
+      .overlay-subtitle { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+      .setup-group { margin: 14px 0; }
+      .setup-label { font-weight: bold; font-size: 13px; margin: 0 0 6px; display: block; color: #3a2d1d; }
+      .mode-pill-group { display: flex; flex-wrap: wrap; gap: 8px; }
+      .civ-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(156px, 1fr)); gap: 8px; }
+      .civ-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 8px 10px; min-height: 82px; }
+      .civ-emblem { display: inline-block; font-size: 15px; line-height: 1; vertical-align: -1px; margin-right: 2px; }
+      .civ-card-title { font-weight: bold; font-size: 13px; line-height: 1.3; }
+      .civ-card-sub { font-size: 11px; color: var(--gold); font-weight: bold; line-height: 1.35; }
+      .civ-card-desc { font-size: 11px; color: var(--muted); line-height: 1.35; }
+      .result-card h3 { margin: 0 0 6px; font-size: 14px; }
+      @media (max-width: 900px) {
+        button, select { min-height: 44px; }
+        .board-zoom button { min-width: 44px; min-height: 44px; }
+        .actions button { min-height: 44px; }
+        .civ-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .overlay-card { padding: 14px 14px 0; }
+        .overlay-title { font-size: 19px; }
+        .modal-footer { position: sticky; bottom: 0; background: #f7f0e0; padding: 10px 0 12px; margin-top: 12px; border-top: 1px solid var(--line); z-index: 2; }
+      }
+      .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+      .guide-card { background: #fffdf7; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+      .guide-card h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+      .guide-badge { font-size: 10px; background: var(--gold-soft); color: #92400e; border: 1px solid var(--bronze); padding: 1px 6px; border-radius: 999px; }
+      .guide-card ul { margin: 0; padding-left: 18px; font-size: 13px; }
+      .guide-card li + li { margin-top: 4px; }
+      .result-epilogue-box { background: #fff9eb; border: 1px solid var(--bronze); border-radius: 8px; padding: 12px 14px; margin: 10px 0 14px; }
+      .result-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+      .result-card { background: #fffdf7; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+      .result-card[data-player="A"] { border-top: 4px solid var(--a); }
+      .result-card[data-player="B"] { border-top: 4px dashed var(--b); }
+      .result-card h4 { margin: 0 0 6px; font-size: 14px; }
+      .result-card dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: 13px; }
+      .result-card dt { font-weight: bold; color: var(--muted); }
+      .result-card dd { margin: 0; }
+      .modal-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 16px; }
     </style>
   </head>
   <body>
     <header>
-      <h1>10ターン4X ルール確認版（M5a 霧・M5b AI・M5c 遺跡報酬・M6a 地形色分け・M6b 縮尺・M8 バランス本番ルール・M9 文明＆資源バリエーション・M10 バランス調整）</h1>
-      <label>盤面
-        <select id="board-select"></select>
-      </label>
-      <label>A文明
-        <select id="civ-a"></select>
-      </label>
-      <label>B文明
-        <select id="civ-b"></select>
-      </label>
-      <label><input type="checkbox" id="sea-passable" /> 海へ進入可（航路テスト）</label>
-      <label><input type="checkbox" id="fog-enabled" checked /> 戦場の霧</label>
-      <label>視点
-        <select id="view-mode">
-          <option value="active">手番視点（既定）</option>
-          <option value="A">A視点</option>
-          <option value="B">B視点</option>
-          <option value="God">全公開（God）</option>
-        </select>
-      </label>
-      <label>対戦
-        <select id="match-mode">
-          <option value="human-vs-human" selected>人間 vs 人間</option>
-          <option value="human-vs-ai">人間（勢力A） vs AI（勢力B）</option>
-          <option value="ai-vs-human">AI（勢力A） vs 人間（勢力B）</option>
-          <option value="ai-vs-ai">AI vs AI（観戦）</option>
-        </select>
-      </label>
-      <label>AI
-        <select id="ai-profile">
-          <option value="balanced" selected>バランス</option>
-          <option value="aggressive">攻撃重視</option>
-          <option value="science">科学重視</option>
-        </select>
-      </label>
-      <label><input type="checkbox" id="ai-auto" checked /> AI 自動進行</label>
-      <button id="restart" type="button">最初からやり直す</button>
-      <span id="status" role="status" aria-live="polite"></span>
+      <div class="brand-group">
+        <h1>10ターン4X 〜古代地中海覇権記〜</h1>
+        <span id="status" role="status" aria-live="polite"></span>
+      </div>
+      <div class="header-actions">
+        <button id="open-rules" type="button">ルールガイド</button>
+        <button id="open-setup" type="button">対戦セットアップ</button>
+        <button id="open-result" type="button" hidden>結果を見る</button>
+        <button id="restart" type="button">最初からやり直す</button>
+      </div>
     </header>
     <main>
     <section class="board-section" aria-labelledby="board-title">
       <div class="board-header">
-        <h2 id="board-title">盤面</h2>
+        <h2 id="board-title">古代地中海マップ</h2>
         <div class="board-zoom" role="group" aria-label="盤面の縮尺">
           <button id="zoom-fit" type="button" aria-pressed="false">全体フィット</button>
           <button id="zoom-out" type="button" aria-label="盤面を縮小">−</button>
@@ -138,13 +259,16 @@
       <div id="board"></div>
     </section>
     <section class="turn-section" aria-labelledby="turn-title">
-      <h2 id="turn-title">手番操作・選択部隊・アクション</h2>
-      <p><strong id="turn-label"></strong></p>
+      <h2 id="turn-title">司令パネル</h2>
+      <div class="turn-top-banner">
+        <strong id="turn-label"></strong>
+        <span id="turn-civ-label" class="player-hud-mini"></span>
+      </div>
       <p id="selection" role="status" aria-live="polite" class="note"></p>
       <p id="hint" role="status" aria-live="polite"></p>
       <p id="rejection" role="alert"></p>
       <div class="actions">
-        <button id="end-turn" type="button">手番終了</button>
+        <button id="end-turn" type="button" class="primary-btn">手番終了</button>
         <button id="deselect" type="button">選択解除 (Esc)</button>
       </div>
       <div id="ruins-choice-panel" role="region" aria-labelledby="ruins-choice-title" hidden>
@@ -152,6 +276,7 @@
         <p id="ruins-choice-prompt" role="status" aria-live="polite"></p>
         <div id="ruins-choice-options" class="actions" role="group" aria-labelledby="ruins-choice-title"></div>
       </div>
+      <h3>建設と徴兵</h3>
       <div class="actions" role="group" aria-label="施設の建設と徴兵">
         <button id="build-economic" type="button">経済施設</button>
         <button id="build-science" type="button">科学施設</button>
@@ -159,8 +284,8 @@
         <button id="recruit" type="button">徴兵</button>
       </div>
       <p id="recruit-note" class="note" role="status" aria-live="polite" hidden></p>
-      <p class="note">建設は、まだ歩いていない部隊を選び、その部隊がいる自国の陸マスに建てる。徴兵は、首都とその隣の接続した自領の空きマスに新部隊を出す（候補がなければ不発）。</p>
-      <h3 id="tech-title">技術と追加研究</h3>
+      <p class="note">建設は歩く前の部隊で自国の陸マスへ。徴兵は首都か隣接する接続済み自領へ新部隊を配置します。</p>
+      <h3 id="tech-title">技術開発と追加研究</h3>
       <div class="actions" id="tech-panel" role="group" aria-labelledby="tech-title">
         <button id="tech-combat" type="button">戦闘</button>
         <button id="tech-navigation" type="button">航海</button>
@@ -169,47 +294,175 @@
         <button id="additional-research" type="button">追加研究</button>
       </div>
       <ul id="tech-status" class="note"></ul>
-      <p class="note">技術は科学を払って解禁する（行動枠は使わない）。中世（科学36）は先行3系統のうち2つで解禁でき、経済勝利（自力接続8以上・資金90以上・占領敵地除外、A達成は同ラウンド末までロックイン）と合わせてB手番末にまとめて判定する（同時達成時は中世コスト分の科学VPを戻してVP比較。首都陥落は即時決着）。追加研究は行動枠1と資金6で科学2を得る（失敗すると半減1）。長距離攻撃は、歩く前の部隊で距離2の敵「射(n)」のマスをクリックする。M9/M10では 6×6 盤面の初期資源が⚒鉄（接続で徴兵費-2）・外周資源が◈鉱石（先着科学+2・安定科学+1）となり、ヘッダーの「A文明」「B文明」から勢力別特性（軍事・経済・科学・偵察・無印）を選べる（経済は必要資金-6、偵察は手番最初の1歩目のみ周囲視界）。</p>
-      <h3 id="ai-title">AI 対戦</h3>
-      <div class="actions" role="group" aria-labelledby="ai-title">
-        <button id="ai-step" type="button">AI 1手進める</button>
-        <button id="ai-run-turn" type="button">AI 手番完了</button>
-      </div>
       <p id="ai-status" role="status" aria-live="polite" class="note"></p>
-      <label><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、29種の拒否理由の文言を確認する）</label>
-      <h3>キー操作ガイド</h3>
-      <ul id="key-guide" class="legend"></ul>
-      <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は、移動力が残る限り続けて動ける（1歩止めは Esc または同じ部隊を再クリック）。</p>
+      <details id="dev-drawer" class="drawer">
+        <summary>詳細設定・開発者検証ツール</summary>
+        <div class="dev-grid">
+          <div class="dev-controls">
+            <label>盤面
+              <select id="board-select"></select>
+            </label>
+            <label>A文明
+              <select id="civ-a"></select>
+            </label>
+            <label>B文明
+              <select id="civ-b"></select>
+            </label>
+          </div>
+          <div class="dev-controls">
+            <label>対戦
+              <select id="match-mode">
+                <option value="human-vs-human" selected>人間 vs 人間</option>
+                <option value="human-vs-ai">人間（勢力A） vs AI（勢力B）</option>
+                <option value="ai-vs-human">AI（勢力A） vs 人間（勢力B）</option>
+                <option value="ai-vs-ai">AI vs AI（観戦）</option>
+              </select>
+            </label>
+            <label>AI
+              <select id="ai-profile">
+                <option value="balanced" selected>バランス</option>
+                <option value="aggressive">攻撃重視</option>
+                <option value="science">科学重視</option>
+              </select>
+            </label>
+            <label>視点
+              <select id="view-mode">
+                <option value="active">手番視点（既定）</option>
+                <option value="A">A視点</option>
+                <option value="B">B視点</option>
+                <option value="God">全公開（God）</option>
+              </select>
+            </label>
+          </div>
+          <div class="dev-controls">
+            <label><input type="checkbox" id="ai-auto" checked /> AI 自動進行</label>
+            <label><input type="checkbox" id="fog-enabled" checked /> 戦場の霧（M5a）</label>
+            <label><input type="checkbox" id="sea-passable" /> 海へ進入可（航路テスト）</label>
+          </div>
+          <div class="actions" role="group" aria-label="AI 手動進行">
+            <button id="ai-step" type="button">AI 1手進める</button>
+            <button id="ai-run-turn" type="button">AI 手番完了</button>
+          </div>
+          <label class="note"><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、29種の拒否理由の文言を確認する）</label>
+          <p class="note">技術は科学を払って解禁（行動枠0）。中世（科学36）は先行2系統で解禁、経済勝利（自力接続8以上・資金90以上・占領敵地除外、A達成ロックイン）と合わせてB手番末に判定。M9/M10 6×6 盤面は初期⚒鉄・外周◈鉱石配置。</p>
+          <h3>キー操作ガイド</h3>
+          <ul id="key-guide" class="legend"></ul>
+          <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は移動力が残る限り続けて動けます（1歩止めは Esc）。</p>
+        </div>
+      </details>
     </section>
     <section class="detail-section" aria-labelledby="tile-detail-title">
-      <h2 id="tile-detail-title">カーソルのマスの詳細</h2>
+      <h2 id="tile-detail-title">選択マスの詳細</h2>
       <div id="tile-detail" aria-live="polite"></div>
     </section>
     <section class="economy-section" aria-labelledby="economy-title">
-      <h2 id="economy-title">状況（所持資金・接続領土・経済勝利・VP）</h2>
+      <h2 id="economy-title">両勢力の状況・勝利進捗</h2>
       <div id="economy-hud" role="region" aria-live="polite" aria-label="勢力ごとの経済状況"></div>
     </section>
     <section class="legend-section" aria-labelledby="legend-title">
-      <h2 id="legend-title">凡例（色＋形/記号）</h2>
+      <h2 id="legend-title">記号・地形の凡例</h2>
       <div id="legend"></div>
-      <p class="note">用語は <code>docs/glossary.md</code> を参照。HP と攻撃力は内部値（HP4 = 表示2）。</p>
+      <p class="note">詳細用語は <code>docs/glossary.md</code> を参照。HP と攻撃力は内部値（HP4 = 表示2）。</p>
     </section>
     </main>
     <div class="bottom">
       <section aria-labelledby="log-title">
-        <h2 id="log-title">解決ログ</h2>
+        <h2 id="log-title">戦況ログ</h2>
         <ol id="log"></ol>
       </section>
-      <section aria-labelledby="memo-title">
-        <h2 id="memo-title">作業後メモ</h2>
-        <div class="memo-grid" id="memo-fields"></div>
-        <div class="actions">
-          <button id="memo-copy" type="button">Markdownにまとめてコピー</button>
-          <span id="memo-status" class="note" role="status" aria-live="polite"></span>
-        </div>
-        <textarea id="memo-output" readonly aria-label="Markdownまとめ" hidden></textarea>
-      </section>
+      <details class="drawer">
+        <summary>プレイメモ（開発・検証用）</summary>
+        <section aria-labelledby="memo-title" style="margin-top:8px;">
+          <h2 id="memo-title">作業後メモ</h2>
+          <div class="memo-grid" id="memo-fields"></div>
+          <div class="actions">
+            <button id="memo-copy" type="button">Markdownにまとめてコピー</button>
+            <span id="memo-status" class="note" role="status" aria-live="polite"></span>
+          </div>
+          <textarea id="memo-output" readonly aria-label="Markdownまとめ" hidden></textarea>
+        </section>
+      </details>
     </div>
+
+    <!-- タイトル ＆ 対戦セットアップ -->
+    <div id="title-overlay" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="setup-heading">
+      <div class="overlay-card">
+        <div class="overlay-header">
+          <div>
+            <h2 id="setup-heading" class="overlay-title">10ターン4X 〜古代地中海覇権記〜</h2>
+            <p class="overlay-subtitle">わずか10ターンで古代世界の覇権を競う軽量ストラテジー。軍事・科学・経済の3つの勝利を目指せ。</p>
+          </div>
+          <button id="setup-rules" type="button">ルールを見る</button>
+        </div>
+        <div class="setup-group">
+          <span class="setup-label">対戦モード</span>
+          <div id="setup-modes" class="mode-pill-group" role="group" aria-label="対戦モード選択">
+            <button type="button" data-setup-mode="human-vs-ai" aria-pressed="true">1人プレイ（vs AI・おすすめ）</button>
+            <button type="button" data-setup-mode="human-vs-human" aria-pressed="false">2人対戦（ローカル交代）</button>
+            <button type="button" data-setup-mode="ai-vs-ai" aria-pressed="false">AI観戦モード</button>
+          </div>
+        </div>
+        <div class="setup-group">
+          <span class="setup-label">あなた（勢力A）の文明</span>
+          <div id="setup-civ-a" class="civ-card-grid" role="group" aria-label="勢力Aの文明選択"></div>
+        </div>
+        <div class="setup-group">
+          <span class="setup-label">相手（勢力B）の文明</span>
+          <div id="setup-civ-b" class="civ-card-grid" role="group" aria-label="勢力Bの文明選択"></div>
+        </div>
+        <div class="setup-group dev-controls">
+          <label>AIの戦術傾向
+            <select id="setup-ai-profile">
+              <option value="balanced" selected>バランス（標準）</option>
+              <option value="aggressive">攻撃重視</option>
+              <option value="science">科学重視</option>
+            </select>
+          </label>
+          <label>盤面マップ
+            <select id="setup-board"></select>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="start-game" type="button" class="primary-btn">出陣する（ゲーム開始）</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ルールガイド モーダル -->
+    <div id="rules-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="rules-heading" hidden>
+      <div class="overlay-card">
+        <div class="overlay-header">
+          <div>
+            <h2 id="rules-heading" class="overlay-title">簡易ルールガイド</h2>
+            <p class="overlay-subtitle">遊び方・勝利条件・地形と霧のポイント</p>
+          </div>
+          <button id="close-rules" type="button">閉じる</button>
+        </div>
+        <div id="rules-body" class="guide-grid"></div>
+      </div>
+    </div>
+
+    <!-- 勝敗リザルト モーダル -->
+    <div id="result-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="result-title" hidden>
+      <div class="overlay-card">
+        <div class="overlay-header">
+          <div>
+            <h2 id="result-title" class="overlay-title">決着</h2>
+            <p id="result-subtitle" class="overlay-subtitle"></p>
+          </div>
+          <button id="result-close" type="button">盤面を確認する</button>
+        </div>
+        <div class="result-epilogue-box">
+          <p id="result-epilogue" style="margin:0;"></p>
+        </div>
+        <div id="result-scores"></div>
+        <div class="modal-footer">
+          <button id="result-setup" type="button">文明を変えて再挑戦</button>
+          <button id="result-rematch" type="button" class="primary-btn">同じ設定でもう一戦</button>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/src/web/main.ts"></script>
   </body>
 </html>

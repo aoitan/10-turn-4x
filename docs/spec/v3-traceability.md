@@ -127,3 +127,15 @@ M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `D
 | `M10-02` (Civilizations) | `economic` 割引 `-6`（`90→84`）および `scout` 視界モード `"first_step_once"` 本番採択 | 実装・検証済 | [`src/core/civilizations.ts`](../../src/core/civilizations.ts), [`tests/unit/core-m10-balance.test.ts`](../../tests/unit/core-m10-balance.test.ts), [`tests/unit/web-m9-ui.test.ts`](../../tests/unit/web-m9-ui.test.ts) |
 | `M10-03` (Core / Fog) | `first_step_once`: 1手番最初の1歩目（1体のみ）の隣接視界開放・反撃死後非復元・手番切替リセット・霧非漏洩・決定論 | 実装・検証済 | [`src/core/validation.ts`](../../src/core/validation.ts), [`src/core/resolver.ts`](../../src/core/resolver.ts), [`src/core/observation.ts`](../../src/core/observation.ts), [`tests/unit/core-m10-balance.test.ts`](../../tests/unit/core-m10-balance.test.ts) |
 | `M10-04` (Balance / UI) | 独立ホールドアウト（`20261400`）による MCTS・霧ON 3 AI・5×5総当たり・3種トレース検証、および Web UI 文言/凡例同期 | 実装・検証済 | [`scripts/balance-research/m10-phase-a.ts`](../../scripts/balance-research/m10-phase-a.ts), [`scripts/balance-research/results/m10-phase-a-validation-final.md`](../../scripts/balance-research/results/m10-phase-a-validation-final.md), [`index.html`](../../index.html), [`src/web/board.ts`](../../src/web/board.ts), [`tests/unit/web-m8b-ui.test.ts`](../../tests/unit/web-m8b-ui.test.ts) |
+
+---
+
+## 9. M11（ビジュアル・UI・フレーバー ＆ 実ブラウザ評価）
+
+出典: [`docs/decisions/decision-log.md`](../decisions/decision-log.md)（§21）・[`docs/m10-m12-backlog.md`](../m10-m12-backlog.md)。
+
+| 要件 ID | 内容 | 状況 | 根拠（コード・テスト・検証結果） |
+|---|---|---|---|
+| `M11-01` (`flavor.ts`) | 古代地中海テーマの5文明・6種遺跡部族・4技術・3施設・ルールガイド・勝敗エピローグの純粋定義 | 実装・検証済 | [`src/web/flavor.ts`](../../src/web/flavor.ts), [`tests/unit/web-m11-ui.test.ts`](../../tests/unit/web-m11-ui.test.ts), [`tests/unit/web-boundary.test.ts`](../../tests/unit/web-boundary.test.ts) |
+| `M11-02` (`board.ts` SVG) | 全地形/資源/遺跡/首都のカスタム SVG アート・ユニット盾/HPバー/未行動ハロー・HUD進捗バー・非漏洩境界 | 実装・検証済 | [`src/web/board.ts`](../../src/web/board.ts), [`src/web/controller.ts`](../../src/web/controller.ts), [`tests/unit/web-board.test.ts`](../../tests/unit/web-board.test.ts), [`tests/unit/web-m5a-fog.test.ts`](../../tests/unit/web-m5a-fog.test.ts), [`tests/unit/web-m11-ui.test.ts`](../../tests/unit/web-m11-ui.test.ts) |
+| `M11-03` (UI / Setup / Modal) | タイトル/セットアップ・ルールガイド・勝敗リザルトモーダル・開発者UI折りたたみ・`FOCUS_ORDER`同期・レスポンシブ最適化 | 実装・実ブラウザ検証済 | [`index.html`](../../index.html), [`src/web/main.ts`](../../src/web/main.ts), [`src/web/focus.ts`](../../src/web/focus.ts), [`tests/unit/web-m11-ui.test.ts`](../../tests/unit/web-m11-ui.test.ts), [`tests/unit/web-m5b-ai.test.ts`](../../tests/unit/web-m5b-ai.test.ts), [`tests/unit/web-m6b-zoom.test.ts`](../../tests/unit/web-m6b-zoom.test.ts) |
