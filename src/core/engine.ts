@@ -13,7 +13,7 @@ import { getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset } from "./map-graph.ts"
 import { createInitialFogState } from "./observation.ts"
 import { initRngState } from "./rng.ts"
-import { DEFAULT_RULE_CONFIG } from "./ruleset.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import {
@@ -76,10 +76,36 @@ export {
   scoreRuinsRewardOption,
   tilesAtTopologyDistanceTwo,
 } from "./ai.ts"
+export {
+  CIVILIZATION_IDS,
+  CIVILIZATION_SPECS,
+  applyCivilizationsToConfig,
+  civilizationOfConfig,
+  getCivilizationSpec,
+} from "./civilizations.ts"
+export type { CivilizationId, CivilizationSpec } from "./civilizations.ts"
+export {
+  firstArrivalScienceOf,
+  firstArrivalTreasuryOf,
+  getEffectiveFacilityCost,
+  getEffectiveMeleeAttackPower,
+  getEffectiveRecruitCost,
+  stableScienceOf,
+  stableTreasuryOf,
+} from "./economy.ts"
 export type { RuinsRewardApplied, RuinsRewardTarget } from "./ruins.ts"
 export { CLASSIC_RUINS_OPTION_ID, applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool } from "./ruins.ts"
-export { M5A_RULE_CONFIG, SCOUT_VISION_MODES, getEconomicVictoryTreasury, getTechCost } from "./ruleset.ts"
-export type { ScoutVisionMode } from "./ruleset.ts"
+export {
+  DEFAULT_RULE_CONFIG,
+  M5A_RULE_CONFIG,
+  M8_RULE_CONFIG,
+  M9_RULE_CONFIG,
+  RESOURCE_VARIANTS,
+  SCOUT_VISION_MODES,
+  getEconomicVictoryTreasury,
+  getTechCost,
+} from "./ruleset.ts"
+export type { ResourceVariant, ScoutVisionMode } from "./ruleset.ts"
 export type { PendingRuinsChoice, RuinsRewardEffects, RuinsRewardOption } from "./types.ts"
 export type {
   AiDecideFn,
@@ -210,7 +236,13 @@ export function createInitialState(
   config: RuleConfig = DEFAULT_RULE_CONFIG,
   board: BoardPreset = getBoardPreset(boardId),
 ): EngineState {
-  assertBoard(board, config)
+  const effectiveConfig =
+    config.useBoardDefaultResourceVariants &&
+    Object.keys(config.resourceVariants).length === 0 &&
+    board.defaultResourceVariants !== undefined
+      ? createRuleConfig({ ...config, resourceVariants: board.defaultResourceVariants })
+      : config
+  assertBoard(board, effectiveConfig)
   const units = Object.fromEntries(
     UNIT_IDS.map((id): [UnitId, TurnUnit] => {
       const pos = board.initialUnits[id]
@@ -218,7 +250,7 @@ export function createInitialState(
         id,
         owner: playerOf(id),
         pos,
-        hp: config.initialHp,
+        hp: effectiveConfig.initialHp,
         mp: 0,
         actedThisTurn: false,
         hasMovedThisTurn: false,
@@ -226,7 +258,7 @@ export function createInitialState(
         stationedAtTurnStart: pos,
         newlyRecruited: false,
       }
-      return [id, unit.owner === "A" ? startUnit(unit, config) : unit]
+      return [id, unit.owner === "A" ? startUnit(unit, effectiveConfig) : unit]
     }),
   ) as Record<UnitId, TurnUnit>
   const tiles = Object.fromEntries(
@@ -245,15 +277,15 @@ export function createInitialState(
       },
     ]),
   )
-  const slots = computeActionSlots(config.initialTreasury, config)
+  const slots = computeActionSlots(effectiveConfig.initialTreasury, effectiveConfig)
   const status = "Playing"
-  const tileFirstOwner: Record<TileId, PlayerId> | undefined = config.economicExcludeCapturedTiles
+  const tileFirstOwner: Record<TileId, PlayerId> | undefined = effectiveConfig.economicExcludeCapturedTiles
     ? Object.fromEntries([...board.initialOwners.entries()].filter((entry): entry is [TileId, PlayerId] => entry[1] !== null))
     : undefined
   return freezeState({
     boardId,
     board,
-    config,
+    config: effectiveConfig,
     turn: 1,
     activePlayer: "A",
     phase: "PlayerTurn",
@@ -264,18 +296,21 @@ export function createInitialState(
     victoryReason: "None",
     units,
     tiles,
-    treasury: { A: config.initialTreasury, B: config.initialTreasury },
-    science: { A: config.initialScience, B: config.initialScience },
+    treasury: { A: effectiveConfig.initialTreasury, B: effectiveConfig.initialTreasury },
+    science: { A: effectiveConfig.initialScience, B: effectiveConfig.initialScience },
     exploredRuinsCount: { A: 0, B: 0 },
     nextUnitSeq: { A: 2, B: 2 },
-    rngState: initRngState(config.rngSeed),
+    rngState: initRngState(effectiveConfig.rngSeed),
     connectedTiles: recomputeAllSupply(board.graph, tiles, units, board.capitals),
     defeatedEnemyCount: { A: 0, B: 0 },
     vpBreakdown: null,
-    techs: { A: [], B: [] },
+    techs: {
+      A: Object.freeze(TECH_IDS.filter((t) => effectiveConfig.playerInitialTechs.A.includes(t))),
+      B: Object.freeze(TECH_IDS.filter((t) => effectiveConfig.playerInitialTechs.B.includes(t))),
+    },
     techFirstUnlockedTurn: Object.fromEntries(TECH_IDS.map((t) => [t, null])) as Record<TechId, number | null>,
     nextSeq: 0,
-    fog: createInitialFogState(board, tiles, units, status, config),
+    fog: createInitialFogState(board, tiles, units, status, effectiveConfig),
     pendingRuinsChoices: Object.freeze([]),
     ...(tileFirstOwner !== undefined ? { tileFirstOwner } : {}),
   })

@@ -1,7 +1,7 @@
 // M9 フェーズ 1（非累積・小規模 4 系統文明ボーナス）計測用 worker モジュール。
 import { parentPort } from "node:worker_threads"
 import { getBoardPreset } from "../../../src/core/map-graph.ts"
-import { DEFAULT_RULE_CONFIG } from "../../../src/core/ruleset.ts"
+import { M8_RULE_CONFIG } from "../../../src/core/ruleset.ts"
 import type { ScoutVisionMode } from "../../../src/core/ruleset.ts"
 import { createInitialState } from "../../../src/core/engine.ts"
 import type { EngineState } from "../../../src/core/engine.ts"
@@ -53,7 +53,7 @@ const SCOUT_VISION: Readonly<Partial<Record<M9CivName, ScoutVisionMode>>> = {
 
 export function buildM9ConfigOverrides(civA: M9CivName, civB: M9CivName): Record<string, unknown> {
   return {
-    ...DEFAULT_RULE_CONFIG,
+    ...M8_RULE_CONFIG,
     playerEconomicTreasuryDiscount: {
       A: ECON_DISCOUNT[civA] ?? 0,
       B: ECON_DISCOUNT[civB] ?? 0,

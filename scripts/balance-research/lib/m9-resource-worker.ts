@@ -2,7 +2,7 @@
 import { parentPort } from "node:worker_threads"
 import { createInitialState } from "../../../src/core/engine.ts"
 import type { EngineState } from "../../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG } from "../../../src/core/ruleset.ts"
+import { M8_RULE_CONFIG } from "../../../src/core/ruleset.ts"
 import type { ResourceVariant, ScoutVisionMode } from "../../../src/core/ruleset.ts"
 import type { PlayerId, TileId } from "../../../src/core/types.ts"
 import { applyAiCommand, createVariantConfig } from "../../../src/sim/actions.ts"
@@ -14,7 +14,7 @@ export type M9CivName = "none" | "mil_combat" | "econ_d8" | "sci_d4" | "scout_st
 
 function buildM9ConfigOverrides(civA: M9CivName, civB: M9CivName): Record<string, unknown> {
   return {
-    ...DEFAULT_RULE_CONFIG,
+    ...M8_RULE_CONFIG,
     playerEconomicTreasuryDiscount: {
       A: civA === "econ_d8" ? 8 : 0,
       B: civB === "econ_d8" ? 8 : 0,

@@ -1,7 +1,6 @@
 // ブラウザの画面。DOM の取得とイベントの配線だけを行い、規則と状態遷移は controller.ts / keyboard.ts に任せる。
 // 文言は messages.ts、盤面の SVG は board.ts にある。
 import { getBoardPreset } from "../core/map-graph.ts"
-import { getFacilityCost } from "../core/ruleset.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
 import { buildBoardView, computeBoardDisplayWidth, computeBoardLayout, computeEffectiveFitPercent, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml, renderRuinsChoiceOptionsHtml } from "./board.ts"
@@ -36,6 +35,7 @@ import {
   restartGame,
   selectBoard,
   setAiProfile,
+  setCivilization,
   setMatchMode,
   shouldScheduleAiTimer,
   toggleAiAutoPlay,
@@ -48,7 +48,7 @@ import {
   unlockTechForActivePlayer,
 } from "./controller.ts"
 import type { AppState, BoardZoom } from "./controller.ts"
-import { AI_PROFILES } from "../core/engine.ts"
+import { AI_PROFILES, CIVILIZATION_IDS, getCivilizationSpec, getEffectiveFacilityCost } from "../core/engine.ts"
 import { PointerFocusGuard, computeScrollForZoom, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
 import type { FocusTargetId } from "./focus.ts"
 import { parseBoardKey } from "./keyboard.ts"
@@ -78,6 +78,8 @@ function element<T extends HTMLElement>(id: string): T {
 }
 
 const boardSelect = element<HTMLSelectElement>("board-select")
+const civASelect = element<HTMLSelectElement>("civ-a")
+const civBSelect = element<HTMLSelectElement>("civ-b")
 const statusEl = element("status")
 const turnLabelEl = element("turn-label")
 const boardEl = element("board")
@@ -274,6 +276,8 @@ function render(): void {
   statusEl.textContent = formatGameStatusSummary(app.game, viewer)
   turnLabelEl.textContent = app.game.status === "Playing" ? formatPlayerTurnLabel(app.game.turn, app.game.activePlayer) : "決着済み"
   boardSelect.value = app.boardId
+  civASelect.value = app.civilizations.A
+  civBSelect.value = app.civilizations.B
   // 盤面を差し替えると scroll が 0 に戻るので、前後で保存・復元する（M6a-03）。
   const prevScrollLeft = boardEl.scrollLeft
   const prevScrollTop = boardEl.scrollTop
@@ -302,10 +306,10 @@ function render(): void {
   deselectButton.disabled = !actions.deselect
   for (const facility of FACILITY_TYPES) {
     const button = buildButtons[facility]
-    button.textContent = formatBuildButtonLabel(facility, getFacilityCost(app.game.config, facility))
+    button.textContent = formatBuildButtonLabel(facility, getEffectiveFacilityCost(app.game, app.game.activePlayer, facility))
     button.disabled = !actions.canBuild[facility]
   }
-  recruitButton.textContent = formatRecruitButtonLabel(app.game.config.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
+  recruitButton.textContent = formatRecruitButtonLabel(actions.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
   recruitButton.disabled = !actions.canRecruit
   const recruitNote = formatRecruitMisfireNote(actions.recruitMisfireReady, app.game.config.recruitMisfireTreasuryBonus, app.game.config.recruitMisfireScienceBonus)
   recruitButton.title = recruitNote
@@ -420,6 +424,22 @@ boardSelect.addEventListener("change", () => {
   const boardId = SELECTABLE_BOARDS.find((id) => id === boardSelect.value)
   if (boardId !== undefined) setApp(selectBoard(app, boardId))
 })
+for (const [player, select] of [
+  ["A", civASelect],
+  ["B", civBSelect],
+] as const) {
+  for (const civId of CIVILIZATION_IDS) {
+    const spec = getCivilizationSpec(civId)
+    const option = document.createElement("option")
+    option.value = civId
+    option.textContent = civId === "none" ? spec.name : `${spec.name}（${spec.shortEffect}）`
+    select.append(option)
+  }
+  select.addEventListener("change", () => {
+    const civ = CIVILIZATION_IDS.find((id) => id === select.value)
+    if (civ !== undefined) setApp(setCivilization(app, player, civ))
+  })
+}
 element("restart").addEventListener("click", () => setApp(restartGame(app)))
 zoomFitButton.addEventListener("click", () => applyBoardZoom("fit", "zoom-fit", zoomFitButton))
 zoomResetButton.addEventListener("click", () => applyBoardZoom(100, "zoom-reset", zoomResetButton))

@@ -16,6 +16,7 @@ import {
   M5A_RULE_CONFIG,
   M5C_RULE_CONFIG,
   M8_RULE_CONFIG,
+  M9_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import { BOARD_IDS } from "../../src/core/types.ts"
@@ -86,9 +87,9 @@ describe("M8a: M5C_RULE_CONFIG と M8_RULE_CONFIG / DEFAULT_RULE_CONFIG", () => 
     expect(M5C_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true, ruinsCandidateCount: 1 })
   })
 
-  it("DEFAULT_RULE_CONFIG === M8_RULE_CONFIG（凍結済み）であり、M8 採択全項目と不採用フラグ既定オフが一致する", () => {
+  it("M8_RULE_CONFIG（凍結済み）は M8 採択全項目と不採用フラグ既定オフを持ち、DEFAULT_RULE_CONFIG は M9_RULE_CONFIG", () => {
     expect(Object.isFrozen(M8_RULE_CONFIG)).toBe(true)
-    expect(DEFAULT_RULE_CONFIG).toBe(M8_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M9_RULE_CONFIG)
     expect(M8_RULE_CONFIG).toMatchObject({
       moveLimit: 3,
       attackPower: 3,
@@ -115,14 +116,14 @@ describe("M8a: M5C_RULE_CONFIG と M8_RULE_CONFIG / DEFAULT_RULE_CONFIG", () => 
   })
 })
 
-describe("M8a: grid6x6_hex × DEFAULT_RULE_CONFIG 実動作検証", () => {
+describe("M8a: grid6x6_hex × M8_RULE_CONFIG 実動作検証", () => {
   it("移動力 3・近接攻撃力 3・資源の科学 0（資金ボーナス維持）で動く", () => {
-    const s0 = createInitialState("grid6x6_hex", DEFAULT_RULE_CONFIG)
+    const s0 = createInitialState("grid6x6_hex", M8_RULE_CONFIG)
     expect(s0.units.A0.mp).toBe(3)
     expect(s0.units.A1.mp).toBe(3)
 
     // 近接攻撃力 3（攻撃側が丘以外・防御側が平地の隣接ペアでクリティカルなし時・先制/反撃とも 3）
-    const noCrit = createInitialState("grid6x6_hex", createRuleConfig({ critRatePercent: 0 }))
+    const noCrit = createInitialState("grid6x6_hex", createRuleConfig({ ...M8_RULE_CONFIG, critRatePercent: 0 }))
     const isNeutralTarget = (t: TileId): boolean =>
       t !== noCrit.board.capitals.A &&
       t !== noCrit.board.capitals.B &&
@@ -147,14 +148,14 @@ describe("M8a: grid6x6_hex × DEFAULT_RULE_CONFIG 実動作検証", () => {
 
     // 資源マス（マス1）の先着/接続/飛地の科学は 0、資金ボーナスは維持
     const resTile = s0.tiles[1]!
-    expect(firstArrivalScienceOf(resTile, DEFAULT_RULE_CONFIG)).toBe(0)
-    expect(stableScienceOf(resTile, true, false, DEFAULT_RULE_CONFIG)).toBe(0)
-    expect(stableScienceOf(resTile, false, false, DEFAULT_RULE_CONFIG)).toBe(0)
-    expect(firstArrivalTreasuryOf(resTile, DEFAULT_RULE_CONFIG)).toBe(
-      DEFAULT_RULE_CONFIG.firstArrivalIncome + DEFAULT_RULE_CONFIG.resourceFirstArrivalTreasury,
+    expect(firstArrivalScienceOf(resTile, M8_RULE_CONFIG)).toBe(0)
+    expect(stableScienceOf(resTile, true, false, M8_RULE_CONFIG)).toBe(0)
+    expect(stableScienceOf(resTile, false, false, M8_RULE_CONFIG)).toBe(0)
+    expect(firstArrivalTreasuryOf(resTile, M8_RULE_CONFIG)).toBe(
+      M8_RULE_CONFIG.firstArrivalIncome + M8_RULE_CONFIG.resourceFirstArrivalTreasury,
     )
-    expect(stableTreasuryOf(resTile, true, DEFAULT_RULE_CONFIG)).toBe(
-      DEFAULT_RULE_CONFIG.connectedIncome + DEFAULT_RULE_CONFIG.resourceBonusTreasury,
+    expect(stableTreasuryOf(resTile, true, M8_RULE_CONFIG)).toBe(
+      M8_RULE_CONFIG.connectedIncome + M8_RULE_CONFIG.resourceBonusTreasury,
     )
   })
 

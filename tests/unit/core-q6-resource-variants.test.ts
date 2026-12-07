@@ -26,6 +26,8 @@ import {
   M4A_RULE_CONFIG,
   M4B_RULE_CONFIG,
   M5A_RULE_CONFIG,
+  M8_RULE_CONFIG,
+  M9_RULE_CONFIG,
   RESOURCE_VARIANTS,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
@@ -76,13 +78,15 @@ const makeResourceTile = (id: TileId): TileState => ({
 describe("RESOURCE_VARIANTS と RuleConfig.resourceVariants 境界検証", () => {
   const presets: ReadonlyArray<readonly [string, RuleConfig]> = [
     ["DEFAULT_RULE_CONFIG", DEFAULT_RULE_CONFIG],
+    ["M9_RULE_CONFIG", M9_RULE_CONFIG],
+    ["M8_RULE_CONFIG", M8_RULE_CONFIG],
     ["M5A_RULE_CONFIG", M5A_RULE_CONFIG],
     ["M4B_RULE_CONFIG", M4B_RULE_CONFIG],
     ["M4A_RULE_CONFIG", M4A_RULE_CONFIG],
     ["M3_RULE_CONFIG", M3_RULE_CONFIG],
   ]
 
-  it("RESOURCE_VARIANTS が 11 種の凍結タプルであり、全 5 プリセットの resourceVariants が空の凍結オブジェクト", () => {
+  it("RESOURCE_VARIANTS が 11 種の凍結タプルであり、全 7 プリセットの resourceVariants が空の凍結オブジェクト", () => {
     expect(RESOURCE_VARIANTS).toEqual([
       "grain",
       "ore1",

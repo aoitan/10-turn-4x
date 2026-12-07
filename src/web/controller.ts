@@ -19,13 +19,22 @@ import {
   validateAdditionalResearch,
   validateUnlockTech,
 } from "../core/engine.ts"
-import { AI_PROFILES, stepAiPlayer, MAX_AI_STEPS_PER_TURN } from "../core/engine.ts"
-import type { AiDecision, AiProfile, CommandResult, EngineState } from "../core/engine.ts"
+import {
+  AI_PROFILES,
+  CIVILIZATION_IDS,
+  applyCivilizationsToConfig,
+  civilizationOfConfig,
+  getCivilizationSpec,
+  getEffectiveRecruitCost,
+  stepAiPlayer,
+  MAX_AI_STEPS_PER_TURN,
+} from "../core/engine.ts"
+import type { AiDecision, AiProfile, CivilizationId, CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
 import { isEventObservableBy, projectEventForViewer, projectObservation } from "../core/observation.ts"
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig, getTechCost } from "../core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasury, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { BoardId, FacilityType, GameStatus, PendingRuinsChoice, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, sortedUnitIds } from "../core/types.ts"
@@ -35,7 +44,15 @@ import { computeVpBreakdown, countOwnedFacilities } from "../core/victory.ts"
 import { predictRangedDamage } from "./board.ts"
 import { interpretBoardKey, moveHexCursor } from "./keyboard.ts"
 import type { Direction } from "./keyboard.ts"
-import { formatAiStatusText, formatCommandRejection, formatEventMessage, formatRuinsChoicePrompt, formatSystemMessage } from "./messages.ts"
+import {
+  formatAiStatusText,
+  formatCommandRejection,
+  formatEventMessage,
+  formatResourceVariantEffect,
+  formatResourceVariantName,
+  formatRuinsChoicePrompt,
+  formatSystemMessage,
+} from "./messages.ts"
 import type { SystemMessage, UiHint } from "./messages.ts"
 
 /** 盤面の縮尺段階（M6b-01）。 */
@@ -101,6 +118,8 @@ export interface AppState {
   readonly boardZoom: BoardZoom
   /** 再初期化の土台にする設定（既定は DEFAULT_RULE_CONFIG）。 */
   readonly baseConfig: RuleConfig
+  /** 勢力ごとの選択文明（M9）。切り替えると同じ盤面を最初から始め直す。 */
+  readonly civilizations: Readonly<Record<PlayerId, CivilizationId>>
   /** 徴兵の配置先マスを選んでいる最中（候補が2マス以上のとき）。 */
   readonly recruiting: boolean
   /** 対戦モード（既定は人間 vs 人間）。 */
@@ -125,6 +144,8 @@ export interface AvailableActions {
   /** 施設ごとの建設ボタンの活性。通常は選択中の部隊で建設できるとき、無制限モードは進行中なら常に true。 */
   readonly canBuild: Readonly<Record<FacilityType, boolean>>
   readonly canRecruit: boolean
+  /** 現在の手番勢力の実効徴兵コスト（接続中の鉄バリエーションを反映）。 */
+  readonly recruitCost: number
   /** 徴兵の配置候補（首都優先・ID 昇順）。 */
   readonly recruitCandidates: readonly TileId[]
   /** 候補がなく、徴兵すると不発になる（資金と行動枠は足りている）。 */
@@ -154,10 +175,18 @@ export interface TechStatus {
   readonly spreadTurnsRemaining: number | null
 }
 
-/** 既定設定（M5a）に、海へ進入可かどうかと霧の有無を重ねた設定。両方が既定なら DEFAULT_RULE_CONFIG そのもの。 */
-export function configForState(seaPassable: boolean, fogEnabled = true, base: RuleConfig = DEFAULT_RULE_CONFIG): RuleConfig {
-  if (base === DEFAULT_RULE_CONFIG && !seaPassable && fogEnabled) return DEFAULT_RULE_CONFIG
-  return createRuleConfig({ ...base, seaPassable, fogEnabled })
+const NEUTRAL_CIVILIZATIONS: Readonly<Record<PlayerId, CivilizationId>> = Object.freeze({ A: "none", B: "none" })
+
+/** 既定設定に、海へ進入可・霧の有無・勢力別文明を重ねた設定。すべて既定なら DEFAULT_RULE_CONFIG そのもの。 */
+export function configForState(
+  seaPassable: boolean,
+  fogEnabled = true,
+  base: RuleConfig = DEFAULT_RULE_CONFIG,
+  civilizations: Readonly<Record<PlayerId, CivilizationId>> = NEUTRAL_CIVILIZATIONS,
+): RuleConfig {
+  const withCivs = applyCivilizationsToConfig(base, civilizations)
+  if (withCivs === DEFAULT_RULE_CONFIG && !seaPassable && fogEnabled) return DEFAULT_RULE_CONFIG
+  return createRuleConfig({ ...withCivs, seaPassable, fogEnabled })
 }
 
 /** 勢力 player を AI が受け持つか。 */
@@ -262,7 +291,8 @@ export function availableActions(state: AppState): AvailableActions {
     ]),
   ) as Record<FacilityType, boolean>
   const recruitCandidates = playing ? getAvailableRecruitTiles(game) : []
-  const affordable = playing && game.remainingSlots >= 1 && game.treasury[game.activePlayer] >= game.config.recruitCost
+  const recruitCost = getEffectiveRecruitCost(game, game.activePlayer)
+  const affordable = playing && game.remainingSlots >= 1 && game.treasury[game.activePlayer] >= recruitCost
   const player = game.activePlayer
   const techs = Object.fromEntries(
     TECH_IDS.map((tech): [TechId, TechStatus] => {
@@ -275,7 +305,7 @@ export function availableActions(state: AppState): AvailableActions {
         tech,
         {
           unlocked,
-          cost: getTechCost(game.config, tech),
+          cost: getTechCost(game.config, tech, player),
           canUnlock: playing && (state.uncheckedMode || validateUnlockTech(game, tech).ok),
           prereqMet: tech !== "Medieval" || owned >= game.config.medievalRequiredTechs,
           firstUnlockedTurn: first,
@@ -293,6 +323,7 @@ export function availableActions(state: AppState): AvailableActions {
     canControlBoard: playing,
     canBuild,
     canRecruit: playing && (state.uncheckedMode || affordable),
+    recruitCost,
     recruitCandidates,
     recruitMisfireReady: affordable && recruitCandidates.length === 0,
     inRuinsChoice: pendingChoice !== null,
@@ -318,13 +349,14 @@ interface StartOptions {
   readonly viewMode: ViewMode
   readonly boardZoom: BoardZoom
   readonly baseConfig: RuleConfig
+  readonly civilizations: Readonly<Record<PlayerId, CivilizationId>>
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
   readonly aiAutoPlay: boolean
 }
 
 function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEntry[]): AppState {
-  const game = createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig))
+  const game = createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig, o.civilizations))
   return {
     boardId: o.boardId,
     game,
@@ -336,6 +368,7 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
     viewMode: o.viewMode,
     boardZoom: o.boardZoom,
     baseConfig: o.baseConfig,
+    civilizations: o.civilizations,
     recruiting: false,
     matchMode: o.matchMode,
     aiProfile: o.aiProfile,
@@ -357,6 +390,7 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     viewMode: state.viewMode,
     boardZoom: state.boardZoom,
     baseConfig: state.baseConfig,
+    civilizations: state.civilizations,
     matchMode: state.matchMode,
     aiProfile: state.aiProfile,
     aiAutoPlay: state.aiAutoPlay,
@@ -377,12 +411,18 @@ export interface CreateAppOptions {
   readonly aiAutoPlay?: boolean
   /** 土台の設定（例: M4B_RULE_CONFIG は霧なし）。fogEnabled / seaPassable は設定の値に従う。 */
   readonly config?: RuleConfig
+  /** 勢力ごとの選択文明（M9）。省略時は config から逆引き（既定は none）。 */
+  readonly civilizations?: Partial<Record<PlayerId, CivilizationId>>
 }
 
 /** 記録を持たない開始状態。第1引数は盤面 ID、またはオプション（config で M4B_RULE_CONFIG などを指定できる）。 */
 export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "grid6x6_hex", seaPassableArg = false): AppState {
   const options: CreateAppOptions = typeof boardOrOptions === "string" ? { boardId: boardOrOptions, seaPassable: seaPassableArg } : boardOrOptions
   const baseConfig = options.config ?? DEFAULT_RULE_CONFIG
+  const civilizations: Readonly<Record<PlayerId, CivilizationId>> = Object.freeze({
+    A: options.civilizations?.A ?? civilizationOfConfig(baseConfig, "A"),
+    B: options.civilizations?.B ?? civilizationOfConfig(baseConfig, "B"),
+  })
   return buildState(
     {
       boardId: options.boardId ?? "grid6x6_hex",
@@ -392,12 +432,21 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       viewMode: options.viewMode ?? "active",
       boardZoom: options.boardZoom ?? DEFAULT_BOARD_ZOOM,
       baseConfig,
+      civilizations,
       matchMode: options.matchMode ?? "human-vs-human",
       aiProfile: options.aiProfile ?? "balanced",
       aiAutoPlay: options.aiAutoPlay ?? true,
     },
     () => [],
   )
+}
+
+/** 勢力 player の文明を変更し、同じ盤面で最初からやり直す。 */
+export function setCivilization(state: AppState, player: PlayerId, civ: CivilizationId): AppState {
+  if (!CIVILIZATION_IDS.includes(civ) || state.civilizations[player] === civ) return state
+  const civilizations = Object.freeze({ ...state.civilizations, [player]: civ })
+  const civName = getCivilizationSpec(civ).name
+  return startGame(state, { civilizations }, (label) => ({ kind: "CivilizationChanged", player, civName, label }))
 }
 
 /** 盤面を選んで最初から始める。検証モード・海進入・霧・視点の設定は保つ。 */
@@ -512,8 +561,11 @@ export function describeTileDetail(
   const visible = observed.visibility === "Visible"
   const rows: TileDetailRow[] = []
   if (!visible) rows.push({ label: "状態", value: "探索済み（記憶・視界外）" })
+  const resourceVariant = isLand && observed.feature === "Resource" ? game.config.resourceVariants[tileId] : undefined
+  const featureLabel = resourceVariant !== undefined ? `資源:${formatResourceVariantName(resourceVariant)}` : DETAIL_FEATURE[observed.feature ?? "Plain"]
   rows.push(
-    { label: "地形", value: `${DETAIL_TERRAIN[terrain]}${isLand ? `（${DETAIL_FEATURE[observed.feature ?? "Plain"]}）` : ""}${capital === null ? "" : `・勢力${capital}の首都`}` },
+    { label: "地形", value: `${DETAIL_TERRAIN[terrain]}${isLand ? `（${featureLabel}）` : ""}${capital === null ? "" : `・勢力${capital}の首都`}` },
+    ...(resourceVariant === undefined ? [] : [{ label: "資源効果", value: formatResourceVariantEffect(resourceVariant) }]),
     { label: "所有者", value: owner === null ? "領有なし" : `勢力${owner}` },
   )
   // 補給状態は、所有者の経済が公開されている視点の、視界内のマスだけ。
@@ -877,6 +929,8 @@ export interface EconomyProgress {
  */
 export interface EconomyHudRow {
   readonly player: PlayerId
+  /** 選択中の文明 ID（M9）。 */
+  readonly civilization: CivilizationId
   /** 経済が公開されている（自軍・霧なし・決着後・God）。 */
   readonly shown: boolean
   readonly treasury: number | null
@@ -940,6 +994,7 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
     const hasMedieval = obs.techs[player].includes("Medieval")
     const base = {
       player,
+      civilization: civilizationOfConfig(game.config, player),
       defeatedEnemies: obs.defeatedEnemyCount[player],
       unlockedTechs: obs.techs[player],
       maxSlotsThisTurn: player === obs.activePlayer ? obs.maxSlotsThisTurn : null,
@@ -965,12 +1020,13 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
     const facilities = countOwnedFacilities(observedTiles as unknown as Parameters<typeof countOwnedFacilities>[0], player)
     const econConnected = obs.economicConnectedCounts[player] ?? economy.connectedTiles.length
     const lockedIn = player === "A" && obs.roundEndLockedEconA === true
-    const achieved = lockedIn || (econConnected >= game.config.economicVictoryTiles && economy.treasury >= game.config.economicVictoryTreasury)
+    const treasuryTarget = getEconomicVictoryTreasury(game.config, player)
+    const achieved = lockedIn || (econConnected >= game.config.economicVictoryTiles && economy.treasury >= treasuryTarget)
     const progress: EconomyProgress = {
       connected: econConnected,
       connectedTarget: game.config.economicVictoryTiles,
       treasury: economy.treasury,
-      treasuryTarget: game.config.economicVictoryTreasury,
+      treasuryTarget,
       achieved,
       excludeCaptured: game.config.economicExcludeCapturedTiles,
       lockedIn,

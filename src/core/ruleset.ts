@@ -1,5 +1,6 @@
 // 試作パラメータ。ロジック側にマジックナンバーを直書きせず、ここから受け取る。
 // HP と攻撃力は2倍整数スケール（HP4＝表示2、攻撃2＝表示1、決定 #8）。
+import { TECH_IDS } from "./types.ts"
 import type { FacilityType, PlayerId, TechId, TileId } from "./types.ts"
 
 /** Q6・M9 実験用の資源マスバリエーション。 */
@@ -141,6 +142,10 @@ export interface RuleConfig {
   readonly playerMedievalCostDiscount: Readonly<Record<PlayerId, number>>
   /** 実験(M9): 勢力別の霧視界拡張モード（既定 standard / first_step / every_step / range2）。 */
   readonly playerScoutVisionMode: Readonly<Record<PlayerId, ScoutVisionMode>>
+  /** M9: 勢力別の初期所持技術（既定 A:[], B:[]。研究元扱いせず techFirstUnlockedTurn=null のまま）。 */
+  readonly playerInitialTechs: Readonly<Record<PlayerId, readonly TechId[]>>
+  /** M9: true かつ resourceVariants が空オブジェクトなら、盤面の defaultResourceVariants を createInitialState で適用する。 */
+  readonly useBoardDefaultResourceVariants: boolean
 }
 
 /** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
@@ -225,6 +230,8 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   playerEconomicTreasuryDiscount: Object.freeze({ A: 0, B: 0 }),
   playerMedievalCostDiscount: Object.freeze({ A: 0, B: 0 }),
   playerScoutVisionMode: Object.freeze({ A: "standard", B: "standard" }),
+  playerInitialTechs: Object.freeze({ A: Object.freeze([] as readonly TechId[]), B: Object.freeze([] as readonly TechId[]) }),
+  useBoardDefaultResourceVariants: false,
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -275,8 +282,14 @@ export const M8_RULE_CONFIG: RuleConfig = Object.freeze({
   economicExcludeCapturedTiles: true,
 })
 
-/** 既定値（M8）。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = M8_RULE_CONFIG
+/** M9 の本番採択規則（M8 に加え、盤面既定の資源バリエーション適用を有効化）。 */
+export const M9_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...M8_RULE_CONFIG,
+  useBoardDefaultResourceVariants: true,
+})
+
+/** 既定値（M9）。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = M9_RULE_CONFIG
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
 export const M3_RULE_CONFIG: RuleConfig = Object.freeze({
@@ -422,6 +435,7 @@ const BOOLEAN_KEYS = [
   "roundEndSimultaneousDraw",
   "economicExcludeCapturedTiles",
   "ruinsTribePoolEnabled",
+  "useBoardDefaultResourceVariants",
 ] as const
 
 function normalizePlayerRecord<T>(
@@ -464,6 +478,25 @@ function normalizeScoutVisionMap(value: unknown): Readonly<Record<PlayerId, Scou
       throw new RangeError(`RuleConfig.playerScoutVisionMode.${p} は既知の視界モードでなければならない: ${formatInvalidValue(v)}`)
     }
     return v as ScoutVisionMode
+  })
+}
+
+const VALID_TECH_IDS: ReadonlySet<string> = new Set(TECH_IDS)
+const EMPTY_TECHS: readonly TechId[] = Object.freeze([])
+
+function normalizePlayerInitialTechs(value: unknown): Readonly<Record<PlayerId, readonly TechId[]>> {
+  return normalizePlayerRecord(value, "playerInitialTechs", EMPTY_TECHS, (v, p) => {
+    if (!Array.isArray(v)) {
+      throw new RangeError(`RuleConfig.playerInitialTechs.${p} は配列でなければならない: ${formatInvalidValue(v)}`)
+    }
+    const picked = new Set<TechId>()
+    for (const item of v) {
+      if (typeof item !== "string" || !VALID_TECH_IDS.has(item)) {
+        throw new RangeError(`RuleConfig.playerInitialTechs.${p} に未知の技術 ID がある: ${formatInvalidValue(item)}`)
+      }
+      picked.add(item as TechId)
+    }
+    return Object.freeze(TECH_IDS.filter((t) => picked.has(t)))
   })
 }
 
@@ -564,5 +597,6 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
     "playerMedievalCostDiscount",
   )
   writable.playerScoutVisionMode = normalizeScoutVisionMap(merged.playerScoutVisionMode)
+  writable.playerInitialTechs = normalizePlayerInitialTechs(merged.playerInitialTechs)
   return Object.freeze(merged)
 }

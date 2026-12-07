@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInitialState, endPlayerTurn, projectObservation } from "../../src/core/engine.ts"
 import { getRuinsRewardPool } from "../../src/core/ruins.ts"
-import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG, M9_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { EngineState } from "../../src/core/validation.ts"
 import { LEGEND_ENTRIES, renderEconomyHudHtml, renderLegendHtml } from "../../src/web/board.ts"
 import { SELECTABLE_BOARDS, buildEconomyHud, createAppState } from "../../src/web/controller.ts"
@@ -30,15 +30,16 @@ function pickConnectedLandTiles(base: EngineState, count: number, exclude: reado
 }
 
 describe("M8b Web UI: 既定盤面とルール設定", () => {
-  it("defaultBoardIsGrid6x6Test: SELECTABLE_BOARDS の先頭が grid6x6_hex で、createAppState() の既定も grid6x6_hex + M8_RULE_CONFIG", () => {
+  it("defaultBoardIsGrid6x6Test: SELECTABLE_BOARDS の先頭が grid6x6_hex で、createAppState() の既定も grid6x6_hex + M9_RULE_CONFIG", () => {
     expect(SELECTABLE_BOARDS).toEqual(["grid6x6_hex", "grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"])
     const app = createAppState()
     expect(app.boardId).toBe("grid6x6_hex")
-    expect(app.game.config).toBe(DEFAULT_RULE_CONFIG)
-    expect(app.game.config).toBe(M8_RULE_CONFIG)
+    expect(app.baseConfig).toBe(DEFAULT_RULE_CONFIG)
+    expect(app.baseConfig).toBe(M9_RULE_CONFIG)
     expect(app.game.config.roundEndVictory).toBe(true)
     expect(app.game.config.economicExcludeCapturedTiles).toBe(true)
     expect(app.game.config.ruinsCandidateCount).toBe(3)
+    expect(app.game.config.useBoardDefaultResourceVariants).toBe(true)
   })
 })
 
@@ -158,7 +159,7 @@ describe("M8b Web UI: 凡例・HTML ヘルプ・部族報酬ログ", () => {
   it("legendIndexAndRuinsEventWordingTest: 凡例・index.html・RuinsExplored ログが M8 ルールを反映している", () => {
     const legendText = LEGEND_ENTRIES.map((e) => `${e.symbol} ${e.label}`).join("\n")
     expect(legendText).toContain("●A0 HP:4 移:3")
-    expect(legendText).toContain("M8既定では科学は増えない")
+    expect(legendText).toContain("科学は増えない")
     expect(legendText).toContain("部族報酬の3候補")
     expect(legendText).toContain("資金6→科学2")
     expect(legendText).toContain("経済勝利")

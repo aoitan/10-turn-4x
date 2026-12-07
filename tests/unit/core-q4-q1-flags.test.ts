@@ -14,6 +14,7 @@ import {
   M5A_RULE_CONFIG,
   M5C_RULE_CONFIG,
   M8_RULE_CONFIG,
+  M9_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -42,12 +43,12 @@ describe("既定値と境界検証（Q4/Q1 フラグ）", () => {
       for (const flag of Q4_Q1_FLAGS) expect(config[flag]).toBe(false)
     })
   }
-  it("M8_RULE_CONFIG（DEFAULT_RULE_CONFIG）は lockIn/refund/exclCap=true, simDraw=false", () => {
+  it("M8_RULE_CONFIG は lockIn/refund/exclCap=true, simDraw=false で、DEFAULT_RULE_CONFIG === M9_RULE_CONFIG", () => {
     expect(M8_RULE_CONFIG.roundEndEconomicLockIn).toBe(true)
     expect(M8_RULE_CONFIG.roundEndRefundScienceVp).toBe(true)
     expect(M8_RULE_CONFIG.economicExcludeCapturedTiles).toBe(true)
     expect(M8_RULE_CONFIG.roundEndSimultaneousDraw).toBe(false)
-    expect(DEFAULT_RULE_CONFIG).toBe(M8_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M9_RULE_CONFIG)
   })
 
   for (const flag of Q4_Q1_FLAGS) {

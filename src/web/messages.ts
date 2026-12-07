@@ -1,7 +1,8 @@
 // 画面に出す文言をここに集約する。文体は「事実だけを短く」。用語は docs/glossary.md に従う。
 // 他のファイルに文言ロジックを散らさない。
 import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
-import type { EngineState } from "../core/engine.ts"
+import { getEconomicVictoryTreasury } from "../core/engine.ts"
+import type { EngineState, ResourceVariant } from "../core/engine.ts"
 import type { BoardZoom } from "./controller.ts"
 import { projectObservation } from "../core/observation.ts"
 import type { ObservationViewer } from "../core/observation.ts"
@@ -418,6 +419,33 @@ export function formatInputHint(hint: UiHint): string {
   }
 }
 
+/** 資源バリエーション別の表示定義（SVG 記号・名称・効果説明）。 */
+const RESOURCE_VARIANT_META: Readonly<Record<ResourceVariant, { readonly svgLabel: string; readonly name: string; readonly effect: string }>> = {
+  grain: { svgLabel: "◆麦", name: "麦", effect: "先着資金+1・安定資金 接続+2 / 飛地+1" },
+  ore1: { svgLabel: "◈鉱石", name: "鉱石", effect: "先着科学+1・安定科学+1（資金上乗せ0）" },
+  ore2: { svgLabel: "◈鉱石", name: "鉱石+", effect: "先着科学+1・安定科学 接続+2 / 飛地+1（資金上乗せ0）" },
+  ore_front: { svgLabel: "◈鉱石", name: "鉱石", effect: "先着科学+2・安定科学+1（資金上乗せ0）" },
+  iron_recruit: { svgLabel: "⚒鉄", name: "鉄(徴兵)", effect: "接続で徴兵費-2・先着資金+1・接続資金+1" },
+  iron_recruit_0t: { svgLabel: "⚒鉄", name: "鉄", effect: "接続で徴兵費-2（資金上乗せ0）" },
+  iron_heal: { svgLabel: "⚒鉄", name: "鉄(回復)", effect: "接続で自動回復+1・先着資金+1・接続資金+1" },
+  iron_heal_0t: { svgLabel: "⚒鉄", name: "鉄(回復)", effect: "接続で自動回復+1（資金上乗せ0）" },
+  iron_atk: { svgLabel: "⚒鉄", name: "鉄(攻撃)", effect: "接続で近接攻撃力+1（資金上乗せ0）" },
+  iron_fac_0t: { svgLabel: "⚒鉄", name: "鉄(建設)", effect: "接続で施設建設費-2（資金上乗せ0）" },
+  iron_rec_sci: { svgLabel: "⚒鉄", name: "鉄・鉱", effect: "接続で徴兵費-2・接続科学+1（資金上乗せ0）" },
+}
+
+export function formatResourceVariantSvgLabel(variant: ResourceVariant | undefined): string {
+  return variant === undefined ? "◆資源" : RESOURCE_VARIANT_META[variant].svgLabel
+}
+
+export function formatResourceVariantName(variant: ResourceVariant): string {
+  return RESOURCE_VARIANT_META[variant].name
+}
+
+export function formatResourceVariantEffect(variant: ResourceVariant): string {
+  return RESOURCE_VARIANT_META[variant].effect
+}
+
 /** 画面の操作の記録（盤面の選択ややり直し）。 */
 export type SystemMessage =
   | { readonly kind: "BoardSelected"; readonly label: string }
@@ -425,6 +453,7 @@ export type SystemMessage =
   | { readonly kind: "SeaModeChanged"; readonly enabled: boolean; readonly label: string }
   | { readonly kind: "FogModeChanged"; readonly enabled: boolean; readonly label: string }
   | { readonly kind: "MatchModeChanged"; readonly mode: MatchModeId }
+  | { readonly kind: "CivilizationChanged"; readonly player: PlayerId; readonly civName: string; readonly label: string }
 
 /** 対戦モードの ID（controller.ts の MatchMode と同じ値。循環 import を避けて文字列で持つ）。 */
 export type MatchModeId = "human-vs-human" | "human-vs-ai" | "ai-vs-human" | "ai-vs-ai"
@@ -480,6 +509,8 @@ export function formatSystemMessage(message: SystemMessage): string {
       return message.enabled
         ? `戦場の霧を入れて、盤面「${message.label}」を最初から始める`
         : `戦場の霧を切って（全公開）、盤面「${message.label}」を最初から始める`
+    case "CivilizationChanged":
+      return `${formatPlayer(message.player)}の文明を「${message.civName}」にして、盤面「${message.label}」を最初から始める`
     default:
       return assertNever(message)
   }
@@ -510,7 +541,7 @@ export function formatGameStatusSummary(state: EngineState, viewer: ObservationV
       if (!eco.shown) continue
       const locked = p === "A" && obs.roundEndLockedEconA === true
       const econCount = obs.economicConnectedCounts[p] ?? eco.connectedTiles.length
-      if (locked || (econCount >= state.config.economicVictoryTiles && eco.treasury >= state.config.economicVictoryTreasury)) {
+      if (locked || (econCount >= state.config.economicVictoryTiles && eco.treasury >= getEconomicVictoryTreasury(state.config, p))) {
         pendingRoundEnd.push(`${p}:経済`)
       }
     }

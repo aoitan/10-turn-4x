@@ -1,7 +1,7 @@
 // 座標に依存しない隣接グラフと、固定盤面プリセット（v0.3 はヘクス一本化）。
 // エンジンのロジックは neighbors / isAdjacent / getTerrain / isPassable だけを使う。
 // layoutMeta は UI の描画位置のためのメタデータで、ロジックは参照しない。
-import type { RuleConfig } from "./ruleset.ts"
+import type { ResourceVariant, RuleConfig } from "./ruleset.ts"
 import type { BoardId, LandFeature, LayoutCoord, PlayerId, Terrain, TileId, UnitId } from "./types.ts"
 import { UNIT_IDS } from "./types.ts"
 
@@ -209,6 +209,8 @@ export interface BoardPreset {
    * 勢力を入れ替える対称写像が存在しない盤面は null。
    */
   readonly mirrorMap: ReadonlyMap<TileId, TileId> | null
+  /** 盤面既定の資源バリエーション（useBoardDefaultResourceVariants=true かつ明示指定が空のとき適用）。 */
+  readonly defaultResourceVariants?: Readonly<Record<TileId, ResourceVariant>>
 }
 
 const L: Terrain = "Land"
@@ -354,6 +356,12 @@ const GRID6X6_HEX = preset({
   initialOwners: ownersFrom(36, { A: [1, 2, 8], B: [27, 33, 34] }),
   initialUnits: { A0: 2, A1: 1, B0: 33, B1: 34 },
   mirrorMap: reflection(36),
+  defaultResourceVariants: Object.freeze({
+    1: "iron_recruit_0t",
+    34: "iron_recruit_0t",
+    11: "ore_front",
+    24: "ore_front",
+  }),
 })
 
 export const BOARD_PRESETS: Readonly<Record<BoardId, BoardPreset>> = Object.freeze({
@@ -386,6 +394,8 @@ export function isMirrorSymmetric(board: BoardPreset): boolean {
   if (!graph.edges.every(([a, b]) => graph.isAdjacent(m(a), m(b)))) return false
   if (!graph.tileIds.every((id) => graph.getTerrain(id) === graph.getTerrain(m(id)))) return false
   if (!graph.tileIds.every((id) => graph.getLandFeature(id) === graph.getLandFeature(m(id)))) return false
+  const rv = board.defaultResourceVariants
+  if (rv !== undefined && !graph.tileIds.every((id) => (rv[id] ?? null) === (rv[m(id)] ?? null))) return false
   if (m(board.capitals.A) !== board.capitals.B || m(board.capitals.B) !== board.capitals.A) return false
   if (!graph.tileIds.every((id) => board.initialOwners.get(m(id)) === swapped(board.initialOwners.get(id) ?? null))) {
     return false

@@ -1,6 +1,6 @@
 // 盤面を SVG の文字列にする（仮アート：色＋形/記号）。DOM に触れないので、単体テストで内容を確かめられる。
 // 描画位置は MapGraph.layoutMeta だけから決める（pointy-top ヘクス）。エンジンのロジックは参照しない。
-import { getAvailableAttacks, getAvailableMoves, getAvailableRangedTargets, getAvailableRecruitTiles, hasTech } from "../core/engine.ts"
+import { getAvailableAttacks, getAvailableMoves, getAvailableRangedTargets, getAvailableRecruitTiles, getCivilizationSpec, hasTech } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
 import type { MapGraph } from "../core/map-graph.ts"
 import { projectObservation } from "../core/observation.ts"
@@ -10,7 +10,18 @@ import { FACILITY_TYPES, PLAYER_IDS } from "../core/types.ts"
 import { evaluateCapitalFall } from "../core/victory.ts"
 import { DEFAULT_BOARD_ZOOM, effectiveViewer, isReadOnlyView } from "./controller.ts"
 import type { AppState, BoardZoom, EconomyHud, EconomyHudRow } from "./controller.ts"
-import { KEY_GUIDE, formatEconomyProgress, formatPendingRoundEndLabel, formatPlayer, formatRuinsOptionEffects, formatTechName, formatVpBreakdown, formatVpBreakdownFull } from "./messages.ts"
+import {
+  KEY_GUIDE,
+  formatEconomyProgress,
+  formatPendingRoundEndLabel,
+  formatPlayer,
+  formatResourceVariantName,
+  formatResourceVariantSvgLabel,
+  formatRuinsOptionEffects,
+  formatTechName,
+  formatVpBreakdown,
+  formatVpBreakdownFull,
+} from "./messages.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 160
@@ -34,8 +45,8 @@ const COLOR = {
   memoryText: "#57534e",
 } as const
 
-/** 色分けの種別。陸は特徴（遺跡は探索済みで別色）、海・山は地形そのもの。 */
-export type FillKind = LandFeature | "RuinsExplored" | "Sea" | "Mountain"
+/** 色分けの種別。陸は特徴（遺跡は探索済み・資源はバリエーション別で別色）、海・山は地形そのもの。 */
+export type FillKind = LandFeature | "ResourceIron" | "ResourceOre" | "RuinsExplored" | "Sea" | "Mountain"
 
 /** 視界内（Visible）のベース塗り。特徴・地形ごとに色を分け、領有はティントと枠で重ねる（M6a-01）。 */
 export const FEATURE_FILL: Readonly<Record<FillKind, string>> = {
@@ -43,6 +54,8 @@ export const FEATURE_FILL: Readonly<Record<FillKind, string>> = {
   Forest: "#8fd19e",
   Hill: "#deb887",
   Resource: "#f4e285",
+  ResourceIron: "#c7d6e3",
+  ResourceOre: "#c7d2fe",
   Ruins: "#dfd3f2",
   RuinsExplored: "#dcd8cc",
   Sea: "#bae6fd",
@@ -50,11 +63,13 @@ export const FEATURE_FILL: Readonly<Record<FillKind, string>> = {
 }
 
 /** 探索済み（記憶）の陸の特徴の塗り。視界内より明度・彩度を落とし、霧（fogFill）とも分ける。 */
-export const MEMORY_FEATURE_FILL: Readonly<Record<LandFeature | "RuinsExplored", string>> = {
+export const MEMORY_FEATURE_FILL: Readonly<Record<LandFeature | "ResourceIron" | "ResourceOre" | "RuinsExplored", string>> = {
   Plain: "#d2dec1",
   Forest: "#9abaa2",
   Hill: "#c9b194",
   Resource: "#e3dcb6",
+  ResourceIron: "#cbd3db",
+  ResourceOre: "#cdd3ec",
   Ruins: "#d9d3e3",
   RuinsExplored: "#d6d4cd",
 }
@@ -363,7 +378,10 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
       : 0
 
   const memory = !visible
-  const fillKind: FillKind = isLand ? (feature === "Ruins" && ruinsExplored ? "RuinsExplored" : feature) : tileTerrain === "Sea" ? "Sea" : "Mountain"
+  const resourceVariant = isLand && feature === "Resource" ? game.config.resourceVariants[id] : undefined
+  const resourceFillKind: FillKind =
+    resourceVariant?.startsWith("iron_") ? "ResourceIron" : resourceVariant?.startsWith("ore") ? "ResourceOre" : feature
+  const fillKind: FillKind = isLand ? (feature === "Ruins" && ruinsExplored ? "RuinsExplored" : resourceFillKind) : tileTerrain === "Sea" ? "Sea" : "Mountain"
   const fill = !memory ? FEATURE_FILL[fillKind] : fillKind === "Sea" || fillKind === "Mountain" ? MEMORY_TERRAIN_FILL[fillKind] : MEMORY_FEATURE_FILL[fillKind]
   const stroke = owner === "A" ? COLOR.A : owner === "B" ? COLOR.B : COLOR.neutralStroke
   const strokeWidth = owner === null ? 1.5 : supply === "enclave" ? 3 : memory ? 3 : supply === null ? 4 : 5
@@ -382,7 +400,12 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
 
   // 1行目: マス番号と地形名（記号と文字の両方）。
   const symbol = capital !== undefined ? "★" : tileTerrain === "Sea" ? "〜" : tileTerrain === "Mountain" ? "▲" : ""
-  const featureLabel = feature === "Ruins" && ruinsExplored ? "遺跡済" : FEATURE_LABEL[feature]
+  const featureLabel =
+    feature === "Ruins" && ruinsExplored
+      ? "遺跡済"
+      : resourceVariant !== undefined
+        ? formatResourceVariantSvgLabel(resourceVariant)
+        : FEATURE_LABEL[feature]
   const terrainName =
     capital !== undefined ? `★首都${capital}` : tileTerrain === "Mountain" ? "▲山" : isLand ? featureLabel : TERRAIN_NAME[tileTerrain]
   const labelFill = memory ? COLOR.memoryText : COLOR.text
@@ -422,7 +445,9 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     `マス${id}`,
     ...(memory ? ["探索済み（記憶・視界外）"] : []),
     capital !== undefined ? `${capital}の首都` : TERRAIN_NAME[tileTerrain],
-    ...(isLand && feature !== "Plain" ? [feature === "Ruins" && ruinsExplored ? "遺跡（探索済み）" : FEATURE_NAME[feature]] : []),
+    ...(isLand && feature !== "Plain"
+      ? [feature === "Ruins" && ruinsExplored ? "遺跡（探索済み）" : resourceVariant !== undefined ? `資源:${formatResourceVariantName(resourceVariant)}` : FEATURE_NAME[feature]]
+      : []),
     ...(facilities.length > 0 ? [`施設:${facilities.map((f) => FACILITY_NAME[f]).join("・")}`] : []),
     owner === null ? "領有なし" : `勢力${owner}の領有`,
     ...(supply === "connected" ? ["接続領土"] : supply === "enclave" ? ["飛び地（補給が届いていない）"] : []),
@@ -563,7 +588,10 @@ export const LEGEND_ENTRIES: readonly LegendEntry[] = [
   { symbol: "陸", label: "平地（特徴のない陸マス。黄緑）", swatchColor: FEATURE_FILL.Plain },
   { symbol: "♣森", label: "森（防御側のとき先制ダメージを軽減）", swatchColor: FEATURE_FILL.Forest },
   { symbol: "△丘", label: "丘（動かず滞在した部隊の先制攻撃を加算）", swatchColor: FEATURE_FILL.Hill },
-  { symbol: "◆資源", label: "資源（先着・安定生産の資金が増える陸マス。M8既定では科学は増えない）", swatchColor: FEATURE_FILL.Resource },
+  { symbol: "◆資源", label: "標準資源（7×7等: 先着・安定生産の資金が増える。科学は増えない）", swatchColor: FEATURE_FILL.Resource },
+  { symbol: "⚒鉄", label: "鉄（M9 6×6初期資源: 本国接続で徴兵費-2、資金上乗せなし）", swatchColor: FEATURE_FILL.ResourceIron },
+  { symbol: "◈鉱石", label: "鉱石（M9 6×6外周資源: 先着科学+2・安定科学+1、資金上乗せなし）", swatchColor: FEATURE_FILL.ResourceOre },
+  { symbol: "文明", label: "M9 勢力別特性（軍事: 初期戦闘技術 / 経済: 必要資金-8 / 科学: 中世コスト-4 / 偵察: 1歩目周囲視界 / 無印）" },
   { symbol: "☆遺跡", label: "遺跡（初めて領有すると探索。既定は部族報酬の3候補から選択。探索済みは「遺跡済」）", swatchColor: FEATURE_FILL.Ruins },
   { symbol: "遺跡済", label: "探索済みの遺跡（もう探索しない）", swatchColor: FEATURE_FILL.RuinsExplored },
   { symbol: "海 〜", label: "海（通常は進入できない。「海へ進入可（航路テスト）」を入れると進入でき、通行2回で航路になる）", swatchColor: FEATURE_FILL.Sea },
@@ -651,9 +679,12 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           : row.progress.achieved
             ? "（条件達成）"
             : ""
+  const civSpec = getCivilizationSpec(row.civilization)
+  const civText = row.civilization === "none" ? civSpec.name : `${civSpec.name}（${civSpec.shortEffect}）`
   const items: readonly (readonly [string, string])[] =
     row.shown && row.progress !== null
       ? [
+          ["文明", civText],
           ["所持資金", String(row.treasury)],
           ["科学", String(row.science)],
           ["解禁技術", techs],
@@ -668,6 +699,7 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           ...vpItems,
         ]
       : [
+          ["文明", civText],
           ["所持資金", "?"],
           ["科学", "?"],
           ["解禁技術", techs],
