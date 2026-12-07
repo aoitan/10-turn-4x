@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { endPlayerTurn, projectObservation, stepUnit } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG, M9_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M10_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { EngineState } from "../../src/core/validation.ts"
 import { LEGEND_ENTRIES, buildBoardView, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml } from "../../src/web/board.ts"
 import {
@@ -43,11 +43,11 @@ function pickConnectedLandTiles(base: EngineState, count: number, exclude: reado
 }
 
 describe("M9b Web UI: 既定 M9 ルール・文明設定・コスト連動", () => {
-  it("createAppState() は grid6x6_hex + M9_RULE_CONFIG + 無印文明で初期化され、マス1鉄による徴兵費6を反映する", () => {
+  it("createAppState() は grid6x6_hex + M10_RULE_CONFIG + 無印文明で初期化され、マス1鉄による徴兵費6を反映する", () => {
     const app = createAppState()
     expect(app.boardId).toBe("grid6x6_hex")
     expect(app.baseConfig).toBe(DEFAULT_RULE_CONFIG)
-    expect(app.baseConfig).toBe(M9_RULE_CONFIG)
+    expect(app.baseConfig).toBe(M10_RULE_CONFIG)
     expect(app.civilizations).toEqual({ A: "none", B: "none" })
     expect(app.game.config.resourceVariants).toEqual({
       1: "iron_recruit_0t",
@@ -82,7 +82,7 @@ describe("M9b Web UI: 既定 M9 ルール・文明設定・コスト連動", () 
     const sciBTurn = { ...sci, game: ok(endPlayerTurn(sci.game)).state }
     expect(availableActions(sciBTurn).techs.Medieval.cost).toBe(36)
 
-    // 経済文明: A の経済勝利資金目標が 72 になり、自力接続 8・資金 72 で achieved
+    // 経済文明: M10 では A の経済勝利資金目標が 84(90-6) になり、自力接続 8・資金 84 で achieved
     const econ = setCivilization(base, "A", "economic")
     const selfTiles = pickConnectedLandTiles(econ.game, 8, [27, 33, 34])
     const tiles = { ...econ.game.tiles }
@@ -96,11 +96,11 @@ describe("M9b Web UI: 既定 M9 ルール・文明設定・コスト連動", () 
       tiles,
       tileFirstOwner,
       connectedTiles: { ...econ.game.connectedTiles, A: selfTiles },
-      treasury: { A: 72, B: 0 },
+      treasury: { A: 84, B: 0 },
     }
     const hud = buildEconomyHud(econReady, "A")
     expect(hud.rows.A.civilization).toBe("economic")
-    expect(hud.rows.A.progress?.treasuryTarget).toBe(72)
+    expect(hud.rows.A.progress?.treasuryTarget).toBe(84)
     expect(hud.rows.A.progress?.achieved).toBe(true)
     expect(renderEconomyHudHtml(hud)).toContain("経済文明")
 

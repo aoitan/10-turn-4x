@@ -73,6 +73,8 @@ export interface EngineState {
   readonly roundEndLockedEconA?: boolean
   /** 実験用: 各マスの初回領有勢力（economicExcludeCapturedTiles 時のみ設定）。 */
   readonly tileFirstOwner?: Readonly<Record<TileId, PlayerId>>
+  /** M10: first_step_once 有効時、この手番で最初に1歩移動した部隊ID。手番交代時にリセット。 */
+  readonly scoutFirstStepUnitId?: UnitId | null
 }
 
 export interface CommandRejection {

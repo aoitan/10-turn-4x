@@ -19,8 +19,8 @@ export const RESOURCE_VARIANTS = Object.freeze([
 ] as const)
 export type ResourceVariant = (typeof RESOURCE_VARIANTS)[number]
 
-/** M9 実験用の勢力別偵察視界モード（standard が従来の本番既定）。 */
-export const SCOUT_VISION_MODES = Object.freeze(["standard", "first_step", "every_step", "range2"] as const)
+/** M9/M10 実験用の勢力別偵察視界モード（standard が従来の本番既定）。 */
+export const SCOUT_VISION_MODES = Object.freeze(["standard", "first_step", "first_step_once", "every_step", "range2"] as const)
 export type ScoutVisionMode = (typeof SCOUT_VISION_MODES)[number]
 
 export interface RuleConfig {
@@ -140,7 +140,7 @@ export interface RuleConfig {
   readonly playerEconomicTreasuryDiscount: Readonly<Record<PlayerId, number>>
   /** 実験(M9): 勢力別の中世技術解禁コストの割引量（既定 A:0, B:0、非負整数）。 */
   readonly playerMedievalCostDiscount: Readonly<Record<PlayerId, number>>
-  /** 実験(M9): 勢力別の霧視界拡張モード（既定 standard / first_step / every_step / range2）。 */
+  /** 実験(M9/M10): 勢力別の霧視界拡張モード（既定 standard / first_step / first_step_once / every_step / range2）。 */
   readonly playerScoutVisionMode: Readonly<Record<PlayerId, ScoutVisionMode>>
   /** M9: 勢力別の初期所持技術（既定 A:[], B:[]。研究元扱いせず techFirstUnlockedTurn=null のまま）。 */
   readonly playerInitialTechs: Readonly<Record<PlayerId, readonly TechId[]>>
@@ -288,8 +288,14 @@ export const M9_RULE_CONFIG: RuleConfig = Object.freeze({
   useBoardDefaultResourceVariants: true,
 })
 
-/** 既定値（M9）。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = M9_RULE_CONFIG
+/** M10 の本番採択規則（M9 に加え、経済勝利の必要資金を 80 → 90 へ引き上げ）。 */
+export const M10_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...M9_RULE_CONFIG,
+  economicVictoryTreasury: 90,
+})
+
+/** 既定値（M10）。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = M10_RULE_CONFIG
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
 export const M3_RULE_CONFIG: RuleConfig = Object.freeze({

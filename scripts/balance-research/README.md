@@ -60,6 +60,8 @@ node scripts/balance-research/<スクリプト> [局数] [追加引数]
 | `q5-ruins-and-civs.ts` | Q5 三択報酬（5種プール）の導入影響・選択率/勝率検証と勝ち筋特化型5文明総当たり（noisy）、および `--mcts` 無印ミラー＋代表2文明検証 | `q5-ruins-and-civs.md`・`q5-mcts-check.md` | Q5 |
 | `m9-civ-study.ts` | M9 フェーズ1（非累積・小規模4系統文明）の Stage 1 キャリブレーション・`--roundrobin` 5×5総当たり・`--scout` 偵察3案比較（noisy）、および Stage 2 `--mcts` 検証 | `m9-civ-calibration.md`・`m9-civ-roundrobin.md`・`m9-civ-mcts.md`・`m9-scout-study.md`・`m9-scout-roundrobin.md` | M9-1 |
 | `m9-resource-study.ts` | M9 フェーズ2（4資源固定・資金上乗せ0特化資源バリエーション）の Stage 1（noisy）、Stage 2 `--mcts` 検証、および `--civ-synergy` 4文明相互作用チェック | `m9-resource-stage1.md`・`m9-resource-mcts.md`・`m9-resource-civ-synergy.md` | M9-2 |
+| `m9-econ-tighten.ts` | M9 経済勝利締め付け先行試算（接続8〜10×資金80〜110・割引幅4〜10） | `m9-econ-tighten-stage1.md`・`m9-econ-tighten-mcts.md`・`m9-econ-tighten-civs.md` | M10準備 |
+| `m10-phase-a.ts` | M10 Phase A バランス仕上げ（探索 `20261208` `--explore`/`--explore2`、未接触ホールドアウト `20261400` `--decide`/`--finalize` による `t8-tr90`・`econ_d6`・`scout_first_step_once` 最終検証） | `m10-phase-a-exploration.md`・`m10-phase-a-exploration2.md`・`m10-phase-a-decide.md`・`m10-phase-a-validation-final.md` | M10 |
 | `civ-roundrobin.ts` | 初期値に一律のボーナスを足す4文明の総当たり（noisy） | `civ-roundrobin.md` | Q5 |
 | `civ-mcts.ts` | 文明と無印の対戦を MCTS 同士で（6×6 の候補ルール） | `civ-mcts.md` | Q5 |
 

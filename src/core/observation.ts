@@ -195,6 +195,7 @@ export function computeVisibleTiles(
   status: GameStatus,
   config: RuleConfig,
   player: PlayerId,
+  scoutFirstStepUnitId?: UnitId | null,
 ): readonly TileId[] {
   const graph = board.graph
   if (status === "Finished" || !config.fogEnabled) return ascending(graph.tileIds)
@@ -206,7 +207,9 @@ export function computeVisibleTiles(
     if (unit.owner !== player || !alive(unit)) continue
     if (unit.hasMovedThisTurn) {
       passed.push(...unit.visitedThisTurn)
-      if (mode === "every_step" || (mode === "first_step" && unit.visitedThisTurn.length <= 2)) {
+      const firstStepSingleMatch =
+        mode === "first_step_once" && unit.visitedThisTurn.length <= 2 && unit.id === scoutFirstStepUnitId
+      if (mode === "every_step" || (mode === "first_step" && unit.visitedThisTurn.length <= 2) || firstStepSingleMatch) {
         around.push(unit.pos)
       }
     } else {
@@ -260,11 +263,12 @@ export function syncFogState(
   units: Readonly<Record<UnitId, TurnUnit>>,
   status: GameStatus,
   config: RuleConfig,
+  scoutFirstStepUnitId?: UnitId | null,
 ): FogState {
   const fog = {} as Record<PlayerId, FogPlayerMemory>
   for (const p of PLAYER_IDS) {
     const prev = prevFog[p]
-    const vis = new Set(computeVisibleTiles(board, tiles, units, status, config, p))
+    const vis = new Set(computeVisibleTiles(board, tiles, units, status, config, p, scoutFirstStepUnitId))
     fog[p] = memoryOf([...prev.exploredTiles, ...vis], (t) => {
       const kept = prev.snapshots[t]
       return vis.has(t) || kept === undefined ? snapshotOfTile(tiles[t]) : kept
@@ -281,7 +285,7 @@ function isPublicFor(state: EngineState, viewer: ObservationViewer): boolean {
 }
 
 function visibleOf(state: EngineState, player: PlayerId): readonly TileId[] {
-  return computeVisibleTiles(state.board, state.tiles, state.units, state.status, state.config, player)
+  return computeVisibleTiles(state.board, state.tiles, state.units, state.status, state.config, player, state.scoutFirstStepUnitId)
 }
 
 /** 勢力 viewer の観測射影 observe(p)（M5a-05）。 */

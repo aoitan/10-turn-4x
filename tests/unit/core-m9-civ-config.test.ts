@@ -252,7 +252,7 @@ describe("M9 AI の割引後閾値参照", () => {
 
 describe("M9 偵察・探索文明の霧視界拡張（playerScoutVisionMode）", () => {
   it("scoutVisionPresetAndValidationTest: 全プリセットの既定が { A: standard, B: standard } 凍結済み、部分補完と不正値 RangeError", () => {
-    expect(SCOUT_VISION_MODES).toEqual(["standard", "first_step", "every_step", "range2"])
+    expect(SCOUT_VISION_MODES).toEqual(["standard", "first_step", "first_step_once", "every_step", "range2"])
     for (const [name, config] of Object.entries(PRESETS)) {
       expect(config.playerScoutVisionMode, name).toEqual({ A: "standard", B: "standard" })
       expect(Object.isFrozen(config.playerScoutVisionMode), name).toBe(true)

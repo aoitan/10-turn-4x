@@ -44,10 +44,10 @@ export const CIVILIZATION_SPECS: Readonly<Record<CivilizationId, CivilizationSpe
   economic: Object.freeze({
     id: "economic",
     name: "経済文明",
-    shortEffect: "経済必要資金-8",
-    description: "経済勝利の必要資金を -8 軽減（標準 80→72）。",
+    shortEffect: "経済必要資金-6",
+    description: "経済勝利の必要資金を -6 軽減（標準 90→84）。",
     initialTechs: NO_TECHS,
-    economicTreasuryDiscount: 8,
+    economicTreasuryDiscount: 6,
     medievalCostDiscount: 0,
     scoutVisionMode: "standard",
   }),
@@ -64,12 +64,12 @@ export const CIVILIZATION_SPECS: Readonly<Record<CivilizationId, CivilizationSpe
   scout: Object.freeze({
     id: "scout",
     name: "偵察文明",
-    shortEffect: "1歩目周囲視界",
-    description: "手番内の1歩目移動で、到着マスの隣接マスまで霧が晴れる。",
+    shortEffect: "初回1歩周囲視界",
+    description: "手番の最初の1歩目（1体のみ）で、到着マスの隣接マスまで霧が晴れる。",
     initialTechs: NO_TECHS,
     economicTreasuryDiscount: 0,
     medievalCostDiscount: 0,
-    scoutVisionMode: "first_step",
+    scoutVisionMode: "first_step_once",
   }),
 })
 

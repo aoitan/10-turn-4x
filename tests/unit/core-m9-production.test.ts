@@ -27,6 +27,7 @@ import {
   M5C_RULE_CONFIG,
   M8_RULE_CONFIG,
   M9_RULE_CONFIG,
+  M10_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -54,7 +55,7 @@ describe("M9a 文明プリセット (civilizations.ts)", () => {
     expect(getCivilizationSpec("economic")).toMatchObject({
       id: "economic",
       initialTechs: [],
-      economicTreasuryDiscount: 8,
+      economicTreasuryDiscount: 6,
       medievalCostDiscount: 0,
       scoutVisionMode: "standard",
     })
@@ -70,7 +71,7 @@ describe("M9a 文明プリセット (civilizations.ts)", () => {
       initialTechs: [],
       economicTreasuryDiscount: 0,
       medievalCostDiscount: 0,
-      scoutVisionMode: "first_step",
+      scoutVisionMode: "first_step_once",
     })
     for (const id of CIVILIZATION_IDS) {
       const spec = getCivilizationSpec(id)
@@ -86,14 +87,14 @@ describe("M9a 文明プリセット (civilizations.ts)", () => {
     const mixed = applyCivilizationsToConfig(M9_RULE_CONFIG, { A: "military", B: "economic" })
     expect(Object.isFrozen(mixed)).toBe(true)
     expect(mixed.playerInitialTechs).toEqual({ A: ["Combat"], B: [] })
-    expect(mixed.playerEconomicTreasuryDiscount).toEqual({ A: 0, B: 8 })
+    expect(mixed.playerEconomicTreasuryDiscount).toEqual({ A: 0, B: 6 })
     expect(mixed.playerMedievalCostDiscount).toEqual({ A: 0, B: 0 })
     expect(mixed.playerScoutVisionMode).toEqual({ A: "standard", B: "standard" })
-    expect(getEconomicVictoryTreasury(mixed, "B")).toBe(72)
+    expect(getEconomicVictoryTreasury(mixed, "B")).toBe(74)
 
     const sciScout = applyCivilizationsToConfig(M9_RULE_CONFIG, { A: "science", B: "scout" })
     expect(sciScout.playerMedievalCostDiscount).toEqual({ A: 4, B: 0 })
-    expect(sciScout.playerScoutVisionMode).toEqual({ A: "standard", B: "first_step" })
+    expect(sciScout.playerScoutVisionMode).toEqual({ A: "standard", B: "first_step_once" })
     expect(getTechCost(sciScout, "Medieval", "A")).toBe(32)
     expect(getTechCost(sciScout, "Medieval", "B")).toBe(36)
   })
@@ -109,7 +110,7 @@ describe("M9a RuleConfig 拡張と M9_RULE_CONFIG / DEFAULT_RULE_CONFIG", () => 
     M8: M8_RULE_CONFIG,
   } as const
 
-  it("M3〜M8 は playerInitialTechs 空・useBoardDefaultResourceVariants=false を維持し、DEFAULT_RULE_CONFIG === M9_RULE_CONFIG", () => {
+  it("M3〜M8 は playerInitialTechs 空・useBoardDefaultResourceVariants=false を維持し、DEFAULT_RULE_CONFIG === M10_RULE_CONFIG", () => {
     for (const [name, config] of Object.entries(HISTORY_PRESETS)) {
       expect(config.playerInitialTechs, name).toEqual({ A: [], B: [] })
       expect(Object.isFrozen(config.playerInitialTechs), name).toBe(true)
@@ -118,7 +119,7 @@ describe("M9a RuleConfig 拡張と M9_RULE_CONFIG / DEFAULT_RULE_CONFIG", () => 
     }
 
     expect(Object.isFrozen(M9_RULE_CONFIG)).toBe(true)
-    expect(DEFAULT_RULE_CONFIG).toBe(M9_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M10_RULE_CONFIG)
     expect(M9_RULE_CONFIG).toEqual({
       ...M8_RULE_CONFIG,
       useBoardDefaultResourceVariants: true,

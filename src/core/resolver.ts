@@ -110,7 +110,7 @@ export function freezeState(state: EngineState): EngineState {
 function commitState(next: EngineState): EngineState {
   return freezeState({
     ...next,
-    fog: syncFogState(next.fog, next.board, next.tiles, next.units, next.status, next.config),
+    fog: syncFogState(next.fog, next.board, next.tiles, next.units, next.status, next.config, next.scoutFirstStepUnitId),
   })
 }
 
@@ -236,6 +236,10 @@ export function resolveStepMove(state: EngineState, unitId: UnitId, toTile: Tile
   log.push({ kind: "UnitStepped", unitId, owner: unit.owner, from: unit.pos, to: toTile, newTraffic: state.tiles[toTile].traffic + 1 })
   const tiles = entered(state.tiles, toTile, state.config, log)
   const units = { ...state.units, [unitId]: moved }
+  const nextScoutFirstStepUnitId =
+    state.config.playerScoutVisionMode[unit.owner] === "first_step_once" && state.scoutFirstStepUnitId == null
+      ? unitId
+      : state.scoutFirstStepUnitId
   return {
     state: commitState({
       ...state,
@@ -244,6 +248,7 @@ export function resolveStepMove(state: EngineState, unitId: UnitId, toTile: Tile
       tiles,
       // 移動で敵の補給を塞ぐ・道路化で自分の補給がつながることがある（M3-04）。
       connectedTiles: supplyOf(state, tiles, units),
+      ...(nextScoutFirstStepUnitId !== undefined ? { scoutFirstStepUnitId: nextScoutFirstStepUnitId } : {}),
       nextSeq: log.nextSeq,
     }),
     events: Object.freeze(log.events),
@@ -966,9 +971,11 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
   }
   // 次の勢力の行動枠上限は、その時点の所持金から固定する（D-05）。
   const nextSlots = computeActionSlots(produced.treasury[nextPlayer], config)
+  const nextBase = { ...state }
+  delete (nextBase as { scoutFirstStepUnitId?: UnitId | null }).scoutFirstStepUnitId
   return {
     state: commitState({
-      ...state,
+      ...nextBase,
       turn: nextTurn,
       activePlayer: nextPlayer,
       phase: "PlayerTurn",

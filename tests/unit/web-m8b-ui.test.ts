@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInitialState, endPlayerTurn, projectObservation } from "../../src/core/engine.ts"
 import { getRuinsRewardPool } from "../../src/core/ruins.ts"
-import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG, M9_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG, M9_RULE_CONFIG, M10_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { EngineState } from "../../src/core/validation.ts"
 import { LEGEND_ENTRIES, renderEconomyHudHtml, renderLegendHtml } from "../../src/web/board.ts"
 import { SELECTABLE_BOARDS, buildEconomyHud, createAppState } from "../../src/web/controller.ts"
@@ -30,12 +30,13 @@ function pickConnectedLandTiles(base: EngineState, count: number, exclude: reado
 }
 
 describe("M8b Web UI: 既定盤面とルール設定", () => {
-  it("defaultBoardIsGrid6x6Test: SELECTABLE_BOARDS の先頭が grid6x6_hex で、createAppState() の既定も grid6x6_hex + M9_RULE_CONFIG", () => {
+  it("defaultBoardIsGrid6x6Test: SELECTABLE_BOARDS の先頭が grid6x6_hex で、createAppState() の既定も grid6x6_hex + M10_RULE_CONFIG", () => {
     expect(SELECTABLE_BOARDS).toEqual(["grid6x6_hex", "grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"])
     const app = createAppState()
     expect(app.boardId).toBe("grid6x6_hex")
     expect(app.baseConfig).toBe(DEFAULT_RULE_CONFIG)
-    expect(app.baseConfig).toBe(M9_RULE_CONFIG)
+    expect(app.baseConfig).toBe(M10_RULE_CONFIG)
+    expect(app.baseConfig).not.toBe(M9_RULE_CONFIG)
     expect(app.game.config.roundEndVictory).toBe(true)
     expect(app.game.config.economicExcludeCapturedTiles).toBe(true)
     expect(app.game.config.ruinsCandidateCount).toBe(3)
@@ -163,13 +164,13 @@ describe("M8b Web UI: 凡例・HTML ヘルプ・部族報酬ログ", () => {
     expect(legendText).toContain("部族報酬の3候補")
     expect(legendText).toContain("資金6→科学2")
     expect(legendText).toContain("経済勝利")
-    expect(legendText).toContain("自力開拓の接続領土8以上かつ所持資金80以上")
+    expect(legendText).toContain("自力開拓の接続領土8以上かつ所持資金90以上")
     expect(renderLegendHtml()).toContain("経済勝利")
 
     const html = htmlText()
     expect(html).toContain("M8 バランス本番ルール")
     expect(html).toContain("科学36")
-    expect(html).toContain("自力接続8以上・資金80以上・占領敵地除外")
+    expect(html).toContain("自力接続8以上・資金90以上・占領敵地除外")
     expect(html).toContain("B手番末にまとめて判定")
 
     const tribePool = getRuinsRewardPool(M8_RULE_CONFIG)
