@@ -71,13 +71,13 @@
 | **B3** | タイトル・セットアップ・HUD・リザルト・ツールチップ・ルールガイド・開発者UI退避 | B1, B2 | 初回起動から対局・結果まで通常画面で完結。開発者機能は `<details id="dev-drawer">` へ折りたたみ（既存テストID維持）。フォーカス・ARIA・色覚配慮対応 | `web-m11-ui.test.ts`, `web-focus.test.ts`, `vitest` | **done** |
 | **B4** | 実ブラウザ評価ループ ＆ 改善・Push/CD | B3 | `browser` サブエージェントで `1280x800`・`390x844` 評価→改善→再評価を実施（コンソールエラー0・霧非漏洩・全ボタン/select 44px以上・モバイル横はみ出し0）、全ゲート＆Push/CD完了 | `npm run dev` + `browser` subagent, 全ゲート | **done** |
 
-### Phase C / M12: 演出・手触り・音響（次フェーズ）
+### Phase C / M12: 演出・手触り・音響（完了）
 
 | ID | タスク | 依存 | 完了条件 | 検証方法 | 状態 |
 |---|---|---|---|---|---|
-| **C1** | `GameEvent[]` 駆動アニメーション ＆ AI再生テンポ制御（`effects.ts`） | B4 | 移動・近接/遠距離/クリティカル・領有/建設/徴兵/遺跡/技術・ターン/決着演出、速度切替/スキップ、`prefers-reduced-motion`・連打キャンセル・霧フィルタ対応 | `web-m12-effects-audio.test.ts`（決定論不変・霧非漏洩） | pending |
-| **C2** | Web Audio API プロシージャルSE ＆ 古代風BGM ＆ 設定永続化（`audio.ts`） | B4 | イベント別SE・古代風ループBGM・ミュート/音量 `localStorage` 保存・ブラウザ自動再生制約安全処理・境界テスト適切更新 | `web-boundary.test.ts`, `web-m12-effects-audio.test.ts` | pending |
-| **C3** | 実ブラウザ評価ループ ＆ 完成検査・お庭反映・Push/CD | C1, C2 | 実ブラウザで一連のプレイ・連打・ミュート・テンポを確認修正。全ゲート通過・`main` push・CD確認・Terrarium ノート更新 | `browser` subagent, 全ゲート, Terrarium更新 | pending |
+| **C1** | `GameEvent[]` 駆動アニメーション ＆ AI再生テンポ制御（`effects.ts` + `controller.ts`） | B4 | 移動・近接/遠距離/クリティカル・領有/建設/徴兵/遺跡/技術・ターン/決着演出、速度切替/スキップ、`prefers-reduced-motion`・連打キャンセル・霧フィルタ対応 | `web-m12-effects-audio.test.ts`（決定論不変・霧非漏洩・件数上限）, `vitest` | **done** |
+| **C2** | Web Audio API プロシージャルSE ＆ 古代風BGM ＆ 設定永続化（`audio.ts`） | B4 | イベント別14種SE・古代風Dドリア旋法BGM・ミュート/音量 `localStorage` 保存・ブラウザ自動再生制約安全処理・境界テスト適切更新 | `web-boundary.test.ts`, `web-m12-effects-audio.test.ts` | **done** |
+| **C3** | 実ブラウザ評価ループ ＆ 完成検査・お庭反映・Push/CD | C1, C2 | 実ブラウザで一連のプレイ・連打・ミュート・`localStorage`永続化・霧非漏洩・デスクトップ/モバイル表示・ポップオーバー位置修正を確認。全ゲート通過・`main` push・CD確認 | `npm run dev` + `browser` subagent, 全ゲート | **done** |
 
 ### Phase D / M13+: スコープ外バックログ
 - D1: 霧遵守の強AI（IS-MCTS / 信念状態サンプリング）
@@ -119,4 +119,5 @@
 
 ## 5. 作業ログ・セッション引き継ぎメモ
 - **2026-12-08**: Phase A（A0〜A3）完了。`t8-tr90` + `econ -6` + `scout first_step_once` を `M10_RULE_CONFIG` (`DEFAULT_RULE_CONFIG`) として本番統合。
-- **2026-12-08 (Phase B / M11)**: `flavor.ts`（古代地中海フレーバー・ルールガイド・勝利エピローグ）、`board.ts`（ベクター地形アート・盾メダル・HPバー・行動可能ハロー・HUD進捗バー・部族カード・結果カード）、`index.html`＆`main.ts`（タイトル＆セットアップオーバーレイ・ルールガイドモーダル・結果モーダル・開発者UI折りたたみ）を実装。`browser` subagent による実ブラウザ評価（デスクトップ `1280x800`・モバイル `390x844`）で抽出した「`カーソル` SVGピル化・デスクトップ初回 `fit` 自動適用・初期 `human-vs-ai`/`grid6x6_hex` 同期・空 `#rejection` 余白解消・モーダル見出し階層の `h2→h3` 修正・モバイルボタン/select 44px化＆固定フッター化・ヘッダー折り返し防止」を修正し、再評価でコンソールエラー0・霧非漏洩・操作性を確認した。次は Phase C（M12 演出・手触り・音響）へ進む。
+- **2026-12-08 (Phase B / M11)**: `flavor.ts`（古代地中海フレーバー・ルールガイド・勝利エピローグ）、`board.ts`（ベクター地形アート・盾メダル・HPバー・行動可能ハロー・HUD進捗バー・部族カード・結果カード）、`index.html`＆`main.ts`（タイトル＆セットアップオーバーレイ・ルールガイドモーダル・結果モーダル・開発者UI折りたたみ）を実装。`browser` subagent による実ブラウザ評価（デスクトップ `1280x800`・モバイル `390x844`）で抽出した「`カーソル` SVGピル化・デスクトップ初回 `fit` 自動適用・初期 `human-vs-ai`/`grid6x6_hex` 同期・空 `#rejection` 余白解消・モーダル見出し階層の `h2→h3` 修正・モバイルボタン/select 44px化＆固定フッター化・ヘッダー折り返し防止」を修正し、再評価でコンソールエラー0・霧非漏洩・操作性を確認した。
+- **2026-12-08 (Phase C / M12)**: `controller.ts` に霧射影済み直近イベント観測（`visibleRecentEvents` / `lastEventBatchSeq`）を追加し、純粋演出プランナー `effects.ts`、プロシージャル Web Audio エンジン `audio.ts`（14種 SE・古代 D ドリア旋法 BGM・`localStorage` 永続化）と `#fx-layer` / `#turn-banner` / ヘッダー音響メニューを実装。`web-boundary.test.ts` の旧ルール確認版音声禁止を M12 仕様に合わせて更新しつつ外部音声ファイル禁止・`AudioContext` の `audio.ts` 隔離を固定し、`browser` subagent で連打安全性・`localStorage` 永続化・AI戦中の未探索マス霧非漏洩（0件）・`fast`/`skip` テンポ・ポップオーバー左右位置自動補正（`1280x800` / `390x844` ともはみ出し0・コンソールエラー0）を検証完了。M10〜M12 全フェーズ完了。

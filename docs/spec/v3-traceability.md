@@ -139,3 +139,15 @@ M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `D
 | `M11-01` (`flavor.ts`) | 古代地中海テーマの5文明・6種遺跡部族・4技術・3施設・ルールガイド・勝敗エピローグの純粋定義 | 実装・検証済 | [`src/web/flavor.ts`](../../src/web/flavor.ts), [`tests/unit/web-m11-ui.test.ts`](../../tests/unit/web-m11-ui.test.ts), [`tests/unit/web-boundary.test.ts`](../../tests/unit/web-boundary.test.ts) |
 | `M11-02` (`board.ts` SVG) | 全地形/資源/遺跡/首都のカスタム SVG アート・ユニット盾/HPバー/未行動ハロー・HUD進捗バー・非漏洩境界 | 実装・検証済 | [`src/web/board.ts`](../../src/web/board.ts), [`src/web/controller.ts`](../../src/web/controller.ts), [`tests/unit/web-board.test.ts`](../../tests/unit/web-board.test.ts), [`tests/unit/web-m5a-fog.test.ts`](../../tests/unit/web-m5a-fog.test.ts), [`tests/unit/web-m11-ui.test.ts`](../../tests/unit/web-m11-ui.test.ts) |
 | `M11-03` (UI / Setup / Modal) | タイトル/セットアップ・ルールガイド・勝敗リザルトモーダル・開発者UI折りたたみ・`FOCUS_ORDER`同期・レスポンシブ最適化 | 実装・実ブラウザ検証済 | [`index.html`](../../index.html), [`src/web/main.ts`](../../src/web/main.ts), [`src/web/focus.ts`](../../src/web/focus.ts), [`tests/unit/web-m11-ui.test.ts`](../../tests/unit/web-m11-ui.test.ts), [`tests/unit/web-m5b-ai.test.ts`](../../tests/unit/web-m5b-ai.test.ts), [`tests/unit/web-m6b-zoom.test.ts`](../../tests/unit/web-m6b-zoom.test.ts) |
+
+---
+
+## 10. M12（演出・手触り・音響 ＆ 完成検査）
+
+出典: [`docs/decisions/decision-log.md`](../decisions/decision-log.md)（§22）・[`docs/m10-m12-backlog.md`](../m10-m12-backlog.md)。
+
+| 要件 ID | 内容 | 状況 | 根拠（コード・テスト・検証結果） |
+|---|---|---|---|
+| `M12-01` (`controller.ts` イベント観測) | `ObservedGameEvent`・`visibleRecentEvents`・`lastEventBatchSeq` による霧非漏洩・決定論不変イベント供給 | 実装・検証済 | [`src/web/controller.ts`](../../src/web/controller.ts), [`tests/unit/web-m12-effects-audio.test.ts`](../../tests/unit/web-m12-effects-audio.test.ts) |
+| `M12-02` (`effects.ts` 純粋演出) | `GameEvent[]`→視覚/SEキュー計画・AI速度別遅延・`prefers-reduced-motion`抑制・連続上限・設定シリアライズ | 実装・純粋境界検証済 | [`src/web/effects.ts`](../../src/web/effects.ts), [`tests/unit/web-m12-effects-audio.test.ts`](../../tests/unit/web-m12-effects-audio.test.ts), [`tests/unit/web-boundary.test.ts`](../../tests/unit/web-boundary.test.ts) |
+| `M12-03` (`audio.ts` ＆ UI配線) | Web Audio API 14種SE＆古代DドリアBGM・`localStorage`永続化・`#fx-layer`/`#turn-banner`・ヘッダー音響UI | 実装・実ブラウザ検証済 | [`src/web/audio.ts`](../../src/web/audio.ts), [`src/web/main.ts`](../../src/web/main.ts), [`index.html`](../../index.html), [`tests/unit/web-m12-effects-audio.test.ts`](../../tests/unit/web-m12-effects-audio.test.ts), [`tests/unit/web-boundary.test.ts`](../../tests/unit/web-boundary.test.ts) |

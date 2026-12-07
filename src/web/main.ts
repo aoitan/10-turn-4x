@@ -4,6 +4,15 @@ import { getBoardPreset } from "../core/map-graph.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
 import { buildBoardView, computeBoardDisplayWidth, computeBoardLayout, computeEffectiveFitPercent, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml, renderResultScoresHtml, renderRuleGuideHtml, renderRuinsChoiceOptionsHtml } from "./board.ts"
+import { createAudioEngine } from "./audio.ts"
+import {
+  EFFECT_SPEEDS,
+  getAiStepDelayMs,
+  getEffectDurationScale,
+  planSoundCues,
+  planVisualEffects,
+} from "./effects.ts"
+import type { FxCue } from "./effects.ts"
 import {
   AI_AUTO_INTERVAL_MS,
   MATCH_MODES,
@@ -29,6 +38,7 @@ import {
   stepBoardZoom,
   visibleFeedback,
   visibleLog,
+  visibleRecentEvents,
   buildFacilityForSelection,
   endCurrentTurn,
   isAiTurn,
@@ -152,6 +162,18 @@ const resultScoresEl = element("result-scores")
 const resultRematchButton = element<HTMLButtonElement>("result-rematch")
 const resultSetupButton = element<HTMLButtonElement>("result-setup")
 const resultCloseButton = element<HTMLButtonElement>("result-close")
+const fxLayerEl = element("fx-layer")
+const turnBannerEl = element("turn-banner")
+const audioMuteButton = element<HTMLButtonElement>("audio-mute")
+const audioMenuEl = element<HTMLDetailsElement>("audio-menu")
+const bgmToggleEl = element<HTMLInputElement>("bgm-toggle")
+const seVolumeEl = element<HTMLInputElement>("se-volume")
+const bgmVolumeEl = element<HTMLInputElement>("bgm-volume")
+const fxSpeedEl = element<HTMLSelectElement>("fx-speed")
+const audioEngine = createAudioEngine()
+let lastPlayedBatchSeq = 0
+let lastPlayedRejection: string | null = null
+let bannerTimerId: number | null = null
 
 let app: AppState = setMatchMode(createAppState("grid6x6_hex"), "human-vs-ai")
 let memo: WorkMemo = EMPTY_MEMO
@@ -174,18 +196,172 @@ function clearAiTimer(): void {
   aiTimerId = null
 }
 
+function isReducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+
+function syncAudioControls(): void {
+  const s = audioEngine.getSettings()
+  audioMuteButton.setAttribute("aria-pressed", String(s.muted))
+  audioMuteButton.textContent = s.muted ? "🔇 ミュート" : "🔊 音ON"
+  bgmToggleEl.checked = s.bgmEnabled
+  seVolumeEl.value = String(Math.round(s.seVolume * 100))
+  bgmVolumeEl.value = String(Math.round(s.bgmVolume * 100))
+  fxSpeedEl.value = s.effectSpeed
+}
+
+function tileCenterInStage(tileId: TileId): { x: number; y: number } | null {
+  const stage = boardEl.parentElement
+  const tileEl = boardEl.querySelector(`[data-tile-id="${tileId}"]`)
+  if (stage === null || tileEl === null) return null
+  const sr = stage.getBoundingClientRect()
+  const tr = tileEl.getBoundingClientRect()
+  if (tr.width === 0 || tr.height === 0) return null
+  return { x: tr.left - sr.left + tr.width / 2, y: tr.top - sr.top + tr.height / 2 }
+}
+
+function showTurnBanner(label: string, durationMs: number): void {
+  if (bannerTimerId !== null) {
+    window.clearTimeout(bannerTimerId)
+    bannerTimerId = null
+  }
+  turnBannerEl.textContent = label
+  turnBannerEl.classList.add("show")
+  bannerTimerId = window.setTimeout(() => {
+    bannerTimerId = null
+    turnBannerEl.classList.remove("show")
+  }, durationMs)
+}
+
+function appendFxNode(node: HTMLElement, durationMs: number): void {
+  while (fxLayerEl.childElementCount >= 20 && fxLayerEl.firstElementChild !== null) {
+    fxLayerEl.firstElementChild.remove()
+  }
+  fxLayerEl.append(node)
+  window.setTimeout(() => node.remove(), durationMs)
+}
+
+function spawnCueVisual(cue: FxCue, durationMs: number): void {
+  switch (cue.kind) {
+    case "step-trail":
+    case "ranged-arrow": {
+      const fromId = cue.kind === "step-trail" ? cue.from : cue.fromTile
+      const toId = cue.kind === "step-trail" ? cue.to : cue.targetTile
+      const a = tileCenterInStage(fromId)
+      const b = tileCenterInStage(toId)
+      if (a === null || b === null) return
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      const dist = Math.hypot(dx, dy)
+      if (dist < 1) return
+      const el = document.createElement("div")
+      el.className = `fx-node fx-line ${cue.kind === "step-trail" ? "step" : "arrow"}`
+      el.style.left = `${a.x}px`
+      el.style.top = `${a.y}px`
+      el.style.width = `${dist}px`
+      el.style.transform = `translate(0, -50%) rotate(${Math.atan2(dy, dx)}rad)`
+      appendFxNode(el, Math.min(durationMs, 520))
+      return
+    }
+    case "melee-clash": {
+      const p = tileCenterInStage(cue.tileId)
+      if (p === null) return
+      const el = document.createElement("div")
+      el.className = cue.isCritical ? "fx-node fx-clash crit" : "fx-node fx-clash"
+      el.style.left = `${p.x}px`
+      el.style.top = `${p.y}px`
+      el.textContent = cue.isCritical ? `会心! -${cue.damage}` : `⚔ -${cue.damage}`
+      appendFxNode(el, durationMs)
+      return
+    }
+    case "unit-defeat": {
+      const p = tileCenterInStage(cue.tileId)
+      if (p === null) return
+      const el = document.createElement("div")
+      el.className = "fx-node fx-defeat"
+      el.style.left = `${p.x}px`
+      el.style.top = `${p.y}px`
+      el.textContent = "撃破!"
+      appendFxNode(el, durationMs)
+      return
+    }
+    case "tile-capture":
+    case "facility-build":
+    case "unit-recruit":
+    case "ruins-discover": {
+      const p = tileCenterInStage(cue.tileId)
+      if (p === null) return
+      const el = document.createElement("div")
+      el.className = "fx-node fx-ripple"
+      el.dataset.tone = cue.kind === "ruins-discover" ? "ruins" : cue.kind === "facility-build" ? "build" : cue.player
+      el.style.left = `${p.x}px`
+      el.style.top = `${p.y}px`
+      appendFxNode(el, durationMs)
+      return
+    }
+    case "tile-float": {
+      const p = tileCenterInStage(cue.tileId)
+      if (p === null) return
+      const el = document.createElement("div")
+      el.className = "fx-node fx-float"
+      el.dataset.tone = cue.tone
+      el.style.left = `${p.x}px`
+      el.style.top = `${p.y}px`
+      el.textContent = cue.text
+      appendFxNode(el, durationMs)
+      return
+    }
+    case "tech-banner":
+      showTurnBanner(`勢力${cue.player}: ${formatTechName(cue.tech)}${cue.spread ? "が自動伝播!" : "を解禁!"}`, Math.max(durationMs, 1100))
+      return
+    case "turn-banner":
+      showTurnBanner(`ターン${cue.turn} — 勢力${cue.player}の手番`, Math.max(durationMs, 900))
+      return
+    case "victory-banner":
+      showTurnBanner(cue.winner === "Draw" ? "引き分けで決着!" : `勢力${cue.winner === "WinnerA" ? "A" : "B"} 勝利!`, Math.max(durationMs, 1400))
+      return
+  }
+}
+
+function playRecentEventEffects(): void {
+  if (app.lastEventBatchSeq === lastPlayedBatchSeq) return
+  lastPlayedBatchSeq = app.lastEventBatchSeq
+  if (!titleOverlayEl.hidden) return
+  const events = visibleRecentEvents(app)
+  if (events.length === 0) return
+  const settings = audioEngine.getSettings()
+  const reduced = isReducedMotion()
+  audioEngine.playCues(planSoundCues(events))
+  const cues = planVisualEffects(events, { speed: settings.effectSpeed, reducedMotion: reduced })
+  const scale = getEffectDurationScale(settings.effectSpeed, reduced)
+  if (scale <= 0) return
+  const durationMs = Math.max(220, Math.round(850 * scale))
+  for (const cue of cues) spawnCueVisual(cue, durationMs)
+}
+
 /** 状態更新のたびに古いタイマーを止め、AI 手番かつ自動進行ONの進行中（かつセットアップ外）だけ次の1手を予約する。 */
 function rescheduleAiTimer(): void {
   clearAiTimer()
   if (!titleOverlayEl.hidden || !shouldScheduleAiTimer(app)) return
+  const baseDelay = getAiStepDelayMs(audioEngine.getSettings().effectSpeed, isReducedMotion())
+  const delay = Math.max(60, Math.round((baseDelay / 250) * AI_AUTO_INTERVAL_MS))
   aiTimerId = window.setTimeout(() => {
     aiTimerId = null
     if (!titleOverlayEl.hidden || !shouldScheduleAiTimer(app)) return
     setApp(advanceAiStep(app), false)
-  }, AI_AUTO_INTERVAL_MS)
+  }, delay)
 }
-window.addEventListener("pagehide", clearAiTimer)
-window.addEventListener("beforeunload", clearAiTimer)
+window.addEventListener("pointerdown", () => audioEngine.unlock(), { passive: true })
+window.addEventListener("keydown", () => audioEngine.unlock(), { passive: true })
+document.addEventListener("visibilitychange", () => audioEngine.setPageHidden(document.hidden))
+window.addEventListener("pagehide", () => {
+  clearAiTimer()
+  audioEngine.dispose()
+})
+window.addEventListener("beforeunload", () => {
+  clearAiTimer()
+  audioEngine.dispose()
+})
 
 /** カーソルのマスへフォーカスし、#board のスクロールとビューポートの両方で可視領域へ寄せる（M4a-A01-S01 b / S04）。 */
 function focusAndRevealTile(tileId: number): void {
@@ -395,6 +571,11 @@ function render(): void {
   renderTileDetail()
   renderLog()
   renderResultModal(obs)
+  playRecentEventEffects()
+  if (feedback.rejection !== null && feedback.rejection !== lastPlayedRejection && titleOverlayEl.hidden) {
+    audioEngine.playCue("reject")
+  }
+  lastPlayedRejection = feedback.rejection
   rescheduleAiTimer()
 }
 
@@ -680,6 +861,41 @@ startGameButton.addEventListener("click", () => {
 
 rulesBodyEl.innerHTML = renderRuleGuideHtml()
 syncSetupOverlayUi()
+syncAudioControls()
+audioMuteButton.addEventListener("click", () => {
+  audioEngine.unlock()
+  audioEngine.updateSettings({ muted: !audioEngine.getSettings().muted })
+  syncAudioControls()
+})
+bgmToggleEl.addEventListener("change", () => {
+  audioEngine.unlock()
+  audioEngine.updateSettings({ bgmEnabled: bgmToggleEl.checked })
+  syncAudioControls()
+})
+seVolumeEl.addEventListener("input", () => {
+  audioEngine.unlock()
+  audioEngine.updateSettings({ seVolume: Number(seVolumeEl.value) / 100 })
+})
+bgmVolumeEl.addEventListener("input", () => {
+  audioEngine.unlock()
+  audioEngine.updateSettings({ bgmVolume: Number(bgmVolumeEl.value) / 100 })
+})
+fxSpeedEl.addEventListener("change", () => {
+  const speed = EFFECT_SPEEDS.find((v) => v === fxSpeedEl.value)
+  if (speed !== undefined) {
+    audioEngine.updateSettings({ effectSpeed: speed })
+    syncAudioControls()
+    rescheduleAiTimer()
+  }
+})
+audioMenuEl.addEventListener("toggle", () => {
+  if (!audioMenuEl.open) return
+  const pop = audioMenuEl.querySelector(".audio-popover")
+  if (pop === null) return
+  pop.classList.remove("align-right")
+  const rect = audioMenuEl.getBoundingClientRect()
+  if (rect.left + 232 > window.innerWidth) pop.classList.add("align-right")
+})
 zoomFitButton.addEventListener("click", () => applyBoardZoom("fit", "zoom-fit", zoomFitButton))
 zoomResetButton.addEventListener("click", () => applyBoardZoom(100, "zoom-reset", zoomResetButton))
 zoomOutButton.addEventListener("click", () => applyBoardZoom(stepBoardZoom(app.boardZoom, "out", currentEffectiveFitPercent()), "zoom-out", zoomOutButton))

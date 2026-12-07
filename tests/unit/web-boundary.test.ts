@@ -8,8 +8,8 @@ const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g
 const read = (name: string): string => stripComments(readFileSync(new URL(name, WEB_DIR), "utf8"))
 const files = readdirSync(WEB_DIR).filter((name) => name.endsWith(".ts"))
 
-/** DOM に触れてよいのは main.ts だけ。 */
-const PURE_FILES = files.filter((name) => name !== "main.ts")
+/** DOM・ブラウザ音声に触れてよいのは main.ts と audio.ts だけ。effects.ts 等は純粋モジュールに保つ。 */
+const PURE_FILES = files.filter((name) => name !== "main.ts" && name !== "audio.ts")
 
 const DOM_API: readonly [string, RegExp][] = [
   ["document", /\bdocument\b/],
@@ -18,6 +18,7 @@ const DOM_API: readonly [string, RegExp][] = [
   ["HTMLElement", /\bHTML\w*Element\b/],
   ["localStorage", /\blocalStorage\b/],
   ["addEventListener", /\baddEventListener\b/],
+  ["AudioContext", /\bAudioContext\b/],
 ]
 
 const NON_DETERMINISTIC: readonly [string, RegExp][] = [
@@ -25,17 +26,24 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
   ["Math.random", /\bMath\.random\b/],
 ]
 
-// 範囲外（BGM・SE・強化学習・探索 AI）が混ざっていないこと。霧は M5a-T04、src/core/ai.ts 経由の決定論ヒューリスティック AI 連携は M5b-T02 で範囲内になった。M4a の施設・徴兵・地形バフ・会心と M4b の技術・追加研究・長距離攻撃は範囲内。
+// 範囲外（外部音声ファイル・強化学習・探索 AI）が混ざっていないこと。M12 で Web Audio API プロシージャル生成（audio.ts）と演出（effects.ts）を追加。
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
-  ["音（BGM・SE）", /\bAudioContext\b|\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
+  ["外部音声ファイル", /\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
   // M5b-T02: 決定論ヒューリスティック AI は範囲内。強化学習・探索 AI の独自実装・外部モデル呼び出しは範囲外。
   ["強化学習・探索AI", /\bminimax\b|\bmcts\b|\bqLearning\b|\btf\.|\bonnx\b|\bfetch\(/i],
 ]
 
 describe("src/web の境界", () => {
-  it("webFilesExistTest: 想定する7ファイルがあり、旧 plot-input.ts は廃止済み", () => {
-    expect([...files].sort()).toEqual(["board.ts", "controller.ts", "flavor.ts", "focus.ts", "keyboard.ts", "main.ts", "messages.ts"])
+  it("webFilesExistTest: 想定する9ファイルがあり、旧 plot-input.ts は廃止済み", () => {
+    expect([...files].sort()).toEqual(["audio.ts", "board.ts", "controller.ts", "effects.ts", "flavor.ts", "focus.ts", "keyboard.ts", "main.ts", "messages.ts"])
     expect(existsSync(new URL("plot-input.ts", WEB_DIR))).toBe(false)
+  })
+
+  it("audioBoundaryTest: Web Audio API は audio.ts だけに隔離し、純粋モジュールや src/core へ漏らさない", () => {
+    for (const file of files.filter((name) => name !== "audio.ts")) {
+      expect(read(file), file).not.toMatch(/\bAudioContext\b|\bwebkitAudioContext\b/)
+    }
+    expect(read("audio.ts")).toMatch(/\bAudioContext\b/)
   })
 
   for (const file of PURE_FILES) {
@@ -56,7 +64,7 @@ describe("src/web の境界", () => {
       }
     })
 
-    it(`outOfScopeTest: ${file} に BGM・SE・強化学習・探索AI は含まれない`, () => {
+    it(`outOfScopeTest: ${file} に外部音声ファイル・強化学習・探索AI は含まれない`, () => {
       const code = read(file)
       const hits = OUT_OF_SCOPE.filter(([, pattern]) => pattern.test(code)).map(([name]) => name)
       expect(hits).toEqual([])
@@ -95,9 +103,9 @@ describe("src/web の M3 範囲（M3-T04）", () => {
     }
   })
 
-  it("m4bNoUiTest: index.html に音の UI や外部モデルはない（技術パネルは M4b-T04、霧は M5a-T04、AI 対戦は M5b-T02 で入った）", () => {
+  it("m4bNoUiTest: index.html に外部音声タグや外部機械学習モデルはない（技術パネルは M4b、霧は M5a、AI対戦は M5b、プロシージャル音響UIは M12 で追加）", () => {
     const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
-    expect(html).not.toMatch(/<audio|BGM|効果音|強化学習/)
+    expect(html).not.toMatch(/<audio|\.mp3|\.wav|強化学習/)
     expect(html).toContain('id="economy-hud"')
   })
 

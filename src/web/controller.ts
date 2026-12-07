@@ -93,6 +93,12 @@ export type MatchMode = (typeof MATCH_MODES)[number]
 /** AI 自動進行の間隔（ミリ秒）。タイマー本体は main.ts が1つだけ持つ。 */
 export const AI_AUTO_INTERVAL_MS = 250
 
+export interface ObservedGameEvent {
+  readonly event: GameEvent
+  readonly visibleTo: readonly PlayerId[]
+  readonly eventByViewer: Readonly<Partial<Record<PlayerId, GameEvent>>>
+}
+
 /** 直前に AI が打った手（思考理由を含む。表示してよいかは visibleAiStatus が決める）。 */
 export interface LastAiDecision {
   readonly player: PlayerId
@@ -131,6 +137,10 @@ export interface AppState {
   readonly aiBlockedUnexplored: readonly TileId[]
   readonly lastAiDecision: LastAiDecision | null
   readonly log: readonly LogEntry[]
+  /** 直前の成功アクション/AI手で発生したイベント列（視点別に霧で射影済み）。 */
+  readonly lastObservedEvents: readonly ObservedGameEvent[]
+  /** lastObservedEvents が更新されるたびに増える連番。 */
+  readonly lastEventBatchSeq: number
   /** 直前の操作でエンジンが拒否した理由（表示用の文）。 */
   readonly lastRejection: string | null
   /** エンジンへ渡さずに止めたときの案内。 */
@@ -376,6 +386,8 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
     aiBlockedUnexplored: [],
     lastAiDecision: null,
     log: log(game),
+    lastObservedEvents: [],
+    lastEventBatchSeq: 0,
     lastRejection: null,
     hint: null,
   }
@@ -605,12 +617,21 @@ export function deselectUnit(state: AppState): AppState {
     : { ...state, selectedUnitId: null, recruiting: false, hint: null, lastRejection: null }
 }
 
-/** 各イベントを、勢力ごとの isEventObservableBy の結果（visibleTo）と勢力別の文言（textByViewer）つきのログ項目にする。 */
-function eventEntries(events: readonly GameEvent[], before: EngineState, after: EngineState): LogEntry[] {
+/** 各イベントを、勢力ごとの isEventObservableBy と projectEventForViewer で射影した観測記録にする。 */
+function observeEvents(events: readonly GameEvent[], before: EngineState, after: EngineState): ObservedGameEvent[] {
   return events.map((event) => {
     const visibleTo = PLAYER_IDS.filter((p) => isEventObservableBy(event, p, before, after))
+    const eventByViewer: Partial<Record<PlayerId, GameEvent>> = {}
+    for (const p of visibleTo) eventByViewer[p] = projectEventForViewer(event, p, before, after)
+    return { event, visibleTo, eventByViewer }
+  })
+}
+
+/** 観測済みイベント列をログ項目へ変換する。 */
+function eventEntries(observed: readonly ObservedGameEvent[]): LogEntry[] {
+  return observed.map(({ event, visibleTo, eventByViewer }) => {
     const textByViewer: Partial<Record<PlayerId, string>> = {}
-    for (const p of visibleTo) textByViewer[p] = formatEventMessage(projectEventForViewer(event, p, before, after))
+    for (const p of visibleTo) textByViewer[p] = formatEventMessage(eventByViewer[p] ?? event)
     return {
       tone: "event",
       turn: event.turn,
@@ -620,6 +641,15 @@ function eventEntries(events: readonly GameEvent[], before: EngineState, after: 
       visibleTo,
     }
   })
+}
+
+/** 現在の視点から見て演出・SEの対象にしてよい直近イベント列を返す（霧外は除外・射影済み）。 */
+export function visibleRecentEvents(app: AppState): readonly GameEvent[] {
+  const viewer = effectiveViewer(app)
+  if (viewer === "God" || app.game.status === "Finished") {
+    return app.lastObservedEvents.map((e) => e.event)
+  }
+  return app.lastObservedEvents.filter((e) => e.visibleTo.includes(viewer)).map((e) => e.eventByViewer[viewer] ?? e.event)
 }
 
 /** ログ項目の表示文言。進行中の A・B 視点は勢力別の文言（なければ完全文言）、決着後・God は完全文言（M5a-T04-fix1 S03・S04）。 */
@@ -652,12 +682,15 @@ function applyResult(state: AppState, result: CommandResult): AppState {
   if (!result.ok) {
     const text = formatCommandRejection(result.reason, result.detail)
     const entry: LogEntry = { tone: "rejection", turn: state.game.turn, player: state.game.activePlayer, text, visibleTo: [state.game.activePlayer] }
-    return { ...state, lastRejection: text, hint: null, log: [...state.log, entry] }
+    return { ...state, lastRejection: text, hint: null, lastObservedEvents: [], log: [...state.log, entry] }
   }
+  const observed = observeEvents(result.events, state.game, result.state)
   return {
     ...state,
     game: result.state,
-    log: [...state.log, ...eventEntries(result.events, state.game, result.state)],
+    log: [...state.log, ...eventEntries(observed)],
+    lastObservedEvents: observed,
+    lastEventBatchSeq: state.lastEventBatchSeq + 1,
     lastRejection: null,
     hint: null,
   }
@@ -676,10 +709,13 @@ export function advanceAiStep(state: AppState): AppState {
   const turnPassed = after.activePlayer !== before.activePlayer || after.turn !== before.turn
   const selected = state.selectedUnitId
   const keepSelected = selected !== null && !turnPassed && after.units[selected] !== undefined && after.units[selected].hp > 0
+  const observed = observeEvents(outcome.events, before, after)
   const next: AppState = {
     ...state,
     game: after,
-    log: [...state.log, ...eventEntries(outcome.events, before, after)],
+    log: [...state.log, ...eventEntries(observed)],
+    lastObservedEvents: observed,
+    lastEventBatchSeq: state.lastEventBatchSeq + 1,
     aiBlockedUnexplored: turnPassed || after.status === "Finished" ? [] : outcome.blockedUnexploredTiles,
     lastAiDecision: outcome.decision === null ? state.lastAiDecision : { player: before.activePlayer, decision: outcome.decision, fallback: outcome.fallback },
     selectedUnitId: keepSelected ? selected : null,
@@ -699,13 +735,16 @@ export function advanceAiTurn(state: AppState): AppState {
   if (!isAiTurn(state)) return state
   const { activePlayer, turn } = state.game
   let current = state
+  const collected: ObservedGameEvent[] = []
   for (let i = 0; i < MAX_AI_STEPS_PER_TURN; i++) {
     const next = advanceAiStep(current)
     if (next === current) break
+    collected.push(...next.lastObservedEvents)
     current = next
-    if (current.game.status !== "Playing" || current.game.activePlayer !== activePlayer || current.game.turn !== turn) return current
+    if (current.game.status !== "Playing" || current.game.activePlayer !== activePlayer || current.game.turn !== turn) break
   }
-  return current
+  if (current === state) return state
+  return { ...current, lastObservedEvents: collected, lastEventBatchSeq: state.lastEventBatchSeq + 1 }
 }
 
 /**
