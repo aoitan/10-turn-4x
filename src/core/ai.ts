@@ -387,7 +387,11 @@ function hasObservedConnectedVariant(v: View, variant: ResourceVariant): boolean
 }
 
 function recruitCandidates(v: View): Scored[] {
-  const effectiveRecruitCost = Math.max(0, v.config.recruitCost - (hasObservedConnectedVariant(v, "iron_recruit") ? 2 : 0))
+  const hasRecruitDiscount =
+    hasObservedConnectedVariant(v, "iron_recruit") ||
+    hasObservedConnectedVariant(v, "iron_recruit_0t") ||
+    hasObservedConnectedVariant(v, "iron_rec_sci")
+  const effectiveRecruitCost = Math.max(0, v.config.recruitCost - (hasRecruitDiscount ? 2 : 0))
   if (v.slots < 1 || v.treasury < effectiveRecruitCost) return []
   if (recruitTiles(v).length === 0) {
     // 候補がなければ不発（資金・科学の少額ボーナス）。
@@ -403,10 +407,12 @@ function facilityCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   const tile = tileOf(v, unit.pos)
   if (tile?.terrain !== "Land" || tile.snapshot?.owner !== v.me) return []
   const out: Scored[] = []
+  const facilityDiscount = hasObservedConnectedVariant(v, "iron_fac_0t") ? 2 : 0
   for (const facility of FACILITY_TYPES) {
     if (tile.snapshot.facilities.includes(facility)) continue
     if (facility === "Defense" && v.config.defenseRequiresCombatTech && !v.myTechs.includes("Combat")) continue
-    if (v.treasury < getFacilityCost(v.config, facility)) continue
+    const effectiveCost = Math.max(0, getFacilityCost(v.config, facility) - facilityDiscount)
+    if (v.treasury < effectiveCost) continue
     const onCapital = unit.pos === v.myCapital
     const score = facilityScore(v, facility, onCapital)
     if (score <= 0) continue

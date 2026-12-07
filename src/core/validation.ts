@@ -1,9 +1,9 @@
 // 逐次ターンの行動の検証（v0.3）。formal/f1_turn_movement.qnt の canCommand / canStepMove / canMeleeAttack に、
 // 拒否の理由を加えたもの。状態は読むだけで書き換えない。
-import { getEffectiveRecruitCost } from "./economy.ts"
+import { getEffectiveFacilityCost, getEffectiveRecruitCost } from "./economy.ts"
 import type { BoardPreset } from "./map-graph.ts"
 import type { FogState } from "./observation.ts"
-import { getFacilityCost, getTechCost } from "./ruleset.ts"
+import { getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type {
   BoardId,
@@ -277,7 +277,7 @@ export function validateBuildFacility(state: EngineState, unitId: UnitId, facili
   if (facility === "Defense" && state.config.defenseRequiresCombatTech && !hasTech(state, state.activePlayer, "Combat")) {
     return reject("DefenseTechRequired", `${state.activePlayer} は戦闘技術を解禁していない`)
   }
-  const cost = getFacilityCost(state.config, facility)
+  const cost = getEffectiveFacilityCost(state, state.activePlayer, facility)
   if (state.treasury[state.activePlayer] < cost) {
     return reject("InsufficientTreasury", `資金 ${state.treasury[state.activePlayer]} が建設費 ${cost} に足りない`)
   }

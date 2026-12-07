@@ -2,8 +2,20 @@
 // HP と攻撃力は2倍整数スケール（HP4＝表示2、攻撃2＝表示1、決定 #8）。
 import type { FacilityType, PlayerId, TechId, TileId } from "./types.ts"
 
-/** Q6 実験用の資源マスバリエーション。 */
-export const RESOURCE_VARIANTS = Object.freeze(["grain", "ore1", "ore2", "iron_recruit", "iron_heal", "iron_atk"] as const)
+/** Q6・M9 実験用の資源マスバリエーション。 */
+export const RESOURCE_VARIANTS = Object.freeze([
+  "grain",
+  "ore1",
+  "ore2",
+  "iron_recruit",
+  "iron_heal",
+  "iron_atk",
+  "iron_recruit_0t",
+  "iron_heal_0t",
+  "iron_fac_0t",
+  "ore_front",
+  "iron_rec_sci",
+] as const)
 export type ResourceVariant = (typeof RESOURCE_VARIANTS)[number]
 
 /** M9 実験用の勢力別偵察視界モード（standard が従来の本番既定）。 */

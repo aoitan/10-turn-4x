@@ -11,8 +11,9 @@
 //     収入 0（対象マスなし、または単価 0）のときは出さないが、対象マスの収穫済みは更新する。
 //   - UnitAutoHealed: 実際に HP が増えた部隊ごとに1件（回復量 0 なら出さない）。
 import type { EventSink } from "./events.ts"
+import { getFacilityCost } from "./ruleset.ts"
 import type { ResourceVariant, RuleConfig } from "./ruleset.ts"
-import type { PlayerId, TileId, TileState, TurnUnit, UnitId } from "./types.ts"
+import type { FacilityType, PlayerId, TileId, TileState, TurnUnit, UnitId } from "./types.ts"
 import { sortedUnitIds } from "./types.ts"
 
 type TileTable = Readonly<Record<TileId, TileState>>
@@ -58,6 +59,21 @@ export function getResourceVariant(
   return config.resourceVariants?.[tile.id] ?? null
 }
 
+/** 接続自国領の中に指定の資源バリエーション群のいずれかが1マス以上含まれるか（非累積効果の判定用）。 */
+function hasAnyConnectedResourceVariant(
+  tiles: TileTable,
+  connectedTileIds: readonly TileId[],
+  variants: readonly ResourceVariant[],
+  config: Partial<Pick<RuleConfig, "resourceVariants">>,
+): boolean {
+  return connectedTileIds.some((t) => {
+    const tile = tiles[t]
+    if (tile === undefined) return false
+    const v = getResourceVariant(tile, config)
+    return v !== null && variants.includes(v)
+  })
+}
+
 /** 接続自国領の中に指定の資源バリエーションが1マス以上含まれるか（非累積効果の判定用）。 */
 export function hasConnectedResourceVariant(
   tiles: TileTable,
@@ -65,13 +81,13 @@ export function hasConnectedResourceVariant(
   variant: ResourceVariant,
   config: Partial<Pick<RuleConfig, "resourceVariants">>,
 ): boolean {
-  return connectedTileIds.some((t) => {
-    const tile = tiles[t]
-    return tile !== undefined && getResourceVariant(tile, config) === variant
-  })
+  return hasAnyConnectedResourceVariant(tiles, connectedTileIds, [variant], config)
 }
 
-/** 接続済みの iron_recruit を1マス以上領有していれば徴兵費 -2（非累積、下限 0）。 */
+const RECRUIT_DISCOUNT_VARIANTS: readonly ResourceVariant[] = ["iron_recruit", "iron_recruit_0t", "iron_rec_sci"]
+const HEAL_BONUS_VARIANTS: readonly ResourceVariant[] = ["iron_heal", "iron_heal_0t"]
+
+/** 接続済みの iron_recruit / iron_recruit_0t / iron_rec_sci を1マス以上領有していれば徴兵費 -2（非累積、下限 0）。 */
 export function getEffectiveRecruitCost(
   state: {
     readonly tiles: TileTable
@@ -80,8 +96,24 @@ export function getEffectiveRecruitCost(
   },
   player: PlayerId,
 ): number {
-  const discount = hasConnectedResourceVariant(state.tiles, state.connectedTiles[player], "iron_recruit", state.config) ? 2 : 0
+  const discount = hasAnyConnectedResourceVariant(state.tiles, state.connectedTiles[player], RECRUIT_DISCOUNT_VARIANTS, state.config) ? 2 : 0
   return Math.max(0, state.config.recruitCost - discount)
+}
+
+/** 接続済みの iron_fac_0t を1マス以上領有していれば施設建設費 -2（非累積、下限 0）。 */
+export function getEffectiveFacilityCost(
+  state: {
+    readonly tiles: TileTable
+    readonly connectedTiles: ConnectedTiles
+    readonly config: Pick<RuleConfig, "economicFacilityCost" | "scienceFacilityCost" | "defenseFacilityCost"> &
+      Partial<Pick<RuleConfig, "resourceVariants">>
+  },
+  player: PlayerId,
+  facility: FacilityType,
+): number {
+  const baseCost = getFacilityCost(state.config as RuleConfig, facility)
+  const discount = hasConnectedResourceVariant(state.tiles, state.connectedTiles[player], "iron_fac_0t", state.config) ? 2 : 0
+  return Math.max(0, baseCost - discount)
 }
 
 /** 接続済みの iron_atk を1マス以上領有していれば近接攻撃力 +1（非累積）。 */
@@ -109,6 +141,7 @@ export function firstArrivalTreasuryOf(tile: TileState, config: FirstArrivalConf
 /** 先着の科学（formal firstScienceOf）。 */
 export function firstArrivalScienceOf(tile: TileState, config: FirstArrivalConfig): number {
   const variant = getResourceVariant(tile, config)
+  if (variant === "ore_front") return 2
   if (variant === "ore1" || variant === "ore2") return 1
   if (variant !== null) return 0
   return tile.feature === "Resource" ? (config.resourceFirstArrivalScience ?? 0) : 0
@@ -149,8 +182,9 @@ export function stableScienceOf(
   const capital = isCapital && connected ? (config.capitalScienceIncome ?? 0) : 0
   const variant = getResourceVariant(tile, config)
   let resource = 0
-  if (variant === "ore1") resource = 1
+  if (variant === "ore1" || variant === "ore_front") resource = 1
   else if (variant === "ore2") resource = connected ? 2 : 1
+  else if (variant === "iron_rec_sci") resource = connected ? 1 : 0
   else if (variant === null && tile.feature === "Resource") {
     resource = (connected ? config.resourceScienceConnected : config.resourceScienceEnclave) ?? 0
   }
@@ -248,7 +282,7 @@ export function collectStableProduction(
 
 /**
  * ⑤ 自動回復。手番勢力の生存部隊で、接続自国領（connectedTiles[activePlayer]）にいて HP が初期値未満なら
- * healAmount（接続 iron_heal 領有時は +1）回復する（上限 initialHp）。飛び地・海・相手の部隊は回復しない。
+ * healAmount（接続 iron_heal / iron_heal_0t 領有時は +1）回復する（上限 initialHp）。飛び地・海・相手の部隊は回復しない。
  */
 export function applyAutoHeal(
   units: UnitTable,
@@ -260,7 +294,7 @@ export function applyAutoHeal(
 ): UnitTable {
   const connected = new Set(connectedTiles[activePlayer])
   const healBonus =
-    tiles !== undefined && hasConnectedResourceVariant(tiles, connectedTiles[activePlayer], "iron_heal", config) ? 1 : 0
+    tiles !== undefined && hasAnyConnectedResourceVariant(tiles, connectedTiles[activePlayer], HEAL_BONUS_VARIANTS, config) ? 1 : 0
   const healStep = config.healAmount + healBonus
   let next: Record<UnitId, TurnUnit> | null = null
   for (const id of sortedUnitIds(units)) {

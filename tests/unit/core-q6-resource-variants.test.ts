@@ -82,8 +82,20 @@ describe("RESOURCE_VARIANTS と RuleConfig.resourceVariants 境界検証", () =>
     ["M3_RULE_CONFIG", M3_RULE_CONFIG],
   ]
 
-  it("RESOURCE_VARIANTS が 6 種の凍結タプルであり、全 5 プリセットの resourceVariants が空の凍結オブジェクト", () => {
-    expect(RESOURCE_VARIANTS).toEqual(["grain", "ore1", "ore2", "iron_recruit", "iron_heal", "iron_atk"])
+  it("RESOURCE_VARIANTS が 11 種の凍結タプルであり、全 5 プリセットの resourceVariants が空の凍結オブジェクト", () => {
+    expect(RESOURCE_VARIANTS).toEqual([
+      "grain",
+      "ore1",
+      "ore2",
+      "iron_recruit",
+      "iron_heal",
+      "iron_atk",
+      "iron_recruit_0t",
+      "iron_heal_0t",
+      "iron_fac_0t",
+      "ore_front",
+      "iron_rec_sci",
+    ])
     expect(Object.isFrozen(RESOURCE_VARIANTS)).toBe(true)
     for (const [name, config] of presets) {
       expect(config.resourceVariants, name).toEqual({})

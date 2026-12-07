@@ -59,6 +59,7 @@ node scripts/balance-research/<スクリプト> [局数] [追加引数]
 | `q4-econ-and-lockin.ts` | Q4 経済条件（接続8〜11・資金72〜100・占領敵地除外）＋ Q1 仕上げ（経済ロックイン・科学VP返還・同時Draw）比較および `--mcts` 上位3候補検証 | `q4-econ-and-lockin.md`・`q4-mcts-top3.md` | Q4・Q1 |
 | `q5-ruins-and-civs.ts` | Q5 三択報酬（5種プール）の導入影響・選択率/勝率検証と勝ち筋特化型5文明総当たり（noisy）、および `--mcts` 無印ミラー＋代表2文明検証 | `q5-ruins-and-civs.md`・`q5-mcts-check.md` | Q5 |
 | `m9-civ-study.ts` | M9 フェーズ1（非累積・小規模4系統文明）の Stage 1 キャリブレーション・`--roundrobin` 5×5総当たり・`--scout` 偵察3案比較（noisy）、および Stage 2 `--mcts` 検証 | `m9-civ-calibration.md`・`m9-civ-roundrobin.md`・`m9-civ-mcts.md`・`m9-scout-study.md`・`m9-scout-roundrobin.md` | M9-1 |
+| `m9-resource-study.ts` | M9 フェーズ2（4資源固定・資金上乗せ0特化資源バリエーション）の Stage 1（noisy）、Stage 2 `--mcts` 検証、および `--civ-synergy` 4文明相互作用チェック | `m9-resource-stage1.md`・`m9-resource-mcts.md`・`m9-resource-civ-synergy.md` | M9-2 |
 | `civ-roundrobin.ts` | 初期値に一律のボーナスを足す4文明の総当たり（noisy） | `civ-roundrobin.md` | Q5 |
 | `civ-mcts.ts` | 文明と無印の対戦を MCTS 同士で（6×6 の候補ルール） | `civ-mcts.md` | Q5 |
 

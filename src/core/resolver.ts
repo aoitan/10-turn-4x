@@ -5,6 +5,7 @@
 import {
   applyAutoHeal,
   collectStableProduction,
+  getEffectiveFacilityCost,
   getEffectiveMeleeAttackPower,
   getEffectiveRecruitCost,
   grantFirstArrivalIncome,
@@ -15,7 +16,7 @@ import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
 import { syncFogState } from "./observation.ts"
 import { rollPercent } from "./rng.ts"
 import { applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool } from "./ruins.ts"
-import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
+import { getEconomicVictoryTreasury, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import type {
@@ -501,7 +502,7 @@ export function resolveBuildFacility(state: EngineState, unitId: UnitId, facilit
   const p = state.activePlayer
   const unit = state.units[unitId]
   const tile = state.tiles[unit.pos]
-  const cost = getFacilityCost(state.config, facility)
+  const cost = getEffectiveFacilityCost(state, p, facility)
   const newTreasury = state.treasury[p] - cost
   const facilities = FACILITY_TYPES.filter((f) => f === facility || tile.facilities.includes(f))
   const tiles = { ...state.tiles, [tile.id]: { ...tile, facilities } }
