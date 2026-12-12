@@ -11,7 +11,7 @@ import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types
 
 // ---- 型 ----
 
-export const AI_PROFILES = ["balanced", "aggressive", "science"] as const
+export const AI_PROFILES = ["balanced", "aggressive", "science", "economic"] as const
 export type AiProfile = (typeof AI_PROFILES)[number]
 
 export type AiCommand = UnitCommand | { readonly kind: "EndPlayerTurn" }
@@ -170,6 +170,23 @@ const WEIGHTS: Readonly<Record<AiProfile, ProfileWeights>> = {
     defend: 1.2,
     caution: 1.3,
   },
+  // 経済資産・生産能力・接続領土を軸に、回収可能な投資のみを行い科学・軍事への過度の転換を抑える。
+  economic: {
+    attack: 0.65,
+    advance: 0.25,
+    explore: 1.25,
+    expand: 1.35,
+    recruit: 0.5,
+    economy: 2.4,
+    scienceFacility: 0.1,
+    defenseFacility: 0.7,
+    tech: 1,
+    research: 0,
+    resource: 0.8,
+    ruins: 1.4,
+    defend: 1.5,
+    caution: 1.4,
+  },
 }
 
 /** 即時勝利（中世の科学勝利・敵首都の占領）の基準点。他のどの評価より大きい。 */
@@ -234,9 +251,22 @@ interface Passability {
   readonly canSea: boolean
 }
 
+/** 経済プロファイル専用の現在局面の資産・収入・投資回収見積り（観測値のみで計算）。 */
+interface EconomicSnapshot {
+  readonly remainingTurns: number
+  readonly connectedSet: ReadonlySet<TileId>
+  readonly econConnected: number
+  readonly tilesNeeded: number
+  readonly treasuryTarget: number
+  readonly projectedTreasury: number
+  readonly economicFacilityCount: number
+  readonly victoryReadyNow: boolean
+}
+
 /** 1 回の判断の間だけ使う、観測から導いた事実。 */
 interface View extends Passability {
   readonly ctx: AiDecisionContext
+  readonly profile: AiProfile
   readonly w: ProfileWeights
   readonly me: PlayerId
   readonly foe: PlayerId
@@ -254,6 +284,7 @@ interface View extends Passability {
   readonly toMyCapital: ReadonlyMap<TileId, number>
   /** 自首都から 2 歩以内に観測できる敵部隊がいるか。 */
   readonly capitalThreatened: boolean
+  readonly economic: EconomicSnapshot | null
 }
 
 const tileOf = (v: Passability, t: TileId): ObservedTile | undefined => v.obs.tiles[t]
@@ -275,6 +306,68 @@ function hillBonusOf(v: View, unit: AiOwnUnitDetail): number {
   return unit.pos === unit.stationedAtTurnStart && here?.feature === "Hill" ? v.config.hillAttackBonus : 0
 }
 
+function tileResourceTreasuryIncome(tile: ObservedTile, connected: boolean, config: RuleConfig): number {
+  if (tile.feature !== "Resource") return 0
+  const variant = config.resourceVariants[tile.id]
+  if (variant === "grain" || variant === undefined) {
+    return connected ? config.resourceBonusTreasury : config.resourceEnclaveBonusTreasury
+  }
+  if (variant === "iron_recruit" || variant === "iron_heal") return connected ? 1 : 0
+  return 0
+}
+
+function firstArrivalTreasuryEstimate(tile: ObservedTile, config: RuleConfig): number {
+  if (tile.terrain !== "Land") return 0
+  if (tile.feature !== "Resource") return config.firstArrivalIncome
+  const variant = config.resourceVariants[tile.id]
+  if (variant === "grain" || variant === undefined) return config.firstArrivalIncome + config.resourceFirstArrivalTreasury
+  if (variant === "iron_recruit" || variant === "iron_heal") return config.firstArrivalIncome + 1
+  return config.firstArrivalIncome
+}
+
+function computeEconomicSnapshot(
+  ctx: AiDecisionContext,
+  me: PlayerId,
+  treasury: number,
+  myTechs: readonly TechId[],
+): EconomicSnapshot {
+  const obs = ctx.observation
+  const config = ctx.config
+  const remainingTurns = Math.max(0, config.maxTurns - obs.turn + 1)
+  const economy = obs.economy[me]
+  const connectedTiles = economy.shown ? economy.connectedTiles : []
+  const connectedSet = new Set<TileId>(connectedTiles)
+  const hasDomestic = myTechs.includes("Domestic")
+  let estimatedTurnIncome = 0
+  let economicFacilityCount = 0
+
+  for (const t of ctx.topology.tileIds) {
+    const tile = obs.tiles[t]
+    if (tile?.terrain !== "Land" || tile.snapshot?.owner !== me) continue
+    const connected = connectedSet.has(t)
+    const hasEcon = tile.snapshot.facilities.includes("Economic")
+    if (hasEcon) economicFacilityCount += 1
+    const base = connected ? config.connectedIncome : config.enclaveIncome
+    const res = tileResourceTreasuryIncome(tile, connected, config)
+    const fac = hasEcon ? (connected ? config.economicFacilityIncome : config.economicFacilityEnclaveIncome) + (hasDomestic ? config.domesticFacilityBonus : 0) : 0
+    estimatedTurnIncome += base + res + fac
+  }
+
+  const econConnected = obs.economicConnectedCounts[me] ?? connectedTiles.length
+  const tilesNeeded = Math.max(0, config.economicVictoryTiles - econConnected)
+  const treasuryTarget = getEconomicVictoryTreasury(config, me)
+  return {
+    remainingTurns,
+    connectedSet,
+    econConnected,
+    tilesNeeded,
+    treasuryTarget,
+    projectedTreasury: treasury + estimatedTurnIncome * remainingTurns,
+    economicFacilityCount,
+    victoryReadyNow: tilesNeeded === 0 && treasury >= treasuryTarget,
+  }
+}
+
 function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
   const obs = ctx.observation
   const me = ctx.player
@@ -294,15 +387,17 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
   const foeCapital = ctx.topology.capitals[foe]
   const toMyCapital = distancesFrom(ctx.topology, myCapital, passable)
   const near = distancesFrom(ctx.topology, myCapital, () => true)
+  const treasury = economy.shown ? economy.treasury : 0
   return {
     ...passability,
     ctx,
+    profile,
     config: ctx.config,
     w: WEIGHTS[profile],
     me,
     foe,
     slots: obs.remainingSlots ?? 0,
-    treasury: economy.shown ? economy.treasury : 0,
+    treasury,
     science: economy.shown ? economy.science : 0,
     myTechs,
     unitAtTile,
@@ -312,6 +407,7 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     toFoeCapital: distancesFrom(ctx.topology, foeCapital, passable),
     toMyCapital,
     capitalThreatened: enemies.some((e) => (near.get(e.pos) ?? Number.POSITIVE_INFINITY) <= 2),
+    economic: profile === "economic" ? computeEconomicSnapshot(ctx, me, treasury, myTechs) : null,
   }
 }
 
@@ -347,6 +443,9 @@ function techCandidates(v: View): Scored[] {
     let base = tech === "Combat" ? 55 : tech === "Domestic" ? 45 : 40
     if (tech === "Navigation" && v.blocked.size > 0) base += 20
     if (tech === "Combat" && v.capitalThreatened) base += 20 * v.w.defend
+    if (v.economic !== null && tech === "Domestic") {
+      base += 15 + v.economic.economicFacilityCount * v.config.domesticFacilityBonus * v.economic.remainingTurns * 1.5
+    }
     // 中世の前提を満たす最後の 1 系統なら、科学勝利に近づく。
     if (owned + 1 === v.config.medievalRequiredTechs) base += 10
     out.push({ command: { kind: "UnlockTech", tech }, score: round(base * v.w.tech), reason: `技術 ${tech} を解禁（行動枠不要）` })
@@ -397,6 +496,21 @@ function recruitCandidates(v: View): Scored[] {
     // 候補がなければ不発（資金・科学の少額ボーナス）。
     return [{ command: { kind: "Recruit" }, score: 3, reason: "徴兵の不発ボーナスを得る" }]
   }
+  if (v.economic !== null) {
+    const econ = v.economic
+    if (econ.victoryReadyNow) return []
+    if (econ.tilesNeeded === 0 && v.treasury - effectiveRecruitCost < econ.treasuryTarget) return []
+    if (v.capitalThreatened) {
+      return [{ command: { kind: "Recruit" }, score: round(35 * v.w.defend), reason: "経済拠点防衛のため首都周辺に部隊を徴兵" }]
+    }
+    if (v.ownCount < 2) {
+      return [{ command: { kind: "Recruit" }, score: 32, reason: "最低限の開拓要員として部隊を徴兵" }]
+    }
+    if (v.ownCount === 2 && econ.remainingTurns >= 5 && econ.tilesNeeded >= 3 && v.treasury >= effectiveRecruitCost + 6) {
+      return [{ command: { kind: "Recruit" }, score: 16, reason: "領土開拓を加速するため追加部隊を徴兵" }]
+    }
+    return []
+  }
   const shortage = v.ownCount < 2 ? 40 : v.ownCount < 3 ? 6 : 0
   const score = (22 + shortage) * v.w.recruit + (v.capitalThreatened ? 30 * v.w.defend : 0)
   return [{ command: { kind: "Recruit" }, score: round(score), reason: "首都周辺に部隊を徴兵" }]
@@ -414,7 +528,7 @@ function facilityCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     const effectiveCost = Math.max(0, getFacilityCost(v.config, facility) - facilityDiscount)
     if (v.treasury < effectiveCost) continue
     const onCapital = unit.pos === v.myCapital
-    const score = facilityScore(v, facility, onCapital)
+    const score = facilityScore(v, facility, onCapital, tile, effectiveCost)
     if (score <= 0) continue
     out.push({
       command: { kind: "BuildFacility", unitId: unit.id, facility },
@@ -425,7 +539,26 @@ function facilityCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   return out
 }
 
-function facilityScore(v: View, facility: FacilityType, onCapital: boolean): number {
+function economicProfileFacilityScore(v: View, econ: EconomicSnapshot, facility: FacilityType, onCapital: boolean, tile: ObservedTile, cost: number): number {
+  if (econ.victoryReadyNow) return 0
+  if (econ.tilesNeeded === 0 && v.treasury - cost < econ.treasuryTarget) return 0
+  if (facility === "Science") return 0
+  if (facility === "Defense") {
+    return onCapital && v.capitalThreatened ? 40 * v.w.defend : 0
+  }
+  const connected = econ.connectedSet.has(tile.id)
+  const domestic = v.myTechs.includes("Domestic") ? v.config.domesticFacilityBonus : 0
+  const perTurnGain = (connected ? v.config.economicFacilityIncome : v.config.economicFacilityEnclaveIncome) + domestic
+  const payoffTurns = tile.snapshot?.harvestedThisTurn === true ? Math.max(0, econ.remainingTurns - 1) : econ.remainingTurns
+  const netReturn = perTurnGain * payoffTurns - cost
+  if (perTurnGain <= 0 || netReturn <= 0) return 0
+  const paybackTurns = cost / perTurnGain
+  const urgency = econ.projectedTreasury < econ.treasuryTarget ? 10 : 0
+  return 26 + netReturn * 3.5 + (paybackTurns <= 2.5 ? 10 : 0) + urgency + (connected ? 6 : -6)
+}
+
+function facilityScore(v: View, facility: FacilityType, onCapital: boolean, tile: ObservedTile, effectiveCost: number): number {
+  if (v.economic !== null) return economicProfileFacilityScore(v, v.economic, facility, onCapital, tile, effectiveCost)
   switch (facility) {
     case "Economic":
       return 20 * v.w.economy
@@ -528,9 +661,22 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
         score += (owner === v.foe ? 16 : 10) * v.w.expand
         if (tile.feature === "Resource") {
           const resourceProvidesScience = v.config.resourceFirstArrivalScience > 0 || v.config.resourceScienceConnected > 0
-          score += resourceProvidesScience ? 12 * v.w.resource : 10 * v.w.economy
+          if (v.economic !== null) {
+            const firstT = firstArrivalTreasuryEstimate(tile, v.config)
+            const connT = tileResourceTreasuryIncome(tile, true, v.config)
+            const expectedT = firstT + connT * Math.max(0, v.economic.remainingTurns - 1)
+            if (expectedT > v.config.firstArrivalIncome) score += expectedT * 2.5
+          } else {
+            score += resourceProvidesScience ? 12 * v.w.resource : 10 * v.w.economy
+          }
         }
         if (tile.feature === "Ruins" && tile.snapshot?.ruinsExplored !== true) score += 30 * v.w.ruins
+        if (v.economic !== null && owner === null) {
+          const econ = v.economic
+          const adjConnected = neighborsIn(v.ctx.topology, t).some((n) => econ.connectedSet.has(n))
+          const expectedTileIncome = firstArrivalTreasuryEstimate(tile, v.config) + (adjConnected ? v.config.connectedIncome : v.config.enclaveIncome) * Math.max(0, econ.remainingTurns - 1)
+          score += expectedTileIncome * 0.8 + (econ.tilesNeeded > 0 && adjConnected ? 18 : 0)
+        }
         if (v.config.economicExcludeCapturedTiles && owner === null) {
           const econConnected = v.obs.economicConnectedCounts[v.me] ?? 0
           if (
@@ -542,6 +688,9 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
           }
         }
         notes.push(owner === v.foe ? "敵領を奪う" : "領土を広げる")
+      }
+      if (v.economic !== null && v.economic.victoryReadyNow && unit.pos === v.myCapital) {
+        score -= 80
       }
       if (tile.feature === "Hill") score += 2
     }
@@ -622,6 +771,17 @@ const RUINS_WEIGHTS: Readonly<Record<AiProfile, RuinsWeights>> = {
     medievalReach: 200,
     economicReach: 40,
     tags: { science: 1 },
+  },
+  // 資金・行動枠閾値・経済勝利到達を最も重く見、科学への過剰転換は避ける。
+  economic: {
+    treasury: 2.2,
+    science: 0.3,
+    heal: 1.0,
+    slotThreshold: 12,
+    techReach: 2,
+    medievalReach: 40,
+    economicReach: 250,
+    tags: { economy: 4 },
   },
 }
 

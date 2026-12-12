@@ -465,7 +465,12 @@ const MATCH_MODE_LABEL: Readonly<Record<MatchModeId, string>> = {
   "ai-vs-ai": "AI vs AI（観戦）",
 }
 
-const AI_PROFILE_LABEL: Readonly<Record<string, string>> = { balanced: "バランス", aggressive: "攻撃重視", science: "科学重視" }
+const AI_PROFILE_LABEL: Readonly<Record<string, string>> = {
+  balanced: "バランス",
+  aggressive: "攻撃重視",
+  science: "科学重視",
+  economic: "経済重視",
+}
 
 export function formatMatchModeLabel(mode: MatchModeId): string {
   return MATCH_MODE_LABEL[mode]

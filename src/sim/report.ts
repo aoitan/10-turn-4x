@@ -3,11 +3,11 @@
 // 純粋な文字列整形だけ。IO・時刻・乱数に依存しない。
 import { formatCommandShort } from "./actions.ts"
 import type { BalanceSweepSuite } from "./sweep.ts"
-import { BALANCE_SWEEP_VARIANTS, SWEEP_GROUP_IDS } from "./sweep.ts"
+import { BALANCE_SWEEP_VARIANTS, DEFAULT_SWEEP_SEARCH_SEED, SWEEP_GROUP_IDS } from "./sweep.ts"
 import { CUSTOM_GROUP_ID, formatInfoRegimeJa } from "./types.ts"
 import type { ExtractedReplay, InfoRegime, VariantSweepSummary } from "./types.ts"
 
-const REGIME_ORDER: readonly InfoRegime[] = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off"]
+const REGIME_ORDER: readonly InfoRegime[] = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off", "imperfect_info_fog_on"]
 const REPLAY_EXCERPT = 12
 
 const pct = (rate: number): string => `${(rate * 100).toFixed(0)}%`
@@ -125,8 +125,13 @@ function introSection(suite: BalanceSweepSuite): string {
     "| --- | --- | --- | ---: |",
   ]
   for (const regime of regimes) {
-    const engine = regime === "full_info_ignores_fog" ? "mcts-fullinfo（UCT-MCTS、A・B とも）" : "noisy-heuristic（観測射影の上位 5 手を Softmax サンプリング、A・B とも）"
-    const games = regime === "full_info_ignores_fog" ? suite.mctsGames : suite.noisyGames
+    const engine =
+      regime === "full_info_ignores_fog"
+        ? "mcts-fullinfo（UCT-MCTS、A・B とも）"
+        : regime === "imperfect_info_fog_on"
+          ? "ismcts（SO-ISMCTS・観測のみ、A・B とも）"
+          : "noisy-heuristic（観測射影の上位 5 手を Softmax サンプリング、A・B とも）"
+    const games = regime === "full_info_ignores_fog" ? suite.mctsGames : regime === "imperfect_info_fog_on" ? (suite.ismctsGames ?? 0) : suite.noisyGames
     lines.push(`| ${engine} | ${regimeCell(regime)} | ${regimeFog(suite, regime)} | ${games} |`)
   }
   lines.push(
@@ -134,6 +139,9 @@ function introSection(suite: BalanceSweepSuite): string {
     `- ${formatInfoRegimeJa("full_info_ignores_fog")}: 霧設定（fogEnabled）に関わらず EngineState をそのまま探索する。相手の位置・経済も見えるため、霧の下では実際のプレイヤーが使えない情報を使う。`,
     `- ${formatInfoRegimeJa("observation_only_fog_on")}: fogEnabled=true のとき観測射影だけで判断する。`,
     `- ${formatInfoRegimeJa("observation_only_fog_off")}: fogEnabled=false の公開盤面で観測射影を使う${fogOffNote(suite)}。`,
+    ...(regimes.includes("imperfect_info_fog_on")
+      ? [`- ${formatInfoRegimeJa("imperfect_info_fog_on")}: fogEnabled=true のとき観測射影だけから未探索マス・非公開情報を仮想化（決定論化）して探索する。`]
+      : []),
     "",
     "### 注意",
     "",
@@ -145,7 +153,7 @@ function introSection(suite: BalanceSweepSuite): string {
     "",
     `- 盤面: ${suite.boardId}${suite.boardId === "grid7x7_hex" ? "（49 マス・陸 38・資源 6・遺跡 3）" : ""}`,
     `- 条件グループ: ${escapeMarkdownText(suite.group)}（${suite.variants.map((v) => escapeMarkdownText(v.id)).join(", ")}）`,
-    `- シード群: ${suite.baseSeed} から連番（mcts-fullinfo ${suite.mctsGames} 局・noisy-heuristic ${suite.noisyGames} 局）`,
+    `- シード群: ${suite.baseSeed} から連番（mcts-fullinfo ${suite.mctsGames} 局・noisy-heuristic ${suite.noisyGames} 局${suite.ismctsGames !== undefined && suite.ismctsGames > 0 ? `・ismcts ${suite.ismctsGames} 局` : ""}）`,
     `- MCTS: 1 手あたり ${suite.iterations} イテレーション・ロールアウト最大 ${suite.rolloutSteps} 手`,
   )
   if (suite.elapsedMs !== undefined) lines.push(`- 所要時間: ${(suite.elapsedMs / 1000).toFixed(1)} 秒`)
@@ -247,7 +255,15 @@ function formatMarkdownCodeSpan(code: string): string {
 }
 
 function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string {
-  const full = replay.infoRegime === "full_info_ignores_fog"
+  const full = replay.policyA === "mcts-fullinfo" || replay.policyB === "mcts-fullinfo" || replay.infoRegime === "full_info_ignores_fog"
+  const imperfect = replay.policyA === "ismcts" || replay.policyB === "ismcts" || replay.infoRegime === "imperfect_info_fog_on"
+  const gamesArgs = imperfect ? "--mcts-games 0 --noisy-games 0 --ismcts-games 1" : full ? "--mcts-games 1 --noisy-games 0" : "--mcts-games 0 --noisy-games 1"
+  const profileArgs =
+    replay.profileA === undefined && replay.profileB === undefined
+      ? []
+      : replay.profileA === replay.profileB
+        ? [`--profile ${replay.profileA}`]
+        : [...(replay.profileA !== undefined ? [`--profile-a ${replay.profileA}`] : []), ...(replay.profileB !== undefined ? [`--profile-b ${replay.profileB}`] : [])]
   // 出所は ID の一致だけで判定しない。--variants 経由のスイートなら、組み込みと同じ ID でもカスタム条件。
   const isCustomVariant =
     replay.variantId !== "baseline" &&
@@ -260,7 +276,9 @@ function replayBlock(replay: ExtractedReplay, suite: BalanceSweepSuite): string 
     ...(isCustomVariant ? [`--variants ${variantsArg}`] : []),
     `--variant ${quoteShellArg(replay.variantId)}`,
     `--seed ${replay.seed}`,
-    full ? "--mcts-games 1 --noisy-games 0" : "--mcts-games 0 --noisy-games 1",
+    gamesArgs,
+    ...profileArgs,
+    ...(imperfect || replay.searchSeed !== undefined ? [`--search-seed ${replay.searchSeed ?? DEFAULT_SWEEP_SEARCH_SEED}`] : []),
     `--iterations ${suite.iterations}`,
     `--rollout-steps ${suite.rolloutSteps}`,
   ].join(" ")
@@ -282,7 +300,7 @@ function replaySection(suite: BalanceSweepSuite): string {
   const lines = [
     "## 注目リプレイ",
     "",
-    `各条件・各情報前提の最短勝利局・最大 VP 差局・少数勝利種別局。すべてに情報前提（${REGIME_ORDER.filter((r) => r !== "observation_only_fog_off" || suite.summaries.some((s) => s.infoRegime === r)).map(formatInfoRegimeJa).join(" / ")}）と fogEnabled を併記する。`,
+    `各条件・各情報前提の最短勝利局・最大 VP 差局・少数勝利種別局。すべてに情報前提（${REGIME_ORDER.filter((r) => (r !== "observation_only_fog_off" && r !== "imperfect_info_fog_on") || suite.summaries.some((s) => s.infoRegime === r)).map(formatInfoRegimeJa).join(" / ")}）と fogEnabled を併記する。`,
   ]
   const blocks: string[] = []
   for (const regime of activeRegimes(suite)) {

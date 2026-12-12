@@ -20,6 +20,7 @@ import { decideNoisyHeuristicCommand, playSimMatch, resolvePolicyInfoRegime } fr
 import { formatBalanceSweepMarkdown } from "../../src/sim/report.ts"
 import { BALANCE_SWEEP_VARIANTS, runBalanceSweep } from "../../src/sim/sweep.ts"
 import { INFO_REGIMES, SIM_POLICY_NAMES, formatInfoRegimeJa } from "../../src/sim/types.ts"
+import type { SimPolicyName } from "../../src/sim/types.ts"
 
 const SIM_DIR = new URL("../../src/sim/", import.meta.url)
 const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
@@ -45,12 +46,17 @@ function fullRecruitState(): EngineState {
 }
 
 describe("types（M7a-01）", () => {
-  it("infoRegimeTest: 情報前提 3 種と日本語ラベル", () => {
-    expect([...INFO_REGIMES]).toEqual(["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off"])
+  it("infoRegimeTest: 情報前提 4 種と日本語ラベル", () => {
+    expect([...INFO_REGIMES]).toEqual([
+      "full_info_ignores_fog",
+      "observation_only_fog_on",
+      "observation_only_fog_off",
+      "imperfect_info_fog_on",
+    ])
     expect(formatInfoRegimeJa("full_info_ignores_fog")).toBe(LABEL_FULL)
     expect(formatInfoRegimeJa("observation_only_fog_on")).toBe(LABEL_FOG_ON)
     expect(formatInfoRegimeJa("observation_only_fog_off")).toBe(LABEL_FOG_OFF)
-    expect([...SIM_POLICY_NAMES]).toEqual(["heuristic", "noisy-heuristic", "mcts-fullinfo"])
+    expect([...SIM_POLICY_NAMES]).toEqual(["heuristic", "noisy-heuristic", "mcts-fullinfo", "ismcts"])
   })
 
   it("resolvePolicyInfoRegimeTest: 方針と霧設定から情報前提が決まる", () => {
@@ -59,6 +65,8 @@ describe("types（M7a-01）", () => {
     expect(resolvePolicyInfoRegime("heuristic", true)).toBe("observation_only_fog_on")
     expect(resolvePolicyInfoRegime("noisy-heuristic", true)).toBe("observation_only_fog_on")
     expect(resolvePolicyInfoRegime("noisy-heuristic", false)).toBe("observation_only_fog_off")
+    expect(resolvePolicyInfoRegime("ismcts", true)).toBe("imperfect_info_fog_on")
+    expect(resolvePolicyInfoRegime("ismcts", false)).toBe("observation_only_fog_off")
   })
 })
 
@@ -322,6 +330,91 @@ describe("policies（M7a-04）", () => {
   }, 60_000)
 })
 
+describe("既存対局の HEAD 互換・計測（M13-A01 fix1 / M2・M4・m2）", () => {
+  const fnv = (text: string): number => {
+    let x = 2166136261
+    for (const c of text) x = Math.imul(x ^ c.charCodeAt(0), 16777619) >>> 0
+    return x
+  }
+  // HEAD 1acc610 で実測した固定フィクスチャ（grid7x7_hex・baseline・mcts は iterations 2 / rollout 3）。
+  const HEAD_FIXTURES: readonly (readonly [SimPolicyName, SimPolicyName, number, string, string, number, number, number, number, number])[] = [
+    ["mcts-fullinfo", "mcts-fullinfo", 20261205, "WinnerA", "ScienceVictory", 245, 184, 9, 114, 4230690062],
+    ["noisy-heuristic", "noisy-heuristic", 20261205, "WinnerA", "CapitalFall", 84, 74, 6, 69, 3924303894],
+    ["noisy-heuristic", "mcts-fullinfo", 20261206, "WinnerA", "EconomicVictory", 208, 170, 7, 99, 241262458],
+  ]
+  for (const [a, b, seed, winner, reason, vpA, vpB, turns, total, hash] of HEAD_FIXTURES) {
+    it(`headCompatTest: ${a} vs ${b}（seed ${seed}）は HEAD と棋譜・結果が完全一致（単一乱数ストリーム維持）`, () => {
+      const r = playSimMatch({ boardId: "grid7x7_hex", variant: BASELINE, seed, policyA: a, policyB: b, mctsOptions: { iterations: 2, maxRolloutSteps: 3 } })
+      expect([r.winner, r.victoryReason, r.vpA, r.vpB, r.turns, r.totalCommands]).toEqual([winner, reason, vpA, vpB, turns, total])
+      expect(fnv(JSON.stringify(r.commands))).toBe(hash)
+    }, 60_000)
+  }
+
+  it("searchSeedTest: searchSeed 指定時は独立ストリームになり、seed を変えても探索乱数の元は変わらない", () => {
+    const run = (seed: number, searchSeed: number | undefined) =>
+      playSimMatch({
+        boardId: "grid7x7_hex",
+        variant: BASELINE,
+        seed,
+        ...(searchSeed !== undefined ? { searchSeed } : {}),
+        policyA: "noisy-heuristic",
+        policyB: "noisy-heuristic",
+        maxTotalSteps: 1,
+        transformInitialState: (st) => st,
+      })
+    const legacy = run(31, undefined)
+    const sepA = run(31, 777)
+    const sepB = run(32, 777)
+    // searchSeed 指定の最初の 1 手は seed に依存せず、同じ状態が同じ探索乱数で選ばれる（両対局は同じ初期状態＝同じ盤面 preset）。
+    expect(JSON.stringify(sepA.commands.slice(0, 1))).toBe(JSON.stringify(sepB.commands.slice(0, 1)))
+    expect(legacy.commands.length).toBeGreaterThan(0)
+  })
+
+  it("applyCallsTest: mcts の engineApplyCalls は探索内の適用回数で、1 手パスは 0、反復を増やすと増える", () => {
+    const s = freshState()
+    const few = decideMctsCommand(s, { rngSeed: 1, iterations: 2, maxRolloutSteps: 3 })
+    const many = decideMctsCommand(s, { rngSeed: 1, iterations: 8, maxRolloutSteps: 3 })
+    expect(few.engineApplyCalls).toBeGreaterThan(0)
+    expect(many.engineApplyCalls).toBeGreaterThan(few.engineApplyCalls)
+    expect(few.simulations).toBe(2)
+  })
+
+  it("decisionStatsTest: collectStats の内訳（仮想・実適用・矛盾粒子）が席別に出て、totalEngineApplyCalls はその和", () => {
+    let t = 0
+    const r = playSimMatch({
+      boardId: "grid7x7_hex",
+      variant: BASELINE,
+      seed: 5,
+      policyA: "mcts-fullinfo",
+      policyB: "heuristic",
+      mctsOptions: { iterations: 2, maxRolloutSteps: 3 },
+      nowMs: () => (t += 1),
+      collectStats: true,
+    })
+    const d = r.decisionStats!
+    expect(d.totalVirtualApplyCallsA).toBeGreaterThan(0)
+    expect(d.totalRealApplyCallsA).toBe(d.decisionsA)
+    expect(d.totalVirtualApplyCallsB).toBe(0)
+    expect(d.totalRealApplyCallsB).toBeGreaterThanOrEqual(d.decisionsB)
+    expect(d.totalEngineApplyCallsA).toBe(d.totalVirtualApplyCallsA + d.totalRealApplyCallsA)
+    expect(d.totalEngineApplyCallsB).toBe(d.totalVirtualApplyCallsB + d.totalRealApplyCallsB)
+    expect(d.inconsistentDeterminizationsA).toBe(0)
+    // 計測範囲は実局適用まで含む（疑似時計が単調に進む → 0 より大きい）。
+    expect(d.totalElapsedMsA).toBeGreaterThan(0)
+  })
+
+  it("opponentProfileContractTest: mcts の非 balanced 評価は根の席に固定され、balanced では opponentProfile が無影響", () => {
+    const s = freshState()
+    const base = { rngSeed: 3, iterations: 10, maxRolloutSteps: 12 } as const
+    const eco = decideMctsCommand(s, { ...base, profile: "economic" })
+    expect(decideMctsCommand(s, { ...base, profile: "economic", opponentProfile: "balanced" })).toEqual(eco)
+    // balanced / 未指定なら従来と完全に同一（opponentProfile は使われない）。
+    const plain = decideMctsCommand(s, base)
+    expect(decideMctsCommand(s, { ...base, profile: "balanced", opponentProfile: "aggressive" })).toEqual(plain)
+    expect(decideMctsCommand(s, { ...base, opponentProfile: "science" })).toEqual(plain)
+  })
+})
+
 describe("sweep・report（M7a-04・M7a-01）", () => {
   it("variantsTest: 基準＋4 軸の 10 条件で、基準は DEFAULT_RULE_CONFIG と一致する", () => {
     expect(BALANCE_SWEEP_VARIANTS.map((v) => v.id)).toEqual([
@@ -407,16 +500,36 @@ describe("sweep・report（M7a-04・M7a-01）", () => {
     }
   })
 
+  it("defaultReportCompatTest: --ismcts-games 0 相当の既定出力に限定情報の語・ラベルを出さない（M2）", () => {
+    const md = formatBalanceSweepMarkdown(suite)
+    expect(md).not.toContain("ismcts")
+    expect(md).not.toContain("imperfect_info_fog_on")
+    expect(md).not.toContain("限定情報")
+    // 再現コマンドは従来どおり（プロファイル指定なしならプロファイル引数なし）。
+    expect(md).not.toMatch(/--profile/)
+  })
+
   it("reportDeterminismTest: 同一入力で同一の Markdown", () => {
     expect(formatBalanceSweepMarkdown(suite)).toBe(formatBalanceSweepMarkdown(suite))
   })
 })
 
 describe("src/sim の境界（M7a-05）", () => {
-  const names = ["types.ts", "actions.ts", "mcts.ts", "policies.ts", "sweep.ts", "report.ts", "cli.ts"]
+  const names = [
+    "types.ts",
+    "actions.ts",
+    "mcts.ts",
+    "policies.ts",
+    "sweep.ts",
+    "report.ts",
+    "cli.ts",
+    "objectives.ts",
+    "determinize.ts",
+    "ismcts.ts",
+  ]
   const files = readdirSync(SIM_DIR).filter((n) => n.endsWith(".ts"))
 
-  it("filesExistTest: 想定する 7 ファイルがある", () => {
+  it("filesExistTest: 想定する 10 ファイルがある", () => {
     for (const n of names) expect(files).toContain(n)
   })
 

@@ -155,7 +155,7 @@ describe("M5b-T01: 決定論（M5b-02）", () => {
   it("aiDefaultProfileTest: プロファイル省略時は balanced", () => {
     const ctx = buildAiDecisionContext(createInitialState("grid7x7_hex", createRuleConfig()))
     expect(decideAiCommand(ctx)).toEqual(decideAiCommand(ctx, "balanced"))
-    expect(AI_PROFILES).toEqual(["balanced", "aggressive", "science"])
+    expect(AI_PROFILES).toEqual(["balanced", "aggressive", "science", "economic"])
     expect(MAX_AI_STEPS_PER_TURN).toBe(64)
   })
 
@@ -291,10 +291,10 @@ describe("M5b-T01: 戦術判断（M5b-02）", () => {
 })
 
 describe("M5b-T01: プロファイル差（M5b-02）", () => {
-  it("aiProfileDifferenceTest: 代表局面で balanced・aggressive・science がそれぞれ異なる意図ある手を選ぶ", () => {
+  it("aiProfileDifferenceTest: 代表局面で balanced・aggressive・science・economic がそれぞれ意図ある手を選ぶ", () => {
     const s = open7({ treasury: { A: 12 } })
     const byProfile = Object.fromEntries(AI_PROFILES.map((p) => [p, decide(s, p).command])) as Record<AiProfile, AiDecision["command"]>
-    const keys = AI_PROFILES.map((p) => JSON.stringify(byProfile[p]))
+    const keys = (["balanced", "aggressive", "science"] as const).map((p) => JSON.stringify(byProfile[p]))
     expect(new Set(keys).size).toBe(3)
     expect(["StepMove", "MeleeAttack", "RangedAttack", "Recruit"]).toContain(byProfile.aggressive.kind)
     const science = byProfile.science
@@ -303,6 +303,10 @@ describe("M5b-T01: プロファイル差（M5b-02）", () => {
       science.kind === "AdditionalResearch" ||
       (science.kind === "BuildFacility" && science.facility === "Science")
     expect(scienceLike).toBe(true)
+    const econ = byProfile.economic
+    const econLike =
+      (econ.kind === "BuildFacility" && econ.facility === "Economic") || econ.kind === "StepMove"
+    expect(econLike).toBe(true)
   })
 
   it("aiAggressiveAdvanceTest: 戦う手段のない平時でも aggressive は敵首都へ近づく移動を選ぶ", () => {

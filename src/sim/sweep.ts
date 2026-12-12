@@ -1,5 +1,6 @@
 // M7a-04: grid7x7_hex 上のルール値掃引（基準＋4 軸）と統計・注目局の抽出。
 // 同一のシード群（baseSeed + 0..n-1）を全条件・全探索エンジンで使い、横並び比較にする。IO・時刻・乱数に依存しない。
+import type { AiProfile } from "../core/ai.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { TechId, VictoryReason } from "../core/types.ts"
@@ -48,6 +49,8 @@ export const BALANCE_SWEEP_VARIANTS: readonly RuleSweepVariant[] = Object.freeze
 
 export const SWEEP_GROUP_IDS = ["baseline", "resource", "ruins", "econ-treasury", "econ-tiles"] as const satisfies readonly SweepGroupId[]
 export const DEFAULT_BASE_SEED = 20261205
+/** ismcts 掃引の探索シード元の既定（対局 seed とは無関係）。 */
+export const DEFAULT_SWEEP_SEARCH_SEED = 0x517cc1b7
 
 export interface BalanceSweepOptions {
   readonly boardId: SimBoardId
@@ -63,9 +66,15 @@ export interface BalanceSweepOptions {
   readonly variantsPath?: string
   readonly mctsGames: number
   readonly noisyGames: number
+  /** ismcts 同士の局数（既定 0）。霧あり条件（fogEnabled=true）だけで回す。 */
+  readonly ismctsGames?: number
   readonly iterations: number
   readonly rolloutSteps: number
   readonly baseSeed: number
+  readonly profileA?: AiProfile
+  readonly profileB?: AiProfile
+  /** 探索シードの元。局 idx に対し searchSeed + idx を渡す。ismcts 掃引では未指定でも DEFAULT_SWEEP_SEARCH_SEED。 */
+  readonly searchSeed?: number
   readonly onProgress?: (message: string) => void
 }
 
@@ -76,6 +85,13 @@ export interface BalanceSweepSuite {
   readonly variantsPath?: string
   readonly mctsGames: number
   readonly noisyGames: number
+  /** 0 を超えるときだけ設定する（既定出力を変えない）。 */
+  readonly ismctsGames?: number
+  /** 明示指定されたプロファイル（指定時のみ。再現コマンドの復元用）。 */
+  readonly profileA?: AiProfile
+  readonly profileB?: AiProfile
+  /** 探索シードの元（ismcts 掃引または --search-seed 明示時のみ）。 */
+  readonly searchSeed?: number
   readonly iterations: number
   readonly rolloutSteps: number
   /** 実行した条件（基準が先頭）。 */
@@ -86,7 +102,9 @@ export interface BalanceSweepSuite {
   readonly elapsedMs?: number
 }
 
-export const DEFAULT_SWEEP_OPTIONS: Required<Omit<BalanceSweepOptions, "variantId" | "variants" | "variantsPath" | "onProgress">> = Object.freeze({
+export const DEFAULT_SWEEP_OPTIONS: Required<
+  Omit<BalanceSweepOptions, "variantId" | "variants" | "variantsPath" | "ismctsGames" | "profileA" | "profileB" | "searchSeed" | "onProgress">
+> = Object.freeze({
   boardId: "grid7x7_hex",
   group: "all",
   mctsGames: 4,
@@ -163,6 +181,11 @@ function toReplay(kind: ReplayKind, title: string, m: SimMatchResult): Extracted
     configOverrides: m.configOverrides,
     fogEnabled: m.fogEnabled,
     infoRegime: m.infoRegime,
+    policyA: m.policyA,
+    policyB: m.policyB,
+    ...(m.profileA !== undefined ? { profileA: m.profileA } : {}),
+    ...(m.profileB !== undefined ? { profileB: m.profileB } : {}),
+    ...(m.searchSeed !== undefined ? { searchSeed: m.searchSeed } : {}),
     winner: m.winner,
     victoryReason: m.victoryReason,
     turns: m.turns,
@@ -249,12 +272,25 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
   const variants = selectRunVariants(options)
   const summaries: VariantSweepSummary[] = []
   const seeds = (n: number): number[] => Array.from({ length: n }, (_, i) => options.baseSeed + i)
+  // 従来方式（mcts / noisy）は --search-seed 明示時だけ独立探索シードを渡す（未指定は M2 HEAD 互換）。
+  const explicitSearch = (idx: number): { searchSeed?: number } =>
+    options.searchSeed === undefined ? {} : { searchSeed: (options.searchSeed + idx) >>> 0 }
   const mctsOptions = { iterations: options.iterations, maxRolloutSteps: options.rolloutSteps }
   if (options.mctsGames > 0) {
     for (const v of variants) {
       options.onProgress?.(`mcts-fullinfo ${v.id}`)
-      const matches = seeds(options.mctsGames).map((seed) =>
-        playSimMatch({ boardId: options.boardId, variant: v, seed, policyA: "mcts-fullinfo", policyB: "mcts-fullinfo", mctsOptions }),
+      const matches = seeds(options.mctsGames).map((seed, idx) =>
+        playSimMatch({
+          boardId: options.boardId,
+          variant: v,
+          seed,
+          ...explicitSearch(idx),
+          policyA: "mcts-fullinfo",
+          policyB: "mcts-fullinfo",
+          mctsOptions,
+          ...(options.profileA !== undefined ? { profileA: options.profileA } : {}),
+          ...(options.profileB !== undefined ? { profileB: options.profileB } : {}),
+        }),
       )
       summaries.push(summarizeMatches(v, "full_info_ignores_fog", matches))
     }
@@ -262,10 +298,40 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
   if (options.noisyGames > 0) {
     for (const v of variants) {
       options.onProgress?.(`noisy-heuristic ${v.id}`)
-      const matches = seeds(options.noisyGames).map((seed) =>
-        playSimMatch({ boardId: options.boardId, variant: v, seed, policyA: "noisy-heuristic", policyB: "noisy-heuristic" }),
+      const matches = seeds(options.noisyGames).map((seed, idx) =>
+        playSimMatch({
+          boardId: options.boardId,
+          variant: v,
+          seed,
+          ...explicitSearch(idx),
+          policyA: "noisy-heuristic",
+          policyB: "noisy-heuristic",
+          profileA: options.profileA,
+          profileB: options.profileB,
+        }),
       )
       summaries.push(summarizeMatches(v, resolvePolicyInfoRegime("noisy-heuristic", v.fogEnabled), matches))
+    }
+  }
+  const ismctsGames = options.ismctsGames ?? 0
+  if (ismctsGames > 0) {
+    for (const v of variants) {
+      if (!v.fogEnabled) continue
+      options.onProgress?.(`ismcts ${v.id}`)
+      const matches = seeds(ismctsGames).map((seed, idx) =>
+        playSimMatch({
+          boardId: options.boardId,
+          variant: v,
+          seed,
+          searchSeed: ((options.searchSeed ?? DEFAULT_SWEEP_SEARCH_SEED) + idx) >>> 0,
+          policyA: "ismcts",
+          policyB: "ismcts",
+          profileA: options.profileA,
+          profileB: options.profileB,
+          ismctsOptions: { iterations: options.iterations, maxRolloutSteps: options.rolloutSteps },
+        }),
+      )
+      summaries.push(summarizeMatches(v, resolvePolicyInfoRegime("ismcts", v.fogEnabled), matches))
     }
   }
   return {
@@ -275,6 +341,10 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
     variantsPath: options.variantsPath,
     mctsGames: options.mctsGames,
     noisyGames: options.noisyGames,
+    ...(ismctsGames > 0 ? { ismctsGames } : {}),
+    ...(options.profileA !== undefined ? { profileA: options.profileA } : {}),
+    ...(options.profileB !== undefined ? { profileB: options.profileB } : {}),
+    ...(ismctsGames > 0 || options.searchSeed !== undefined ? { searchSeed: options.searchSeed ?? DEFAULT_SWEEP_SEARCH_SEED } : {}),
     iterations: options.iterations,
     rolloutSteps: options.rolloutSteps,
     variants,

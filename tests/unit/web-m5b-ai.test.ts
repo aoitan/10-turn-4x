@@ -347,7 +347,7 @@ describe("フォーカス・index.html・用語集（M5b-T02）", () => {
     for (const label of ["人間 vs 人間", "人間（勢力A） vs AI（勢力B）", "AI（勢力A） vs 人間（勢力B）", "AI vs AI（観戦）"]) expect(mode, label).toContain(label)
     const profile = html.slice(html.indexOf('id="ai-profile"'), html.indexOf("</select>", html.indexOf('id="ai-profile"')))
     for (const value of AI_PROFILES) expect(profile, value).toContain(`value="${value}"`)
-    for (const label of ["バランス", "攻撃重視", "科学重視"]) expect(profile, label).toContain(label)
+    for (const label of ["バランス", "攻撃重視", "科学重視", "経済重視"]) expect(profile, label).toContain(label)
     expect(html).toMatch(/<input[^>]*id="ai-auto"[^>]*checked|<input[^>]*checked[^>]*id="ai-auto"/)
     expect(html).toContain("AI 自動進行")
     expect(html).toContain("AI 1手進める")

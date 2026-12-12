@@ -27,12 +27,14 @@ export interface CellSpec {
   readonly seedBase?: number
   /** 局の番号の開始（並列化で条件を塊に分けるときに使う）。シードと mix の割り振りは局の番号で決まる。 */
   readonly start?: number
-  readonly policyA?: "noisy-heuristic" | "mcts-fullinfo"
-  readonly policyB?: "noisy-heuristic" | "mcts-fullinfo"
+  readonly policyA?: "heuristic" | "noisy-heuristic" | "mcts-fullinfo" | "ismcts"
+  readonly policyB?: "heuristic" | "noisy-heuristic" | "mcts-fullinfo" | "ismcts"
   /** 両者同じ性格。"mix" は偶数局で A、奇数局で B を攻撃型にし、相手はバランス型。 */
-  readonly profile?: "balanced" | "aggressive" | "science" | "mix"
+  readonly profile?: "balanced" | "aggressive" | "science" | "economic" | "mix"
   readonly civA?: string
   readonly civB?: string
+  /** 指定すると、局の番号から導出した独立の探索シード（実局 seed と切り離す）を playSimMatch に渡す。未指定なら従来どおり。 */
+  readonly searchSeedBase?: number
   /** 撃破数と「敵首都の隣まで行けたか」を測る（棋譜を再生するので遅い）。 */
   readonly track?: boolean
 }
@@ -68,6 +70,7 @@ export function runCell(spec: CellSpec): GameRecord[] {
       boardId: spec.board,
       variant,
       seed,
+      ...(spec.searchSeedBase !== undefined ? { searchSeed: (Math.imul(i + 1, 0x9e3779b1) ^ spec.searchSeedBase) >>> 0 } : {}),
       policyA: spec.policyA ?? "noisy-heuristic",
       policyB: spec.policyB ?? "noisy-heuristic",
       profileA,

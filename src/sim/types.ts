@@ -1,25 +1,26 @@
 // M7a: オフライン探索シミュレータの共通型（docs/decisions/decision-log.md §15 M7a-01）。
 // 情報前提（InfoRegime）と霧設定（fogEnabled）を、試合結果・掃引サマリ・抽出リプレイのすべてに持たせる。
 // 純粋な型と定数だけ。IO・時刻・乱数に依存しない。
-import type { AiCommand } from "../core/ai.ts"
+import type { AiCommand, AiProfile } from "../core/ai.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
 
-export const INFO_REGIMES = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off"] as const
+export const INFO_REGIMES = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off", "imperfect_info_fog_on"] as const
 export type InfoRegime = (typeof INFO_REGIMES)[number]
 
 const INFO_REGIME_LABELS_JA: Readonly<Record<InfoRegime, string>> = Object.freeze({
   full_info_ignores_fog: "全情報 MCTS（霧無視・EngineState 直接探索）",
   observation_only_fog_on: "観測のみ（霧あり遵守・非チート）",
   observation_only_fog_off: "観測のみ（霧なし公開盤面）",
+  imperfect_info_fog_on: "限定情報 MCTS（霧あり遵守・観測のみ探索）",
 })
 
 export function formatInfoRegimeJa(regime: InfoRegime): string {
   return INFO_REGIME_LABELS_JA[regime]
 }
 
-export const SIM_POLICY_NAMES = ["heuristic", "noisy-heuristic", "mcts-fullinfo"] as const
+export const SIM_POLICY_NAMES = ["heuristic", "noisy-heuristic", "mcts-fullinfo", "ismcts"] as const
 export type SimPolicyName = (typeof SIM_POLICY_NAMES)[number]
 
 export type SweepGroupId = "baseline" | "resource" | "ruins" | "econ-treasury" | "econ-tiles"
@@ -34,6 +35,34 @@ export interface RuleSweepVariant {
   readonly description: string
   readonly fogEnabled: boolean
   readonly configOverrides: Partial<RuleConfig>
+}
+
+/** 探索方針の意思決定ごとの計測統計（collectStats 指定時のみ）。A/B は勢力。 */
+export interface SimMatchDecisionStats {
+  readonly decisionsA: number
+  readonly decisionsB: number
+  readonly totalNodesA: number
+  readonly totalNodesB: number
+  readonly totalSimulationsA: number
+  readonly totalSimulationsB: number
+  /** 意思決定ごとの合計エンジン適用回数 = 仮想適用（探索内部）＋実適用（実局）。互換のため残す。 */
+  readonly totalEngineApplyCallsA: number
+  readonly totalEngineApplyCallsB: number
+  /** 探索内部（木の展開・ロールアウト）の仮想適用回数。探索しない方針は 0。 */
+  readonly totalVirtualApplyCallsA: number
+  readonly totalVirtualApplyCallsB: number
+  /** 実局の applyCommand 呼び出し回数（地形拒否などの再試行を含む）。 */
+  readonly totalRealApplyCallsA: number
+  readonly totalRealApplyCallsB: number
+  /** 観測と矛盾したため棄却した決定論化粒子の数（ismcts のみ）。 */
+  readonly inconsistentDeterminizationsA: number
+  readonly inconsistentDeterminizationsB: number
+  readonly unexploredTerrainRetriesA: number
+  readonly unexploredTerrainRetriesB: number
+  readonly unexpectedRejectionsA: number
+  readonly unexpectedRejectionsB: number
+  readonly totalElapsedMsA: number
+  readonly totalElapsedMsB: number
 }
 
 export interface SimMatchResult {
@@ -59,6 +88,16 @@ export interface SimMatchResult {
   readonly researchCount: number
   readonly ruinsExplored: number
   readonly commands: readonly AiCommand[]
+  /** 明示指定された席ごとのプロファイル（未指定なら省略。再現コマンド用）。 */
+  readonly profileA?: AiProfile
+  readonly profileB?: AiProfile
+  /** 明示指定された探索シード（未指定なら省略。再現コマンド用）。 */
+  readonly searchSeed?: number
+  /** 席ごとの情報前提（collectStats 指定時のみ）。infoRegime は両席が違うときの代表値。 */
+  readonly seatInfoRegimes?: Readonly<Record<PlayerId, InfoRegime>>
+  /** 強制終了ループで打った手の数（collectStats 指定時のみ）。 */
+  readonly forcedClosingSteps?: number
+  readonly decisionStats?: SimMatchDecisionStats
 }
 
 export type ReplayKind = "shortest-win" | "largest-vp-gap" | "notable-win-reason"
@@ -72,6 +111,14 @@ export interface ExtractedReplay {
   readonly configOverrides: Partial<RuleConfig>
   readonly fogEnabled: boolean
   readonly infoRegime: InfoRegime
+  /** 実際に使った探索方針（再現コマンドの復元用）。 */
+  readonly policyA?: SimPolicyName
+  readonly policyB?: SimPolicyName
+  /** 明示指定されたプロファイル（再現コマンドの復元用）。 */
+  readonly profileA?: AiProfile
+  readonly profileB?: AiProfile
+  /** 実際に使った探索シード（再現コマンドの復元用。ismcts または明示指定時のみ）。 */
+  readonly searchSeed?: number
   readonly winner: Winner
   readonly victoryReason: VictoryReason
   readonly turns: number

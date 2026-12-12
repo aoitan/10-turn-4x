@@ -1,27 +1,36 @@
-// M7a-04: 探索方針（heuristic / noisy-heuristic / mcts-fullinfo）と 1 局の実行。
+// M7a-04・M13-T02: 探索方針（heuristic / noisy-heuristic / mcts-fullinfo / ismcts）と 1 局の実行。
 // 観測のみの方針は buildAiDecisionContext 由来の観測コンテキストだけを入力にする（EngineState を直接参照しない）。
 // 探索乱数は src/core/rng.ts の Mulberry32 だけ。ゲーム内の決定論 PRNG（rngSeed）とは別ストリームにする。
+// ismcts を含む対局か searchSeed 指定時は A/B 独立ストリーム。既存の対局（mcts-fullinfo / noisy-heuristic のみ・searchSeed なし）は
+// HEAD と同じ単一ストリーム（seed ^ 0x9e3779b9）を維持し、既存の棋譜・掃引結果を変えない。
 import type { AiCommand, AiDecision, AiDecisionContext, AiProfile } from "../core/ai.ts"
 import { rankAiCandidates } from "../core/ai.ts"
 import { stepAiPlayer } from "../core/ai-runner.ts"
 import { createInitialState } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
 import { initRngState, nextRngUint32 } from "../core/rng.ts"
-import type { BoardId } from "../core/types.ts"
+import type { BoardId, PlayerId, UnitId } from "../core/types.ts"
 import { applyAiCommand, createVariantConfig } from "./actions.ts"
 import { getSimBoardPreset } from "./experimental-boards.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
+import { sanitizeAiDecisionContext } from "./determinize.ts"
+import type { ObservationHistory } from "./determinize.ts"
+import { decideImperfectMctsCommand } from "./ismcts.ts"
+import type { IsmctsOptions } from "./ismcts.ts"
 import { decideMctsCommand } from "./mcts.ts"
 import type { MctsOptions } from "./mcts.ts"
-import type { InfoRegime, RuleSweepVariant, SimMatchResult, SimPolicyName } from "./types.ts"
+import type { InfoRegime, RuleSweepVariant, SimMatchDecisionStats, SimMatchResult, SimPolicyName } from "./types.ts"
 
 /** 1 局の総コマンド数の上限。超えたら手番終了・遺跡報酬 0 番だけで決着まで進めて停止を保証する。 */
 export const MAX_TOTAL_STEPS = 320
+/** ismcts 対局で searchSeed 省略時に使う固定の探索マスター（対局 seed とは無関係）。 */
+export const DEFAULT_ISMCTS_SEARCH_SEED = 0x517cc1b7
 export const DEFAULT_NOISY_TOP_K = 5
 export const DEFAULT_NOISY_TEMPERATURE = 0.25
 
 export function resolvePolicyInfoRegime(policy: SimPolicyName, fogEnabled: boolean): InfoRegime {
   if (policy === "mcts-fullinfo") return "full_info_ignores_fog"
+  if (policy === "ismcts") return fogEnabled ? "imperfect_info_fog_on" : "observation_only_fog_off"
   return fogEnabled ? "observation_only_fog_on" : "observation_only_fog_off"
 }
 
@@ -64,18 +73,55 @@ export function decideNoisyHeuristicCommand(
 export interface PlaySimMatchOptions {
   readonly boardId: SimBoardId
   readonly variant: RuleSweepVariant
+  /** 実局の rngSeed（ゲーム内の乱数）。探索乱数の元にはしない（ismcts は searchSeed か固定マスター）。 */
   readonly seed: number
+  /**
+   * 探索乱数の独立した元シード。指定すると seed を一切混ぜず、これだけから A/B の探索ストリームを初期化する
+   * （実局 seed と探索の乱数を分離する比較実験用）。未指定なら ismcts 対局は固定の DEFAULT_ISMCTS_SEARCH_SEED、ismcts 無しなら seed から導出（HEAD 互換の単一ストリーム）。
+   */
+  readonly searchSeed?: number
   readonly policyA: SimPolicyName
   readonly policyB: SimPolicyName
   readonly profileA?: AiProfile
   readonly profileB?: AiProfile
   readonly mctsOptions?: Partial<Omit<MctsOptions, "rngSeed">>
+  /** ismcts 側の探索設定（profile・rngSeed・history・nowMs は playSimMatch が決める）。 */
+  readonly ismctsOptions?: Partial<Omit<IsmctsOptions, "rngSeed" | "profile" | "history" | "nowMs">>
+  /** 時刻（ms）の注入。時間予算つき探索と所要時間の計測にだけ使う。未指定なら時間は測らない。 */
+  readonly nowMs?: () => number
+  /** true なら decisionStats・seatInfoRegimes・forcedClosingSteps を結果に含める。 */
+  readonly collectStats?: boolean
   readonly maxTotalSteps?: number
   /** 実験: 初期状態を書き換える（文明ボーナスなど勢力ごとの初期差の試算用）。replayMatchCommands にも同じ関数を渡すと完全に再現できる。 */
   readonly transformInitialState?: (state: EngineState) => EngineState
 }
 
-const AI_STREAM_MASK = 0x9e3779b9
+/** A/B の探索乱数ストリーム。互いに独立で、一方の再試行・非公開行動が他方の系列に影響しない。 */
+const AI_STREAM_MASK_A = 0x9e3779b9
+const AI_STREAM_MASK_B = 0x85ebca6b
+
+interface SeatStats {
+  decisions: number
+  nodes: number
+  simulations: number
+  virtualApplies: number
+  realApplies: number
+  inconsistent: number
+  terrainRetries: number
+  unexpectedRejections: number
+  elapsedMs: number
+}
+
+const newSeatStats = (): SeatStats => ({
+  decisions: 0,
+  nodes: 0,
+  simulations: 0,
+  virtualApplies: 0,
+  realApplies: 0,
+  inconsistent: 0,
+  terrainRetries: 0, unexpectedRejections: 0,
+  elapsedMs: 0,
+})
 
 /** 最後まで進める手: 遺跡報酬の選択なら候補 0 番、それ以外は手番終了。 */
 function closingCommand(state: EngineState): AiCommand {
@@ -93,7 +139,27 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
   let state = createInitialState(boardId as BoardId, config, getSimBoardPreset(boardId))
   if (options.transformInitialState) state = options.transformInitialState(state)
   const commands: AiCommand[] = []
-  let aiRng = initRngState((seed ^ AI_STREAM_MASK) >>> 0)
+  // 独立ストリーム: ismcts を含む対局、または searchSeed 指定時。それ以外は HEAD と同じ単一ストリーム（A 側を両席で共有）。
+  const usesIsmcts = policyA === "ismcts" || policyB === "ismcts"
+  const independentStreams = usesIsmcts || options.searchSeed !== undefined
+  // ismcts を含む対局は searchSeed 省略時も対局 seed を混ぜず、固定の探索マスターを使う。
+  const streamSeed = options.searchSeed ?? (usesIsmcts ? DEFAULT_ISMCTS_SEARCH_SEED : seed)
+  const aiRng: Record<PlayerId, number> = {
+    A: initRngState((streamSeed ^ AI_STREAM_MASK_A) >>> 0),
+    B: independentStreams ? initRngState((streamSeed ^ AI_STREAM_MASK_B) >>> 0) : 0,
+  }
+  const streamOf = (player: PlayerId): PlayerId => (independentStreams ? player : "A")
+  const drawSeed = (player: PlayerId): number => {
+    const key = streamOf(player)
+    const draw = nextRngUint32(aiRng[key])
+    aiRng[key] = draw.nextState
+    return draw.value
+  }
+  const stats: Record<PlayerId, SeatStats> = { A: newSeatStats(), B: newSeatStats() }
+  const nowMs = options.nowMs
+  let forcedClosingSteps = 0
+  // ismcts の観測履歴（勢力ごとの手番内の最初の StepMove 部隊）。手番が替わったら消す。
+  const scoutFirstStep: Record<PlayerId, UnitId | null> = { A: null, B: null }
   let blocked: readonly number[] = []
   let blockedKey = ""
   let facilitiesBuilt = 0
@@ -111,9 +177,10 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     }
   }
 
-  const noisyDecide = (context: AiDecisionContext, profile: AiProfile): AiDecision => {
-    const out = decideNoisyHeuristicCommand(context, profile, aiRng)
-    aiRng = out.nextRngState
+  const noisyDecide = (player: PlayerId) => (context: AiDecisionContext, profile: AiProfile): AiDecision => {
+    const key = streamOf(player)
+    const out = decideNoisyHeuristicCommand(context, profile, aiRng[key])
+    aiRng[key] = out.nextRngState
     return out.decision
   }
 
@@ -123,6 +190,7 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     if (!result.ok) throw new Error(`強制終了の手が拒否された: ${result.reason}`)
     record(result.events, command)
     state = result.state
+    forcedClosingSteps++
   }
 
   // 通常の探索ループ。早期脱出しても未決着なら下の強制終了ループへ引き継ぐ。
@@ -130,30 +198,98 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     const player = state.activePlayer
     const policy = player === "A" ? policyA : policyB
     const profile: AiProfile = (player === "A" ? options.profileA : options.profileB) ?? "balanced"
+    const seat = stats[player]
     if (policy === "mcts-fullinfo") {
-      const draw = nextRngUint32(aiRng)
-      aiRng = draw.nextState
-      const { command } = decideMctsCommand(state, { ...options.mctsOptions, rngSeed: draw.value })
-      const result = applyAiCommand(state, command)
+      const explicitProfile = player === "A" ? options.profileA : options.profileB
+      const mctsOptions = { ...options.mctsOptions, rngSeed: drawSeed(player), profile: explicitProfile }
+      // 計測範囲は ismcts と同じ「1 意思決定の開始〜実局への適用・記録まで」。
+      const startMs = nowMs?.() ?? 0
+      const res = decideMctsCommand(
+        state,
+        mctsOptions.timeBudgetMs !== undefined && nowMs !== undefined ? { ...mctsOptions, nowMs } : mctsOptions,
+      )
+      const result = applyAiCommand(state, res.command)
       if (!result.ok) throw new Error(`MCTS の手が拒否された: ${result.reason}`)
-      record(result.events, command)
+      record(result.events, res.command)
       state = result.state
+      seat.decisions++
+      seat.nodes += res.exploredNodes
+      seat.simulations += res.simulations
+      seat.virtualApplies += res.engineApplyCalls
+      seat.realApplies++
+      if (nowMs !== undefined) seat.elapsedMs += nowMs() - startMs
       continue
     }
     const key = `${state.turn}${player}`
     if (key !== blockedKey) {
       blocked = []
       blockedKey = key
+      scoutFirstStep[player] = null
+    }
+    // 遺跡報酬の選択中は自軍の保留キューを履歴として渡す（自軍の情報。消費済みの先頭は state 側で既に除かれている）。
+    const pendingRuinsQueue = state.phase === "RuinsRewardChoice" ? state.pendingRuinsChoices : []
+    const startMs = nowMs?.() ?? 0
+    let decideNodes = 0
+    let decideSims = 0
+    let decideVirtual = 0
+    let decideInconsistent = 0
+    let ismctsCalls = 0
+    const ismctsDecide = (context: AiDecisionContext, p: AiProfile): AiDecision => {
+      const sanitized = sanitizeAiDecisionContext(context)
+      const history: ObservationHistory = {
+        scoutFirstStepUnitId: scoutFirstStep[player],
+        pendingRuinsQueue,
+      }
+      const base = options.ismctsOptions ?? {}
+      let budget = base.timeBudgetMs
+      let minIterations = base.minIterations
+      if (budget !== undefined && nowMs !== undefined) {
+        budget = Math.max(0, budget - (nowMs() - startMs))
+        // 未探索マス拒否などの再試行で残予算を使い切っていたら、最低反復も 0 にして観測ベースの代替手を即返す。
+        if (ismctsCalls > 0 && budget <= 0) minIterations = 0
+      }
+      ismctsCalls++
+      const res = decideImperfectMctsCommand(sanitized, {
+        ...base,
+        ...(budget !== undefined ? { timeBudgetMs: budget } : {}),
+        ...(minIterations !== undefined ? { minIterations } : {}),
+        profile: p,
+        rngSeed: drawSeed(player),
+        nowMs,
+        history,
+      })
+      decideNodes += res.exploredNodes
+      decideSims += res.simulations
+      decideVirtual += res.engineApplyCalls
+      decideInconsistent += res.inconsistentDeterminizations
+      return { command: res.command, score: res.score, reason: res.reason, profile: res.profile }
     }
     const out = stepAiPlayer(state, {
       profile,
       blockedUnexploredTiles: blocked,
-      decide: policy === "noisy-heuristic" ? noisyDecide : undefined,
+      decide: policy === "ismcts" ? ismctsDecide : policy === "noisy-heuristic" ? noisyDecide(player) : undefined,
     })
-    if (!out.advanced || out.decision === null) break
+    seat.decisions++
+    seat.nodes += decideNodes
+    seat.simulations += decideSims
+    seat.virtualApplies += decideVirtual
+    seat.inconsistent += decideInconsistent
+    seat.realApplies += out.rejections.length + (out.advanced ? 1 : 0)
+    for (const r of out.rejections) {
+      if (r.reason === "ImpassableTerrain") seat.terrainRetries++
+      else seat.unexpectedRejections++
+    }
+    if (!out.advanced || out.decision === null) {
+      if (nowMs !== undefined) seat.elapsedMs += nowMs() - startMs
+      break
+    }
     blocked = out.blockedUnexploredTiles
-    record(out.events, out.decision.command)
+    const command = out.decision.command
+    if (command.kind === "StepMove" && scoutFirstStep[player] === null) scoutFirstStep[player] = command.unitId
+    record(out.events, command)
     state = out.state
+    // mcts-fullinfo と同じ境界（決定〜実適用〜記録）で計測を終える。
+    if (nowMs !== undefined) seat.elapsedMs += nowMs() - startMs
   }
 
   // 強制終了ループ: 残り手番数と保留遺跡キューから有限かつ十分な予算を算出し、必ず決着まで進める。
@@ -173,7 +309,12 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     variantId: variant.id,
     configOverrides: variant.configOverrides,
     fogEnabled: variant.fogEnabled,
-    infoRegime: policyA === "mcts-fullinfo" || policyB === "mcts-fullinfo" ? "full_info_ignores_fog" : resolvePolicyInfoRegime(policyA, variant.fogEnabled),
+    infoRegime:
+      policyA === "mcts-fullinfo" || policyB === "mcts-fullinfo"
+        ? "full_info_ignores_fog"
+        : policyB === "ismcts" && policyA !== "ismcts"
+          ? resolvePolicyInfoRegime(policyB, variant.fogEnabled)
+          : resolvePolicyInfoRegime(policyA, variant.fogEnabled),
     policyA,
     policyB,
     winner: state.winner,
@@ -189,5 +330,41 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     researchCount,
     ruinsExplored: state.exploredRuinsCount.A + state.exploredRuinsCount.B,
     commands,
+    ...(options.profileA !== undefined ? { profileA: options.profileA } : {}),
+    ...(options.profileB !== undefined ? { profileB: options.profileB } : {}),
+    ...(options.searchSeed !== undefined ? { searchSeed: options.searchSeed } : {}),
+    ...(options.collectStats === true
+      ? {
+          seatInfoRegimes: { A: resolvePolicyInfoRegime(policyA, variant.fogEnabled), B: resolvePolicyInfoRegime(policyB, variant.fogEnabled) },
+          forcedClosingSteps,
+          decisionStats: toDecisionStats(stats),
+        }
+      : {}),
+  }
+}
+
+function toDecisionStats(stats: Readonly<Record<PlayerId, SeatStats>>): SimMatchDecisionStats {
+  const { A, B } = stats
+  return {
+    decisionsA: A.decisions,
+    decisionsB: B.decisions,
+    totalNodesA: A.nodes,
+    totalNodesB: B.nodes,
+    totalSimulationsA: A.simulations,
+    totalSimulationsB: B.simulations,
+    totalEngineApplyCallsA: A.virtualApplies + A.realApplies,
+    totalEngineApplyCallsB: B.virtualApplies + B.realApplies,
+    totalVirtualApplyCallsA: A.virtualApplies,
+    totalVirtualApplyCallsB: B.virtualApplies,
+    totalRealApplyCallsA: A.realApplies,
+    totalRealApplyCallsB: B.realApplies,
+    inconsistentDeterminizationsA: A.inconsistent,
+    inconsistentDeterminizationsB: B.inconsistent,
+    unexploredTerrainRetriesA: A.terrainRetries,
+    unexploredTerrainRetriesB: B.terrainRetries,
+    unexpectedRejectionsA: A.unexpectedRejections,
+    unexpectedRejectionsB: B.unexpectedRejections,
+    totalElapsedMsA: A.elapsedMs,
+    totalElapsedMsB: B.elapsedMs,
   }
 }

@@ -2,7 +2,7 @@
 // 木の価値は「勢力 A から見た価値 valueForA ∈ [0, 1]」で統一して保持する。逆伝播では符号反転せず、
 // 選択時だけ親の activePlayer が B なら 1 - 平均値を最大化する（同一勢力が連続行動するため単純 negamax にしない）。
 // 乱数は src/core/rng.ts の Mulberry32 だけを使う。IO・時刻に依存しない。入力の状態は書き換えない。
-import type { AiCommand } from "../core/ai.ts"
+import type { AiCommand, AiProfile } from "../core/ai.ts"
 import type { EngineState } from "../core/engine.ts"
 import type { BoardPreset } from "../core/map-graph.ts"
 import { initRngState, nextRngUint32 } from "../core/rng.ts"
@@ -10,6 +10,7 @@ import { computeVpBreakdown } from "../core/victory.ts"
 import type { PlayerId, TileId } from "../core/types.ts"
 import { otherPlayer } from "../core/types.ts"
 import { applyAiCommand, commandKey, enumerateLegalCommands } from "./actions.ts"
+import { evaluateStateForA, profileCommandPriority } from "./objectives.ts"
 
 export interface MctsOptions {
   readonly iterations?: number
@@ -18,6 +19,20 @@ export interface MctsOptions {
   readonly rolloutEpsilon?: number
   readonly maxMatchSteps?: number
   readonly rngSeed: number
+  /** 性格。未指定または balanced なら従来の評価・優先度と完全に同一。 */
+  readonly profile?: AiProfile
+  /** 反復上限（iterations より優先）。 */
+  readonly maxIterations?: number
+  /** 時間予算（ms）。nowMs と両方あるときだけ有効。少なくとも 1 反復は回す。 */
+  readonly timeBudgetMs?: number
+  /** 外部注入の時刻（ms）。 */
+  readonly nowMs?: () => number
+  /**
+   * 相手席のプロファイル（既定 "balanced"）。profile が balanced 以外のとき、評価は根の手番席に固定して割り当てる:
+   * profileA = root==="A" ? profile : opponentProfile、profileB = root==="B" ? profile : opponentProfile（打ち切り時の手番に依存しない）。
+   * ロールアウトの優先度は根の席の手番なら profile、相手の手番なら opponentProfile。ismcts と同じ評価契約。
+   */
+  readonly opponentProfile?: AiProfile
 }
 
 export interface MctsResult {
@@ -25,6 +40,10 @@ export interface MctsResult {
   readonly visits: number
   readonly valueForA: number
   readonly exploredNodes: number
+  /** 実行した反復数（1 手パスは 0）。 */
+  readonly simulations: number
+  /** 木の展開・ロールアウト中に呼んだ applyAiCommand の合計（探索しない 1 手パスは 0）。 */
+  readonly engineApplyCalls: number
   readonly infoRegime: "full_info_ignores_fog"
 }
 
@@ -112,15 +131,26 @@ export function commandPriority(state: EngineState, cmd: AiCommand): number {
   }
 }
 
-function orderedByPriority(state: EngineState, legal: readonly AiCommand[]): AiCommand[] {
+type PriorityFn = (state: EngineState, cmd: AiCommand) => number
+type EvalFn = (state: EngineState) => number
+
+function orderedByPriority(state: EngineState, legal: readonly AiCommand[], priority: PriorityFn): AiCommand[] {
   return legal
-    .map((cmd) => ({ cmd, p: commandPriority(state, cmd), key: commandKey(cmd) }))
+    .map((cmd) => ({ cmd, p: priority(state, cmd), key: commandKey(cmd) }))
     .sort((x, y) => y.p - x.p || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0))
     .map((x) => x.cmd)
 }
 
 /** ロールアウト 1 回。epsilon でランダム合法手、それ以外は優先度最大（同点は乱数で 1 つ）。 */
-function rollout(start: EngineState, maxSteps: number, epsilon: number, rng: { state: number }): number {
+function rollout(
+  start: EngineState,
+  maxSteps: number,
+  epsilon: number,
+  rng: { state: number },
+  priority: PriorityFn,
+  evaluate: EvalFn,
+  counter: { calls: number },
+): number {
   let state = start
   for (let step = 0; step < maxSteps && state.status === "Playing"; step++) {
     const legal = enumerateLegalCommands(state)
@@ -134,7 +164,7 @@ function rollout(start: EngineState, maxSteps: number, epsilon: number, rng: { s
       let best = -Infinity
       let ties: AiCommand[] = []
       for (const cmd of legal) {
-        const p = commandPriority(state, cmd)
+        const p = priority(state, cmd)
         if (p > best) {
           best = p
           ties = [cmd]
@@ -142,11 +172,12 @@ function rollout(start: EngineState, maxSteps: number, epsilon: number, rng: { s
       }
       chosen = ties[nextOf(rng) % ties.length]
     }
+    counter.calls++
     const result = applyAiCommand(state, chosen)
     if (!result.ok) break
     state = result.state
   }
-  return evaluateTerminalForA(state)
+  return evaluate(state)
 }
 
 function nextOf(rng: { state: number }): number {
@@ -199,27 +230,48 @@ function selectChild(node: Node, c: number): Node {
 
 /** 手番勢力の最善手を UCT-MCTS で選ぶ。合法手が 1 つなら探索せず即返す。 */
 export function decideMctsCommand(state: EngineState, options: MctsOptions): MctsResult {
+  for (const [name, value] of [["iterations", options.iterations], ["maxIterations", options.maxIterations]] as const) {
+    if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+      throw new RangeError(`MctsOptions.${name} は 1 以上の整数でなければならない: ${String(value)}`)
+    }
+  }
   const legal = enumerateLegalCommands(state)
   if (legal.length === 0) throw new RangeError("合法手がない（決着済み）")
   if (legal.length === 1) {
-    return { command: legal[0], visits: 0, valueForA: evaluateTerminalForA(state), exploredNodes: 0, infoRegime: "full_info_ignores_fog" }
+    return { command: legal[0], visits: 0, valueForA: evaluateTerminalForA(state), exploredNodes: 0, simulations: 0, engineApplyCalls: 0, infoRegime: "full_info_ignores_fog" }
   }
-  const iterations = options.iterations ?? DEFAULT_MCTS_ITERATIONS
+  const limit = options.maxIterations ?? options.iterations ?? DEFAULT_MCTS_ITERATIONS
+  const profile = options.profile
+  const customProfile = profile !== undefined && profile !== "balanced"
+  const rootPlayer = state.activePlayer
+  const opponentProfile: AiProfile = options.opponentProfile ?? "balanced"
+  const priority: PriorityFn = customProfile
+    ? (s, cmd) => profileCommandPriority(s, cmd, s.activePlayer === rootPlayer ? profile : opponentProfile)
+    : commandPriority
+  const evalProfileA: AiProfile = customProfile ? (rootPlayer === "A" ? profile : opponentProfile) : "balanced"
+  const evalProfileB: AiProfile = customProfile ? (rootPlayer === "B" ? profile : opponentProfile) : "balanced"
+  const evaluate: EvalFn = customProfile ? (s) => evaluateStateForA(s, evalProfileA, evalProfileB) : evaluateTerminalForA
+  const counter = { calls: 0 }
+  const timed = options.timeBudgetMs !== undefined && options.nowMs !== undefined
+  const startMs = timed ? (options.nowMs as () => number)() : 0
   const c = options.explorationC ?? DEFAULT_EXPLORATION_C
   const maxRollout = options.maxRolloutSteps ?? DEFAULT_MCTS_ROLLOUT_STEPS
   const epsilon = options.rolloutEpsilon ?? DEFAULT_ROLLOUT_EPSILON
   const rng = { state: initRngState(options.rngSeed) }
   const root = makeNode(state, null, null)
-  root.untried = orderedByPriority(state, legal)
+  root.untried = orderedByPriority(state, legal, priority)
   let nodes = 1
+  let simulations = 0
 
-  for (let i = 0; i < iterations; i++) {
+  for (let i = 0; i < limit; i++) {
+    if (i > 0 && timed && (options.nowMs as () => number)() - startMs >= (options.timeBudgetMs as number)) break
     let node = root
     for (;;) {
       if (node.state.status === "Finished") break
-      if (node.untried === null) node.untried = orderedByPriority(node.state, enumerateLegalCommands(node.state))
+      if (node.untried === null) node.untried = orderedByPriority(node.state, enumerateLegalCommands(node.state), priority)
       if (node.untried.length > 0) {
         const cmd = node.untried.shift() as AiCommand
+        counter.calls++
         const result = applyAiCommand(node.state, cmd)
         if (!result.ok) continue
         const child = makeNode(result.state, node, cmd)
@@ -231,7 +283,8 @@ export function decideMctsCommand(state: EngineState, options: MctsOptions): Mct
       if (node.children.length === 0) break
       node = selectChild(node, c)
     }
-    const reward = node.state.status === "Finished" ? evaluateTerminalForA(node.state) : rollout(node.state, maxRollout, epsilon, rng)
+    const reward = node.state.status === "Finished" ? evaluate(node.state) : rollout(node.state, maxRollout, epsilon, rng, priority, evaluate, counter)
+    simulations++
     for (let n: Node | null = node; n !== null; n = n.parent) {
       n.visits++
       n.totalValueForA += reward
@@ -254,13 +307,15 @@ export function decideMctsCommand(state: EngineState, options: MctsOptions): Mct
     if (better) best = child
   }
   if (best === null || best.command === null) {
-    return { command: root.untried[0] ?? legal[0], visits: 0, valueForA: evaluateTerminalForA(state), exploredNodes: nodes, infoRegime: "full_info_ignores_fog" }
+    return { command: root.untried[0] ?? legal[0], visits: 0, valueForA: evaluate(state), exploredNodes: nodes, simulations, engineApplyCalls: counter.calls, infoRegime: "full_info_ignores_fog" }
   }
   return {
     command: best.command,
     visits: best.visits,
     valueForA: best.visits === 0 ? 0.5 : best.totalValueForA / best.visits,
     exploredNodes: nodes,
+    simulations,
+    engineApplyCalls: counter.calls,
     infoRegime: "full_info_ignores_fog",
   }
 }

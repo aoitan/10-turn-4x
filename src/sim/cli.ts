@@ -1,9 +1,12 @@
 // M7a-04: npm run sim:balance の CLI。IO（node:fs / node:path / process）はこのファイルだけに置く。
 // 使い方: npm run sim:balance -- [--group all|baseline|resource|ruins|econ-treasury|econ-tiles] [--variant <id>] [--board <SimBoardId>]
 //   [--variants <json-path>]（カスタム条件の配列 { id, label, description?, group?, fogEnabled?, configOverrides }。基準が先頭に付く）
-//   [--mcts-games <n>] [--noisy-games <n>] [--iterations <n>] [--rollout-steps <n>] [--seed <n>] [--out <path>]
+//   [--mcts-games <n>] [--noisy-games <n>] [--ismcts-games <n>] [--iterations <n>] [--rollout-steps <n>] [--seed <n>] [--search-seed <n>] [--out <path>]
+//   [--profile <p> | --profile-a <p> --profile-b <p>]（noisy-heuristic・ismcts に有効。p は balanced|aggressive|science|economic）
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
+import { AI_PROFILES } from "../core/ai.ts"
+import type { AiProfile } from "../core/ai.ts"
 import { SIM_BOARD_IDS } from "./experimental-boards.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
 import { formatBalanceSweepMarkdown } from "./report.ts"
@@ -48,10 +51,21 @@ function loadVariants(path: string): RuleSweepVariant[] {
   }
 }
 
+function parseProfile(flag: string, value: string | undefined): AiProfile {
+  if (value === undefined || !AI_PROFILES.includes(value as AiProfile)) {
+    fail(`${flag} が不正: ${String(value)}（${AI_PROFILES.join(", ")}）`)
+  }
+  return value as AiProfile
+}
+
 function parseArgs(argv: readonly string[]): CliArgs {
   let { boardId, group, mctsGames, noisyGames, iterations, rolloutSteps, baseSeed } = DEFAULT_SWEEP_OPTIONS
+  let ismctsGames = 0
   let variantId: string | undefined
   let variantsPath: string | undefined
+  let profileA: AiProfile | undefined
+  let profileB: AiProfile | undefined
+  let searchSeed: number | undefined
   let out: string | null = null
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
@@ -78,6 +92,9 @@ function parseArgs(argv: readonly string[]): CliArgs {
       case "--noisy-games":
         noisyGames = parseInteger(flag, value, 0)
         break
+      case "--ismcts-games":
+        ismctsGames = parseInteger(flag, value, 0)
+        break
       case "--iterations":
         iterations = parseInteger(flag, value, 1)
         break
@@ -86,6 +103,21 @@ function parseArgs(argv: readonly string[]): CliArgs {
         break
       case "--seed":
         baseSeed = parseInteger(flag, value, 0)
+        break
+      case "--search-seed":
+        searchSeed = parseInteger(flag, value, 0)
+        break
+      case "--profile": {
+        const p = parseProfile(flag, value)
+        profileA = p
+        profileB = p
+        break
+      }
+      case "--profile-a":
+        profileA = parseProfile(flag, value)
+        break
+      case "--profile-b":
+        profileB = parseProfile(flag, value)
         break
       case "--out":
         if (value === undefined) fail("--out にはパスが必要")
@@ -102,7 +134,10 @@ function parseArgs(argv: readonly string[]): CliArgs {
     const known = variants ?? BALANCE_SWEEP_VARIANTS
     if (!known.some((v) => v.id === variantId)) fail(`--variant が不正: ${variantId}`)
   }
-  return { options: { boardId, group, variantId, variants, variantsPath, mctsGames, noisyGames, iterations, rolloutSteps, baseSeed }, out }
+  return {
+    options: { boardId, group, variantId, variants, variantsPath, mctsGames, noisyGames, ismctsGames, iterations, rolloutSteps, baseSeed, profileA, profileB, searchSeed },
+    out,
+  }
 }
 
 function main(): void {
