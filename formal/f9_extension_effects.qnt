@@ -541,6 +541,24 @@ module f9_turnend_machine {
   /** stage: capture / ruins_offer / capture_heal / ruins / game_end / production / connected_heal / terrain_regenerate。 */
   type Ev = { stage: str, unit: str, tile: int, amount: int, prev: str, treasury: int, science: int, emblem: str, fallback: bool }
   type Work = { units: List[Unit], owner: List[str], pending: List[Pending], events: List[Ev] }
+  /**
+   * 決着（status Finished）に到達した時点のゲーム状態の写し（M14-A1-M5）。valid は決着済みか。手番出力の stepEvents と
+   * 行為の記録 lastAction 以外の全状態（部隊の位置・HP、領有、探索済み、遺跡キュー、紋章、フェーズ、状態、手番ログ）を持つ。
+   */
+  type Snapshot = {
+    valid: bool, units: List[Unit], owner: List[str], explored: List[bool], pending: List[Pending], emblems: List[str],
+    phase: str, status: str, turnLog: List[Ev],
+  }
+  pure val NO_SNAPSHOT: Snapshot = {
+    valid: false, units: List(), owner: List(), explored: List(), pending: List(), emblems: List(), phase: "", status: "", turnLog: List(),
+  }
+  /** 遷移後の状態が決着していれば、その写しを記録する（決着前は NO_SNAPSHOT のまま）。 */
+  pure def snapshotIfFinished(
+    prev: Snapshot, units: List[Unit], owner: List[str], explored: List[bool], pending: List[Pending], emblems: List[str],
+    phase: str, status: str, turnLog: List[Ev],
+  ): Snapshot =
+    if (prev.valid or status != "Finished") prev
+    else { valid: true, units: units, owner: owner, explored: explored, pending: pending, emblems: emblems, phase: phase, status: status, turnLog: turnLog }
 
   /** 三択プール3件（プール長 = 提示数なので Mulberry32 を消費せず先頭3件を提示する）。 */
   pure val CARDS: List[Card] = List(
@@ -560,6 +578,8 @@ module f9_turnend_machine {
   var turnLog: List[Ev]
   var lastAction: { kind: str, choice: int }
   var actionsAfterFinish: int
+  /** 決着時点の全状態の写し（決着前は NO_SNAPSHOT）。決着後のあらゆる遷移でこの写しと現在状態が完全一致することを検査する。 */
+  var finishedSnapshot: Snapshot
 
   pure def ev(stage: str, unit: str, tile: int, amount: int): Ev =
     { stage: stage, unit: unit, tile: tile, amount: amount, prev: "", treasury: 0, science: 0, emblem: "", fallback: false }
@@ -647,6 +667,7 @@ module f9_turnend_machine {
       turnLog' = List(),
       lastAction' = { kind: "Init", choice: -1 },
       actionsAfterFinish' = 0,
+      finishedSnapshot' = NO_SNAPSHOT,
     }
   }
 
@@ -666,6 +687,7 @@ module f9_turnend_machine {
         status' = status,
         stepEvents' = w.events,
         turnLog' = turnLog.concat(w.events),
+        finishedSnapshot' = snapshotIfFinished(finishedSnapshot, w.units, w.owner, explored, w.pending, emblems, "RuinsChoice", status, turnLog.concat(w.events)),
       } else {
         val f = finalize(w.units, w.owner, w.events)
         all {
@@ -675,6 +697,7 @@ module f9_turnend_machine {
           status' = f.status,
           stepEvents' = f.events,
           turnLog' = turnLog.concat(f.events),
+          finishedSnapshot' = snapshotIfFinished(finishedSnapshot, f.units, w.owner, explored, List(), emblems, f.phase, f.status, turnLog.concat(f.events)),
         }
       },
     }
@@ -693,11 +716,12 @@ module f9_turnend_machine {
     val nh = if (u.hp > 0) minInt(MAX_HP, u.hp + card.heal) else u.hp
     val us = units.replaceAt(hd.unit, { ...u, hp: nh })
     val ruinsEv = { ...ev("ruins", u.id, hd.tile, 0), treasury: tr, science: sc, emblem: if (isEmblem and not(overflow)) card.emblem else "", fallback: overflow }
+    val newEmblems = if (isEmblem and not(overflow)) emblems.append(card.emblem) else emblems
     all {
       phase == "RuinsChoice",
       pending.length() > 0,
       explored' = explored.replaceAt(hd.tile, true),
-      emblems' = if (isEmblem and not(overflow)) emblems.append(card.emblem) else emblems,
+      emblems' = newEmblems,
       owner' = owner,
       lastAction' = { kind: "ChooseRuinsReward", choice: c },
       actionsAfterFinish' = actionsAfterFinish + (if (status == "Finished") 1 else 0),
@@ -708,6 +732,7 @@ module f9_turnend_machine {
         status' = status,
         stepEvents' = List(ruinsEv),
         turnLog' = turnLog.append(ruinsEv),
+        finishedSnapshot' = snapshotIfFinished(finishedSnapshot, us, owner, explored.replaceAt(hd.tile, true), rest, newEmblems, "RuinsChoice", status, turnLog.append(ruinsEv)),
       } else {
         val f = finalize(us, owner, List(ruinsEv))
         all {
@@ -717,6 +742,7 @@ module f9_turnend_machine {
           status' = f.status,
           stepEvents' = f.events,
           turnLog' = turnLog.concat(f.events),
+          finishedSnapshot' = snapshotIfFinished(finishedSnapshot, f.units, owner, explored.replaceAt(hd.tile, true), List(), newEmblems, f.phase, f.status, turnLog.concat(f.events)),
         }
       },
     }
@@ -727,6 +753,7 @@ module f9_turnend_machine {
     phase == "Settled" or phase == "GameOver",
     units' = units, owner' = owner, explored' = explored, pending' = pending, emblems' = emblems, phase' = phase, status' = status,
     stepEvents' = List(), turnLog' = turnLog, lastAction' = { kind: "Idle", choice: -1 }, actionsAfterFinish' = actionsAfterFinish,
+    finishedSnapshot' = finishedSnapshot,
   }
 
   action step = any { endPlayerTurn, chooseRuinsReward, idle }
@@ -794,11 +821,18 @@ module f9_turnend_machine {
     pending.indices().forall(i => pending.indices().forall(j => i >= j or pending[i].unit < pending[j].unit)),
     turnLog.indices().forall(i => turnLog.indices().forall(j => i >= j or turnLog[i].stage != "ruins" or turnLog[j].stage != "ruins" or turnLog[i].unit != turnLog[j].unit)),
   }
-  /** 決着後完全凍結・有限停止。 */
+  /**
+   * 決着後完全凍結・有限停止（M14-A1-M5）。決着後は idle しか有効でなく（actionsAfterFinish == 0）、決着時点で記録した全状態の写し
+   * finishedSnapshot と現在状態（部隊の位置・HP、領有、探索済み、遺跡キュー、紋章、フェーズ、状態、手番ログ）が完全一致する。
+   * 決着前は写しを持たない。
+   */
   val invFrozenAfterFinish = and {
     actionsAfterFinish == 0,
     status != "Finished" or and { phase == "GameOver", pending.length() == 0 },
     turnLog.length() <= 20,
+    if (status == "Finished") finishedSnapshot == {
+      valid: true, units: units, owner: owner, explored: explored, pending: pending, emblems: emblems, phase: phase, status: status, turnLog: turnLog,
+    } else finishedSnapshot == NO_SNAPSHOT,
   }
 
   val allInvariants = and {

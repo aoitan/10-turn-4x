@@ -46,6 +46,23 @@ export function resourceSlotIdOf(
   return config.resourceVariants?.[tile.id] ?? DEFAULT_RESOURCE_SLOT_ID
 }
 
+/**
+ * M14-A1-M4: タイル定義上の進入可否。陸マスに載る特徴（`feature:<LandFeature>`）または資源スロットのタイル種に
+ * `passable === false` があれば進入不可。地形（陸・海・山）の可否は MapGraph.isPassableFor が別に判定する。
+ * rulesetDef を持たない従来の状態は常に true（互換タイル種はすべて通行可）。観測から呼ぶときは、未探索マス（terrain null）は
+ * 常に true になり、資源スロットは観測済みの ID（observedResourceSlotIdOf）だけを渡す（隠れた資源の通行可否を漏らさない）。
+ */
+export function isTileSpecPassable(
+  tile: Pick<EffectTile, "id" | "terrain" | "feature" | "resourceSlotId">,
+  ctx: { readonly config: Partial<Pick<RuleConfig, "resourceVariants">>; readonly rulesetDef?: Pick<RulesetDefinition, "tileSpecs"> },
+): boolean {
+  if (ctx.rulesetDef === undefined || tile.terrain !== "Land") return true
+  const specs = ctx.rulesetDef.tileSpecs
+  if (tile.feature !== null && specs[featureSpecId(tile.feature)]?.passable === false) return false
+  const slot = resourceSlotIdOf(tile, ctx.config)
+  return slot === null || specs[slot]?.passable !== false
+}
+
 /** マスの資源スロットのタイル種（なければ null）。 */
 export function resourceSpecOf(tile: EffectTile, ctx: Pick<EffectContext, "config" | "rulesetDef">): TileSpecDefinition | null {
   const slot = resourceSlotIdOf(tile, ctx.config)

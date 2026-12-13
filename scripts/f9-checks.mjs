@@ -71,7 +71,7 @@ const varsOf = (names) => Object.fromEntries(names.map((n) => [n, structuralToIt
 export const F9_MACHINE_VARS = Object.freeze({
   f9_compose_machine: ["mods", "ovrs", "base", "hp", "res", "total", "hpAfter", "lastAction"],
   f9_emblem_machine: ["emblems", "treasury", "science", "actorHp", "rngCalls", "poolLen", "choices", "last", "rowsSeen"],
-  f9_turnend_machine: ["units", "owner", "explored", "pending", "emblems", "phase", "status", "stepEvents", "turnLog", "lastAction", "actionsAfterFinish"],
+  f9_turnend_machine: ["units", "owner", "explored", "pending", "emblems", "phase", "status", "stepEvents", "turnLog", "lastAction", "actionsAfterFinish", "finishedSnapshot"],
   f9_civ_machine: ["civ", "econ", "medieval", "techs", "scout"],
   f9_fog_machine: ["pub", "hidden1", "hidden2", "obs1", "obs2", "pred1", "pred2", "truth1", "truth2", "phase"],
 })

@@ -1,7 +1,7 @@
 // 逐次ターンの行動の検証（v0.3）。formal/f1_turn_movement.qnt の canCommand / canStepMove / canMeleeAttack に、
 // 拒否の理由を加えたもの。状態は読むだけで書き換えない。
 import { getEffectiveFacilityCost, getEffectiveRecruitCost } from "./economy.ts"
-import { factionSources } from "./effect-sources.ts"
+import { factionSources, isTileSpecPassable } from "./effect-sources.ts"
 import type { FactionEmblem } from "./effects.ts"
 import type { RulesetDefinition } from "./extension-types.ts"
 import type { BoardPreset } from "./map-graph.ts"
@@ -127,9 +127,14 @@ export function canEnterSea(state: EngineState, player: PlayerId): boolean {
   return state.config.seaPassable || hasTech(state, player, "Navigation")
 }
 
-/** 部隊の勢力がそのマスへ進入できるか（陸、または航海技術のある勢力の海）。 */
-function canEnterTile(state: EngineState, unit: TurnUnit, tile: TileId): boolean {
-  return state.board.graph.isPassableFor(tile, state.config, hasTech(state, unit.owner, "Navigation"))
+/**
+ * 部隊の勢力がそのマスへ進入できるか（陸、または航海技術のある勢力の海）。M14-A1-M4: 島の状態では、そのマスの特徴・資源スロットの
+ * タイル種が passable: false なら陸でも進入できない（isTileSpecPassable。従来の状態は常に通行可）。
+ */
+export function canEnterTile(state: EngineState, unit: TurnUnit, tile: TileId): boolean {
+  if (!state.board.graph.isPassableFor(tile, state.config, hasTech(state, unit.owner, "Navigation"))) return false
+  const t = state.tiles[tile]
+  return t === undefined || isTileSpecPassable(t, state)
 }
 
 function playingRejection(state: EngineState): CommandRejection | null {
@@ -317,6 +322,7 @@ export function getAvailableRecruitTiles(state: EngineState): TileId[] {
       tile !== undefined &&
       tile.terrain === "Land" &&
       graph.isPassable(t, state.config) &&
+      isTileSpecPassable(tile, state) &&
       tile.owner === p &&
       (t === capital || (graph.isAdjacent(capital, t) && connected.has(t))) &&
       unitAt(state, t) === undefined

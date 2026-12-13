@@ -132,6 +132,19 @@ const FORMAL_MUTATIONS = [
       to: "      val healed = if (prevOwner == \"B\") u.hp else minInt(MAX_HP, u.hp + CAPTURE_HEAL)",
     }],
   },
+  {
+    id: "FM11-mutates-finished-state",
+    description: "決着後の idle が部隊 A0 の HP を有効範囲内で 1 書き換える（4 なら 3、それ以外は +1。invHpRange は成立したまま）",
+    main: "f9_turnend",
+    invariant: "invFrozenAfterFinish",
+    edits: [{
+      from: "    units' = units, owner' = owner, explored' = explored, pending' = pending, emblems' = emblems, phase' = phase, status' = status,",
+      to: [
+        "    units' = if (status == \"Finished\") units.replaceAt(0, { ...units[0], hp: if (units[0].hp < MAX_HP) units[0].hp + 1 else units[0].hp - 1 }) else units,",
+        "    owner' = owner, explored' = explored, pending' = pending, emblems' = emblems, phase' = phase, status' = status,",
+      ].join("\n"),
+    }],
+  },
 ]
 
 const tmp = mkdtempSync(join(tmpdir(), "m14-f9-mutations-"))

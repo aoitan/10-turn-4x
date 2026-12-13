@@ -18,6 +18,7 @@
 //   （相手手番の行動枠の秘匿 remainingSlots = maxSlotsThisTurn = null を含む）。
 import type { EngineState } from "../../src/core/engine.ts"
 import { projectObservation } from "../../src/core/engine.ts"
+import { resourceSlotIdOf } from "../../src/core/effect-sources.ts"
 import type { ObservationViewer, PlayerObservation, TileSnapshot } from "../../src/core/observation.ts"
 import type { FacilityType, PlayerId, TileId } from "../../src/core/types.ts"
 import { PLAYER_IDS, playerOf } from "../../src/core/types.ts"
@@ -203,6 +204,12 @@ export function projectF6Observation(state: EngineState, p: PlayerId, obs: Playe
       throw new F6ProjectionError(`${at}: 地形 ${o.terrain}・特徴 ${o.feature}・首都 ${o.capitalOf} が盤面と一致しません`)
     }
     if (hasSlot && o.feature !== "Resource") throw new F6ProjectionError(`${at}: 資源マスでないのに resourceSlotId があります: ${JSON.stringify(o.resourceSlotId)}`)
+    // M14-A1-m2: 資源マスの resourceSlotId は、そのマスの既知スロット（状態のスロット ID、なければ resourceVariants / 既定）と一致しなければならない
+    // （別マスのスロット ID を載せる回帰を検出する）。省略は情報を増やさないので許す（F6 の変異ヘルパーは観測マスを作り直す）。
+    const knownSlot = o.terrain === "Land" ? resourceSlotIdOf(state.tiles[t], state.config) : null
+    if (hasSlot && o.resourceSlotId !== knownSlot) {
+      throw new F6ProjectionError(`${at}: resourceSlotId ${JSON.stringify(o.resourceSlotId)} がマスの既知スロット ${JSON.stringify(knownSlot)} と一致しません`)
+    }
     if (o.snapshot === null) throw new F6ProjectionError(`${at}: ${o.visibility} なのに snapshot が null です`)
     tiles[String(t)] = { visibility: o.visibility, tile: snapshotTile(o.snapshot, `${at}.snapshot`) }
   }

@@ -13,7 +13,7 @@ import type { FirstStepScoutSpec, LayeredResolution } from "./effects.ts"
 import type { GameEvent } from "./events.ts"
 import { DEFAULT_RESOURCE_SLOT_ID, computeDefinitionRevision, resolveDefaultArchetype } from "./extension-types.ts"
 import type { CoreIslandManifest, InitialUnitId, ReplayRecord, ScenarioDefinition } from "./extension-types.ts"
-import { validateCoreIslandManifest } from "./island-validator.ts"
+import { scenarioRoadThreshold, validateCoreIslandManifest } from "./island-validator.ts"
 import { buildCustomGraph, buildHexGrid, getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset, MapGraph } from "./map-graph.ts"
 import { createInitialFogState } from "./observation.ts"
@@ -150,6 +150,7 @@ export {
   computeVisibleTiles,
   createInitialFogState,
   isEventObservableBy,
+  projectEventBatchForViewer,
   projectEventForViewer,
   projectEventsForPlayer,
   projectObservation,
@@ -486,12 +487,14 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
   const initial = createInitialState(board.boardId, config, board)
 
   const roads = new Map(scenario.initialRoads.map((r) => [r.tileId, r.traffic]))
+  // M14-A1-M2: 初期道路の開通は、移動時と同じ実効道路閾値で判定する（検証済みなので常に true だが、不整合を構造的に作らない）。
+  const roadOpen = (t: TileId, traffic: number): boolean => traffic >= scenarioRoadThreshold(scenario, ruleset, config, t)
   const tiles = Object.fromEntries(
     Object.values(initial.tiles).map((tile): [TileId, TileState] => {
       const resourceSlotId =
         tile.terrain === "Land" && tile.feature === "Resource" ? (scenario.resourceSlots[tile.id] ?? DEFAULT_RESOURCE_SLOT_ID) : null
       const traffic = roads.get(tile.id)
-      return [tile.id, { ...tile, resourceSlotId, ...(traffic !== undefined ? { hasRoad: true, traffic } : {}) }]
+      return [tile.id, { ...tile, resourceSlotId, ...(traffic !== undefined ? { hasRoad: roadOpen(tile.id, traffic), traffic } : {}) }]
     }),
   ) as Record<TileId, TileState>
   const units = Object.fromEntries(

@@ -161,6 +161,28 @@ describe("F6 の状態射影（観測18項目＋ explored・snapshots・observat
     expect(() => projectF6Observation(s, "A", lost)).toThrow(/snapshot/)
   })
 
+  it("f6ResourceSlotIdProjectionTest: Visible / Explored の資源マスの resourceSlotId は、そのマスの既知スロットと一致しなければ射影エラー（M14-A1-m2）", () => {
+    const s = init(false)
+    const base = projectObservation(s, "A")
+    const resources = Object.values(base.tiles).filter((t) => t.visibility !== "Unexplored" && t.feature === "Resource")
+    expect(resources.length).toBeGreaterThan(0)
+    // 正しい射影は通る。
+    expect(() => projectF6Observation(s, "A", base)).not.toThrow()
+    const target = resources[0]
+    expect(target.resourceSlotId).toEqual(expect.any(String))
+    const withSlot = (slot: unknown): PlayerObservation =>
+      ({ ...base, tiles: { ...base.tiles, [target.id]: { ...target, resourceSlotId: slot } } }) as PlayerObservation
+    // 別マスのスロット ID・空文字・null を明示した値は不一致で射影エラー。
+    const other = resources.find((r) => r.resourceSlotId !== target.resourceSlotId)?.resourceSlotId ?? "iron_atk_wrong_tile"
+    for (const wrong of [other, "", "grain_other", null]) {
+      expect(() => projectF6Observation(s, "A", withSlot(wrong)), String(wrong)).toThrow(/既知スロット/)
+    }
+    // 省略は情報を増やさないので許す（F6 の変異ヘルパーは観測マスを作り直す）。
+    const { resourceSlotId: _omit, ...withoutSlot } = target
+    const omitted = { ...base, tiles: { ...base.tiles, [target.id]: withoutSlot } } as PlayerObservation
+    expect(() => projectF6Observation(s, "A", omitted)).not.toThrow()
+  })
+
   it("f6RecruitFlagHiddenProjectionTest: 霧ありの進行中、視界外（Unexplored / Explored）の敵部隊の newlyRecruited は null 必須で、真偽値なら漏洩として射影エラー（M5a-T04-fix1 S01）", () => {
     const s = init()
     const base = projectObservation(s, "A")

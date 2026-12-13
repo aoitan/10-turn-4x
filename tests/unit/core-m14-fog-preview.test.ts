@@ -2,13 +2,17 @@
 // だけが異なる2状態で、projectPublicRuleset・PlayerObservation・predictObserved* が完全一致することを確かめる。
 import { describe, expect, it } from "vitest"
 import type { FactionEmblem } from "../../src/core/effects.ts"
-import { createInitialState, createInitialStateFromIsland, projectObservation } from "../../src/core/engine.ts"
+import { createInitialState, createInitialStateFromIsland, endPlayerTurn, projectEventsForPlayer, projectObservation } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
 import { projectPublicRuleset } from "../../src/core/extension-types.ts"
+import type { GameEvent } from "../../src/core/events.ts"
 import { buildRulesetFromRuleConfig } from "../../src/core/islands/classic-compat.ts"
+import { sealScenario } from "../../src/core/islands/classic-mediterranean.ts"
+import { SPORE_VEINS_MANIFEST } from "../../src/core/islands/spore-veins.ts"
 import {
   observedResourceSlotIdOf,
   predictObservedMeleeCombat,
+  projectEventBatchForViewer,
   predictObservedRangedCombat,
 } from "../../src/core/observation.ts"
 import { freezeState } from "../../src/core/resolver.ts"
@@ -144,5 +148,86 @@ describe("小型浮島（島3相当）: 霧内の甲殻菌床（接続防御）�
     const without = predictObservedMeleeCombat(projectObservation(setup(scenario, [], false), "A"), pub, "A1", 9)
     expect((withFang?.firstStrike.value ?? 0) - (without?.firstStrike.value ?? 0)).toBe(1)
     expect(withFang?.firstStrike.breakdown.some((e) => e.sourceKind === "emblem" && e.status === "applied")).toBe(true)
+  })
+})
+
+// M14-A1-M1: 手番終了の自動回復（UnitAutoHealed）が、観測側にとって未探索のマスの地形（森の TerrainRegenerate）や
+// 回復の段階・発生元を漏らさないこと。
+describe("島3（spore_veins）: 未探索マス23の森・平地と、その秘匿された接続だけが違う2状態の手番終了", () => {
+  const featureVariant = (feature: "Forest" | "Plain") => {
+    const sc = SPORE_VEINS_MANIFEST.scenario
+    const landFeatures = sc.graph.kind === "hex" ? (sc.graph.landFeatures ?? []).map((f, t) => (t === 23 ? feature : f)) : []
+    const { revision: _r, ...body } = sc
+    return {
+      ...SPORE_VEINS_MANIFEST,
+      scenario: sealScenario({ ...body, graph: { ...(sc.graph as Extract<typeof sc.graph, { kind: "hex" }>), landFeatures } }),
+    }
+  }
+  // A の手番。A1 を B の1歩外にある未探索マス23（A 領）へ HP 3 で置く。森では接続を切り（飛び地）、平地では 2-3-4-10-17-23 を
+  // A 領にして接続する。どちらも回復は1段階・+1 で HP 4 になる（森は地形再生、平地は接続回復）。
+  const setup = (feature: "Forest" | "Plain"): EngineState => {
+    let s = createInitialStateFromIsland(featureVariant(feature), { civA: "spore_none", civB: "spore_none" })
+    const path = feature === "Plain" ? [3, 4, 10, 17, 23] : [23]
+    const tiles = { ...s.tiles }
+    for (const t of path) tiles[t] = { ...tiles[t], owner: "A" }
+    s = craft(s, { tiles })
+    s = withUnit(s, "A1", { pos: 23, stationedAtTurnStart: 23, hp: 3, hasMovedThisTurn: true, visitedThisTurn: [23] })
+    return s
+  }
+
+  it("前提: B にとってマス23は手番終了の前後とも未探索で、A1 は1歩外に見えている", () => {
+    for (const f of ["Forest", "Plain"] as const) {
+      const s = setup(f)
+      const o = projectObservation(s, "B")
+      expect(o.tiles[23].visibility).toBe("Unexplored")
+      expect(o.units.A1?.hp).toBe(3)
+    }
+    expect(projectObservation(setup("Forest"), "B")).toEqual(projectObservation(setup("Plain"), "B"))
+  })
+
+  it("真のイベントは段階（terrain_regenerate / connected_heal）が違うが、B の観測イベント・観測は完全一致する", () => {
+    const run = (f: "Forest" | "Plain") => {
+      const before = setup(f)
+      const r = endPlayerTurn(before)
+      if (!r.ok) throw new Error(r.reason)
+      return { before, after: r.state, events: r.events }
+    }
+    const forest = run("Forest")
+    const plain = run("Plain")
+    const heal = (events: readonly GameEvent[]) => events.find((e) => e.kind === "UnitAutoHealed" && e.unitId === "A1")
+    expect(heal(forest.events)).toMatchObject({ sourceKind: "terrain_regenerate", newHp: 4 })
+    expect(heal(plain.events)).toMatchObject({ sourceKind: "connected_heal", newHp: 4 })
+
+    const observedB = (x: typeof forest) => projectEventsForPlayer(x.events, "B", x.before, x.after)
+    expect(observedB(forest)).toEqual(observedB(plain))
+    expect(projectObservation(forest.after, "B")).toEqual(projectObservation(plain.after, "B"))
+    const shown = observedB(forest).filter((e) => e.kind === "UnitAutoHealed")
+    expect(shown).toEqual([expect.objectContaining({ unitId: "A1", tileId: 23, amount: 1, newHp: 4 })])
+    expect(shown.every((e) => !("sourceKind" in e))).toBe(true)
+    expect(projectObservation(forest.after, "B").tiles[23].visibility).toBe("Unexplored")
+    // 1件ずつの API（UI の観測ログ）でも同じ結論になる。
+    const perEvent = (x: typeof forest) =>
+      projectEventBatchForViewer(x.events, "B", x.before, x.after).filter((e) => e !== null)
+    expect(perEvent(forest)).toEqual(perEvent(plain))
+    // 自軍 A と God には段階が見える。
+    expect(projectEventsForPlayer(forest.events, "A", forest.before, forest.after).some((e) => e.kind === "UnitAutoHealed" && e.sourceKind === "terrain_regenerate")).toBe(true)
+  })
+
+  it("森で接続回復と地形再生の2段階が起きても、B には部隊ごとの合計1件（段階なし）だけが届く", () => {
+    let before = setup("Forest")
+    const tiles = { ...before.tiles }
+    for (const t of [3, 4, 10, 17]) tiles[t] = { ...tiles[t], owner: "A" }
+    // 接続回復は healAmount 1 + 蜜露茸（マス1）の AutoHealMod 1 = 2、地形再生 1。
+    before = withUnit(craft(before, { tiles }), "A1", { hp: 1 })
+    const r = endPlayerTurn(before)
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.events.filter((e) => e.kind === "UnitAutoHealed").map((e) => (e.kind === "UnitAutoHealed" ? e.sourceKind : null))).toEqual([
+      "connected_heal",
+      "terrain_regenerate",
+    ])
+    const shown = projectEventsForPlayer(r.events, "B", before, r.state).filter((e) => e.kind === "UnitAutoHealed")
+    expect(shown).toHaveLength(1)
+    expect(shown[0]).toMatchObject({ unitId: "A1", amount: 3, newHp: 4 })
+    expect("sourceKind" in shown[0]).toBe(false)
   })
 })

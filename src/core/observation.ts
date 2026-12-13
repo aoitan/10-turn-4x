@@ -435,7 +435,8 @@ const NO_EMBLEMS: readonly FactionEmblem[] = Object.freeze([])
  *     技術解禁）は false。結果のマスの変化（施設・新部隊・遺跡の探索済み）は観測射影のスナップショット・部隊で見える。
  *   - 相手の移動は、移動先が観測側の視界内のときだけ true（移動先の通行量 newTraffic を含むため、1歩外の環では見せない）。
  *   - 相手の道路化・領有確定・施設破壊は、そのマスが観測側の視界内のときだけ true。
- *   - 相手の部隊の回復・撃破は、そのマスが観測側の1歩外の範囲内のときだけ true。
+ *   - 相手の部隊の撃破は、そのマスが観測側の1歩外の範囲内のときだけ true。相手の部隊の回復は、そのマスが操作後の1歩外の範囲内で、
+ *     かつ部隊ごとの最後の回復（newHp が操作後の HP と一致）だけ true（projectEventForViewer で合計量へ集約し段階を伏せる。M14-A1-M1）。
  *   - 相手への技術伝播は true（技術は公開情報）。ただし相手首都への自動防衛の付与は、相手首都が視界内のときだけ true。
  *   - 遺跡報酬の提示（RuinsRewardOffered、M5c-03）は、提示を受けた勢力だけ true（候補・選択フェーズの存在を相手に秘匿する）。
  */
@@ -467,7 +468,10 @@ export function isEventObservableBy(
     case "UnitDefeated":
       return event.owner === p || inSight(event.atTile)
     case "UnitAutoHealed":
-      return event.owner === p || sightOf(afterState).has(event.tileId)
+      // M14-A1-M1: 相手の回復は段階（capture_heal・connected_heal・terrain_regenerate）ごとの件数・順序から未探索マスの地形や
+      // 秘匿効果（紋章・接続資源）を推論できるので、部隊ごとに最後の1件（回復後 HP が操作後の HP と一致するもの）だけを残す。
+      if (event.owner === p) return true
+      return sightOf(afterState).has(event.tileId) && afterState.units[event.unitId]?.hp === event.newHp
     case "RoadBuilt":
       return visibleAfter().has(event.tileId)
     case "TilesCapturedAtTurnEnd":
@@ -506,6 +510,7 @@ export function projectEventForViewer(
 ): GameEvent {
   if (viewer === "God" || afterState.status === "Finished") return event
   if (!beforeState.config.fogEnabled && !afterState.config.fogEnabled) return event
+  if (event.kind === "UnitAutoHealed") return event.owner === viewer ? event : aggregatedHealOf(event, beforeState)
   if (event.kind !== "MeleeCombatResolved" && event.kind !== "RangedCombatResolved") return event
   const visBefore = new Set(visibleOf(beforeState, viewer))
   const visAfter = new Set(visibleOf(afterState, viewer))
@@ -529,16 +534,56 @@ export function projectEventForViewer(
   }
 }
 
-/** events のうち viewer が知ってよいものだけを、元の順序のまま、projectEventForViewer で閲覧者向けにして返す。 */
+/**
+ * 相手部隊の回復イベントを、霧ありの進行中の観測者向けに部隊ごとの合計へ集約する（M14-A1-M1）。段階 sourceKind を除き、
+ * 回復量は操作前の HP から最終 HP までの差（観測の HP から導ける値）にする。
+ */
+function aggregatedHealOf(event: Extract<GameEvent, { kind: "UnitAutoHealed" }>, beforeState: EngineState): GameEvent {
+  const beforeHp = beforeState.units[event.unitId]?.hp ?? event.newHp - event.amount
+  const amount = event.newHp - beforeHp
+  // 段階を持たず回復量も変わらない（従来盤面の1段階の接続回復）なら、元のイベントをそのまま返す（F6 の同一性契約）。
+  if (event.sourceKind === undefined && amount === event.amount) return event
+  const { sourceKind: _hidden, ...rest } = event
+  return { ...rest, amount }
+}
+
+/**
+ * events の各要素について、viewer に見せるイベント（見せないなら null）を同じ添字で返す（UI の観測ログと projectEventsForPlayer の正準）。
+ * isEventObservableBy・projectEventForViewer を1件ずつ適用したうえで、霧ありの進行中は相手部隊の集約済み回復イベントを、
+ * それらが占める位置の中で部隊 ID 順に並べ替える（段階の順序から未探索マスの地形や秘匿効果を推論させない。M14-A1-M1）。
+ */
+export function projectEventBatchForViewer(
+  events: readonly GameEvent[],
+  viewer: ObservationViewer,
+  beforeState: EngineState,
+  afterState: EngineState,
+): readonly (GameEvent | null)[] {
+  const out = events.map((event) =>
+    isEventObservableBy(event, viewer, beforeState, afterState) ? projectEventForViewer(event, viewer, beforeState, afterState) : null,
+  )
+  if (viewer === "God" || afterState.status === "Finished") return out
+  if (!beforeState.config.fogEnabled && !afterState.config.fogEnabled) return out
+  const slots: number[] = []
+  for (let i = 0; i < out.length; i++) {
+    const e = out[i]
+    if (e !== null && e.kind === "UnitAutoHealed" && e.owner !== viewer) slots.push(i)
+  }
+  if (slots.length <= 1) return out
+  const heals = slots.map((i) => out[i] as Extract<GameEvent, { kind: "UnitAutoHealed" }>)
+  const order = sortedUnitIds(Object.fromEntries(heals.map((e) => [e.unitId, afterState.units[e.unitId]])) as Record<UnitId, TurnUnit>)
+  heals.sort((a, b) => order.indexOf(a.unitId) - order.indexOf(b.unitId))
+  slots.forEach((slot, k) => (out[slot] = heals[k]))
+  return out
+}
+
+/** events のうち viewer が知ってよいものだけを、projectEventBatchForViewer で閲覧者向けにして返す。 */
 export function projectEventsForPlayer(
   events: readonly GameEvent[],
   viewer: ObservationViewer,
   beforeState: EngineState,
   afterState: EngineState,
 ): readonly GameEvent[] {
-  return events
-    .filter((event) => isEventObservableBy(event, viewer, beforeState, afterState))
-    .map((event) => projectEventForViewer(event, viewer, beforeState, afterState))
+  return projectEventBatchForViewer(events, viewer, beforeState, afterState).filter((e): e is GameEvent => e !== null)
 }
 
 // ---- 霧下の戦闘予測（M14、B-04: PlayerObservation と PublicRulesetView だけを入力にする） ----

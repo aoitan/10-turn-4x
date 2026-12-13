@@ -8,9 +8,13 @@ import {
   isStaticModifier,
 } from "./effects.ts"
 import type { EffectSpec, StaticModifierSpec } from "./effects.ts"
+import { isTileSpecPassable, ownTileSources } from "./effect-sources.ts"
+import type { EffectTile } from "./effect-sources.ts"
+import { resolveRoadThreshold } from "./effects.ts"
 import { DEFAULT_RESOURCE_SLOT_ID, computeDefinitionRevision, featureSpecId } from "./extension-types.ts"
 import type { CoreIslandManifest, RulesetDefinition, ScenarioDefinition } from "./extension-types.ts"
 import { createRuleConfig } from "./ruleset.ts"
+import type { RuleConfig } from "./ruleset.ts"
 import { LAND_FEATURES, PLAYER_IDS, TECH_IDS } from "./types.ts"
 import type { LandFeature, TileId } from "./types.ts"
 
@@ -214,6 +218,54 @@ function tileCount(scenario: ScenarioDefinition): number {
   return scenario.graph.terrain.length
 }
 
+/** Scenario の初期マス t を効果評価用のタイルにする（初期施設なし。資源スロットは engine の初期化と同じ規則）。 */
+export function scenarioEffectTile(scenario: ScenarioDefinition, t: TileId): EffectTile {
+  const terrain = scenario.graph.terrain[t] ?? null
+  const feature: LandFeature = scenario.graph.landFeatures?.[t] ?? "Plain"
+  return {
+    id: t,
+    terrain,
+    feature: terrain === "Land" ? feature : null,
+    facilities: [],
+    resourceSlotId: terrain === "Land" && feature === "Resource" ? (scenario.resourceSlots[t] ?? DEFAULT_RESOURCE_SLOT_ID) : null,
+  }
+}
+
+/**
+ * M14-A1-M2: Scenario の初期マス t の実効道路閾値（基礎 roadThreshold をタイル種の RoadThresholdOverride で L2 上書きし、L4 下限 1）。
+ * 移動時の道路化（resolver の entered）と同じ resolveRoadThreshold・ownTileSources を使う。
+ */
+export function scenarioRoadThreshold(
+  scenario: ScenarioDefinition,
+  ruleset: Pick<RulesetDefinition, "tileSpecs" | "civilizations" | "unitArchetypes">,
+  config: Pick<RuleConfig, "roadThreshold"> & Partial<RuleConfig>,
+  t: TileId,
+): number {
+  return Math.max(1, resolveRoadThreshold(config.roadThreshold, ownTileSources(scenarioEffectTile(scenario, t), { config, rulesetDef: ruleset })).value)
+}
+
+/** Scenario の隣接（hex は odd-r / even-r の6近傍、custom は隣接リスト）。 */
+function scenarioNeighbors(scenario: ScenarioDefinition): (t: TileId) => readonly TileId[] {
+  const { graph } = scenario
+  if (graph.kind === "custom") return (t) => graph.adjacency[t] ?? []
+  const { rows, cols, offset } = graph
+  return (t) => {
+    const r = Math.floor(t / cols)
+    const c = t % cols
+    const shifted = offset === "odd-r" ? r % 2 === 1 : r % 2 === 0
+    const deltas = shifted
+      ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+      : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]]
+    const out: TileId[] = []
+    for (const [dr, dc] of deltas) {
+      const nr = r + dr
+      const nc = c + dc
+      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) out.push(nr * cols + nc)
+    }
+    return out
+  }
+}
+
 /** Scenario の静的検証（盤面・首都・初期部隊・初期道路・陸マス数）。 */
 export function validateScenario(scenario: ScenarioDefinition, ruleset: RulesetDefinition): void {
   if (scenario.schemaVersion !== 1) fail(`Scenario.schemaVersion は 1: ${String(scenario.schemaVersion)}`)
@@ -254,10 +306,14 @@ export function validateScenario(scenario: ScenarioDefinition, ruleset: RulesetD
   for (const p of PLAYER_IDS) {
     for (const t of scenario.initialOwners?.[p] ?? []) if (!isLand(t)) fail(`${p} の初期領有 ${t} は陸でなければならない`)
   }
+  const config = createRuleConfig(ruleset.baseConfig)
   for (const road of scenario.initialRoads) {
     if (!inRange(road.tileId)) fail(`初期道路 ${road.tileId} が範囲外`)
     if (!isLand(road.tileId)) fail(`初期道路 ${road.tileId} は陸（Land）でなければならない`)
     if (!isInt(road.traffic) || road.traffic < 0) fail(`初期道路 ${road.tileId} の traffic は 0 以上の整数`)
+    // M14-A1-M2: 開通済みの初期道路は、そのマスの実効道路閾値（L2 上書き・L4 下限 1）以上の通行量でなければならない。
+    const threshold = scenarioRoadThreshold(scenario, ruleset, config, road.tileId)
+    if (road.traffic < threshold) fail(`初期道路 ${road.tileId} の traffic ${road.traffic} が実効道路閾値 ${threshold} に届かない`)
   }
   for (const key of Object.keys(scenario.resourceSlots)) {
     const t = Number(key)
@@ -266,6 +322,35 @@ export function validateScenario(scenario: ScenarioDefinition, ruleset: RulesetD
   const landCount = graph.terrain.filter((t) => t === "Land").length
   if (landCount < ruleset.baseConfig.economicVictoryTiles) {
     fail(`陸マス数 ${landCount} が経済勝利の必要接続数 ${ruleset.baseConfig.economicVictoryTiles} に届かない`)
+  }
+  // M14-A1-M3・M4: 通行可能な陸マス（陸で、特徴・資源スロットのタイル種が passable: false でない）だけの連結性。
+  // 両首都・初期部隊は通行可能で、両首都は同じ連結成分にあり、その成分が経済勝利の必要接続数以上でなければならない。
+  const specCtx = { config, rulesetDef: ruleset }
+  const traversable = (t: TileId): boolean => isLand(t) && isTileSpecPassable(scenarioEffectTile(scenario, t), specCtx)
+  for (const p of PLAYER_IDS) {
+    if (!traversable(scenario.capitals[p])) fail(`${p} の首都 ${scenario.capitals[p]} が通行不能（passable: false）`)
+  }
+  for (const [id, pos] of Object.entries(scenario.initialUnits)) {
+    if (!traversable(pos)) fail(`初期部隊 ${id} の位置 ${pos} が通行不能（passable: false）`)
+  }
+  const neighbors = scenarioNeighbors(scenario)
+  const component = new Set<TileId>([scenario.capitals.A])
+  const queue: TileId[] = [scenario.capitals.A]
+  for (let head = 0; head < queue.length; head++) {
+    for (const n of neighbors(queue[head])) {
+      if (component.has(n) || !traversable(n)) continue
+      component.add(n)
+      queue.push(n)
+    }
+  }
+  if (!component.has(scenario.capitals.B)) {
+    fail(`両首都 ${scenario.capitals.A}・${scenario.capitals.B} が通行可能な陸マスで連結していない（分断グラフ）`)
+  }
+  for (const [id, pos] of Object.entries(scenario.initialUnits)) {
+    if (!component.has(pos)) fail(`初期部隊 ${id} の位置 ${pos} が首都の連結成分にない（分断グラフ）`)
+  }
+  if (component.size < config.economicVictoryTiles) {
+    fail(`首都を含む通行可能な陸の連結成分 ${component.size} マスが経済勝利の必要接続数 ${config.economicVictoryTiles} に届かない`)
   }
   if (scenario.revision !== computeDefinitionRevision(scenario)) fail(`Scenario.revision ${scenario.revision} が内容ハッシュと一致しない`)
 }

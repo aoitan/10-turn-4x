@@ -7,7 +7,15 @@
 // 公開済みの文明、自軍の紋章（相手は公開時のみ）を発生元にし、18 効果プリミティブを汎用に評価する（資源 ID・島 ID の文字列分岐を持たない）。
 // ruleset を持たない従来（M3〜M10）の入力は、エンジンと同じく公開設定から作る互換タイル種表で解決し、M10 の評価式をそのまま保つ。
 // config は公開設定（PublicRuleConfig: 未探索の resourceVariants・rngSeed を含まない）。
-import { connectedEmpireSources, factionSourcesWithScope, ownTileSources, resourceSpecOf, scopeOf, tileEffectSources } from "./effect-sources.ts"
+import {
+  connectedEmpireSources,
+  factionSourcesWithScope,
+  isTileSpecPassable,
+  ownTileSources,
+  resourceSpecOf,
+  scopeOf,
+  tileEffectSources,
+} from "./effect-sources.ts"
 import type { EffectContext, EffectTile } from "./effect-sources.ts"
 import {
   MAX_FACTION_EMBLEMS,
@@ -296,6 +304,8 @@ interface Passability {
   readonly obs: PlayerObservation
   readonly blocked: ReadonlySet<TileId>
   readonly canSea: boolean
+  /** 公開 Ruleset のタイル種（passable: false の判定に使う。M14-A1-M4）。 */
+  readonly effectCtx: EffectCtx
 }
 
 /** 経済プロファイル専用の現在局面の資産・収入・投資回収見積り（観測値のみで計算）。 */
@@ -350,7 +360,9 @@ function mayEnter(v: Passability, t: TileId): boolean {
   const tile = tileOf(v, t)
   if (tile === undefined) return false
   if (tile.terrain === null) return true
-  return tile.terrain === "Land" || (tile.terrain === "Sea" && v.canSea)
+  if (tile.terrain === "Sea") return v.canSea
+  // M14-A1-M4: 観測済みの特徴・資源スロットのタイル種が passable: false なら陸でも入れない（未探索は上で可とする）。
+  return tile.terrain === "Land" && isTileSpecPassable(effectTileOf(tile), v.effectCtx)
 }
 
 const isForest = (tile: ObservedTile | undefined): boolean => tile?.terrain === "Land" && tile.feature === "Forest"
@@ -491,7 +503,7 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     .map((id) => obs.units[id])
   const enemies = units.filter((u) => u.owner === foe && u.hp > 0)
   const unitAtTile = new Map<TileId, ObservedUnit>(units.filter((u) => u.hp > 0).map((u) => [u.pos, u]))
-  const passability: Passability = { obs, blocked, canSea }
+  const passability: Passability = { obs, blocked, canSea, effectCtx: effectCtxOf(ctx) }
   const passable = (t: TileId): boolean => mayEnter(passability, t)
   const myCapital = ctx.topology.capitals[me]
   const foeCapital = ctx.topology.capitals[foe]
@@ -590,7 +602,7 @@ function recruitTiles(v: View): TileId[] {
   const connected = new Set(economy.shown ? economy.connectedTiles : [])
   const ownLand = (t: TileId): boolean => {
     const tile = tileOf(v, t)
-    return tile?.terrain === "Land" && tile.snapshot?.owner === v.me && !v.unitAtTile.has(t)
+    return tile?.terrain === "Land" && tile.snapshot?.owner === v.me && !v.unitAtTile.has(t) && mayEnter(v, t)
   }
   const out: TileId[] = []
   if (ownLand(v.myCapital)) out.push(v.myCapital)

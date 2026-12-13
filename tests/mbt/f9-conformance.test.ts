@@ -3,7 +3,9 @@
 //   2. TLC 生成の固定 Witness フィクスチャ W9-01〜W9-18 を TS エンジンで完全再生
 //   3. Quint --mbt トレース群（artifacts/m14-f9-traces、npm run mbt:f9:traces）を完全再生し、F9 の分岐を網羅
 //      （ディレクトリがあれば必ず再生する。F9_FRESH=1 / F9_REQUIRE_TRACES=1 のときはディレクトリがなければ不合格）
-//   4. TS 側の意図的変異 6 本（stackKey 二重加算・紋章4個目・霧漏洩・L4 クランプ欠落・回復順序逆転・産出の勢力単位除重）を検出
+//   4. TS 側の意図的変異 7 本（stackKey 二重加算・紋章4個目・霧漏洩・L4 クランプ欠落・回復順序逆転・産出の勢力単位除重・
+//      決着後の状態書き換え）を検出
+//   5. 決着後の Idle（M14-A1-M5）: 決着時点の全状態と完全一致し、通常コマンドが GameFinished で拒否され状態が変わらない
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -22,9 +24,11 @@ import {
   F9_WITNESS_INSTANCE,
 } from "./f9-model.ts"
 import type { F9Card } from "./f9-model.ts"
-import { F9_TS_MUTANTS, replayF9Trace } from "./f9-replay-runner.ts"
+import { freezeState } from "../../src/core/resolver.ts"
+import { CORE_TURNEND, F9_TS_MUTANTS, replayF9Trace } from "./f9-replay-runner.ts"
 import type { F9ReplayResult } from "./f9-replay-runner.ts"
 import { loadF9Trace } from "./f9-state-projection.ts"
+import type { F9Trace } from "./f9-state-projection.ts"
 import type { F9ComposeState, F9EmblemState, F9TurnendState } from "./f9-state-projection.ts"
 
 const ROOT = new URL("../..", import.meta.url).pathname
@@ -138,6 +142,47 @@ describe("M14-WP2 F9 モデルベース適合テスト（MBT）", () => {
       "turnend:capture", "turnend:capture_heal", "turnend:ruins_offer", "turnend:ruins", "turnend:production",
       "turnend:connected_heal", "turnend:terrain_regenerate", "turnend:RuinsChoice",
     ]) expect(seen.has(key), `MBT トレースが ${key} に到達していません`).toBe(true)
+  })
+
+  describe("決着後の Idle（M14-A1-M5）: 全状態の完全一致と通常コマンドの拒否", () => {
+    // W9-13（③ 首都陥落で決着）の末尾に、モデルの Idle 遷移（状態そのまま・stepEvents 空・lastAction Idle）を2回足したトレース。
+    const withIdles = (): F9Trace => {
+      const t = loadF9Trace(join(FIXTURES_DIR, "W9-13.itf.json"))
+      const last = t.states.at(-1)!
+      expect(last.vars["status"]).toBe("Finished")
+      const idle = { vars: { ...last.vars, stepEvents: [], lastAction: { kind: "Idle", choice: -1 } }, actionTaken: "idle" }
+      return { name: `${t.name}+idle`, states: [...t.states, idle, idle] }
+    }
+
+    it("実エンジンは決着後の Idle をすべて再生でき、決着時点の状態のまま通常コマンドを拒否する", () => {
+      const res = replayF9Trace(withIdles(), { instance: F9_WITNESS_INSTANCE["W9-13"]! })
+      expect(res.ok, formatFailure(res)).toBe(true)
+      expect(res.comparedSteps).toBe(res.totalSteps)
+    })
+
+    it("決着後の Idle で実装側が HP を書き換えると finishedState の不一致で検出する", () => {
+      const res = replayF9Trace(withIdles(), {
+        instance: F9_WITNESS_INSTANCE["W9-13"]!,
+        adapters: {
+          turnend: {
+            ...CORE_TURNEND,
+            idle: (s) => {
+              const a0 = s.units.A0!
+              return freezeState({ ...s, units: { ...s.units, A0: { ...a0, hp: a0.hp < s.config.initialHp ? a0.hp + 1 : a0.hp - 1 } } })
+            },
+          },
+        },
+      })
+      expect(res.ok).toBe(false)
+      expect(res.mismatch?.differences.some((d) => d.path.startsWith("finishedState") || d.path.startsWith("state"))).toBe(true)
+    })
+
+    it("TS-M7（決着後の手番終了を受理）は、決着した遷移の直後に afterFinish.EndPlayerTurn の拒否照合で検出する", () => {
+      const m = F9_TS_MUTANTS.find((x) => x.id === "TS-M7-mutates-finished-state")!
+      const res = replayF9Trace(loadF9Trace(join(FIXTURES_DIR, `${m.witness}.itf.json`)), { instance: F9_WITNESS_INSTANCE[m.witness]!, adapters: m.adapters })
+      expect(res.ok).toBe(false)
+      expect(res.mismatch?.differences.some((d) => d.path.startsWith("afterFinish.EndPlayerTurn"))).toBe(true)
+    })
   })
 
   describe("TS 側の意図的変異（効果エンジンのアダプターを壊すと Witness 再生で検出する）", () => {

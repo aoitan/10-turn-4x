@@ -21,10 +21,10 @@
 import { tilesAtTopologyDistanceTwo } from "../core/ai.ts"
 import type { AiCommand, AiDecisionContext, AiOwnUnitDetail, AiProfile } from "../core/ai.ts"
 import { getEffectiveFacilityCost, getEffectiveRecruitCost } from "../core/economy.ts"
-import { factionSources } from "../core/effect-sources.ts"
+import { factionSources, isTileSpecPassable } from "../core/effect-sources.ts"
 import { applyCommand, endPlayerTurn } from "../core/engine.ts"
 import type { CommandResult, EngineState } from "../core/engine.ts"
-import { projectObservation } from "../core/observation.ts"
+import { observedResourceSlotIdOf, projectObservation } from "../core/observation.ts"
 import { initRngState, nextRngUint32 } from "../core/rng.ts"
 import { getTechCost } from "../core/ruleset.ts"
 import type { PlayerId, TileId, TileState, UnitId } from "../core/types.ts"
@@ -186,7 +186,15 @@ export function enumerateObservationLegalCommands(
     const tile = obs.tiles[t]
     if (tile === undefined) return false
     if (tile.visibility === "Unexplored" || tile.terrain === null) return !blocked.has(t)
-    return tile.terrain === "Land" || (tile.terrain === "Sea" && canSea)
+    if (tile.terrain === "Sea") return canSea
+    // M14-A1-M4: 観測済みの特徴・観測済み資源スロットのタイル種が passable: false なら入れない（公開 Ruleset だけで判定）。
+    return (
+      tile.terrain === "Land" &&
+      isTileSpecPassable(
+        { id: t, terrain: tile.terrain, feature: tile.feature, resourceSlotId: observedResourceSlotIdOf(tile) },
+        { config, ...(s.ruleset !== undefined ? { rulesetDef: s.ruleset } : {}) },
+      )
+    )
   }
 
   // 接続資源の割引の計算用に、観測済みの視界内マスから TileState 相当を組む（自領・接続マスは常に視界内）。
@@ -271,6 +279,7 @@ export function enumerateObservationLegalCommands(
         const tile = knownTiles[t]
         return (
           tile.terrain === "Land" &&
+          enterable(t) &&
           tile.owner === p &&
           (t === capital || (capitalNeighbors.has(t) && connectedSet.has(t))) &&
           !occupant.has(t)

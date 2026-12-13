@@ -68,11 +68,13 @@ export function renderF9Report() {
       "|---|---|---|---|---|---|",
       ...wit.map((c) => `| ${c.id.replace("f9-witness-", "")} | ${c.main} | ${c.ok ? "OK" : "**NG**"} | ${c.states ?? "—"} | ${cell(c.note)} | ${c.itfSha256 ?? "—"} |`),
       "",
-      "## 凍結ファイルの SHA-256（HEAD のブロブと照合）",
+      `## 凍結ファイルの SHA-256（基準コミット ${suite.frozen[0]?.baselineCommit ?? "ae66c0d"} の固定ハッシュ・ブロブと照合）`,
       "",
-      "| ファイル | HEAD | 作業ツリー | 照合 |",
-      "|---|---|---|---|",
-      ...suite.frozen.map((/** @type {any} */ f) => `| ${f.file} | ${f.headSha} | ${f.nowSha} | ${f.same ? "一致" : "**不一致**"} |`),
+      "| ファイル | 固定ハッシュ | 基準ブロブ | 作業ツリー | 照合 |",
+      "|---|---|---|---|---|",
+      ...suite.frozen.map(
+        (/** @type {any} */ f) => `| ${f.file} | ${f.pinnedSha ?? "—"} | ${f.baselineSha ?? f.headSha} | ${f.nowSha} | ${f.same ? "一致" : "**不一致**"} |`,
+      ),
       "",
     )
   }

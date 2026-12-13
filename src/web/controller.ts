@@ -32,7 +32,7 @@ import {
 import type { AiDecision, AiProfile, CivilizationId, CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
-import { isEventObservableBy, projectEventForViewer, projectObservation } from "../core/observation.ts"
+import { projectEventBatchForViewer, projectObservation } from "../core/observation.ts"
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasury, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
@@ -617,12 +617,19 @@ export function deselectUnit(state: AppState): AppState {
     : { ...state, selectedUnitId: null, recruiting: false, hint: null, lastRejection: null }
 }
 
-/** 各イベントを、勢力ごとの isEventObservableBy と projectEventForViewer で射影した観測記録にする。 */
+/**
+ * 各イベントを、勢力ごとの projectEventBatchForViewer（isEventObservableBy・projectEventForViewer に加え、相手部隊の回復の
+ * 部隊 ID 順の並べ替え。M14-A1-M1）で射影した観測記録にする。
+ */
 function observeEvents(events: readonly GameEvent[], before: EngineState, after: EngineState): ObservedGameEvent[] {
-  return events.map((event) => {
-    const visibleTo = PLAYER_IDS.filter((p) => isEventObservableBy(event, p, before, after))
+  const batches = Object.fromEntries(PLAYER_IDS.map((p) => [p, projectEventBatchForViewer(events, p, before, after)])) as Record<
+    PlayerId,
+    readonly (GameEvent | null)[]
+  >
+  return events.map((event, i) => {
+    const visibleTo = PLAYER_IDS.filter((p) => batches[p][i] !== null)
     const eventByViewer: Partial<Record<PlayerId, GameEvent>> = {}
-    for (const p of visibleTo) eventByViewer[p] = projectEventForViewer(event, p, before, after)
+    for (const p of visibleTo) eventByViewer[p] = batches[p][i] as GameEvent
     return { event, visibleTo, eventByViewer }
   })
 }

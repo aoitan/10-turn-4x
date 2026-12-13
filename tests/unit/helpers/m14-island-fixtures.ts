@@ -4,7 +4,7 @@
 //   行1:   4A首都 5 6遺跡 7
 //   行2:  8丘 9遺跡 10 11B首都
 //   行3:   12山 13資源 14森 15
-// A0=4・A1=5、B0=11・B1=10。A 初期領有 [0, 4]、B 初期領有 [11, 15]。マス 5 に初期道路（traffic 1）。
+// A0=4・A1=5、B0=11・B1=10。A 初期領有 [0, 4]、B 初期領有 [11, 15]。マス 5 に初期道路（traffic 2 = 平地の実効道路閾値。M14-A1-M2）。
 import { computeDefinitionRevision } from "../../../src/core/extension-types.ts"
 import type {
   CoreIslandManifest,
@@ -182,7 +182,7 @@ export function makeIslandScenario(overrides: Partial<WithoutRevision<ScenarioDe
     capitals: { A: 4, B: 11 },
     initialUnits: { A0: 4, A1: 5, B0: 11, B1: 10 },
     initialOwners: { A: [0, 4], B: [11, 15] },
-    initialRoads: [{ tileId: 5, traffic: 1 }],
+    initialRoads: [{ tileId: 5, traffic: 2 }],
     resourceSlots: { 2: "nectar", 13: "nectar" },
   }
   return withRevision<ScenarioDefinition>({ ...base, ...overrides })

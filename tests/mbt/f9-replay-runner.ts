@@ -2,6 +2,7 @@
 // 系統ごとのアダプター（CORE_F9）は src/core の実装をそのまま呼ぶ。意図的変異（F9_TS_MUTANTS）はアダプターだけを差し替え、
 // 実装ファイルは一切書き換えない（scripts/m14-f9-mutations.mjs と tests/mbt/f9-conformance.test.ts が共有する）。
 import {
+  applyCommand,
   applyRuinsRewardOption,
   chooseRuinsReward,
   createInitialStateFromIsland,
@@ -10,7 +11,7 @@ import {
   projectObservation,
   resolveEconomicVictoryTreasuryFor,
 } from "../../src/core/engine.ts"
-import type { EngineState } from "../../src/core/engine.ts"
+import type { CommandResult, EngineState } from "../../src/core/engine.ts"
 import type { GameEvent } from "../../src/core/events.ts"
 import { connectedEmpireSources, factionSources } from "../../src/core/effect-sources.ts"
 import {
@@ -296,16 +297,73 @@ export const MUTANT_EMBLEM_FOURTH: F9EmblemAdapter = {
 export interface F9TurnendAdapter {
   readonly endTurn: (s: EngineState) => { readonly state: EngineState; readonly events: readonly GameEvent[] }
   readonly choose: (s: EngineState, choice: number) => { readonly state: EngineState; readonly events: readonly GameEvent[] }
+  /** モデルの Idle（手番の終わり・決着後に何もしない遷移）に対応する実装側の状態（省略時は CORE_TURNEND と同じく状態をそのまま返す）。 */
+  readonly idle?: (s: EngineState) => EngineState
+  /** 決着後に通常コマンドを試行した結果（省略時は CORE_TURNEND と同じく実エンジン。GameFinished で拒否され状態は変わらないはず）。 */
+  readonly attempt?: (s: EngineState, cmd: F9PostFinishProbe) => CommandResult
 }
+
+/** 決着後に試す通常コマンド（M14-A1-M5）。 */
+export type F9PostFinishProbe =
+  | { readonly kind: "EndPlayerTurn" }
+  | { readonly kind: "ChooseRuinsReward"; readonly choiceIndex: number }
+  | { readonly kind: "StepMove"; readonly unitId: string; readonly toTile: number }
 
 const okResult = (r: ReturnType<typeof endPlayerTurn>, what: string) => {
   if (!r.ok) throw new Error(`${what} が拒否されました: ${r.reason}${r.detail === undefined ? "" : ` ${r.detail}`}`)
   return { state: r.state, events: r.events }
 }
 
+function attemptCore(s: EngineState, cmd: F9PostFinishProbe): CommandResult {
+  if (cmd.kind === "EndPlayerTurn") return endPlayerTurn(s)
+  if (cmd.kind === "ChooseRuinsReward") return chooseRuinsReward(s, cmd.choiceIndex)
+  return applyCommand(s, cmd)
+}
+
 export const CORE_TURNEND: F9TurnendAdapter = {
   endTurn: (s) => okResult(endPlayerTurn(s), "endPlayerTurn"),
   choose: (s, c) => okResult(chooseRuinsReward(s, c), "chooseRuinsReward"),
+  idle: (s) => s,
+  attempt: attemptCore,
+}
+
+/**
+ * 変異 TS-M7: 決着後の手番終了を受理し、部隊 A0 の HP を有効範囲内で 1 書き換える（4 なら 3、それ以外は +1）。
+ * F9 の invFrozenAfterFinish（FM11）の TS 側の対。再生では、決着後の通常コマンドが GameFinished で拒否され状態が変わらないことで検出する。
+ */
+export const MUTANT_TURNEND_MUTATES_FINISHED: F9TurnendAdapter = {
+  ...CORE_TURNEND,
+  attempt: (s, cmd) => {
+    if (cmd.kind !== "EndPlayerTurn" || s.status !== "Finished") return attemptCore(s, cmd)
+    const a0 = s.units.A0!
+    const hp = a0.hp < s.config.initialHp ? a0.hp + 1 : a0.hp - 1
+    return { ok: true, state: freezeState({ ...s, units: { ...s.units, A0: { ...a0, hp } } }), events: [] }
+  },
+}
+
+/** 盤面グラフ（クロージャ）を除いた、決着後の状態比較用の表現。 */
+const frozenView = (s: EngineState): unknown => JSON.parse(JSON.stringify({ ...s, board: { boardId: s.board.boardId, capitals: s.board.capitals } }))
+
+/**
+ * 決着後（M14-A1-M5）: 決着時点の実装側の状態 finished と現在 s が完全一致し、通常コマンド（手番終了・遺跡選択・全 A 部隊の
+ * 隣接マスへの1歩）がすべて GameFinished で拒否され、拒否後も状態が変わらないことを確かめる。
+ */
+function expectFrozenAfterFinish(adapter: F9TurnendAdapter, finished: EngineState, s: EngineState): void {
+  expectSame(frozenView(finished), frozenView(s), "finishedState")
+  const attempt = adapter.attempt ?? attemptCore
+  const probes: F9PostFinishProbe[] = [{ kind: "EndPlayerTurn" }, { kind: "ChooseRuinsReward", choiceIndex: 0 }]
+  for (const id of Object.keys(s.units).sort()) {
+    const u = s.units[id]!
+    if (u.owner !== "A" || u.hp <= 0) continue
+    for (const n of s.board.graph.neighbors(u.pos)) probes.push({ kind: "StepMove", unitId: id, toTile: n })
+  }
+  for (const probe of probes) {
+    const r = attempt(s, probe)
+    const path = `afterFinish.${probe.kind}${probe.kind === "StepMove" ? `(${probe.unitId}->${probe.toTile})` : ""}`
+    expectSame({ ok: false, reason: "GameFinished" }, { ok: r.ok, reason: r.ok ? null : r.reason }, path)
+    expectSame(frozenView(s), frozenView(r.state), `${path}.state`)
+    expectSame(0, r.events.length, `${path}.events`)
+  }
 }
 
 /**
@@ -573,6 +631,7 @@ export function replayF9Trace(trace: F9Trace, opts: { readonly instance: string;
 
   if (lane === "turnend") {
     let s: EngineState | null = null
+    let finished: EngineState | null = null
     let log: F9Ev[] = []
     let finalHpMatched = true
     const result = runSteps(trace, opts.instance, lane, (i) => decodeTurnend(at(i)), (i, m: F9TurnendState) => {
@@ -581,7 +640,9 @@ export function replayF9Trace(trace: F9Trace, opts: { readonly instance: string;
         s = turnendStateFrom(m)
         observed = projectTurnendState(s, [])
       } else if (m.lastAction.kind === "Idle") {
-        observed = projectTurnendState(s!, [])
+        // M14-A1-M5: Idle も実装側の遷移（何もしない）を通し、状態を再射影する（決着後は下で全状態の完全一致も確かめる）。
+        s = (a.turnend.idle ?? ((x: EngineState) => x))(s!)
+        observed = projectTurnendState(s, [])
       } else {
         const r: { state: EngineState; events: readonly GameEvent[] } =
           m.lastAction.kind === "EndPlayerTurn" ? a.turnend.endTurn(s!) : a.turnend.choose(s!, m.lastAction.choice)
@@ -594,6 +655,12 @@ export function replayF9Trace(trace: F9Trace, opts: { readonly instance: string;
       finalHpMatched = finalHpMatched && JSON.stringify(observed.units) === JSON.stringify(m.units)
       expectSame(observedOf(m), observed, "state")
       expectSame(m.turnLog, log, "turnLog")
+      // M14-A1-M5: 決着後（決着した遷移と、その後のすべての Idle）は、決着時点の実装側の全状態と完全一致し、通常コマンドを拒否する。
+      if (m.status === "Finished") {
+        expectSame("Finished", s!.status, "status")
+        finished ??= s
+        expectFrozenAfterFinish(a.turnend, finished, s!)
+      }
     })
     return { ...result, finalHpMatched }
   }
@@ -633,4 +700,5 @@ export const F9_TS_MUTANTS: readonly F9TsMutant[] = Object.freeze([
   { id: "TS-M4-missing-l4-clamp", description: "L4 クランプ欠落（戦闘ダメージ >= 1 の丸めをしない）", adapters: { compose: MUTANT_COMPOSE_NO_CLAMP }, witness: "W9-05" },
   { id: "TS-M5-recovery-order-inversion", description: "⑤ 段階順序の逆転（TerrainRegenerate → 接続回復）", adapters: { turnend: MUTANT_TURNEND_ORDER_INVERSION }, witness: "W9-12" },
   { id: "TS-M6-faction-level-yield-dedup", description: "同種資源2マスを勢力単位で除重（産出半減）", adapters: { compose: MUTANT_COMPOSE_FACTION_DEDUP }, witness: "W9-02" },
+  { id: "TS-M7-mutates-finished-state", description: "決着後の手番終了を受理し部隊 A0 の HP を 1 書き換える（決着後凍結の破れ）", adapters: { turnend: MUTANT_TURNEND_MUTATES_FINISHED }, witness: "W9-13" },
 ])

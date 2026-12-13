@@ -34,7 +34,16 @@ import { computeDefinitionRevision } from "../../src/core/extension-types.ts"
 import type { ReplayCommand, ReplayRecord } from "../../src/core/extension-types.ts"
 import { freezeState } from "../../src/core/resolver.ts"
 import { applyRuinsRewardOption, drawRuinsCandidates, ruinsOptionFromDefinition } from "../../src/core/ruins.ts"
-import { makeIslandManifest, makeIslandRuleset } from "./helpers/m14-island-fixtures.ts"
+import { makeIslandManifest, makeIslandRuleset, makeIslandScenario } from "./helpers/m14-island-fixtures.ts"
+import { AI_PROFILES, rankAiCandidates } from "../../src/core/ai.ts"
+import { buildAiDecisionContext, simulateAiMatch } from "../../src/core/ai-runner.ts"
+import { featureSpecId } from "../../src/core/extension-types.ts"
+import type { CoreIslandManifest } from "../../src/core/extension-types.ts"
+import { sealRuleset, sealScenario } from "../../src/core/islands/classic-mediterranean.ts"
+import { SPORE_VEINS_MANIFEST } from "../../src/core/islands/spore-veins.ts"
+import type { TileId } from "../../src/core/types.ts"
+import { getAvailableMoves } from "../../src/core/validation.ts"
+import { decideImperfectMctsCommand, enumerateObservationLegalCommands } from "../../src/sim/ismcts.ts"
 
 const src = (sourceKind: EffectSource["sourceKind"], sourceId: string, effects: EffectSource["effects"]): EffectSource => ({
   sourceKind,
@@ -278,7 +287,7 @@ describe("島の初期状態 createInitialStateFromIsland", () => {
   it("初期道路・資源スロット・アーキタイプ・空の紋章・InitialTech（techFirstUnlockedTurn=null）を設定する", () => {
     const s = createInitialStateFromIsland(makeIslandManifest(), { civA: "military", civB: "none" })
     expect(s.tiles[5].hasRoad).toBe(true)
-    expect(s.tiles[5].traffic).toBe(1)
+    expect(s.tiles[5].traffic).toBe(2)
     expect(s.tiles[2].resourceSlotId).toBe("nectar")
     expect(s.tiles[1].resourceSlotId).toBeNull()
     expect(s.units.A0.archetypeId).toBe("default")
@@ -507,5 +516,107 @@ describe("リプレイ replayRecord（ReplayCommand 列・接頭辞再生・改�
     expect(() => replayRecord({ ...record, scenarioRevision: "deadbeef" }, resolve)).toThrow(RangeError)
     expect(() => replayRecord({ ...record, rulesetId: "other" }, resolve)).toThrow(RangeError)
     expect(() => replayRecord({ ...record, commands: [{ kind: "StepMove", unitId: "B0", toTile: 10 }] }, resolve)).toThrow(RangeError)
+  })
+})
+
+// M14-A1-M4: TileSpecDefinition.passable: false を、コアの進入判定（合法手・applyCommand）と観測ベースの AI・ISMCTS で一様に効かせる。
+describe("タイル種の passable: false（spore_veins の feature:Forest を通行不能にした改訂）", () => {
+  const variant = (passable: boolean): CoreIslandManifest => {
+    const base = SPORE_VEINS_MANIFEST.ruleset
+    const { revision: _r, ...body } = base
+    const forest = base.tileSpecs[featureSpecId("Forest")]
+    // 森 3・32（首都側の左右をつなぐ）と 12・23（上下をつなぐ）は唯一の陸路なので、通行不能にすると分断グラフとして検証で
+    // 拒否される（M14-A1-M3）。森は 7・28 だけを残し、他は平地にする。
+    const sc = SPORE_VEINS_MANIFEST.scenario
+    const { revision: _sr, ...scBody } = sc
+    const graph = sc.graph as Extract<typeof sc.graph, { kind: "hex" }>
+    const landFeatures = (graph.landFeatures ?? []).map((f, t) => ([3, 12, 23, 32].includes(t) ? "Plain" : f))
+    return {
+      ...SPORE_VEINS_MANIFEST,
+      ruleset: sealRuleset({ ...body, tileSpecs: { ...base.tileSpecs, [featureSpecId("Forest")]: { ...forest, passable } } }),
+      scenario: sealScenario({ ...scBody, graph: { ...graph, landFeatures } }),
+    }
+  }
+  const init = (passable: boolean): EngineState => createInitialStateFromIsland(variant(passable), { civA: "spore_none", civB: "spore_none" })
+  const forestTiles = (s: EngineState): Set<TileId> =>
+    new Set(s.board.graph.tileIds.filter((t) => s.tiles[t].terrain === "Land" && s.tiles[t].feature === "Forest"))
+  const intoForest = (s: EngineState, cmd: { kind: string; toTile?: TileId; targetTile?: TileId }): boolean => {
+    const t = cmd.kind === "StepMove" ? cmd.toTile : cmd.kind === "MeleeAttack" ? cmd.targetTile : undefined
+    return t !== undefined && forestTiles(s).has(t)
+  }
+
+  it("改訂前の本番 spore_veins で森を通行不能にすると、両首都が分断されるので検証で RangeError", () => {
+    const base = SPORE_VEINS_MANIFEST.ruleset
+    const { revision: _r, ...body } = base
+    const forest = base.tileSpecs[featureSpecId("Forest")]
+    const blocked = sealRuleset({ ...body, tileSpecs: { ...base.tileSpecs, [featureSpecId("Forest")]: { ...forest, passable: false } } })
+    expect(() => createInitialStateFromIsland({ ...SPORE_VEINS_MANIFEST, ruleset: blocked }, { civA: "spore_none", civB: "spore_none" })).toThrow(
+      /連結していない/,
+    )
+  })
+
+  it("前提: 森は 7・28 だけで、A0（首都2）の隣の森 7 は通行可の基準では合法手に含まれる", () => {
+    const s = init(true)
+    expect([...forestTiles(s)].sort((a, b) => a - b)).toEqual([7, 28])
+    expect(getAvailableMoves(s, "A0")).toEqual(expect.arrayContaining([3, 7]))
+    expect(applyCommand(s, { kind: "StepMove", unitId: "A0", toTile: 7 }).ok).toBe(true)
+  })
+
+  it("合法手から除外され、applyCommand（StepMove）も ImpassableTerrain で拒否され状態は変わらない", () => {
+    const s = init(false)
+    const moves = getAvailableMoves(s, "A0")
+    expect(moves).not.toContain(7)
+    expect(moves).toContain(3)
+    const r = applyCommand(s, { kind: "StepMove", unitId: "A0", toTile: 7 })
+    expect(r).toMatchObject({ ok: false, reason: "ImpassableTerrain" })
+    // 森以外の陸への移動は従来どおり可能。
+    expect(applyCommand(s, { kind: "StepMove", unitId: "A0", toTile: 3 }).ok).toBe(true)
+  })
+
+  it("観測上の合法手（ISMCTS 列挙）・ヒューリスティック AI の全候補・ISMCTS の決定が通行不能の森を選ばない", () => {
+    const pass = init(true)
+    const block = init(false)
+    const cPass = buildAiDecisionContext(pass, "A")
+    const cBlock = buildAiDecisionContext(block, "A")
+    expect(enumerateObservationLegalCommands(cPass).some((c) => intoForest(pass, c))).toBe(true)
+    const legal = enumerateObservationLegalCommands(cBlock)
+    expect(legal.some((c) => intoForest(block, c))).toBe(false)
+    expect(legal.some((c) => c.kind === "StepMove")).toBe(true)
+    for (const profile of AI_PROFILES) {
+      expect(rankAiCandidates(cBlock, profile).some((d) => intoForest(block, d.command)), profile).toBe(false)
+      const r = decideImperfectMctsCommand(cBlock, { iterations: 12, maxRolloutSteps: 8, profile, rngSeed: 3 })
+      expect(intoForest(block, r.command), profile).toBe(false)
+    }
+  })
+
+  it("AI 同士の対局（heuristic）がフォールバックなしで決着し、森へは一度も進入しない", () => {
+    const r = simulateAiMatch({ island: { manifest: variant(false), civA: "spore_none", civB: "spore_none", rngSeed: 7 } })
+    expect(r.finished).toBe(true)
+    expect(r.fallbacks).toBe(0)
+    // 拒否は未探索マス（森かどうか観測で分からない）への試行の ImpassableTerrain だけ。
+    expect(r.rejections.every((x) => x.reason === "ImpassableTerrain")).toBe(true)
+    const forest = forestTiles(r.state)
+    expect(Object.values(r.state.units).some((u) => u.hp > 0 && forest.has(u.pos))).toBe(false)
+    expect(r.events.some((e) => e.kind === "UnitStepped" && forest.has(e.to))).toBe(false)
+  })
+})
+
+describe("passable: false の隠れた資源スロットは霧の外へ漏れない（観測ベースの AI・ISMCTS 入力が一致）", () => {
+  it("A にとって未探索のマス13の資源が nectar（通行可）か chitin（通行不能）かだけが違う2状態で、候補・順位が完全一致する", () => {
+    const base = makeIslandRuleset()
+    const ruleset = makeIslandRuleset({ tileSpecs: { ...base.tileSpecs, chitin: { ...base.tileSpecs.chitin, passable: false } } })
+    const build = (slot13: string): EngineState =>
+      createInitialStateFromIsland(
+        makeIslandManifest({ ruleset, scenario: makeIslandScenario({ resourceSlots: { 2: "nectar", 13: slot13 } }) }),
+        { civA: "none", civB: "none" },
+      )
+    const s1 = build("nectar")
+    const s2 = build("chitin")
+    const c1 = buildAiDecisionContext(s1, "A")
+    const c2 = buildAiDecisionContext(s2, "A")
+    expect(c1.observation.tiles[13].visibility).toBe("Unexplored")
+    expect(c1.observation).toEqual(c2.observation)
+    expect(enumerateObservationLegalCommands(c2)).toEqual(enumerateObservationLegalCommands(c1))
+    for (const profile of AI_PROFILES) expect(rankAiCandidates(c2, profile), profile).toEqual(rankAiCandidates(c1, profile))
   })
 })

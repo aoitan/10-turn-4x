@@ -38,6 +38,7 @@ import { sealScenario } from "../../src/core/islands/classic-mediterranean.ts"
 import { CORE_ISLAND_MANIFESTS, ISLAND_IDS, getCoreIslandManifest } from "../../src/core/islands/index.ts"
 import { SPORE_RUINS_POOL, SPORE_VEINS_RULESET } from "../../src/core/islands/spore-veins.ts"
 import { getBoardPreset, isMirrorSymmetric } from "../../src/core/map-graph.ts"
+import { computeSupplyReach, recomputeAllSupply } from "../../src/core/supply.ts"
 import type { BoardPreset } from "../../src/core/map-graph.ts"
 import { applyRuinsRewardOption as _unused, drawRuinsCandidates, ruinsOptionFromDefinition } from "../../src/core/ruins.ts"
 import { freezeState } from "../../src/core/resolver.ts"
@@ -362,6 +363,68 @@ const PARITY_RUNS: readonly { readonly seed: number; readonly profile: AiProfile
   { seed: M10_RULE_CONFIG.rngSeed, profile: "balanced" },
   { seed: 7, profile: "aggressive" },
 ]
+
+// M14-A1-m3: 島2の鉄橋（初期道路）の開通前後を、同一の盤面・領有・部隊配置で比べる（initialRoads: [] の比較フィクスチャ）。
+describe("M14-A1-m3: ferro_cogs の鉄橋 initialRoads あり／なし（同一盤面・領有・部隊）の補給 BFS と経済勝利", () => {
+  const ferro = CORE_ISLAND_MANIFESTS.ferro_cogs
+  const ironBridges = ferro.scenario.initialRoads
+  const withRoads = (initialRoads: ScenarioDefinition["initialRoads"]): CoreIslandManifest => {
+    const { revision: _r, ...body } = ferro.scenario
+    return { ...ferro, scenario: sealScenario({ ...body, initialRoads }) }
+  }
+  // A は初期領有 1・2・8 に加えて 0 と橋の対岸 27・28・32 を領有し、資金を経済勝利の必要額以上にする（B の部隊は 33・34 のまま）。
+  const setup = (initialRoads: ScenarioDefinition["initialRoads"]): EngineState => {
+    const s = createInitialStateFromIsland(withRoads(initialRoads), { civA: "ferro_none", civB: "ferro_none" })
+    const tiles = { ...s.tiles }
+    for (const t of [0, 27, 28, 32]) tiles[t] = { ...tiles[t], owner: "A" }
+    const connectedTiles = recomputeAllSupply(s.board.graph, tiles, s.units, s.board.capitals)
+    // 島2は economicExcludeCapturedTiles なので、追加の領有は A の自力開拓（初回領有者 A）として記録する。
+    const tileFirstOwner = { ...(s.tileFirstOwner ?? {}), 0: "A" as const, 27: "A" as const, 28: "A" as const, 32: "A" as const }
+    return freezeState({ ...s, tiles, connectedTiles, tileFirstOwner, treasury: { ...s.treasury, A: 200 } })
+  }
+
+  it("前提: 両フィクスチャは初期道路だけが違い（同一の領有・部隊）、鉄橋 15・20 の開通状態が異なる", () => {
+    expect(ironBridges.map((r) => r.tileId)).toEqual([15, 20])
+    const bridged = setup(ironBridges)
+    const bare = setup([])
+    expect(bridged.units).toEqual(bare.units)
+    expect(Object.values(bridged.tiles).map((t) => t.owner)).toEqual(Object.values(bare.tiles).map((t) => t.owner))
+    expect([bridged.tiles[15].hasRoad, bridged.tiles[20].hasRoad]).toEqual([true, true])
+    expect([bare.tiles[15].hasRoad, bare.tiles[20].hasRoad, bare.tiles[15].traffic, bare.tiles[20].traffic]).toEqual([false, false, 0, 0])
+    expect(() => validateCoreIslandManifest(withRoads([]))).not.toThrow()
+  })
+
+  it("鉄橋の初期道路があると A の補給 BFS が 8→15→20→27 と対岸へ届き（接続自領 27・28・32）、なければ対岸は飛び地になる", () => {
+    const bridged = setup(ironBridges)
+    const bare = setup([])
+    const enemyOfA = new Set([bridged.units.B0.pos, bridged.units.B1.pos])
+    expect(computeSupplyReach(bridged.board.graph, bridged.tiles, enemyOfA, 2, "A")).toEqual([0, 1, 2, 8, 15, 20, 27, 28, 32])
+    expect(computeSupplyReach(bare.board.graph, bare.tiles, enemyOfA, 2, "A")).toEqual([0, 1, 2, 8])
+    expect(bridged.connectedTiles.A).toEqual([0, 1, 2, 8, 27, 28, 32])
+    expect(bare.connectedTiles.A).toEqual([0, 1, 2, 8])
+  })
+
+  it("経済勝利の接続数（必要 7）: 鉄橋ありはラウンド末に A の経済勝利、なしは接続 4 で続行", () => {
+    expect(ferro.ruleset.baseConfig.economicVictoryTiles).toBe(7)
+    const bridged = setup(ironBridges)
+    const bare = setup([])
+    expect(projectObservation(bridged, "God").economicConnectedCounts.A).toBe(7)
+    expect(projectObservation(bare, "God").economicConnectedCounts.A).toBe(4)
+    expect(bridged.treasury.A).toBeGreaterThanOrEqual(ferro.ruleset.baseConfig.economicVictoryTreasury)
+    // roundEndVictory（M10 系）では、A の手番末に経済勝利をロックインし、同ラウンドの B の手番末で決着する。
+    const round = (s: EngineState): EngineState => {
+      const a = endPlayerTurn(s)
+      if (!a.ok) throw new Error(a.reason)
+      const b = endPlayerTurn(a.state)
+      if (!b.ok) throw new Error(b.reason)
+      return b.state
+    }
+    expect(round(bridged)).toMatchObject({ status: "Finished", winner: "WinnerA", victoryReason: "EconomicVictory" })
+    const after = round(bare)
+    expect(after.status).toBe("Playing")
+    expect(after.connectedTiles.A).toEqual([0, 1, 2, 8])
+  })
+})
 
 describe("M14-WP4 ②: classic_mediterranean / 島1 と M10_RULE_CONFIG + grid6x6_hex の逐次完全一致（25文明組合せ × 固定シード）", () => {
   for (const islandId of ["classic_mediterranean", "astral_sanctuary"] as const) {

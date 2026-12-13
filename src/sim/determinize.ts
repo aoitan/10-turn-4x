@@ -23,7 +23,7 @@
 import type { AiBoardTopology, AiDecisionContext, AiOwnUnitDetail } from "../core/ai.ts"
 import type { FactionEmblem, GrantFactionEmblemSpec } from "../core/effects.ts"
 import { MAX_FACTION_EMBLEMS } from "../core/effects.ts"
-import { resolveDefaultArchetype } from "../core/extension-types.ts"
+import { featureSpecId, resolveDefaultArchetype } from "../core/extension-types.ts"
 import type { PublicRulesetView, RulesetDefinition } from "../core/extension-types.ts"
 import type { EngineState } from "../core/engine.ts"
 import { buildCustomGraph } from "../core/map-graph.ts"
@@ -118,8 +118,10 @@ const VALID_VARIANTS: ReadonlySet<string> = new Set(RESOURCE_VARIANTS)
 
 /** 公開 Ruleset の資源スロット種 ID（地形・特徴・施設の規約キーを除く、UTF-16 コード単位順）。 */
 function resourceSlotIdsOf(ruleset: PublicRulesetView): readonly string[] {
+  // M14-A1-M4: passable: false の資源スロットは未探索マスへ振らない（未探索マスは進入しうるとみなす合法手と整合させる）。
   return Object.keys(ruleset.tileSpecs)
     .filter((k) => !k.startsWith("terrain:") && !k.startsWith("feature:") && !k.startsWith("facility:"))
+    .filter((k) => ruleset.tileSpecs[k].passable !== false)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
@@ -401,7 +403,10 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
       tr = r < 0.82 ? "Land" : r < 0.92 ? "Sea" : "Mountain"
     }
     terrain[t] = tr
-    features[t] = tr === "Land" ? sampleLandFeature(rng) : "Plain"
+    const sampled = tr === "Land" ? sampleLandFeature(rng) : "Plain"
+    // M14-A1-M4: 未探索マスは観測側の合法手で「進入しうる」とみなすので、公開 Ruleset で passable: false の特徴は振らない
+    // （乱数の消費は変えない。通行不能を確かめたマスはブロック記憶から山・海になる）。
+    features[t] = s.ruleset?.tileSpecs[featureSpecId(sampled)]?.passable === false ? "Plain" : sampled
   }
 
   // 未探索の資源マスにだけ、既知の資源にバリエーションがある規則のときバリエーションを振る。
