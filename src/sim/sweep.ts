@@ -9,15 +9,7 @@ import type { SimBoardId } from "./experimental-boards.ts"
 import { DEFAULT_MCTS_ITERATIONS, DEFAULT_MCTS_ROLLOUT_STEPS } from "./mcts.ts"
 import { playSimMatch, resolvePolicyInfoRegime } from "./policies.ts"
 import { CUSTOM_GROUP_ID } from "./types.ts"
-import type {
-  ExtractedReplay,
-  InfoRegime,
-  ReplayKind,
-  RuleSweepVariant,
-  SimMatchResult,
-  SweepGroupId,
-  VariantSweepSummary,
-} from "./types.ts"
+import type { ExtractedReplay, InfoRegime, ReplayKind, RuleSweepVariant, SimIslandSpec, SimMatchResult, SweepGroupId, VariantSweepSummary } from "./types.ts"
 
 const variant = (
   id: string,
@@ -54,6 +46,8 @@ export const DEFAULT_SWEEP_SEARCH_SEED = 0x517cc1b7
 
 export interface BalanceSweepOptions {
   readonly boardId: SimBoardId
+  /** M14: 指定すると島マニフェストで各局を始める（boardId は表示用。条件の configOverrides は使わない）。 */
+  readonly island?: SimIslandSpec
   readonly group: SweepGroupId | "all"
   /** 指定すると、その条件（と基準）だけを実行する。 */
   readonly variantId?: string
@@ -103,7 +97,7 @@ export interface BalanceSweepSuite {
 }
 
 export const DEFAULT_SWEEP_OPTIONS: Required<
-  Omit<BalanceSweepOptions, "variantId" | "variants" | "variantsPath" | "ismctsGames" | "profileA" | "profileB" | "searchSeed" | "onProgress">
+  Omit<BalanceSweepOptions, "variantId" | "variants" | "variantsPath" | "ismctsGames" | "profileA" | "profileB" | "searchSeed" | "onProgress" | "island">
 > = Object.freeze({
   boardId: "grid7x7_hex",
   group: "all",
@@ -282,6 +276,7 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
       const matches = seeds(options.mctsGames).map((seed, idx) =>
         playSimMatch({
           boardId: options.boardId,
+          ...(options.island !== undefined ? { island: options.island } : {}),
           variant: v,
           seed,
           ...explicitSearch(idx),
@@ -301,6 +296,7 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
       const matches = seeds(options.noisyGames).map((seed, idx) =>
         playSimMatch({
           boardId: options.boardId,
+          ...(options.island !== undefined ? { island: options.island } : {}),
           variant: v,
           seed,
           ...explicitSearch(idx),
@@ -321,6 +317,7 @@ export function runBalanceSweep(options: BalanceSweepOptions): BalanceSweepSuite
       const matches = seeds(ismctsGames).map((seed, idx) =>
         playSimMatch({
           boardId: options.boardId,
+          ...(options.island !== undefined ? { island: options.island } : {}),
           variant: v,
           seed,
           searchSeed: ((options.searchSeed ?? DEFAULT_SWEEP_SEARCH_SEED) + idx) >>> 0,

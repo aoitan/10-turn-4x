@@ -259,7 +259,7 @@ describe("M14-WP4 ①: 4 マニフェストの静的検証と点対称", () => {
     ])
     expect(ruleset.tileSpecs.spore_sac.effects).toEqual([
       { kind: "FirstArrivalYieldMod", currency: "science", amount: 2, scope: "tile", stackKey: "spore_sac_first" },
-      { kind: "YieldMod", currency: "science", connected: 1, enclave: 0, scope: "tile", stackKey: "spore_sac_yield" },
+      { kind: "YieldMod", currency: "science", connected: 1, enclave: 0, scope: "tile", stackKey: "spore_sac_sci" },
     ])
     expect(ruleset.tileSpecs.spore_chitin.effects).toEqual([
       { kind: "ConnectedCostDiscount", target: "recruit", discount: 2, stackKey: "spore_chitin_recruit" },

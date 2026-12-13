@@ -32,8 +32,8 @@
 | **完了** | WP-0: 手元試作整理と配布衛生確立 | Sonnet | なし（配布衛生先行・`4229864` 確定） | コミット `4229864`。`public/assets/resources/` → `art/` 退避、build/typecheck/3149テスト通過（A0 承認前の先行完了として記録） |
 | **完了** | WP-1: Core 5層・18効果・4レイヤー解決・静的検証 | Opus | WP-0, `M14-A0` 承認 | `engine.ts` (`createInitialStateFromIsland`/`replayRecord`/`resolveEconomicVictoryTreasuryFor`)・UTF-16 順 `canonicalJson` 4ベクトル・M3/M10 互換・`f6-state-projection.ts` の可視/既探索資源マス限定 `resourceSlotId` 許容（`M14-A1` 監査対象）まで完了。`typecheck`/`build`/101ファイル 3256テスト通過、`F0`〜`F8` 20本不変 |
 | **完了** | WP-4: 3島 + `classic_mediterranean` Core データ定義 | Sonnet | WP-1 | 4島マニフェスト＋島1/互換枠 vs M10全25文明逐次一致（`engine.ts` `FirstStepScout` 写像補完含む）・旧5盤面回帰・4島リプレイ・島3専門フィクスチャ実装完了。`typecheck`/`build`/102ファイル 3353テスト通過、`F0`〜`F8` 20本不変 |
-| **進行中** | WP-3: COM AI & M13 SIM 効果自己記述対応 | Opus | WP-1, WP-4 | `PublicRulesetView` サニタイズ・霧非漏洩厳守・`science` 閾値割引を含む全18効果メタ評価 着手中 |
-| **待機中** | WP-2: `F9` Quintモデル・TLC・MBT・変異テスト | Opus | WP-1 | `F0`〜`F8` 20本変更禁止・段階別回復イベント変異検出 |
+| **完了** | WP-3: COM AI & M13 SIM 効果自己記述対応 | Opus | WP-1, WP-4 | `ai.ts`/`ai-runner.ts`（`PublicRulesetView` 境界・全18効果メタ評価・`science` 割引・戦闘予測）・`src/sim/`（霧下スロット/紋章サンプリング・`--island` 対応）・`spore_sac_sci` 同期完了。M10 20試合指紋完全一致・霧非干渉確認。`typecheck`/`build`/103ファイル 3383テスト通過、`F0`〜`F8` 20本不変 |
+| **進行中** | WP-2: `F9` Quintモデル・TLC・MBT・変異テスト | Opus | WP-1 | `F0`〜`F8` 20本変更禁止・効果合成/`stackKey`/L2/L4/紋章上限/段階別回復/霧秘匿の `F9` 検証・意図的変異テスト 着手中 |
 | **待機中** | 監査ゲート `M14-A1` | Sol + Luna | WP-1, WP-2, WP-3, WP-4 | コア＆形式検証＆AI境界＆4島定義一致 統合監査 |
 | **待機中** | WP-5: 島2・島3 二段階バランス検証 & 数値確定 | Opus | WP-3, WP-4 | 4対戦セル表準拠・分離ホールドアウト検証 |
 | **待機中** | 監査ゲート `M14-A2` | Sol | WP-5 | バランス・シード分離監査 |
@@ -44,7 +44,7 @@
 | **待機中** | `M14-A3` Stage 2（PNG統合・配布衛生追加監査） | Sol + Luna | WP-8 | `public/` 全体配布衛生・ライセンス来歴・3島比較画面承認 |
 | **待機中** | Phase 6 & 7: 3島E2E・拡張プローブ・開発者ガイド・最終監査 | Sonnet / Sol | M14-A1, A2, A3 | 最終受け入れ確認 |
 
-- **次に着手可能なタスク**: `WP-1`・`WP-4`・`WP-8 前段（39/39 原本）` 完了済み。現在 `WP-3`（AI & M13 SIM 効果メタ対応）を Claude Opus へ委譲中（次は `WP-2` Formal F9、`M14-A1` 統合監査）。
+- **次に着手可能なタスク**: `WP-1`・`WP-4`・`WP-3`・`WP-8 前段（39/39 原本）` 完了済み。現在 `WP-2`（新規形式モデル `F9`・TLC・MBT・変異テスト）を Claude Opus へ委譲準備中（続いて `M14-A1` 独立監査へ進行）。
 - **未解決の設計判断**:
   - `M14-Q01` / `M14-Q02`: 島2・島3の仮パラメータおよび勝利条件数値（WP-5 で確定）
   - `M14-Q03`: 外部アセットファクトリーの `style`/`camera` 拡張（外部ブロッカー。現行API範囲内で3島実アセットを制作し、制約と再生成手順を記録）

@@ -11,6 +11,8 @@
 import type { AiBoardTopology, AiCommand, AiOwnUnitDetail, AiProfile } from "../core/ai.ts"
 import type { EngineState } from "../core/engine.ts"
 import { stableScienceOf, stableTreasuryOf } from "../core/economy.ts"
+import { factionSources } from "../core/effect-sources.ts"
+import type { EffectSource } from "../core/effects.ts"
 import type { BoardPreset } from "../core/map-graph.ts"
 import type { PlayerObservation } from "../core/observation.ts"
 import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "../core/ruleset.ts"
@@ -139,6 +141,7 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
     }
     const connectedSet = new Set(state.connectedTiles[p])
     const domestic = state.techs[p].includes("Domestic")
+    const effects = state.rulesetDef === undefined ? undefined : { rulesetDef: state.rulesetDef }
     let economicFacilities = 0
     let scienceFacilities = 0
     let defenseFacilities = 0
@@ -151,8 +154,9 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
       if (tile.facilities.includes("Science")) scienceFacilities += 1
       if (tile.facilities.includes("Defense")) defenseFacilities += 1
       const connected = connectedSet.has(t)
-      treasuryIncome += stableTreasuryOf(tile, connected, config, domestic)
-      scienceIncome += stableScienceOf(tile, connected, t === board.capitals[p], config, domestic)
+      // M14: 島の状態は rulesetDef のタイル種（資源スロットの基礎産出・YieldMod）で評価する（従来盤面は互換表、値は不変）。
+      treasuryIncome += stableTreasuryOf(tile, connected, config, domestic, effects)
+      scienceIncome += stableScienceOf(tile, connected, t === board.capitals[p], config, domestic, effects)
     }
     out[p] = {
       vpTotal: vp[p].total,
@@ -180,7 +184,15 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
 }
 
 /** player 側の目標達成度（VP 基盤＋戦略特化ボーナス−リスク）。own と enemy は同じ関数で集計した統計。 */
-function sideScore(own: SideStats, enemy: SideStats, profile: AiProfile, config: RuleConfig, player: PlayerId, remainingTurns: number): number {
+function sideScore(
+  own: SideStats,
+  enemy: SideStats,
+  profile: AiProfile,
+  config: RuleConfig,
+  player: PlayerId,
+  remainingTurns: number,
+  faction: readonly EffectSource[] = [],
+): number {
   switch (profile) {
     case "balanced":
       return own.vpTotal + own.techCount * 0.5 + own.hp * 0.1
@@ -201,7 +213,7 @@ function sideScore(own: SideStats, enemy: SideStats, profile: AiProfile, config:
       )
     }
     case "science": {
-      const medievalCost = getTechCost(config, "Medieval", player)
+      const medievalCost = getTechCost(config, "Medieval", player, faction)
       const required = config.medievalRequiredTechs
       const scienceRatio = medievalCost <= 0 ? 1 : Math.min(1, own.science / medievalCost)
       const prereqRatio = required <= 0 ? 1 : Math.min(1, own.prereqOwned / required)
@@ -217,7 +229,7 @@ function sideScore(own: SideStats, enemy: SideStats, profile: AiProfile, config:
     }
     case "economic": {
       const tilesGoal = config.economicVictoryTiles
-      const treasuryGoal = getEconomicVictoryTreasury(config, player)
+      const treasuryGoal = getEconomicVictoryTreasury(config, player, faction)
       const tileRatio = Math.min(1, own.econConnected / tilesGoal)
       const treasuryRatio = treasuryGoal <= 0 ? 1 : Math.min(1, own.treasury / treasuryGoal)
       const bothMet = own.econConnected >= tilesGoal && own.treasury >= treasuryGoal
@@ -254,8 +266,9 @@ export function evaluateStateForA(state: EngineState, profileA: AiProfile = "bal
   if (state.status === "Finished" || (profileA === "balanced" && profileB === "balanced")) return balancedEvaluateForA(state)
   const stats = computeSideStats(state)
   const remainingTurns = Math.max(0, state.config.maxTurns - state.turn + 1)
-  const scoreA = sideScore(stats.A, stats.B, profileA, state.config, "A", remainingTurns)
-  const scoreB = sideScore(stats.B, stats.A, profileB, state.config, "B", remainingTurns)
+  // M14: 勝利閾値の VictoryThresholdMod は仮想局面の文明・紋章から（従来盤面は空で値は不変）。
+  const scoreA = sideScore(stats.A, stats.B, profileA, state.config, "A", remainingTurns, factionSources(state, "A"))
+  const scoreB = sideScore(stats.B, stats.A, profileB, state.config, "B", remainingTurns, factionSources(state, "B"))
   return 0.5 + 0.38 * Math.tanh((scoreA - scoreB) / 25)
 }
 

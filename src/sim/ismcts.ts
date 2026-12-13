@@ -21,6 +21,7 @@
 import { tilesAtTopologyDistanceTwo } from "../core/ai.ts"
 import type { AiCommand, AiDecisionContext, AiOwnUnitDetail, AiProfile } from "../core/ai.ts"
 import { getEffectiveFacilityCost, getEffectiveRecruitCost } from "../core/economy.ts"
+import { factionSources } from "../core/effect-sources.ts"
 import { applyCommand, endPlayerTurn } from "../core/engine.ts"
 import type { CommandResult, EngineState } from "../core/engine.ts"
 import { projectObservation } from "../core/observation.ts"
@@ -203,17 +204,29 @@ export function enumerateObservationLegalCommands(
       feature: tile.feature,
       ruinsExplored: tile.snapshot.ruinsExplored,
       facilities: tile.snapshot.facilities,
+      // M14: 島の状態は観測の資源スロット ID（従来盤面は省略し、サニタイズ済み設定の既知 resourceVariants で解決する）。
+      ...(s.ruleset !== undefined ? { resourceSlotId: s.knownResourceSlots?.[t] ?? null } : {}),
     }
   }
   const connected = [...economy.connectedTiles]
-  const costState = { tiles: knownTiles, connectedTiles: { A: p === "A" ? connected : [], B: p === "B" ? connected : [] }, config }
+  // M14: 島の状態は公開 Ruleset・公開文明 ID・自軍の紋章（観測）だけを効果の発生元にする（相手の紋章は使わない）。
+  const islandEffects =
+    s.ruleset !== undefined
+      ? {
+          rulesetDef: s.ruleset,
+          ...(s.civilizationIds !== undefined ? { civilizationIds: s.civilizationIds } : {}),
+          factionEmblems: { A: p === "A" ? (obs.ownEmblems ?? []) : [], B: p === "B" ? (obs.ownEmblems ?? []) : [] },
+        }
+      : {}
+  const costState = { tiles: knownTiles, connectedTiles: { A: p === "A" ? connected : [], B: p === "B" ? connected : [] }, config, ...islandEffects }
+  const myFaction = factionSources(costState, p)
 
   const out: AiCommand[] = []
   if (config.techEnabled) {
     for (const tech of TECH_IDS) {
       if (hasTech(tech)) continue
       if (tech === "Medieval" && SPREADABLE_TECHS.filter((t) => hasTech(t)).length < config.medievalRequiredTechs) continue
-      if (science < getTechCost(config, tech, p)) continue
+      if (science < getTechCost(config, tech, p, myFaction)) continue
       out.push({ kind: "UnlockTech", tech })
     }
   }
@@ -318,6 +331,8 @@ function contextFromSim(sim: EngineState, actor: PlayerId, base: SanitizedAiDeci
     topology: base.topology,
     config: sim.config,
     blockedUnexploredTiles: [...blocked],
+    ...(base.ruleset !== undefined ? { ruleset: base.ruleset } : {}),
+    ...(base.civilizationIds !== undefined ? { civilizationIds: base.civilizationIds } : {}),
   })
 }
 

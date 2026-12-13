@@ -58,7 +58,7 @@ const tileSpecs: Readonly<Record<string, TileSpecDefinition>> = Object.freeze({
     passable: true,
     effects: [
       { kind: "FirstArrivalYieldMod", currency: "science", amount: 2, scope: "tile", stackKey: "spore_sac_first" },
-      { kind: "YieldMod", currency: "science", connected: 1, enclave: 0, scope: "tile", stackKey: "spore_sac_yield" },
+      { kind: "YieldMod", currency: "science", connected: 1, enclave: 0, scope: "tile", stackKey: "spore_sac_sci" },
     ],
   },
   // 甲殻菌床（軍事・防御軽減系。資源が自軍首都へ接続している間、自軍の全防御部隊に効く）

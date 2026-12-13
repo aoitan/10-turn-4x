@@ -3,11 +3,13 @@
 // 選んだ手は公開ファサード（applyCommand / endPlayerTurn）で適用し、拒否されても必ず手番を進めて停止を保証する。
 // 遺跡報酬の選択フェーズ（RuinsRewardChoice、M5c-04）は同じ手番の続きとして扱い、拒否時は候補 0 番の選択で必ず抜ける。
 // DOM・IO・時刻・乱数に依存しない。入力の状態は書き換えない。
-import { createAiBoardTopology, decideAiCommand } from "./ai.ts"
+import { createAiBoardTopology, decideAiCommand, toPublicRuleConfig } from "./ai.ts"
 import type { AiBoardTopology, AiCommand, AiDecision, AiDecisionContext, AiOwnUnitDetail, AiProfile } from "./ai.ts"
-import { applyCommand, createInitialState, endPlayerTurn } from "./engine.ts"
+import { applyCommand, createInitialState, createInitialStateFromIsland, endPlayerTurn } from "./engine.ts"
 import type { CommandResult, EngineState } from "./engine.ts"
 import type { GameEvent } from "./events.ts"
+import { projectPublicRuleset } from "./extension-types.ts"
+import type { CoreIslandManifest, PublicRuleConfig, PublicRulesetView, RulesetDefinition } from "./extension-types.ts"
 import type { BoardPreset } from "./map-graph.ts"
 import { projectObservation } from "./observation.ts"
 import { createRuleConfig } from "./ruleset.ts"
@@ -62,11 +64,24 @@ export interface AiTurnOutcome {
   readonly forcedEnd: boolean
 }
 
+/** M14: 島マニフェストから対局を始める指定（boardId・config より優先）。 */
+export interface AiMatchIslandOptions {
+  readonly manifest: CoreIslandManifest
+  readonly civA: string
+  readonly civB: string
+  /** 実局の rngSeed（省略時は manifest の baseConfig.rngSeed）。 */
+  readonly rngSeed?: number
+}
+
 export interface AiMatchOptions {
   readonly boardId?: BoardId
   readonly config?: Partial<RuleConfig>
   readonly profiles?: Partial<Record<PlayerId, AiProfile>>
   readonly maxTotalSteps?: number
+  /** M14: 指定すると createInitialStateFromIsland で初期化する（boardId・config は無視）。 */
+  readonly island?: AiMatchIslandOptions
+  /** 勢力ごとの判断関数の差し替え（既定は decideAiCommand）。 */
+  readonly decide?: Partial<Record<PlayerId, AiDecideFn>>
 }
 
 export interface AiMatchResult {
@@ -84,6 +99,26 @@ export interface AiMatchResult {
 // ---- コンテキスト ----
 
 const topologyCache = new WeakMap<BoardPreset, AiBoardTopology>()
+const publicConfigCache = new WeakMap<RuleConfig, PublicRuleConfig>()
+const publicRulesetCache = new WeakMap<RulesetDefinition, PublicRulesetView>()
+
+/** 公開設定（resourceVariants・rngSeed を除く）。同じ設定オブジェクトには同じ射影を返す（効果表のキャッシュを効かせる）。 */
+function publicConfigOf(config: RuleConfig): PublicRuleConfig {
+  const cached = publicConfigCache.get(config)
+  if (cached !== undefined) return cached
+  const projected = Object.freeze(toPublicRuleConfig(config))
+  publicConfigCache.set(config, projected)
+  return projected
+}
+
+/** 公開 Ruleset 射影（projectPublicRuleset）。同じ定義には同じ射影を返す。 */
+export function publicRulesetOf(ruleset: RulesetDefinition): PublicRulesetView {
+  const cached = publicRulesetCache.get(ruleset)
+  if (cached !== undefined) return cached
+  const projected = Object.freeze(projectPublicRuleset(ruleset))
+  publicRulesetCache.set(ruleset, projected)
+  return projected
+}
 
 /** 盤面の静的位相グラフ（隣接と首都だけ。地形・特徴はコピーしない）。 */
 export function buildTopology(board: BoardPreset): AiBoardTopology {
@@ -95,7 +130,11 @@ export function buildTopology(board: BoardPreset): AiBoardTopology {
   return topology
 }
 
-/** 勢力 player の AI 入力。観測射影と、生存する自軍部隊の手番中の詳細だけを渡す。 */
+/**
+ * 勢力 player の AI 入力。観測射影と、生存する自軍部隊の手番中の詳細だけを渡す。
+ * M14-WP3: 設定は公開設定（未探索の resourceVariants・rngSeed を含めない）、効果定義は公開 Ruleset 射影（島の状態のみ）、
+ * 文明 ID はセットアップ時に公開される値だけを渡す。紋章は観測（ownEmblems / opponentEmblems）経由でのみ見える。
+ */
 export function buildAiDecisionContext(
   state: EngineState,
   player: PlayerId = state.activePlayer,
@@ -122,7 +161,9 @@ export function buildAiDecisionContext(
     observation: projectObservation(state, player),
     ownUnits,
     topology: buildTopology(state.board),
-    config: state.config,
+    config: publicConfigOf(state.config),
+    ...(state.rulesetDef !== undefined ? { ruleset: publicRulesetOf(state.rulesetDef) } : {}),
+    ...(state.civilizationIds !== undefined ? { civilizationIds: { A: state.civilizationIds.A, B: state.civilizationIds.B } } : {}),
     blockedUnexploredTiles: [...blockedUnexploredTiles],
   }
 }
@@ -250,7 +291,15 @@ export function runAiTurn(state: EngineState, options: AiTurnOptions = {}): AiTu
 export function simulateAiMatch(options: AiMatchOptions = {}): AiMatchResult {
   const boardId = options.boardId ?? "grid7x7_hex"
   const maxTotalSteps = options.maxTotalSteps ?? Number.POSITIVE_INFINITY
-  let state = createInitialState(boardId, createRuleConfig(options.config ?? {}))
+  const island = options.island
+  let state =
+    island !== undefined
+      ? createInitialStateFromIsland(island.manifest, {
+          civA: island.civA,
+          civB: island.civB,
+          ...(island.rngSeed !== undefined ? { rngSeed: island.rngSeed } : {}),
+        })
+      : createInitialState(boardId, createRuleConfig(options.config ?? {}))
   const events: GameEvent[] = []
   const decisions: AiDecision[] = []
   const rejections: AiRejection[] = []
@@ -268,7 +317,7 @@ export function simulateAiMatch(options: AiMatchOptions = {}): AiMatchResult {
       state = result.state
     } else {
       const profile = options.profiles?.[player] ?? "balanced"
-      const step = stepAiPlayer(state, { profile, blockedUnexploredTiles: blocked })
+      const step = stepAiPlayer(state, { profile, blockedUnexploredTiles: blocked, decide: options.decide?.[player] })
       if (step.decision !== null) decisions.push(step.decision)
       rejections.push(...step.rejections)
       if (step.fallback) fallbacks += 1

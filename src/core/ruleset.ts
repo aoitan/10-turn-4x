@@ -331,7 +331,10 @@ export const M3_RULE_CONFIG: RuleConfig = Object.freeze({
 })
 
 /** 施設種別ごとの建設コスト。 */
-export function getFacilityCost(config: RuleConfig, facility: FacilityType): number {
+export function getFacilityCost(
+  config: Pick<RuleConfig, "economicFacilityCost" | "scienceFacilityCost" | "defenseFacilityCost">,
+  facility: FacilityType,
+): number {
   switch (facility) {
     case "Economic":
       return config.economicFacilityCost
@@ -362,7 +365,13 @@ function legacyDiscountSources(
  * 技術ごとの習得コスト（player 指定時は M9 の勢力別中世コスト割引を反映）。中世は VictoryThresholdMod(finalTechCost) を
  * 4 レイヤーで解決し、下限 0（L4）。extraSources は島の文明・紋章の発生元。
  */
-export function getTechCost(config: RuleConfig, tech: TechId, player?: PlayerId, extraSources: readonly EffectSource[] = []): number {
+export function getTechCost(
+  config: Pick<RuleConfig, "combatTechCost" | "navigationTechCost" | "domesticTechCost" | "medievalTechCost"> &
+    Partial<Pick<RuleConfig, "playerMedievalCostDiscount">>,
+  tech: TechId,
+  player?: PlayerId,
+  extraSources: readonly EffectSource[] = [],
+): number {
   switch (tech) {
     case "Combat":
       return config.combatTechCost
