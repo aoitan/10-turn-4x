@@ -9,10 +9,10 @@
 | 役割 | 指定モデル | CLI / オプション | 疎通結果 |
 |---|---|---|---|
 | オーケストレーター | Gemini 4 Neon (High) | メインセッション | 稼働中 |
-| 実装（設計・コア・F9・AI・バランス） | Claude Opus 5.5 | `claude -p --model opus` (`claude-opus-5-5`) | OK |
-| 実装（島定義・UI・テスト・修正） | Claude Sonnet 5.5 | `claude -p --model sonnet` (`claude-sonnet-5-5`) | OK |
-| 独立監査（本監査・形式・統合） | GPT-6.2 Sol | `codex exec -m gpt-6.2-sol` | **一時停止（利用上限）** `Dec 14th, 2026 1:22 AM` まで利用制限 (`M14-A0` 第4回再監査呼出時に到達) |
-| 独立監査（局所・再監査） | GPT-6 Luna | `codex exec -m gpt-6-luna` | **一時停止（利用上限）** `Dec 14th, 2026 1:22 AM` まで利用制限 |
+| 実装（設計・コア・F9・AI・バランス） | Claude Opus 5.5 | `claude -p --model opus` (`claude-opus-5-5`) | **一時停止（5時間上限）** `01:50 AM JST` まで利用制限 (WP-1 99%完了・`engine.ts` エクスポート残で到達) |
+| 実装（島定義・UI・テスト・修正） | Claude Sonnet 5.5 | `claude -p --model sonnet` (`claude-sonnet-5-5`) | **一時停止（5時間上限）** `01:50 AM JST` まで利用制限 |
+| 独立監査（本監査・形式・統合） | GPT-6.2 Sol | `codex exec -m gpt-6.2-sol` | **稼働中（2026-12-14 01:24 JST 復旧確認済み）** |
+| 独立監査（局所・再監査） | GPT-6 Luna | `codex exec -m gpt-6-luna` | **稼働確認済み（01:22 JST リセット後）** |
 | ブラウザ検証 | Flash | `browser` subagent | 稼働中 |
 | アセットファクトリー | MCP `assets` | `asset_*` MCP tools | 稼働中 (`unfinished_jobs: 0`, 35°正面固定・単一画風) |
 
@@ -28,10 +28,10 @@
 
 | 状態区分 | WP / ゲート | 担当 | 依存先 | 備考 |
 |---|---|---|---|---|
-| **監査待ち** | Phase 0: `M14-A0` 第4回最終確認（仕様修正は全反映済み） | Sol | Codex 復旧 (`01:22 AM` 以降) | 第3回残件7件反映済み。Codex 利用上限のため 01:22 AM 以降に正式 `APPROVE` 取得予定（代替承認禁止・案A採択） |
-| **進行中** | WP-0: 手元試作整理と配布衛生確立 | Sonnet | 独立着手可（案A） | `public/assets/resources/` → `art/` 退避、濃色試作範囲明確化 |
-| **待機中** | WP-1: Core 5層・18効果・4レイヤー解決・静的検証 | Opus | WP-0 | コア基盤＋単体テスト＋旧プリセット互換フィクスチャ（M3 `grain` 比較含む）、Luna 局所レビュー |
-| **待機中** | WP-4: 3島 + `classic_mediterranean` Core データ定義 | Sonnet | WP-1 | 4島マニフェスト＋島1・互換枠 vs M10全25文明逐次一致＋旧5盤面回帰 |
+| **完了 (APPROVE)** | Phase 0: `M14-A0`（第9回再監査 `APPROVE`） | Sol | 完了 (`M14-A0-reaudit9-report.md`) | Blocker 0 / Major 0 承認済み。凍結20本 SHA-256・FNV-1a 4ベクトル・UX計測一致を確認 |
+| **完了** | WP-0: 手元試作整理と配布衛生確立 | Sonnet | なし（配布衛生先行・`4229864` 確定） | コミット `4229864`。`public/assets/resources/` → `art/` 退避、build/typecheck/3149テスト通過（A0 承認前の先行完了として記録） |
+| **進行中** | WP-1: Core 5層・18効果・4レイヤー解決・静的検証 | Opus | WP-0, `M14-A0` 承認 | `effects.ts` 他10ファイル＆TDD 4テスト実装（`engine.ts` 残で `01:50 AM` 復旧待ち）。M3 `grain` (`0/0/0`) 互換フィクスチャ検証含む。クォータ待機前の既着手分として、`M14-A0` 承認後に整合確認のうえ完了・マージする |
+| **待機中** | WP-4: 3島 + `classic_mediterranean` Core データ定義 | Sonnet | WP-1 | 4島マニフェスト＋島1・互換枠実定義 vs M10全25文明逐次一致＋旧5盤面回帰 |
 | **待機中** | WP-3: COM AI & M13 SIM 効果自己記述対応 | Opus | WP-1 | `PublicRulesetView` サニタイズ・霧非漏洩厳守 |
 | **待機中** | WP-2: `F9` Quintモデル・TLC・MBT・変異テスト | Opus | WP-1 | `F0`〜`F8` 20本変更禁止・段階別回復イベント変異検出 |
 | **待機中** | 監査ゲート `M14-A1` | Sol + Luna | WP-1, WP-2, WP-3, WP-4 | コア＆形式検証＆AI境界＆4島定義一致 統合監査 |
@@ -39,11 +39,12 @@
 | **待機中** | 監査ゲート `M14-A2` | Sol | WP-5 | バランス・シード分離監査 |
 | **待機中** | WP-6: 盤面主役UX(案1)・2ステップ導入・ボドゲ記号化 | Sonnet | WP-0, WP-1, WP-4, WP-5(確定値再確認) | SVG先行でUX開発可、確定値反映後に最終再確認 |
 | **待機中** | `M14-A3` Stage 1（SVG先行UX・テスト移行監査） | Sol + Luna | WP-6 | SVGフォールバック状態でのUX・指標A/B・霧非漏洩・境界移行承認 |
-| **待機中** | WP-8: 3島アセット制作・決定論加工・検品・統合 | Gemini + スクリプト | WP-6, WP-7（外部制約注記付き） | 3島×13必須=39素材、パイロット先行可（現行API制約 `oblique_35` 明記） |
+| **進行中** | WP-8（前段：原本制作）: 3島 `art/` 原本アセット生成 | Gemini | 独立先行（現行 `oblique_35` API 範囲。`WP-7` 外部制約注記付き） | 3島×13必須=39素材を `art/<packId>/` へ並行制作中（現在 26/39 保存済み）。`src/`・`public/` には触れない |
+| **待機中** | WP-8（後段：統合・検証）: 決定論加工・登録・`public/assets/packs/` 配布・`src/web/` 統合 | Sonnet / Gemini | WP-6, WP-8（前段完了） | `WP-6` 完了後に `scripts/assets/*` による決定論加工・品質検査、`public/assets/packs/` 配布生成、`src/web/` 登録統合（`WP-7` 未解消時は現行API原本＋`camera` 契約で統合） |
 | **待機中** | `M14-A3` Stage 2（PNG統合・配布衛生追加監査） | Sol + Luna | WP-8 | `public/` 全体配布衛生・ライセンス来歴・3島比較画面承認 |
 | **待機中** | Phase 6 & 7: 3島E2E・拡張プローブ・開発者ガイド・最終監査 | Sonnet / Sol | M14-A1, A2, A3 | 最終受け入れ確認 |
 
-- **次に着手可能なタスク**: `M14-A0` 第4回再監査で `APPROVE` を得たら、`WP-0` に着手する。
+- **次に着手可能なタスク**: `M14-A0` 第9回再監査で `APPROVE` を得た後、Claude 復旧（`01:50 AM JST` 以降）に合わせ進行中の `WP-1`（`src/core/engine.ts` の残エクスポートと互換フィクスチャ検証）を `M14-A0 APPROVE` → 仕様整合確認 → 完了・マージし、依存 WP（`WP-2`/`WP-3`/`WP-4`/`WP-6` 等）へ進む（`WP-0` は `4229864` で先行完了済み）。並行して `WP-8` 前段の `art/` 原本アセット制作（39必須中 26/39 保存済み、`src/`/`public/` 非接触）を継続中（`WP-8` 後段の決定論加工・`public/assets/packs/` 配布・`src/web/` 統合は `WP-6` 完了後に開始）。
 - **未解決の設計判断**:
   - `M14-Q01` / `M14-Q02`: 島2・島3の仮パラメータおよび勝利条件数値（WP-5 で確定）
   - `M14-Q03`: 外部アセットファクトリーの `style`/`camera` 拡張（外部ブロッカー。現行API範囲内で3島実アセットを制作し、制約と再生成手順を記録）

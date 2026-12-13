@@ -13,9 +13,8 @@
 
 ```mermaid
 flowchart TD
-    AUD0{"監査ゲート M14-A0<br/>Phase 0 仕様監査（承認が契約実装の入口）"} --> WP0
-    AUD0 --> WP1
-    WP0["WP-0: 事前整理・手元試作トリアージ<br/>(public/退避・濃色CSS方針確定)"] --> WP1["WP-1: Core 5層型・Effect実行基盤・<br/>4レイヤー解決・静的検証器"]
+    AUD0{"監査ゲート M14-A0<br/>Phase 0 仕様監査（WP-1 完了・マージおよび後続 WP 着手の前提）"} -->|"APPROVE＋整合確認必須"| WP1
+    WP0["WP-0: 事前整理・手元試作トリアージ<br/>(public/退避・濃色CSS方針確定 / A0前に先行完了 4229864)"] --> WP1["WP-1: Core 5層型・Effect実行基盤・<br/>4レイヤー解決・静的検証器"]
     WP1 --> WP2["WP-2: F9 Quintモデル・TLC・MBT・<br/>意図的変異テスト"]
     WP1 --> WP3["WP-3: COM AI ＆ M13 SIMの<br/>効果自己記述対応（非チート維持）"]
     WP1 --> WP4["WP-4: 3島 Ruleset / Scenario /<br/>Flavor データ定義"]
@@ -32,13 +31,14 @@ flowchart TD
     WP5 --> WP6R
     WP6R --> AUD3{"監査ゲート M14-A3<br/>UX・霧秘匿・テスト移行監査"}
 
-    EXT["Track D / WP-7 (外部ブロッカー):<br/>アセットファクトリー style/camera 拡張"] --> WP8["WP-8: 3島本番アセット生成・<br/>決定論加工・登録・実機差し替え"]
-    WP6 --> WP8
-    WP8 -. "PNG統合の追加承認" .-> AUD3
+    EXT["Track D / WP-7 (外部ブロッカー):<br/>アセットファクトリー style/camera 拡張"] -. "理想構図の追従拡張（未完了間は現行 oblique_35 原本で先行）" .-> WP8A["WP-8 (前段): 3島 art/ 原本アセット生成<br/>(独立先行可 / src/・public/ 非接触)"]
+    WP8A --> WP8B["WP-8 (後段): 決定論加工・public/assets/packs/ 配布・<br/>src/web/ 統合"]
+    WP6 --> WP8B
+    WP8B -. "PNG統合の追加承認" .-> AUD3
 ```
 
 **ゲート割当（M-06）**：
-- **A0**：承認が WP-0（事前整理）および WP-1（契約実装）の入口（図の `AUD0 --> WP0`・`AUD0 --> WP1`）。WP-1 の着手条件は A0 承認と WP-0 完了の双方。
+- **A0**：`WP-0`（事前整理・配布衛生維持）は `A0` 承認前に独立先行実施し、コミット `4229864` で完了済み（依存図の `WP0`）。既着手の未完了分を含む `WP-1` は、`M14-A0` の `APPROVE` 取得と承認済み仕様との整合確認を経たうえで完了・マージし、その後に `WP-2` / `WP-3` / `WP-4` / `WP-6` 等の後続 WP を開始する（図の `AUD0 --> WP1`）。
 - **A1**：WP-1・WP-2・WP-3・**WP-4** すべての完了を待つ（図の `WP2 --> AUD1`・`WP3 --> AUD1`・`WP4 --> AUD1`。WP-1 は基盤単体検証、WP-4 は4島定義を使う実比較・リプレイ検証を担い、完了条件を分離する。`m14-goal-progress.md` と一致）。なお §4 の共通ゲートのうち `F9` 関連（4.1-3）は **WP-2 の完了条件**であり、WP-1 の完了条件には含めない（WP-1 は `F0`〜`F8` 不変・既存テスト全通過のみ。循環待ちの回避）。
 - **A2**：WP-5 完了時。
 - **A3**：WP-6 は WP-4 の仮データで実装し、SVG先行のUX検証（実ブラウザ計測）を進める。**WP-5 の確定数値を反映した「WP-6 最終再確認」（HUD・内訳・終局表示の確定値再確認。図の `WP5 --> WP6R`）を経て `M14-A3` の本承認（SVG先行UX承認）へ進む**。WP-8 完了後に**PNG統合の追加承認**を行う（2段階承認）。したがって A3 承認の前提は WP-6 完了＋WP-5 完了である。
@@ -50,15 +50,15 @@ flowchart TD
 
 | WP | トラック | 目的 | 前提依存 | ブロッカー / 着手条件 | 主要変更対象（想定） | 完了成果物・検証 |
 |---|---|---|---|---|---|---|
-| **WP-0** | 準備 | 手元未コミット試作の整理と配布衛生確立 | **`M14-A0`（Phase 0 仕様監査 `APPROVE`）** | **A0 承認後に着手**（[`open-questions.md`](decisions/open-questions.md) `M14-Q05` 判断後。`m14-goal-progress.md` と一致） | `public/assets/resources/` の原本を `art/` へ分離、濃色UI試作の採否整理 | `public/` 中間ファイル0、`npm run build` 通過 |
-| **WP-1** | Track A (Core) | 5層＋`IslandManifest` 型定義、18プリミティブ効果実行・4レイヤー解決、`BreakdownEntry`、紋章上限3＋代替ボーナス、`validateRuleset`/`Scenario`、`M10` 無劣化互換移行 | WP-0 ＋ **A0 承認** | **A0 承認後に着手**（WP-0 完了も必要） | `src/core/{types,ruleset,economy,ruins,civilizations,resolver,validation,observation,engine,islands/}.ts`、`tests/unit/core-purity.test.ts`（境界移行：§4.6） | **WP-1 完了条件（コア単体検証＋旧プリセット互換フィクスチャ）**：`M3`〜`M10` 既存単体・MBT全通過、Mod上限違反の `RangeError` 検出テスト、`extension-architecture-and-effects.md` §4.5 の写像表に基づく旧プリセット用フィクスチャでの旧実装比較（**M3 プリセット互換フィクスチャ上の `grain`（`0/0/0`）・全旧資源バリアント一致検証は WP-1 の担当**）、`core-purity` 移行。島1・島2・島3・互換枠の4定義を使う比較は WP-4 の完了条件とする |
+| **WP-0** | 準備 | 手元未コミット試作の整理と配布衛生確立 | なし（配布衛生先行・`4229864` 完了済み） | 完了済み（`4229864`。A0 承認前の先行実施として追補・台帳へ記録済み） | `public/assets/resources/` の原本を `art/` へ分離、濃色UI試作の採否整理 | `public/` 中間ファイル0、`npm run build` 通過（`4229864` で確認済み） |
+| **WP-1** | Track A (Core) | 5層＋`IslandManifest` 型定義、18プリミティブ効果実行・4レイヤー解決、`BreakdownEntry`、紋章上限3＋代替ボーナス、`validateRuleset`/`Scenario`、`M10` 無劣化互換移行 | WP-0 ＋ **A0 承認** | **完了・マージ前に `M14-A0` 承認必須**（WP-0 完了も必要。クォータ待機前に着手した未コミット作業は `M14-A0` 承認内容と整合確認のうえ完了する） | `src/core/{types,ruleset,economy,ruins,civilizations,resolver,validation,observation,engine,islands/}.ts`、`tests/unit/core-purity.test.ts`（境界移行：§4.6） | **WP-1 完了条件（コア単体検証＋旧プリセット互換フィクスチャ）**：`M3`〜`M10` 既存単体・MBT全通過、Mod上限違反の `RangeError` 検出テスト、`extension-architecture-and-effects.md` §4.5 の写像表に基づく**旧プリセット用フィクスチャ**での旧実装比較（`M3_RULE_CONFIG` 互換フィクスチャ上の `grain` `0/0/0`・全旧資源バリアント・下限0一致検証は WP-1 の担当）、`core-purity` 移行。島1・`classic_mediterranean` 実定義での M10 全25文明比較・旧5盤面回帰は WP-4 の担当とする |
 | **WP-2** | Track A (Formal) | 新規 Quint モデル `formal/f9_extension_effects.qnt` 作成（M9/M10＋閉じた効果語彙＋`stackKey`＋紋章代替ボーナス＋霧秘匿）、TLC正負例・Witness・MBT・変異テスト | WP-1 | WP-1 完了（`F0`〜`F8` の凍結 `.qnt` 20本は一切変更禁止） | `formal/f9_extension_effects.qnt`, `formal/witnesses/f9_witnesses.qnt`, `tests/mbt/f9-*`, `scripts/run-f9-*` | TLC全探索0エラー、`f9-conformance.test.ts` 全通過、変異全検出 |
 | **WP-3** | Track A (AI/Sim) | `ai.ts`・`sim/{objectives,determinize,ismcts}.ts` から資源/遺跡文字列ハードコードを撤去し効果メタ評価へ統一 | WP-1 | WP-1 完了 | `src/core/ai.ts`, `src/sim/{objectives,determinize,ismcts}.ts`, `tests/unit/*ai*` | 霧非漏洩境界テスト（`buildAiDecisionContext` のサニタイズ境界、公開観測が同一な2状態の AI 決定一致）通過、既存M10比較ベンチの非劣化確認、シムの新シナリオ入力対応 |
 | **WP-4** | Track B (Islands) | 3島（島1『星冠の白亜神域』・島2『黒煙の歯車要塞島』・島3『胞子回廊の菌糸島』）および互換 `classic_mediterranean` の `IslandManifest` データ実装 | WP-1 | WP-1 完了 | `src/core/islands/*`, `src/web/flavors/*` | **WP-4 完了条件（4島マニフェスト＋実定義比較・リプレイ）**：4定義のマニフェストが `validateIslandManifest`・`validateCoreIslandManifest` を通過、島1 vs M10 全25文明組合せの逐次比較で `M10_RULE_CONFIG` と全状態・イベント 100% 決定論一致、**`classic_mediterranean` と島1の実定義に対する M10 全25文明比較・旧5盤面回帰検証は WP-4 の担当**、4定義のリプレイ検証（§4.2-9）通過 |
 | **WP-5** | Track B (Balance) | 島2・島3の仮パラメータ（ユニット能力値・道路閾値1・施設費・勝利閾値・紋章三択）を `src/sim/` 二段階検証（霧あり `noisy`/`ismcts` ＋ 全情報 `mcts-fullinfo` ＋ ホールドアウトシード）で確定 | WP-3, WP-4 | WP-3, WP-4 完了 | `scripts/balance-research/m14-*`, 島2/3 `Ruleset` 更新、`docs/reports/` | ホールドアウト検証レポート、3島ともゲート数値達成 |
 | **WP-6** | Track C (UX/Web) | 採択UX案1（`100dvh` 1画面、盤面占有率は指標A `>= 82%`／指標B `>= 60%`：§4.4）、2ステップ導線（群島セレクト→島セットアップ）、タイル記号化＋`BreakdownEntry` ドック、`AssetPack` 読み込み（SVGフォールバック）、旧UIテストの新UX契約移行 | WP-0, WP-1, WP-4（最終再確認のみ WP-5） | WP-1, WP-4 完了で実装着手（Track D 不要）。A3 承認には WP-5 確定値での最終再確認が必要 | `index.html`, `src/web/{main,board,controller,flavor,effects,audio,focus,keyboard,messages}.ts`, `tests/unit/web-*.test.ts`（`web-boundary.test.ts` 移行：§4.6） | 実ブラウザ検証（`1280×800`・`390×844`）、盤面占有率（指標A・B）目標達成、霧非漏洩、WP-5 確定値反映後の HUD・内訳・終局表示の再確認 |
 | **WP-7** | Track D (外部) | **外部ブロッカー**：アセットファクトリー側へ `style` プリセット（3島画風）と `camera: "top_down"` を実装・動作検証 | なし | ファクトリー側改修権限（ゲーム実装とは独立並行） | 外部アセットファクトリーサーバー | テスト生成3種が `accepted` かつトップビュー構図を満たすこと |
-| **WP-8** | Track D (Assets) | 3島の本番アセット生成（**必須13スロット×3島＝39必須**＋任意3スロット×3島。計48スロット枠）・決定論加工（3–4x縮小・記憶減彩・`civ_mask`）・品質検査・`art/`/`public/assets/packs/` 登録・実ブラウザ統合検品 | WP-6, WP-7 | **WP-7 がブロッカー**（未完了間は WP-6 の SVG で公開可） | `art/<packId>/`, `public/assets/packs/<packId>/`, `scripts/assets/*` | 全必須スロット検査合格、実寸/モノクロ視認性確認、`public/` 混入0 |
+| **WP-8** | Track D (Assets) | 3島の本番アセット生成（**必須13スロット×3島＝39必須**＋任意3スロット×3島。計48スロット枠）・決定論加工（3–4x縮小・記憶減彩・`civ_mask`）・品質検査・`art/`/`public/assets/packs/` 登録・実ブラウザ統合検品 | `WP-6`（統合工程の前提）・`WP-7`（外部制約注記：未解消間は現行 `oblique_35` API で `art/` 原本生成を先行可） | **`art/` への原本生成は並行先行可**（`WP-7` の `style`/`camera: top_down` は外部ブロッカーのため現行API構図で先行制作し制約記録）。**`public/assets/packs/` 配布生成と `src/web/` 統合は `WP-6` 完了後に開始** | `art/<packId>/`, `public/assets/packs/<packId>/`, `scripts/assets/*` | 全必須スロット検査合格、実寸/モノクロ視認性確認、`public/` 混入0 |
 
 ---
 
@@ -105,7 +105,7 @@ flowchart TD
 6. **（WP-1。`F9` 側の網羅は WP-2／A1）** 紋章3個所持状態で4個目の紋章候補を選んだ場合、および同一紋章を再取得した場合に、PRNG消費とプール長が変わらず、カードの非紋章即時効果を適用したうえで `emblemOverflowFallback`（非紋章即時効果の配列）へ変換されること（真理値表 §4.2 の全4行をテスト）。
 7. **（WP-1 で写像・比較基盤、WP-4 で島1・互換枠データ実装／A1）** 島1『星冠の白亜神域』および互換 `classic_mediterranean` のゲーム遷移が `M10_RULE_CONFIG`＋`grid6x6_hex` の遷移と完全に一致すること。比較は `extension-architecture-and-effects.md` §4.5 の写像表に基づき、**全25文明組合せ（5×5）・代表シード・旧5盤面（`BOARD_IDS`）・既定盤面に出ない資源バリアント（`iron_atk` 等）と下限0を再現する旧プリセット用フィクスチャ**で、操作ごとに合法手・拒否理由・状態・イベント順・観測・PRNG を旧実装と照合する（許容する表現差分は §4.5.3 に限る）。
 8. **（WP-1 の `PublicRulesetView`・効果評価、WP-3 の AI 境界、WP-6 の UI 予測／A1・A3）** 霧非漏洩境界：`PlayerObservation`・`ObservedGameEvent`・`BreakdownEntry[]`・UI戦闘予測・`ai.ts`・`ismcts.ts` のいずれも未探索タイル由来の地形/資源/効果/相手三択を一切漏洩しないこと。公開観測が同一で隠れた状態のみ異なる2状態で、予測数値・`BreakdownEntry[]`・SVG/DOM属性・ログ・AI決定が完全一致すること（`extension-architecture-and-effects.md` §4.4.1）。
-9. **（WP-1 でリプレイ基盤、WP-4 で4定義のデータ／A1）** リプレイ性：互換枠を含む4定義（島1〜3＋`classic_mediterranean`）の `ReplayRecord`（`EndPlayerTurn` を含む `ReplayCommand[]`、`rulesetRevision`・`scenarioRevision`＝`revision` 自身を除外し全ネストキーを Unicode コードポイント昇順に整列した JSON の UTF-8 バイト列に対する32-bit FNV-1a・8桁小文字16進。既知ベクトル `"{}"`→`"5465b825"`、`'{"id":"test"}'`→`"9fddad40"`。`ReplayRecord.rngSeed` が常に `baseConfig.rngSeed` を上書き）が `Flavor`/`AssetPack` なしで完全決定論再現できること。必須条件は次のとおり分離する：
+9. **（WP-1 でリプレイ基盤、WP-4 で4定義のデータ／A1）** リプレイ性：互換枠を含む4定義（島1〜3＋`classic_mediterranean`）の `ReplayRecord`（`EndPlayerTurn` を含む `ReplayCommand[]`、`rulesetRevision`・`scenarioRevision`＝`revision` 自身を除外し全ネストキーを **UTF-16 コード単位昇順（`a < b ? -1 : a > b ? 1 : 0`）**に整列した JSON の UTF-8 バイト列に対する32-bit FNV-1a・8桁小文字16進。既知ベクトル `"{}"`→`"5465b825"`、`'{"id":"test"}'`→`"9fddad40"`、`{id:"probe",nested:{"10":"x","2":"y"}}`→`"0e2c6007"`、`{"\uE000":1,"\u{10000}":1}`→`"361346d3"`。`ReplayRecord.rngSeed` が常に `baseConfig.rngSeed` を上書き）が `Flavor`/`AssetPack` なしで完全決定論再現できること。必須条件は次のとおり分離する：
    - **全4定義で必須**：パスのみの手番、通常コマンド、遺跡三択選択（該当プールがある定義）、終局、および**途中接頭辞再生による保存状態の再構成**（`pendingRuinsChoices`/`factionEmblems`/`fog`/`rngState` を接頭辞コマンド列再生から完全再構成し、通し再生と同位置で一致させ、さらに元の対局で記録した同位置の `pendingRuinsChoices`・`factionEmblems`・`fog`・`rngState` とも完全一致することを照合する。進行途中復元は必須契約）。
    - **島3専用フィクスチャで必須**：紋章上限3超過時の代替ボーナス変換、および同一紋章重複取得時の代替ボーナス変換（互換枠・島1（M10プール）・島2（工業プール）には紋章がないため要求しない）。
 
@@ -122,11 +122,11 @@ flowchart TD
       |---|---|---|---|---|
       | **セル1** | `mcts-fullinfo` vs `mcts-fullinfo`（全情報） | 無印ミラー | 席交換あり、`N >= 100` | 勝敗スコア `S = (winsA + 0.5 * draws) / N` が **`45.0%〜55.0%`**。連続値スコア平均の正規近似 95%CI（`S ± 1.96 * sd / sqrt(N)`）を併記し、**CI が `[35%, 65%]` の内側に収まること**（区間チェック適用セル）。`forcedCloseCount === 0`。全決着局（`CapitalFall + ScienceVictory + EconomicVictory + VpVictory + Draw === N`）を分母に即時3種（`CapitalFall`/`ScienceVictory`/`EconomicVictory`）各 **`>= 12%`**、かつ即時3種計を分母に各 **`>= 15%`**。`VpVictory + Draw <= 40%`。平均決着ターン 島2 **`6.5〜9.5T`**／島3 **`6.0〜9.0T`** |
       | **セル2** | `noisy-heuristic` vs `noisy-heuristic`（霧ON） | 無印ミラー | 席交換あり、`N >= 500` | `S` が **`45.0%〜55.0%`**、正規近似 95%CI が **`[35%, 65%]` の内側**（区間チェック適用セル）、`forcedCloseCount === 0`、決着内訳（即時3種・`VpVictory`・`Draw`）を記録 |
-      | **セル3** | `noisy-heuristic` vs `noisy-heuristic`（霧ON） | 特化4文明それぞれ vs 無印 | 席交換あり、各文明 `N >= 100`（計 `400+`） | 特化文明側のスコア勝率 **`45.0%〜55.0%`**（`50%` から `±5pt` 以内）の**点推定のみ**で合否判定（区間チェックは課さず、サンプル誤差・CI は注記のみ） |
+      | **セル3** | `noisy-heuristic` vs `noisy-heuristic`（霧ON） | 特化4文明それぞれ vs 無印 | 席交換あり、各文明 `N >= 100`（計 `400+`） | 特化文明側のスコア勝率 **`45.0%〜55.0%`**（`50%` から `±5pt` 以内）の**点推定**＋`forcedCloseCount === 0`（区間チェックは課さず、サンプル誤差・CI は注記のみ） |
       | **セル4** | `ismcts` vs `noisy-heuristic`（霧ON） | 無印ミラー | 席交換あり、`N >= 40` | `ismcts` 側のスコア勝率 **点推定 `>= 50.0%`**、`forcedCloseCount === 0` のみ（区間チェックは課さない） |
 
-    - **分母・引き分け・強制終了**：引き分け（正式な `Finished/Draw`）は `0.5` 点換算。全決着局の分母には `Draw` を含める。行動上限後にシムの強制終了処理で決着した局は `forcedCloseCount` として別枠で件数を併記し、合格基準は `0`（強制終了局を勝敗集計へ混ぜない）。
-    - **区間推定**：点推定 `S` に対し、局ごとの連続値スコア（勝 `1`・分 `0.5`・負 `0`）の標本標準偏差 `sd` から正規近似 95%CI `S ± 1.96 * sd / sqrt(N)` を併記する（Wilson 区間は引き分け `0.5` 点を扱えないため用いない）。`[35%, 65%]`（無印ミラーの 95% CI が極端な偏りの範囲を大きく外れないこと）の区間チェックは**セル1（全情報 MCTS 無印ミラー）とセル2（霧あり `noisy-heuristic` 無印ミラー）のみに適用**する。**セル3（特化文明 vs 無印）は点推定 `45.0%〜55.0%`（`±5pt`）、セル4（`ismcts` vs `noisy-heuristic`）は点推定 `>= 50.0%` と `forcedCloseCount === 0` のみ**を合否条件とし、区間チェックは課さない（高勝率が区間上限で不合格になるのを避ける）。
+    - **分母・引き分け・強制終了**：引き分け（正式な `Finished/Draw`）は `0.5` 点換算。全決着局の分母には `Draw` を含める。行動上限後にシムの強制終了処理で決着した局は `forcedCloseCount` として別枠で件数を併記し、**セル1〜4のすべてで `forcedCloseCount === 0`** を合格基準とする（強制終了局は正規の勝敗集計へ混ぜず、1件でも発生した時点で当該セルは不合格）。
+    - **区間推定**：点推定 `S` に対し、局ごとの連続値スコア（勝 `1`・分 `0.5`・負 `0`）の標本標準偏差 `sd` から正規近似 95%CI `S ± 1.96 * sd / sqrt(N)` を併記する（Wilson 区間は引き分け `0.5` 点を扱えないため用いない）。`[35%, 65%]`（無印ミラーの 95% CI が極端な偏りの範囲を大きく外れないこと）の区間チェックは**セル1（全情報 MCTS 無印ミラー）とセル2（霧あり `noisy-heuristic` 無印ミラー）のみに適用**する。**セル3（特化文明 vs 無印）は点推定 `45.0%〜55.0%`（`±5pt`）と `forcedCloseCount === 0`、セル4（`ismcts` vs `noisy-heuristic`）は点推定 `>= 50.0%` と `forcedCloseCount === 0` のみ**を合否条件とし、区間チェックは課さない（高勝率が区間上限で不合格になるのを避ける）。
     - **メカニズム動作実績トレース**：島2は橋梁（`initialRoads` の鉄橋陸路）経由の勝利トレース、島3は `TerrainRegenerate`・`CaptureHeal`・紋章3個以上（上限超過変換を含む）を含む実勝敗トレースをイベント列で確認する。**島3 の紋章超過トレース**は、実プレイでの到達、または専用小型フィクスチャ（§4.2-9）での到達確認のいずれかで充足する（実プレイで未到達でも、フィクスチャでの到達確認を必須とする）。「陣地戦」「森再生シナジー」という質的主張を勝率だけで判定しない。
 
 ### 4.4 UX・レスポンシブ・実ブラウザゲート（`WP-6` 完了基準）
@@ -165,9 +165,9 @@ flowchart TD
 
 | 監査ゲート | 実施タイミング | 監査対象 | 独立監査担当が確認する必須観点 |
 |---|---|---|---|
-| **`M14-A0`（Phase 0 仕様監査）** | 契約実装の着手前（`WP-1` の入口） | 本書および M14+ 仕様4本・決定ログ §24 | Blocker 0 / Major 0 の承認（再監査）。承認が `WP-1` の着手条件 |
+| **`M14-A0`（Phase 0 仕様監査）** | WP-1 完了・マージおよび後続 WP 着手前 | 本書および M14+ 仕様4本・決定ログ §24・進捗台帳 | Blocker 0 / Major 0 の承認（再監査）。A0 承認前に完了済みの `WP-0`（`4229864`）を前提記録とし、既着手の `WP-1` 未完了分は `M14-A0` `APPROVE` と仕様整合確認を経て完了・マージし、その後 `WP-2`〜`WP-6` を開始する |
 | **`M14-A1`（コア＆形式検証監査）** | `WP-1`＋`WP-2`＋`WP-3`＋`WP-4` 完了時 | 効果エンジン・4レイヤー解決・静的検証・`F9` Quint/TLC/MBT・AI境界・4島定義の旧実装比較とリプレイ検証 | ① `F0`〜`F8` の凍結 `.qnt` 20本が1バイトも改変されていないか<br>② `F9` に空虚なPASS（前提未到達）や抜け道がないか<br>③ 意図的変異テストが全件検出されるか<br>④ 霧越しの効果内訳・紋章漏洩がないか<br>⑤ エンジン内に島/資源IDのハードコード分岐が残っていないか |
-| **`M14-A2`（バランス＆シム監査）** | `WP-5` 完了時 | 島1〜3のバランス検証スクリプト・ホールドアウト結果・AI勝率 | ① 探索シードとホールドアウトシードが厳密に分離されているか<br>② `InfoRegime`（全情報 vs 霧遵守）が誤記されていないか<br>③ 島2・島3の数値改定が §4.3 の受け入れ条件（先手A 45–55%、即時勝利各12%+/15%+、VP勝利40%以下、決着ターン範囲、メカニズム動作トレース）を満たしているか。CI は §4.3 と同じ**正規近似 95% CI（`S ± 1.96 * sd / sqrt(N)`）**で、`[35%, 65%]` の区間チェックは**セル1・セル2のみ**に適用する。**セル3は点推定 `45.0%〜55.0%`（`±5pt`）、セル4は点推定 `>= 50.0%` と `forcedCloseCount === 0` のみ**を合否条件とし区間チェックは課さない |
+| **`M14-A2`（バランス＆シム監査）** | `WP-5` 完了時 | 島1〜3のバランス検証スクリプト・ホールドアウト結果・AI勝率 | ① 探索シードとホールドアウトシードが厳密に分離されているか<br>② `InfoRegime`（全情報 vs 霧遵守）が誤記されていないか<br>③ 島2・島3の数値改定が §4.3 の受け入れ条件（先手A 45–55%、即時勝利各12%+/15%+、VP勝利40%以下、決着ターン範囲、メカニズム動作トレース）を満たしているか。CI は §4.3 と同じ**正規近似 95% CI（`S ± 1.96 * sd / sqrt(N)`）**で、`[35%, 65%]` の区間チェックは**セル1・セル2のみ**に適用する。**セル3は点推定 `45.0%〜55.0%`（`±5pt`）、セル4は点推定 `>= 50.0%`、さらにセル1〜4のすべてで `forcedCloseCount === 0`** を合否条件とし、セル3・セル4に区間チェックは課さない |
 | **`M14-A3`（UX・実ブラウザ・アセット監査）** | **Stage 1**：`WP-6` 完了＋`WP-5` 確定値での最終再確認後に **SVG先行UX承認**。**Stage 2**：`WP-8` 完了時に **PNG統合の追加承認** | 刷新UI・`1280×800`/`390×844` 実ブラウザ操作・SVG/PNG描画・配布衛生 | ① 実ブラウザで盤面占有率・44pxタップ・横はみ出し0・連打耐性・霧非漏洩を再計測<br>② 旧UIテスト更新時に「霧非漏洩・操作境界」の検査が弱体化/削除されていないか<br>③ `public/` の配布物衛生とライセンス記録が整っているか |
 
 - **判定基準**：各監査は `Blocker` / `Major` / `Minor` で所見を報告し、`Blocker === 0` かつ `Major === 0` を満たすまで実装担当へ差し戻して再監査（`Re-audit`）を実施する。監査担当はプロダクトコードを直接編集せず、監査レポートを `docs/handoffs/audits/M14-*` へ残す。
