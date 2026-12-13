@@ -31,20 +31,20 @@
 | **完了 (APPROVE)** | Phase 0: `M14-A0`（第9回再監査 `APPROVE`） | Sol | 完了 (`M14-A0-reaudit9-report.md`) | Blocker 0 / Major 0 承認済み。凍結20本 SHA-256・FNV-1a 4ベクトル・UX計測一致を確認 |
 | **完了** | WP-0: 手元試作整理と配布衛生確立 | Sonnet | なし（配布衛生先行・`4229864` 確定） | コミット `4229864`。`public/assets/resources/` → `art/` 退避、build/typecheck/3149テスト通過（A0 承認前の先行完了として記録） |
 | **完了** | WP-1: Core 5層・18効果・4レイヤー解決・静的検証 | Opus | WP-0, `M14-A0` 承認 | `engine.ts` (`createInitialStateFromIsland`/`replayRecord`/`resolveEconomicVictoryTreasuryFor`)・UTF-16 順 `canonicalJson` 4ベクトル・M3/M10 互換・`f6-state-projection.ts` の可視/既探索資源マス限定 `resourceSlotId` 許容（`M14-A1` 監査対象）まで完了。`typecheck`/`build`/101ファイル 3256テスト通過、`F0`〜`F8` 20本不変 |
-| **進行中** | WP-4: 3島 + `classic_mediterranean` Core データ定義 | Sonnet | WP-1 | 4島マニフェスト＋島1・互換枠実定義 vs M10全25文明逐次一致＋旧5盤面回帰・リプレイ検証 着手中 |
-| **待機中** | WP-3: COM AI & M13 SIM 効果自己記述対応 | Opus | WP-1 | `PublicRulesetView` サニタイズ・霧非漏洩厳守 |
+| **完了** | WP-4: 3島 + `classic_mediterranean` Core データ定義 | Sonnet | WP-1 | 4島マニフェスト＋島1/互換枠 vs M10全25文明逐次一致（`engine.ts` `FirstStepScout` 写像補完含む）・旧5盤面回帰・4島リプレイ・島3専門フィクスチャ実装完了。`typecheck`/`build`/102ファイル 3353テスト通過、`F0`〜`F8` 20本不変 |
+| **進行中** | WP-3: COM AI & M13 SIM 効果自己記述対応 | Opus | WP-1, WP-4 | `PublicRulesetView` サニタイズ・霧非漏洩厳守・`science` 閾値割引を含む全18効果メタ評価 着手中 |
 | **待機中** | WP-2: `F9` Quintモデル・TLC・MBT・変異テスト | Opus | WP-1 | `F0`〜`F8` 20本変更禁止・段階別回復イベント変異検出 |
 | **待機中** | 監査ゲート `M14-A1` | Sol + Luna | WP-1, WP-2, WP-3, WP-4 | コア＆形式検証＆AI境界＆4島定義一致 統合監査 |
 | **待機中** | WP-5: 島2・島3 二段階バランス検証 & 数値確定 | Opus | WP-3, WP-4 | 4対戦セル表準拠・分離ホールドアウト検証 |
 | **待機中** | 監査ゲート `M14-A2` | Sol | WP-5 | バランス・シード分離監査 |
 | **待機中** | WP-6: 盤面主役UX(案1)・2ステップ導入・ボドゲ記号化 | Sonnet | WP-0, WP-1, WP-4, WP-5(確定値再確認) | SVG先行でUX開発可、確定値反映後に最終再確認 |
 | **待機中** | `M14-A3` Stage 1（SVG先行UX・テスト移行監査） | Sol + Luna | WP-6 | SVGフォールバック状態でのUX・指標A/B・霧非漏洩・境界移行承認 |
-| **進行中** | WP-8（前段：原本制作）: 3島 `art/` 原本アセット生成 | Gemini | 独立先行（現行 `oblique_35` API 範囲。`WP-7` 外部制約注記付き） | 3島×13必須=39素材を `art/<packId>/` へ並行制作中（現在 37/39 保存済み、残り2枠処理中）。`src/`・`public/` には触れない |
+| **完了** | WP-8（前段：原本制作）: 3島 `art/` 原本アセット生成 | Gemini | 独立先行（現行 `oblique_35` API 範囲。`WP-7` 外部制約注記付き） | **39/39 必須スロット（3島×13種）の原本・manifest・request.json を `art/<packId>/` へ保存＆目視確認完了**（`src/`・`public/` 非接触） |
 | **待機中** | WP-8（後段：統合・検証）: 決定論加工・登録・`public/assets/packs/` 配布・`src/web/` 統合 | Sonnet / Gemini | WP-6, WP-8（前段完了） | `WP-6` 完了後に `scripts/assets/*` による決定論加工・品質検査、`public/assets/packs/` 配布生成、`src/web/` 登録統合（`WP-7` 未解消時は現行API原本＋`camera` 契約で統合） |
 | **待機中** | `M14-A3` Stage 2（PNG統合・配布衛生追加監査） | Sol + Luna | WP-8 | `public/` 全体配布衛生・ライセンス来歴・3島比較画面承認 |
 | **待機中** | Phase 6 & 7: 3島E2E・拡張プローブ・開発者ガイド・最終監査 | Sonnet / Sol | M14-A1, A2, A3 | 最終受け入れ確認 |
 
-- **次に着手可能なタスク**: `WP-1` 完了済み（次は `WP-4` 3島データ定義、`WP-3` AI/Sim、`WP-2` Formal F9 へ順に進行）。並行して `WP-8` 前段の `art/` 原本アセット制作（39必須中 37/39 保存済み、残り2枠処理中、`src/`/`public/` 非接触）を継続中（`WP-8` 後段の決定論加工・`public/assets/packs/` 配布・`src/web/` 統合は `WP-6` 完了後に開始）。
+- **次に着手可能なタスク**: `WP-1`・`WP-4`・`WP-8 前段（39/39 原本）` 完了済み。現在 `WP-3`（AI & M13 SIM 効果メタ対応）を Claude Opus へ委譲中（次は `WP-2` Formal F9、`M14-A1` 統合監査）。
 - **未解決の設計判断**:
   - `M14-Q01` / `M14-Q02`: 島2・島3の仮パラメータおよび勝利条件数値（WP-5 で確定）
   - `M14-Q03`: 外部アセットファクトリーの `style`/`camera` 拡張（外部ブロッカー。現行API範囲内で3島実アセットを制作し、制約と再生成手順を記録）

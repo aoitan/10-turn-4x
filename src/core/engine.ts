@@ -9,7 +9,7 @@
 //   - 「進行中であるはず」の前提を表明したい呼び出し側は assertPlaying を使う（決着後・手番外は例外）。
 //   - 盤面プリセットの不整合など、プログラムの誤りは RangeError を投げる。
 import { factionSources } from "./effect-sources.ts"
-import type { LayeredResolution } from "./effects.ts"
+import type { FirstStepScoutSpec, LayeredResolution } from "./effects.ts"
 import type { GameEvent } from "./events.ts"
 import { DEFAULT_RESOURCE_SLOT_ID, computeDefinitionRevision, resolveDefaultArchetype } from "./extension-types.ts"
 import type { CoreIslandManifest, InitialUnitId, ReplayRecord, ScenarioDefinition } from "./extension-types.ts"
@@ -19,7 +19,7 @@ import type { BoardPreset, MapGraph } from "./map-graph.ts"
 import { createInitialFogState } from "./observation.ts"
 import { initRngState } from "./rng.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasuryBreakdown } from "./ruleset.ts"
-import type { RuleConfig } from "./ruleset.ts"
+import type { RuleConfig, ScoutVisionMode } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import {
   freezeState,
@@ -453,6 +453,9 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
   if (civB === undefined) throw new RangeError(`未知の文明 ID（B）: ${options.civB}`)
   const initialTechsOf = (effects: typeof civA.effects): TechId[] =>
     TECH_IDS.filter((t) => effects.some((e) => e.kind === "InitialTech" && e.tech === t))
+  // FirstStepScout は偵察視界モード（RuleConfig.playerScoutVisionMode）へ写す。視界計算はこのモードだけを参照する。
+  const scoutModeOf = (effects: typeof civA.effects, fallback: ScoutVisionMode): ScoutVisionMode =>
+    effects.find((e): e is FirstStepScoutSpec => e.kind === "FirstStepScout")?.mode ?? fallback
   const archetype = resolveDefaultArchetype(ruleset)
   const base = ruleset.baseConfig
   const config = createRuleConfig({
@@ -472,6 +475,10 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
     playerInitialTechs: {
       A: TECH_IDS.filter((t) => base.playerInitialTechs.A.includes(t) || initialTechsOf(civA.effects).includes(t)),
       B: TECH_IDS.filter((t) => base.playerInitialTechs.B.includes(t) || initialTechsOf(civB.effects).includes(t)),
+    },
+    playerScoutVisionMode: {
+      A: scoutModeOf(civA.effects, base.playerScoutVisionMode.A),
+      B: scoutModeOf(civB.effects, base.playerScoutVisionMode.B),
     },
     rngSeed: options.rngSeed ?? base.rngSeed,
   })
