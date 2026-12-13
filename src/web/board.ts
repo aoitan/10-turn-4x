@@ -265,6 +265,12 @@ function pillPath(cx: number, cy: number, halfW: number, halfH: number): string 
   return `M ${fmt(x0)} ${fmt(y0)} L ${fmt(x1)} ${fmt(y0)} A ${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x1)} ${fmt(y1)} L ${fmt(x0)} ${fmt(y1)} A ${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x0)} ${fmt(y0)} Z`
 }
 
+const RESOURCE_SPRITE_HREF: Readonly<Record<"Resource" | "ResourceIron" | "ResourceOre", string>> = {
+  Resource: "./assets/packs/classic_mediterranean/resource_grain.png",
+  ResourceIron: "./assets/packs/classic_mediterranean/resource_iron.png",
+  ResourceOre: "./assets/packs/classic_mediterranean/resource_ore.png",
+}
+
 /** 視界内・記憶タイル用のカスタム SVG ベクター地形・特徴アート（矩形要素・fill-opacity 不使用、テスト互換のため内部グループ不使用）。 */
 function renderTerrainArt(
   shape: TileShape,
@@ -331,29 +337,12 @@ function renderTerrainArt(
       }
       break
     }
-    case "Resource": {
-      const gold = memory ? "#bfa965" : "#d97706"
-      const rim = memory ? "#8c7b4a" : "#92400e"
-      parts.push(
-        `<path data-terrain-art="Resource" d="M ${fmt(cx + 42)} ${fmt(cy - 22)} L ${fmt(cx + 52)} ${fmt(cy - 22)} L ${fmt(cx + 49)} ${fmt(cy - 16)} C ${fmt(cx + 56)} ${fmt(cy - 12)} ${fmt(cx + 55)} ${fmt(cy + 2)} ${fmt(cx + 47)} ${fmt(cy + 3)} C ${fmt(cx + 39)} ${fmt(cy + 2)} ${fmt(cx + 38)} ${fmt(cy - 12)} ${fmt(cx + 45)} ${fmt(cy - 16)} Z" fill="${gold}" stroke="${rim}" stroke-width="1.4"/>`,
-      )
-      break
-    }
-    case "ResourceIron": {
-      const iron = memory ? "#707f8f" : "#334155"
-      const hi = memory ? "#94a3b8" : "#64748b"
-      parts.push(
-        `<path data-terrain-art="ResourceIron" d="M ${fmt(cx + 34)} ${fmt(cy - 10)} L ${fmt(cx + 58)} ${fmt(cy - 10)} L ${fmt(cx + 54)} ${fmt(cy - 2)} L ${fmt(cx + 58)} ${fmt(cy + 4)} L ${fmt(cx + 38)} ${fmt(cy + 4)} L ${fmt(cx + 42)} ${fmt(cy - 2)} Z" fill="${iron}" stroke="${hi}" stroke-width="1.2"/>`,
-        `<path d="M ${fmt(cx + 44)} ${fmt(cy - 22)} L ${fmt(cx + 52)} ${fmt(cy - 16)}" stroke="${iron}" stroke-width="3" stroke-linecap="round"/>`,
-      )
-      break
-    }
+    case "Resource":
+    case "ResourceIron":
     case "ResourceOre": {
-      const gem = memory ? "#7f88b8" : "#4f46e5"
-      const facet = memory ? "#a5add4" : "#818cf8"
+      const opacity = memory ? ' opacity="0.65"' : ""
       parts.push(
-        `<polygon data-terrain-art="ResourceOre" points="${fmt(cx + 48)},${fmt(cy - 26)} ${fmt(cx + 57)},${fmt(cy - 13)} ${fmt(cx + 48)},${fmt(cy + 3)} ${fmt(cx + 39)},${fmt(cy - 13)}" fill="${gem}" stroke="${facet}" stroke-width="1.4"/>`,
-        `<line x1="${fmt(cx + 48)}" y1="${fmt(cy - 26)}" x2="${fmt(cx + 48)}" y2="${fmt(cy + 3)}" stroke="${facet}" stroke-width="1.2"/>`,
+        `<image data-terrain-art="${fillKind}" href="${RESOURCE_SPRITE_HREF[fillKind]}" x="${fmt(cx + 22)}" y="${fmt(cy - 32)}" width="44" height="42" preserveAspectRatio="xMidYMid meet"${opacity}/>`,
       )
       break
     }
@@ -611,16 +600,18 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     if (hasRoad) parts.push(text(cx, cy + 17, 12, `航路 通:${traffic}`, { bold: true, fill: labelFill }))
   }
   if (isLand) {
+    const isResourceTile = fillKind === "Resource" || fillKind === "ResourceIron" || fillKind === "ResourceOre"
+    const textX = isResourceTile ? cx - 18 : cx
     // 2行目: 領有ラベル・通行回数・道。
     const ownerLabel = owner === null ? "・" : `[${owner}]`
-    parts.push(text(cx, cy - 19, 12, `${ownerLabel} 通:${traffic}${hasRoad ? " 道" : ""}`, { fill: labelFill }))
+    parts.push(text(textX, cy - 19, 12, `${ownerLabel} 通:${traffic}${hasRoad ? " 道" : ""}`, { fill: labelFill }))
     // 3行目: 視界内は接続/飛び地と収穫状況、記憶のマスは「記憶」の印（色に頼らず記号と文字で）。
     if (memory) {
-      parts.push(text(cx, cy - 1, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
+      parts.push(text(textX, cy - 1, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
     } else {
       const supplyLabel = supply === "connected" ? "接続" : supply === "enclave" ? "◇飛地" : ""
       const harvestLabel = harvested ? "★済" : "未収"
-      parts.push(text(cx, cy - 1, 12, `${supplyLabel}${supplyLabel === "" ? "" : " "}${harvestLabel}`, { bold: true, fill: supply === null ? COLOR.text : stroke }))
+      parts.push(text(textX, cy - 1, 12, `${supplyLabel}${supplyLabel === "" ? "" : " "}${harvestLabel}`, { bold: true, fill: supply === null ? COLOR.text : stroke }))
     }
     // 4行目: 施設バッジ（左）と、手番終了での領有予定または自動回復予定（右）。片方だけなら中央に置く。
     const note = planned ? { label: `終領→${game.activePlayer}`, fill: COLOR[game.activePlayer] } : healAmount > 0 ? { label: `回復+${healAmount}`, fill: COLOR.move } : null

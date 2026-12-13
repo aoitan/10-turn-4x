@@ -2,7 +2,7 @@
 
 全10ターンで1つの時代が決着する、軽量マップ＋国家運営型の4Xストラテジーゲームです。ソロ（vs AI）を主軸に、ブラウザで遊べます。
 
-- **勝利条件**: 軍事（敵首都の陥落）・科学（最終技術への到達）・経済（接続領土数と所持資金の規定値到達）のいずれかで即勝利。10ターンで決着しなければ総合VPで判定します。
+- **勝利条件**: 軍事（敵首都の陥落：即時決着）・科学（最終技術への到達）・経済（接続領土数と所持資金の規定値到達）のいずれかで決着（科学・経済は B 手番末に裁定）。10ターンで決着しなければ総合VPで判定します。
 - **盤面**: ヘクスの内海・半島型マップ。到着したマスだけを領有し、2回通ったマスは全勢力共有の道路・航路になります。
 - **主な要素**: 行動枠制のターン進行、補給と飛び地、施設（経済・科学・防衛）、技術ツリーと技術伝播、ハイブリッドな霧、部族遺跡、4つの文明プリセット。
 
@@ -10,12 +10,15 @@
 
 ## 現在の状況
 
-ルール確認版の実装・形式検証（M0〜M9）と、バランス調整（M10）が完了しています。現在は、説明なしで遊び始められる完成版（M11 ビジュアル・UI、M12 演出・音響）に向けて開発中です。計画と進捗は [`docs/m10-m12-backlog.md`](docs/m10-m12-backlog.md) にあります。
+現行の古代地中海編は M0〜M12（ルール実装・形式検証 `F0`〜`F8`・バランス調整・ビジュアルUI・Web Audio 音響・演出）が完了し、オフライン研究用の限定情報 MCTS（M13 Stage 0）と経済志向ヒューリスティック AI も統合済みです（詳細は [`docs/m10-m12-backlog.md`](docs/m10-m12-backlog.md)・[`docs/reports/M13-imperfect-mcts-completion-report.md`](docs/reports/M13-imperfect-mcts-completion-report.md)）。
+現在は次期フェーズ（**M14+：拡張基盤・群島フレーバー・盤面主役UX刷新・アセットパイプライン**）の仕様策定が完了しており、実装ロードマップは [`docs/m14-extension-roadmap.md`](docs/m14-extension-roadmap.md) にあります。
 
 | ドキュメント | 内容 |
 | --- | --- |
-| [`docs/spec/`](docs/spec/) | ゲームデザイン仕様（v0.2スナップショット、v0.3草案、仕様と検証の対応表） |
-| [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md) | 設計判断の記録 |
+| [`docs/spec/`](docs/spec/) | ゲームデザイン仕様（v0.2スナップショット、v0.3草案、仕様と検証の対応表、次期M14+仕様4本） |
+| [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md) | 設計判断の記録（M1〜M14+） |
+| [`docs/decisions/open-questions.md`](docs/decisions/open-questions.md) | 未確定論点・実験待ち項目の追跡台帳 |
+| [`docs/m14-extension-roadmap.md`](docs/m14-extension-roadmap.md) | 次期 M14+ 依存関係ロードマップ・受け入れ条件・監査計画 |
 | [`docs/initial-implementation-plan.md`](docs/initial-implementation-plan.md) | 初期実装計画と形式検証の設計 |
 
 ## 遊ぶ

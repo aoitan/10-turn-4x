@@ -372,3 +372,89 @@ M9 本番運用と探索（[`m10-phase-a-exploration.md`](../../scripts/balance-
 | **M13-03** | **SO-ISMCTS・未探索失敗価値・Stage 0 分岐境界 (`src/sim/ismcts.ts`)** | 単一情報集合木（判断ノード → 手の枝 → 結果ノード）＋ Cowling 式 `availabilityCount` UCB1 を採用。未探索マスへの移動・攻撃が `ImpassableTerrain` で拒否された場合は仮想状態・残枠・乱数を据え置いてブロック記憶を更新し同手番内で別手へ継続する（受理・拒否の双方を期待値に統合）。木内部の候補列挙とロールアウトも両席とも手番側観測射影のみで行う。なお受理後の新規地形・資源・敵観測での一般分岐は Stage 2 範囲とし、Stage 0 では手番・フェーズ・未探索拒否・提示遺跡候補で分岐する。 |
 | **M13-04** | **4 プロファイル直交化と後方互換 (`src/sim/objectives.ts`, `mcts.ts`, `policies.ts`, `sweep.ts`, `report.ts`)** | `objectives.ts` に `balanced`/`aggressive`/`science`/`economic` の 4 プロファイル対応評価と観測優先度を実装し、`heuristic` / `mcts-fullinfo` / `ismcts` のすべてで直交選択可能にした（根の席基準でプロファイルを固定し、`opponentProfile` 既定 `balanced`）。`mcts-fullinfo` かつプロファイル・時間予算未指定時、および `--ismcts-games 0` 時の従来掃引・単一乱数ストリーム・Markdown 出力は HEAD（`1acc610`）と完全一致を維持する。一方 `ismcts` を含む対局・掃引では対局 `seed` 非依存の `searchSeed`（既定 `DEFAULT_ISMCTS_SEARCH_SEED = 0x517cc1b7`）と A/B 独立乱数ストリームを使用する。 |
 | **M13-05** | **独立監査 (`M13-A00` / `M13-A01`) と比較実験 (`scripts/balance-research/compare-ai-methods.ts`)** | Codex 事前レビュー（`M13-A00`: Blocker 3）および本監査・再監査（`M13-A01` → `Re-audit 1` → `Re-audit 2` → `Re-audit 3`）を経て **Verdict: `APPROVE`（Blocker 0 / Major 0 / Minor 0）** を取得。`grid6x6_hex`・霧あり・`n=2`（A/B スワップ 4 局/カード）小規模比較実験（[`M13-imperfect-mcts-comparison.md`](../reports/M13-imperfect-mcts-comparison.md)）にて、`ismcts(iter=20)` 75% → `iter=40/80` 100% の予算スケーリング、`economic` 指定時の経済勝利 3/4 達成、および 4 並列スピードアップ `2.60x`（115.7s → 44.4s）を確認した。 |
+
+---
+
+## 24. M14+ 拡張基盤・群島フレーバー・UX刷新 設計決定事項（2026-12-13 / 仕様策定）
+
+M10〜M13 Stage 0 完了後、アセットファクトリー導入を踏まえて「複数の世界観・アート・ルールを持つ小規模4Xを共通基盤で制作する」ための次期仕様を壁打ちにより合意した（未実装・次期設計）。詳細は [`archipelago-flavor-and-islands.md`](../spec/archipelago-flavor-and-islands.md)・[`extension-architecture-and-effects.md`](../spec/extension-architecture-and-effects.md)・[`ux-redesign-and-wireframes.md`](../spec/ux-redesign-and-wireframes.md)・[`asset-production-spec.md`](../spec/asset-production-spec.md)・[`m14-extension-roadmap.md`](../m14-extension-roadmap.md) を正本とする。
+
+| ID | 論点・決定事項 | 決定内容・根拠・却下した案 |
+|---|---|---|
+| **M14-D01** | **群島・浮島フレームの位置づけと不変コア（D1 案A）** | **決定**：**「緩やかな群島フレーム ＋ 独立ルールカートリッジ型」**を採用。1ゲーム＝1つの浮島＝1小規模ヘクスマップで完結させ、島間移動・オーバーワールド・連戦・別島文明の混在は前提にしない。全島共通の不変コア（2勢力・交互逐次ターン・最大10T・ヘクス・行動枠・到着マス手番末領有・共有道路＆BFS補給・ハイブリッド霧・整数決定論・複数勝ち筋＋10T VP構造）を固定する一方、ユニット/タイルの能力と効果、アセット、三択ボーナス、**勝利条件の数値パラメータ**（実験検証後に確定）は島ごとに可変とする。<br>**却下**：単一世界観の地域バリエーション型（表現差が小さいため）、汎用4Xツクール型（形式検証・共通UX・AIの共通化が崩れるため）。 |
+| **M14-D02** | **制作する3種類の島と基準島の扱い（D2 案1・新規3テーマ）** | **決定**：既存 M10 古代地中海（`classic_mediterranean`）は互換・回帰基準として別枠保持し、群島3島はすべて新規テーマで制作する。①**島1『星冠の白亜神域』**（天空神話・M10ルール無劣化再現＋全面リスキン検証）、②**島2『黒煙の歯車要塞島』**（峡谷チョークポイント盤面＋重装ユニット数値＋道路閾値1＋低コスト施設＋工業三択）、③**島3『胞子回廊の菌糸島』**（森再生・初領有回復・1回菌糸道＋変異紋章三択の定義済み効果組み合わせ）。 |
+| **M14-D03** | **5層＋`IslandManifest` 責務分離と今回実装スコープ（D3 案A）** | **決定**：`Engine` / `Ruleset` / `Scenario` / `Flavor` / `AssetPack` を `IslandManifest` で束ね、`src/core`・`src/sim`・`formal` は `Flavor`/`AssetPack` へ一切依存しない。今回実装対象は **1島1アーキタイプ（データ型は将来複数種対応テーブル）・2通貨（資金/科学）固定・3+1固定枠技術・13項目棚卸しに基づくデータ化** とする。<br>**後回し**：複数ユニット種の徴兵時選択、第3通貨、維持費・破産、任意DAG技術ツリー、別アルゴリズム勝利条件。 |
+| **M14-D04** | **閉じた効果語彙・Mod上限・4レイヤー適用順・形式検証（D4 案A＋代替ボーナス）** | **決定**：任意コードプラグインを採らず、エンジン側定義済みの **閉じた18効果プリミティブ**（常在修飾・キーワード能力・即時効果）の組み合わせのみを許可する。**Mod上限はユニット種/タイル種/文明/三択カード各最大2個、試合中の勢力永続紋章は最大3個**とし、4個目以降の紋章獲得時はプール除外ではなく**即時代替ボーナスへ変換**（PRNG消費と3候補提示の不変性を維持）。適用順は **4レイヤー固定（基礎→L2可換上書き→L3 `stackKey` 非累積/異種合算→L4クランプ）**、**0連鎖（トリガー再発火禁止）**、全計算で `BreakdownEntry[]` を返す。形式検証は既存 `F0`〜`F8` を凍結維持したまま新規 **`F9`**（効果合成＋M9/M10＋霧秘匿）を追加し、個別島のバランスは `src/sim/` で検証する。 |
+| **M14-D05** | **アセット制作仕様とトップビュー方針（D5 案A）** | **決定**：初期標準の表現は**ボドゲ寄せトップビュー**とし、ゲーム側レンダラーは `anchor`/`bounds` 契約のみに依存してカメラ角度と密結合させない。Z-order・陣営台座（A円/B菱形）・選択/未行動/HP/霧は全島共通でコード描画する。現行アセットファクトリーは単一固定スタイル（中世装飾写本・正面35°）のため、ファクトリー側の `style`／`camera: top_down` 拡張は**独立外部ブロッカー工程（Track D）**に分離し、ゲーム本体は SVG フォールバックで先行実装可能とする。原本（`art/`）と配布物（`public/assets/packs/`）は厳格分離する。 |
+| **M14-D06** | **盤面主役UX刷新（D6 案1・タイル記号化・2ステップ導入）** | **決定**：既存4Xサーベイ（Polytopia / Ozymandias / Old World / Civ VI・VII / Endless / Unciv）を踏まえ、**案1（フルキャンバス盤面＋フローティングHUD＋選択時コンテキスト・ボトムドック、100dvh 1画面完結）**を採択（`1280×800` で指標A＝非遮蔽盤面ステージ占有率 81–88%、指標B＝実効非クリップSVG面積率 `>= 60%`＝現行実測 40.84% の約1.5倍。計測式は M14-A0 追補参照。※この「40.84%」は初回疎通時の参考値、および設計時の左列目安値（42.5%）であり、同一条件の正式実測ベースラインは [`m14-ux-baseline.md`](../handoffs/reports/m14-ux-baseline.md)〔Desktop `fit` 指標A 44.44% / 指標B 41.61%〕を参照）。**全ヘクス5–6行の常時テキストを廃止してボドゲ記号＋アート中心へ振り切り**、詳細・`BreakdownEntry` 内訳・永続紋章はドック/ツールチップへ移す。導入は **Step 1 群島セレクト → Step 2 選択島セットアップ** の2ステップとする。 |
+
+### M14-A0 明確化追補（2026-12-13）
+
+Phase 0 独立監査（[`M14-A0-spec-audit-report.md`](../handoffs/audits/M14-A0-spec-audit-report.md)：Blocker 5・Major 7・Minor 2）の指摘を受け、上記 D01〜D06 の方針自体は変えずに、各仕様書の曖昧箇所を次のとおり明確化した。正本は各仕様書側にある（本追補は整合記録）。
+
+| 指摘 | 明確化内容 | 反映先 |
+|---|---|---|
+| **B-01** | 効果語彙へ `CombatAtkMod.appliesTo/condition/scope/stackKey`、`FirstArrivalYieldMod`（敵領奪取を含む新規領有で発動）・`YieldMod` の `scope`（資源はタイル単位評価）を明示。基礎閾値 `>= 1`（`validateRuleset`）と割引後実行時値 `>= 0`（L4）を分離。M3〜M10 全効果の18語彙写像表（§4.5）と、全25文明組合せ・旧5盤面・旧プリセット用フィクスチャによる旧実装比較契約を新設 | `extension-architecture-and-effects.md` §4.1・§4.3・§4.5 |
+| **B-02** | 島3の毒胞子氏族／甲殻菌床／硬殻紋章／結晶胞子株紋章／蜜露茸を型付きで確定。4レイヤーの決定順（L2：Override 0件なら L1 維持・複数なら `min`、L3：`abs` 最大→正優先→`sourceKind:sourceId` 辞書順）と `BreakdownEntry` の `status` を固定。`emblemOverflowFallback` を非紋章即時効果の配列とし、紋章上限3・重複取得の真理値表とプール長別抽選契約を追加 | `archipelago-flavor-and-islands.md` §6.3、`extension-architecture-and-effects.md` §4.1–§4.3 |
+| **B-03** | `ReplayCommand = UnitCommand \| EndPlayerTurn`。`ReplayRecord` に `islandId`・`rulesetRevision`・`scenarioRevision`（内容ハッシュ）を追加。進行途中復元は接頭辞再生で `pendingRuinsChoices`/`factionEmblems`/`fog`/`rngState` を再構成 | `extension-architecture-and-effects.md` §1.3・§2 |
+| **B-04** | 実行（真状態）と予測（`PlayerObservation`＋公開 Ruleset のみ）を分離。可視性表・公開観測同一2状態の非干渉テスト・`buildAiDecisionContext` のサニタイズ境界を明記 | `extension-architecture-and-effects.md` §4.4.1、`ux-redesign-and-wireframes.md` §4.3 |
+| **B-05** | 盤面占有率を同一計測式の2指標に統一：指標A（非遮蔽ステージ占有率）Desktop `>= 82%`/`>= 75%`・Mobile `>= 75%`/`>= 60%`、指標B（実効非クリップSVG面積率＆全36ヘクス100%可視）Desktop `>= 60%`（現行実測 40.84%）・Mobile `>= 35%`（等比フィット上限 約39.4%） | `ux-redesign-and-wireframes.md` §3.1・§3.2・§3.5、ロードマップ §4.4 |
+| **M-01** | 島2の中央橋梁2マスを `ScenarioDefinition.initialRoads`（`hasRoad: true, traffic: 1`）＋ `roadThreshold: 1` に統一し、工業三択5種の仮効果束を定義（橋梁マスの地形は第2回再監査追補で `Land` に確定） | `archipelago-flavor-and-islands.md` §5.3 |
+| **M-02/03/04** | 検証を ① 静的定義検証 ② 実行時不変条件 ③ 小型シナリオ到達必須 Witness・変異テストに分離。`F9` の有限モデル境界（盤面・効果値・キー数・キュー長・打ち切り時は不合格・ITF照合項目）を明記 | `extension-architecture-and-effects.md` §4.4・§5.1.1・§5.3、ロードマップ §4.1–4.2 |
+| **M-05** | `core-purity.test.ts`（`islands/` 再帰走査、`effects.ts` 許可）を WP-1、`web-boundary.test.ts`（`flavors/` 再帰走査、静的 `AssetPackManifest`、霧非漏洩の厳格保護）を WP-6 の移行責務に割当 | ロードマップ §4.6 |
+| **M-06** | DAG に `WP-3 --> AUD1`・A0 を契約実装の入口として追加。A3 は SVG先行UX承認＋PNG統合追加承認の2段階。`F9` 関連ゲートは WP-2 に帰属。`npm test`（`pretest` 含む）と `:f9` コマンドを明記 | ロードマップ §1・§3・§4.1・§5 |
+| **M-07** | 島1は M10 実績（無印ミラー A勝率 45.0%・制覇 21.7%・科学 26.7%・経済 51.7%、軍事 55.7% を含む既存基準）の無劣化維持を基準とし、島2・3のホールドアウト母集団・分母・95%CI・10T VP率/決着ターン・橋梁/森再生トレース確認を本追補およびロードマップ §4.3 に確定（第2回再監査追補で数値を確定） | ロードマップ §4.3 |
+| **m-01** | 凍結 `.qnt` を実ファイルに合わせ**20本**（`formal/` 11＋`formal/witnesses/` 9）、補完 `tests/mbt/models/` 4本、ITFフィクスチャ、実ファイル一覧の適合テストを台帳対象とし、ゲート入力は承認済みコミットのパス＋SHA-256 | `extension-architecture-and-effects.md` §5.1、ロードマップ §3・§4.1 |
+| **m-02** | アセットは**必須13＋任意3／島（必須計39）**、`AssetSlotEntry.bounds` を追加、Step 1 キービジュアルは既存スロット合成の縮図、配布衛生は WP-0/WP-8 で `public/` 全体を検査 | `asset-production-spec.md` §2.1・§3・§4、ロードマップ §4.5 |
+
+### M14-A0 再監査追補（第2回・2026-12-13）
+
+再監査（[`M14-A0-reaudit1-report.md`](../handoffs/audits/M14-A0-reaudit1-report.md)：`CHANGES_REQUIRED`・残件12）を受け、D01〜D06 の方針は変えずに次のとおり確定した（指示書：[`M14-A0-spec-fixes-2.md`](../handoffs/tasks/M14-A0-spec-fixes-2.md)。正本は各仕様書側）。
+
+| 指摘 | 確定内容 | 反映先 |
+|---|---|---|
+| **B-01** | `TileSpecDefinition` に `firstArrivalYield` / `stableYield` を追加して基礎産出を資源固有効果2枠から分離。`RESOURCE_VARIANTS` 11種＋デフォルト `Resource` の写像表を全面更新。`iron_recruit` 系3種は `m10_iron_recruit_discount`、`iron_heal` 系2種は `m10_iron_heal_bonus` の共有 `stackKey` とし、異種同時接続フィクスチャを必須化。`CombatDefMod.appliesTo`（森・防衛施設は `first_and_ranged_counter`）と、丘・森・施設の `baseConfig` 値写像（M3=0〜M10=1）を明記 | `extension-architecture-and-effects.md` §1.3・§4.1・§4.5 |
+| **B-02** | 常在修飾10種すべてに `stackKey` を必須化。同一エンティティ内 `(kind, stackKey)` 重複は `RangeError`。L3 代表は `abs(delta)` 最大 → 符号付き `delta` 最大 → `sourceKind` 固定順 → `sourceId` → `effectIndex` の全順序。L2 の `applied`/`suppressed` と `delta` 定義、`BreakdownEntry[]` 出力の完全全順序を固定 | 同 §4.1・§4.3 |
+| **B-03** | 改訂ハッシュは自身を除外した正規化 JSON の FNV-1a。リプレイ必須条件を「全4定義（パス・通常コマンド・遺跡三択・終局・接頭辞再生）」と「島3専用（紋章超過・重複）」に分離。進行途中復元を必須契約化 | 同 §1.3・§2、ロードマップ §4.2-9 |
+| **B-04** | `PublicRulesetView` 型と `projectPublicRuleset` を定義（`resourceVariants`・`rngSeed` を除外）。`hasHiddenUncertainty` と範囲を `PlayerObservation`＋`PublicRulesetView` のみから決定。敵紋章等の公開条件を `status === "Finished"`（`phase === "GameOver"`）に統一 | 同 §1.3・§4.4.1、`ux-redesign-and-wireframes.md` §4.3 |
+| **B-05** | 刷新前を ①設計見積（`715×609px`＝42.52%）と ②実測ベースライン（40.84%・`scrollHeight 4283px`・モバイル `+417px`）に区別し、旧 `.board-stage` 相当も同一式で比較する表を新設 | `ux-redesign-and-wireframes.md` §1・§3.1・§3.5、ロードマップ §4.4 |
+| **M-01** | 島2橋梁2マスを海ではなく `terrain: "Land"` の鉄橋陸路に `initialRoads`（`traffic: 1, hasRoad: true`）を敷設したチョークポイントとして定義。共通バリデータ・移動（`Navigation` なしでも陸橋は渡河可、左右の `Sea` は取得後に航路化）・補給BFSと整合 | `archipelago-flavor-and-islands.md` §5.3、効果仕様 §4.4 |
+| **M-02** | `CaptureHeal` を手番末 ① 領有確定段階（中立・敵領奪取を問わず、1手番1部隊1回）に固定。回復順序（①領有→遺跡選択で中断→②補給→③首都→④生産→⑤自動回復＝`healAmount + AutoHealMod` の後に `TerrainRegenerate`）と複数遺跡キューの Witness を追加 | 効果仕様 §4.1・§4.3・§5.3、`archipelago-flavor-and-islands.md` §6.3 |
+| **M-03** | §5.1 ③ を定義の静的必要条件のみとし、実行時の紋章上限3は ① 実行時不変条件へ移動。各勝ち筋の成立は成功Witnessで確認 | 効果仕様 §4.4・§5.1 |
+| **M-04** | `F9` の効果値境界を実値（M10 の `-6`/`-4` と島2・3の仮値を含む `-8..+4`）に拡張し、保証を「`F9` が検証した代数法則の前提を `validateRuleset` の範囲内で満たす限り維持」に統一 | 効果仕様 §5.1・§5.1.1、ロードマップ §4.1-3 |
+| **M-06** | DAG に `WP-6 最終再確認`（`WP-5` 確定値）を追加し A3 本承認の前提化。§4.2〜§4.5 の全ゲートへ担当 WP を明記。監査ゲートを「4つの独立監査ゲート（A0＋A1〜A3）」に修正 | ロードマップ §1・§2・§4・§5 |
+| **M-07** | 島2・3 の母集団（全情報 N≥100、霧あり無印 N≥500、特化文明 vs 無印 400+局、`ismcts` N≥40）、全決着局分母、先手A 45〜55%＋Wilson CI、即時勝利各 12%+/15%+・VP勝利 ≤40%・打ち切り0、決着ターン（島2 6.5〜9.5T／島3 6.0〜9.0T）、±5pt、メカニズムトレースを確定。島1は `M10_RULE_CONFIG` との全遷移一致と既存結果（55.7% セルの経緯を含む）の保持 | ロードマップ §4.3 |
+| **m-01** | 適合テストを実ファイル `tests/mbt/{f0,f4,f5,f6,f7,f8}-conformance.test.ts`（計6本）に統一し、基準コミット `ae66c0d` の台帳（`.qnt` 20本＋補完4本）と整合 | 効果仕様 §5.1 ⑥、ロードマップ §3 |
+
+**未変更の方針**：D01〜D06 の採択内容（5層分離、18プリミティブ、Mod上限2・紋章上限3、案1 UX、トップビュー方針）は維持する。本追補で定義した数値のうち「仮」「WP-2/WP-5 で確定」と記したものは、実装・シム検証後に仕様書本体へ追記する。
+
+### M14-A0 再監査追補（第3回・2026-12-13）
+
+第2回再監査（[`M14-A0-reaudit2-report.md`](../handoffs/audits/M14-A0-reaudit2-report.md)：`CHANGES_REQUIRED`・残件10）を受け、D01〜D06 の方針は変えずに次のとおり確定した（指示書：[`M14-A0-spec-fixes-3.md`](../handoffs/tasks/M14-A0-spec-fixes-3.md)。正本は各仕様書側。第2回追補の B-01〜M-07 の記述のうち下表と異なる部分は本追補が優先する）。
+
+| 指摘 | 確定内容 | 反映先 |
+|---|---|---|
+| **B-01** | `grain` の `firstArrivalYield`・`stableYield` を固定値にせず `baseConfig`（`resourceFirstArrivalTreasury` / `resourceBonusTreasury` / `resourceEnclaveBonusTreasury`）から導出（M3=`0/0/0`、M10=`1/2/1`）。逐次比較ゲートに M3 上の `grain` 比較ケースを必須化 | `extension-architecture-and-effects.md` §4.5.1・§4.5.3、ロードマップ §2（WP-1） |
+| **B-02** | 島1〜3 の文明補正と島3 胞子森の `CombatDefMod`/`RoadThresholdOverride` に具体的 `stackKey` を補完。L3 の `sourceId` を `tile:${tileId}:${specId}`／`${entityKind}:${entityId}` に固定し、同種資源2マス・同値競合の入力順入替で代表と `BreakdownEntry[]` が完全一致することを必須ゲート化 | `archipelago-flavor-and-islands.md` §4.1・§5.1・§6.3、効果仕様 §4.3・§5.3 |
+| **B-03** | `ReplayRecord.rngSeed` が常に `baseConfig.rngSeed` を上書き（`initRngState(record.rngSeed)`）。改訂ハッシュを UTF-8 バイト列に対する32-bit FNV-1a・8桁小文字16進に固定（既知ベクトル `"{}"`→`"5465b825"`、`'{"id":"test"}'`→`"9fddad40"`）。接頭辞復元を元対局の記録（`pendingRuinsChoices`・`factionEmblems`・`fog`・`rngState`）と照合 | 効果仕様 §1.3・§2、ロードマップ §4.2-9 |
+| **B-04** | `PublicRulesetView` から `rulesetRevision` を除外し、非公開値のみ異なる2状態で公開射影・観測が完全一致する契約に。可視性表に視界外1マス敵部隊（位置・HP・陣営台座・ユニット種のみ）の行を追加 | 効果仕様 §1.3・§4.4.1 |
+| **B-05** | 旧UI実測値で比較表を完全充足（Desktop 指標A 44.44%／指標B 42.99%〔`#zoom-fit` 41.61%〕、Mobile 指標A 52.52%／指標B 49.70%〔`#zoom-fit` 27.84%／23.93%〕）。比較条件（`ae66c0d`＋濃色試作・倍率100%・スクロール(0,0)）を明記し、手元試作差分は M14 仕様整合の範囲外と注記 | `ux-redesign-and-wireframes.md` §1・§3.1・§3.5、ロードマップ §4.4 |
+| **M-02** | 手番末パイプラインで ③ 首都陥落成立時は即時決着し ④・⑤ を実行しない旨を明記。回復順序の変異は終端HPでなく段階別イベント（`CaptureHeal`／`UnitAutoHealed` の `sourceKind`・発火順・適用量）で検出 | 効果仕様 §4.3・§5.3 |
+| **M-03** | 三択必須シナリオの検査を `validateCoreIslandManifest(manifest)` に一本化（`ruinsChoiceEnabled === true && ruinsCandidateCount >= 3 && ruinsPool.length >= 3`） | 効果仕様 §4.2・§4.4 |
+| **M-04** | `F9` 効果値域をカテゴリ別に定義（戦闘系 `-2..+4`、割引/閾値 `-8..+4`、産出 `0..+4`、即時報酬 `0..+12`、回復系 `0..+6`、道路閾値 `1..3`、紋章 `0..3`）。TLC は有限モデル、MBT は生成トレースに保証が限られ、実島定義は `validateCoreIslandManifest`・fast-check・島別 Witness で補完 | 効果仕様 §5.1.1 |
+| **M-06** | WP-1（コア単体検証＋旧プリセット互換フィクスチャ）と WP-4（4島マニフェスト＋実定義比較・リプレイ）の完了条件を分離し、A1 は WP-1〜WP-4 すべてを待つ（DAG・監査表を一致）。A3 を Stage 1（SVG先行UX承認）／Stage 2（PNG統合追加承認）に統一。traceability の「`.qnt` 22本」は当時の `formal/` 全体参照数と注記（M14 凍結対象は20本＋補完4本） | ロードマップ §1・§2・§3・§5、`v3-traceability.md` M9 節 |
+| **M-07** | 島2・3 の4対戦セル仕様表（セル1 `mcts-fullinfo` ミラー N≥100／セル2 `noisy-heuristic` ミラー N≥500／セル3 特化4文明 vs 無印 400+／セル4 `ismcts` vs `noisy-heuristic` N≥40）、スコア `S=(winsA+0.5*draws)/N`、正規近似95%CI、`forcedCloseCount===0`、全決着局の分母（`Draw` 含む）を確定。島1は `M10_RULE_CONFIG` との全状態・イベント100%決定論一致で再現性を判定。島3 紋章超過トレースは実プレイまたは専用小型フィクスチャで到達確認 | ロードマップ §4.3 |
+
+### M14-A0 再監査追補（第4回・2026-12-13）
+
+第3回再監査（[`M14-A0-reaudit3-report.md`](../handoffs/audits/M14-A0-reaudit3-report.md)）の残件7件を次のとおり確定した（正本は各仕様書側。[`M14-A0-spec-fixes-4.md`](../handoffs/tasks/M14-A0-spec-fixes-4.md) 参照。第3回以前の追補のうち下表と異なる部分は本追補が優先する）。
+
+| 指摘 | 確定内容 | 反映先 |
+|---|---|---|
+| **B-03** | 改訂ハッシュの入力を再帰的正規シリアライザ `canonicalJson`（全キーをコードポイント順に整列し、`JSON.stringify` へオブジェクトを丸ごと渡さず直接連結）に定義し直した。整数形式キーの数値順自動整列を回避。既知ベクトル `canonicalJson({id:"probe",nested:{"10":"x","2":"y"}})`→`'{"id":"probe","nested":{"10":"x","2":"y"}}'`、FNV-1a→`"0e2c6007"` を追加（`"{}"`→`"5465b825"`、`'{"id":"test"}'`→`"9fddad40"` も維持） | 効果仕様 §1.3・§2 |
+| **B-05** | 旧UI比較表に `fit` 選択時の実測と Mobile `100%` 選択時（指標B 51.43%・33/36クリップ）を反映し、スクロール条件を明記。D06 の 42.5%（設計時目安）・40.84%（初回参考値）は正式ベースライン（`m14-ux-baseline.md`）への参照注記を追加 | UX仕様 §1・§3.1・§3.5、ロードマップ §4.4、D06 |
+| **M-02** | 複数遺跡キュー Witness を①継続局（②〜⑤が1回だけ）／②首都陥落局（③で即決着し ④・⑤・`TerrainRegenerate` は不実行）に分割。島3 §6.3 にも③打ち切りの例外を明記 | 効果仕様 §5.3、島仕様 §6.3 |
+| **M-03** | 三択必須シナリオの検査を `ruinsChoiceEnabled === true && ruinsCandidateCount === 3 && ruinsPool.length >= 3` に厳密固定。`ruinsCandidateCount: 4`（プール長5）を `RangeError` で拒否するテストを必須ゲート化 | 効果仕様 §4.2・§4.4 |
+| **M-04** | 「`validateRuleset` 通過なら共通不変条件が証明済み」と読める断定を削除。TLC は `F9` 有限モデル内、MBT は生成トレースへの1ステップ適合に限り、境界外は代数則との対応設計・`validateCoreIslandManifest`・fast-check・島別 Witness で担保と統一 | 効果仕様 §5.1・§5.1.1・§5.2、ロードマップ §4.1 |
+| **M-06** | WP-0 の前提依存を `M14-A0` 承認に統一（DAG に `AUD0 --> WP0` 追加）。M3 `grain` 検証は WP-1、`classic_mediterranean`・島1 の M10 全25文明比較と旧5盤面回帰は WP-4 の担当に固定。WP-8 の依存は WP-6・WP-7（進捗台帳と一致） | ロードマップ §1・§2 |
+| **M-07** | A2 監査表の「Wilson CI」を廃し §4.3 の正規近似95%CI に統一。`[35%, 65%]` 区間チェックはセル1・セル2のみ。セル3は点推定 `45.0%〜55.0%`、セル4は点推定 `>= 50.0%` と `forcedCloseCount === 0` のみで合否 | ロードマップ §4.3・§5 |

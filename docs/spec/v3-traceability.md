@@ -107,7 +107,7 @@ M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `D
 
 ## 7. M9 仕様 ⇄ 実装 索引（M9a / M9b 完了 / 2026-12-07）
 
-4 系統文明（軍事・経済・科学・偵察＋無印）と `grid6x6_hex` 標準資源バリエーション（初期 `1/34` = `iron_recruit_0t`、外周 `11/24` = `ore_front`）を `M9_RULE_CONFIG`（= `DEFAULT_RULE_CONFIG`）として本番統合した。既存 `F0`〜`F8` 形式モデル（`.qnt` 22 本）は変更せず凍結維持している。
+4 系統文明（軍事・経済・科学・偵察＋無印）と `grid6x6_hex` 標準資源バリエーション（初期 `1/34` = `iron_recruit_0t`、外周 `11/24` = `ore_front`）を `M9_RULE_CONFIG`（= `DEFAULT_RULE_CONFIG`）として本番統合した。既存 `F0`〜`F8` 形式モデル（`.qnt` 22 本）は変更せず凍結維持している。（注：「22 本」は当時の `formal/` 配下の全 `.qnt` の参照数である。M14 で凍結管理する対象は `F0`〜`F8` 本体11本＋Witness 9本の **20本**（＋補完モデル `tests/mbt/models/` 4本）で、台帳は [`m14-extension-roadmap.md`](../m14-extension-roadmap.md) §3・§4.1 に従う。）
 
 | 仕様ID / 項目 | ルール概要 | M9 状態 | 対応実装 / バランス実測 / テスト |
 |---|---|---|---|
@@ -151,3 +151,20 @@ M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `D
 | `M12-01` (`controller.ts` イベント観測) | `ObservedGameEvent`・`visibleRecentEvents`・`lastEventBatchSeq` による霧非漏洩・決定論不変イベント供給 | 実装・検証済 | [`src/web/controller.ts`](../../src/web/controller.ts), [`tests/unit/web-m12-effects-audio.test.ts`](../../tests/unit/web-m12-effects-audio.test.ts) |
 | `M12-02` (`effects.ts` 純粋演出) | `GameEvent[]`→視覚/SEキュー計画・AI速度別遅延・`prefers-reduced-motion`抑制・連続上限・設定シリアライズ | 実装・純粋境界検証済 | [`src/web/effects.ts`](../../src/web/effects.ts), [`tests/unit/web-m12-effects-audio.test.ts`](../../tests/unit/web-m12-effects-audio.test.ts), [`tests/unit/web-boundary.test.ts`](../../tests/unit/web-boundary.test.ts) |
 | `M12-03` (`audio.ts` ＆ UI配線) | Web Audio API 14種SE＆古代DドリアBGM・`localStorage`永続化・`#fx-layer`/`#turn-banner`・ヘッダー音響UI | 実装・実ブラウザ検証済 | [`src/web/audio.ts`](../../src/web/audio.ts), [`src/web/main.ts`](../../src/web/main.ts), [`index.html`](../../index.html), [`tests/unit/web-m12-effects-audio.test.ts`](../../tests/unit/web-m12-effects-audio.test.ts), [`tests/unit/web-boundary.test.ts`](../../tests/unit/web-boundary.test.ts) |
+
+---
+
+## 11. M14+ 拡張基盤・群島フレーバー・UX刷新（設計確定・未実装）
+
+出典: [`docs/decisions/decision-log.md`](../decisions/decision-log.md)（§24 `M14-D01`〜`M14-D06`）・[`docs/decisions/open-questions.md`](../decisions/open-questions.md)（§6 `M14-Q01`〜`M14-Q06`）。
+
+> [!NOTE]
+> 以下は **採択済み次期設計仕様（未実装）** であり、現行実装（M10〜M13 Stage 0）とは分離されている。実装タスクと受け入れ条件は [`docs/m14-extension-roadmap.md`](../m14-extension-roadmap.md) を参照。
+
+| 仕様領域 | ステータス | 主な内容 | 正本仕様ドキュメント |
+|---|---|---|---|
+| **群島・浮島フレーバー ＆ 3島仕様** | 設計確定・未実装（一部数値は【仮・要シム検証】） | 群島フレーム＋独立ルールカートリッジ型、全島不変コア、島1『星冠の白亜神域』・島2『黒煙の歯車要塞島』・島3『胞子回廊の菌糸島』、2ステップ導入、既存古代地中海の別枠保持 | [`archipelago-flavor-and-islands.md`](archipelago-flavor-and-islands.md) |
+| **拡張タッチポイント・効果・形式検証** | 設計確定・未実装 | 5層＋`IslandManifest`、13項目棚卸し（D3 案A）、閉じた18効果語彙、Mod上限2/紋章3＋代替ボーナス、4レイヤー合成、0連鎖、`F0`〜`F8` 凍結＋新規 `F9`・保証境界 | [`extension-architecture-and-effects.md`](extension-architecture-and-effects.md) |
+| **4X UXサーベイ ＆ 盤面主役UX** | 設計確定・未実装 | 6系統4Xサーベイ、3案ワイヤーフレーム比較（案1採択：`1280×800` 81–88%占有）、タイル記号化、`BreakdownEntry` ドック、既存UIテスト移行方針 | [`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md) |
+| **アセット制作仕様 ＆ 素材一覧** | 設計確定・未実装（外部ブロッカーあり） | 稼働中ファクトリー制約実測、ボドゲ寄せトップビュー＋投影非依存契約、共通化 vs 自由度、4ステージパイプライン、`art/` と `public/` 分離、3島48スロット一覧 | [`asset-production-spec.md`](asset-production-spec.md) |
+| **ロードマップ・受入条件・監査計画** | 設計確定・未実装 | 4並列トラック・`WP-0`〜`WP-8`、ハンドオフガイド、16定量受け入れゲート、独立監査ゲート `M14-A1`〜`M14-A3` | [`m14-extension-roadmap.md`](../m14-extension-roadmap.md) |

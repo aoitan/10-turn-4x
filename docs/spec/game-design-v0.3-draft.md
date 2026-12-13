@@ -10,6 +10,11 @@
 > [!IMPORTANT]
 > 本書は M2 プレイ確認ゲートでの方針転換（同時プロット制 → Civ タイプ交互逐次ターン制・ヘクス一本化）を反映した **v0.3 草案** である。v0.2 正本は改変せず残している。
 
+> [!NOTE]
+> **M9〜M13 および次期 M14+ 仕様の参照先**
+> - M9〜M13 Stage 0 の採択済み差分（4文明・資源分化・経済90調整・M11/M12体験・M13限定情報MCTS）は [`decision-log.md`](../decisions/decision-log.md) §§19–23 および [`v3-traceability.md`](v3-traceability.md) §§7–10 を参照。
+> - 次期（M14+・未実装）の拡張基盤・群島フレーバー・UX刷新・アセット仕様は [`archipelago-flavor-and-islands.md`](archipelago-flavor-and-islands.md)・[`extension-architecture-and-effects.md`](extension-architecture-and-effects.md)・[`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md)・[`asset-production-spec.md`](asset-production-spec.md) を参照。
+
 ---
 
 ## 1. コア方針（v0.2 → v0.3 変更概要）
