@@ -374,6 +374,23 @@ D3 の合意（**案A：1島1アーキタイプ＋閉じた効果語彙＋2通�
 | 探索打ち切り | TLC が状態数上限・時間上限で打ち切った場合は**不合格（保証なし）**として扱い、PASS と記録しない |
 | ITF照合フィールド | 各ステップの `state` 全フィールド（部隊HP/位置、タイル所有/通行、国庫/科学、`factionEmblems`、`pendingRuinsChoices`、`rngState`）、合法手集合、観測射影 |
 
+**WP-2 で確定した有限モデル境界（`formal/f9_extension_effects.qnt`、2026-12-14）**：上表の初期案を次のとおり確定する。全インスタンスを TLC が残りキュー 0 で全探索する（状態数・深さは [`m14-f9-verification.md`](../handoffs/reports/m14-f9-verification.md)）。
+
+| 系統 | インスタンス | 確定した境界 |
+|---|---|---|
+| ① 効果合成 | `f9_compose_combat` | `CombatAtkMod` `-2..+4`、発生元4（丘・同種資源2マス `tile:2:ore`/`tile:5:ore`・紋章）、キー2、同時3、基礎 `{1,3}`、L4 `>= 1` |
+| | `f9_compose_keys` | `CombatAtkMod` `-2..+4`、発生元2 × **異種キー4**、同時4、基礎1（異種キー最大4・同一キー競合2） |
+| | `f9_compose_cost` / `f9_compose_threshold` | コスト差分・`VictoryThresholdMod` `-8..+4`、発生元3、キー2、**同一キー競合最大3**、基礎 `{2,8}`／`{1,6}`、L4 `>= 0` |
+| | `f9_compose_yield` | `YieldMod(scope: "tile")` `0..+4`、同種資源2マス（別タイル）＋同タイルの施設、タイル単位評価（2タイル） |
+| | `f9_compose_heal` | `AutoHealMod` `0..+6`、発生元3、キー2、同時3、HP `1..4`（`maxHp` 4）、回復量 L4 `>= 0`・HP `0..maxHp` |
+| | `f9_compose_road` | `RoadThresholdOverride` `1..3`、上書き同時3（同値競合を含む）、基礎 `1..3`、L4 `>= 1` |
+| ② 紋章・三択・PRNG | `f9_emblem` | 紋章 `0..3`、5枚プール（紋章4種＋非紋章1）、選択最大6回（真理値表 §4.2 の全4行に到達）、1選択あたり Mulberry32 3回・プール長5 |
+| 手番末の段階順序 | `f9_turnend` | カスタム盤面11マス（陸10・海1、首都2、遺跡2、蜜露茸1、森1）、A 部隊3（A2 は徴兵済み部隊として配置）・B 部隊2（固定）、HP `1..4`、A の1手番末（① → 遺跡キュー最大2 → ②〜⑤）。三択プールは3件（提示数＝プール長のため PRNG 非消費） |
+| ③ M9/M10 非対称 | `f9_civ` | 文明5種（なし・経済 -6・科学 -4・軍事 `InitialTech(Combat)`・偵察 `first_step_once`）× 2勢力、基礎（経済勝利資金 90・終端技術 36） |
+| ④ 霧の非干渉 | `f9_fog` | 公開（防御側 HP `1..4`・自軍紋章 有無）× 非公開2状態（敵紋章 有無・霧内の接続資源 有無）の全組合せ |
+
+初期案との差分：盤面は陸10マス（複数遺跡キューの首都陥落局で A 部隊3が必要なため、初期案の「陸マス8以下・初期部隊2」を超える）。ターン上限は「A の1手番末（遺跡選択を含む）」に絞り、10T 有限停止は凍結 `F0`〜`F8` の保証を引き継ぐ（`F9` では手番末の段数上限 `turnLog.length <= 20` と決着後凍結を不変条件で確認する）。移動・戦闘・行動枠/MP・補給 BFS の一般性は `F0`〜`F8` の保証範囲であり、`F9` は効果合成と手番末の段階順序だけを抽象化する。
+
 `F9` の対象は次の4系統に分け、それぞれに**到達Witness**と**検出すべき変異**を登録する：①効果合成とL2/L3/L4クランプ、②紋章・三択・PRNG、③M9/M10の非対称補正と偵察、④公開観測が同一な2状態の非干渉（霧）。
 
 ### 5.2 保証される範囲 vs 保証されない範囲（明示表）
@@ -401,3 +418,46 @@ D3 の合意（**案A：1島1アーキタイプ＋閉じた効果語彙＋2通�
 | 霧非干渉 | 公開観測が同一で隠れた状態のみ異なる2状態（§4.4.1）の予測一致 | 真状態からの予測計算への混入 |
 
 これらは `tests/` の小型シナリオ Vitest と `F9` Witness（`formal/witnesses/f9_witnesses.qnt`）の双方に登録し、WP-2 の完了条件とする。
+
+**WP-2 の登録内容（2026-12-14）**：
+
+正例 Witness（TLC の最短反例として到達。`scripts/f9-checks.mjs` の独立チェッカーが ITF から目標を再確認し、`tests/mbt/fixtures/m14-f9-witnesses/` に固定して `tests/mbt/f9-conformance.test.ts` が TS エンジンで完全再生する）：
+
+| ID | 分岐 | 到達する状態 |
+|---|---|---|
+| W9-01 | `stackKey` 競合（同値・符号混在） | 同一キーに `|delta|` 同値の3件（丘 -2・同種資源2マス +2/+2）。代表は正の delta → `sourceKind` → `sourceId` の全順序で `tile:2:ore`。TS 再生では発生元・効果の入力順を逆順・巡回に入れ替えても値と `BreakdownEntry[]` が完全一致 |
+| W9-02 | 同種資源2マス | `tile:2:nectar` と `tile:5:nectar` が同じキー・同値で各タイル単位に産出（合計は2マス分） |
+| W9-03 | L2 Override 競合 | 上書き3件・最小値の同値2件。代表は全順序で一意、残りは `suppressed` |
+| W9-04 | L2 Override 1件 | 基礎1に上書き3が1件 → 3（L1 を置換） |
+| W9-05 | L4 クランプ | 戦闘ダメージの生値 `<= 0` を 1 へ丸める |
+| W9-06 | L4 クランプ（HP） | 回復で `maxHp` を超える分を切り詰める |
+| W9-07 | 紋章上限 3→4 | 紋章3個所持で4個目（新規 ID）を選ぶ → 追加せず `emblemOverflowFallback`。PRNG 3回/選択・プール長5は不変 |
+| W9-08 | 重複紋章 | 0〜2個で同一 `emblemId` を再取得 → `emblemOverflowFallback` |
+| W9-09 | 真理値表 §4.2 | 全4行に到達（6回選択） |
+| W9-10 | `CaptureHeal`（中立） | 中立地の新規領有で ① に1回発火 |
+| W9-11 | `CaptureHeal`（敵領） | 敵領奪取（`prev.owner !== activePlayer`）で ① に1回発火 |
+| W9-12 | 回復順序 | `CaptureHeal` → 遺跡保留から再開 → ④ 生産 → ⑤ 接続回復 → ⑤ `TerrainRegenerate` |
+| W9-13 | ③ 首都陥落の即時打ち切り | 森の接続自領に要回復部隊がいても ④・⑤ を実行しない |
+| W9-14 | 複数遺跡キュー（継続局） | `sortedUnitIds` 昇順に2件選択し、②〜⑤ は最後の選択後に1回だけ |
+| W9-15 | 複数遺跡キュー（首都陥落局） | 2件選択の後 ③ で即時決着、④・⑤・`TerrainRegenerate` は走らない |
+| W9-16 | M9/M10 非対称（経済・科学） | A 経済文明 90→84、B 科学文明 36→32、相手へ波及しない |
+| W9-17 | M9/M10 非対称（初期技術・偵察） | A 軍事文明 `InitialTech(Combat)`、B 偵察文明 `first_step_once` |
+| W9-18 | 霧非干渉 | 非公開の差で実ダメージは異なるが、`PlayerObservation` と予測（数値・撃破・反撃・不確実フラグ）が完全一致する2状態 |
+
+負例・意図的変異（`npm run formal:mutation:f9` = `scripts/m14-f9-mutations.mjs`。形式側は `f9_extension_effects.qnt` の一時コピーを1件ずつ書き換えて狙った不変条件を TLC 全探索、TS 側は `tests/mbt/f9-replay-runner.ts` の変異アダプターで固定 Witness を再生。いずれもリポジトリの `formal/`・`src/core/` は書き換えない）：
+
+| ID | 変異 | 検出手段 |
+|---|---|---|
+| FM1 / TS-M1 | `stackKey` 二重加算 | `invL3AtMostOnePerKey`／W9-01 再生 |
+| FM2 / TS-M2 | 紋章4個目の許可 | `invEmblemCap`／W9-07 再生 |
+| FM3 / TS-M3 | 霧漏洩（予測が真状態を読む） | `invFogNonInterference`／W9-18 再生 |
+| FM4 / TS-M4 | L4 クランプ欠落 | `invL4Clamp`／W9-05 再生 |
+| FM5 / TS-M5 | ⑤ 段階順序の逆転（`TerrainRegenerate` → 接続回復） | `invStageOrder`（段階別イベント列の順位）／W9-12 再生で**終端 HP は一致したまま** `UnitAutoHealed.sourceKind`・発火順・適用量の差で検出 |
+| FM6 | ③ 首都陥落判定の欠落 | `invCapitalFallDecides` |
+| FM7 | ③ 決着後の ④・⑤ 実行 | `invHaltAfterCapitalFall` |
+| FM8 | 入力順依存の代表選択 | `invPermutationInvariant` |
+| FM9 | L2 Override 0件時の0置換 | `invL2Override` |
+| FM10 | 敵領奪取で `CaptureHeal` 未発火 | `invCaptureHealFires` |
+| TS-M6 | 同種資源2マスの勢力単位除重（産出半減） | W9-02 再生 |
+
+各変異の基準（変異前のモデルで同じ不変条件が成立すること）も同じスクリプトで TLC 全探索する。結果は [`m14-f9-verification.md`](../handoffs/reports/m14-f9-verification.md)。`IgnoreTerrainDefense` の行は WP-1 の TS 単体テスト（`tests/unit/core-m14-effects.test.ts`）が担い、`F9` の Witness には含めていない。
