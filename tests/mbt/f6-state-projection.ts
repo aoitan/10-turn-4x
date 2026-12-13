@@ -186,9 +186,12 @@ export function projectF6Observation(state: EngineState, p: PlayerId, obs: Playe
     const at = `${where}.tiles.${t}`
     const o = obs.tiles[t]
     if (o === undefined) throw new F6ProjectionError(`${at}: ありません`)
-    requireExactKeys(Object.keys(o), ["id", "visibility", "terrain", "feature", "capitalOf", "snapshot"], at)
+    // M14: resourceSlotId は資源マスの静的情報（F6 の形式モデルに無いので射影では捨てる）。Visible / Explored の資源マスだけが持てる。
+    const hasSlot = Object.prototype.hasOwnProperty.call(o, "resourceSlotId")
+    requireExactKeys(Object.keys(o), ["id", "visibility", "terrain", "feature", "capitalOf", "snapshot", ...(hasSlot ? ["resourceSlotId"] : [])], at)
     if (o.id !== t) throw new F6ProjectionError(`${at}: タイルID ${o.id} が表のキーと一致しません`)
     if (o.visibility === "Unexplored") {
+      if (hasSlot) throw new F6ProjectionError(`${at}: Unexplored なのに resourceSlotId があります（漏洩）: ${JSON.stringify(o.resourceSlotId)}`)
       for (const key of ["terrain", "feature", "capitalOf", "snapshot"] as const) {
         if (o[key] !== null) throw new F6ProjectionError(`${at}: Unexplored なのに ${key} が null ではありません（漏洩）: ${JSON.stringify(o[key])}`)
       }
@@ -199,6 +202,7 @@ export function projectF6Observation(state: EngineState, p: PlayerId, obs: Playe
     if (o.terrain !== graph.getTerrain(t) || o.feature !== graph.getLandFeature(t) || o.capitalOf !== capitalOf(t)) {
       throw new F6ProjectionError(`${at}: 地形 ${o.terrain}・特徴 ${o.feature}・首都 ${o.capitalOf} が盤面と一致しません`)
     }
+    if (hasSlot && o.feature !== "Resource") throw new F6ProjectionError(`${at}: 資源マスでないのに resourceSlotId があります: ${JSON.stringify(o.resourceSlotId)}`)
     if (o.snapshot === null) throw new F6ProjectionError(`${at}: ${o.visibility} なのに snapshot が null です`)
     tiles[String(t)] = { visibility: o.visibility, tile: snapshotTile(o.snapshot, `${at}.snapshot`) }
   }

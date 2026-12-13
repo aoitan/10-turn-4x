@@ -1,6 +1,9 @@
 // 逐次ターンの行動の検証（v0.3）。formal/f1_turn_movement.qnt の canCommand / canStepMove / canMeleeAttack に、
 // 拒否の理由を加えたもの。状態は読むだけで書き換えない。
 import { getEffectiveFacilityCost, getEffectiveRecruitCost } from "./economy.ts"
+import { factionSources } from "./effect-sources.ts"
+import type { FactionEmblem } from "./effects.ts"
+import type { RulesetDefinition } from "./extension-types.ts"
 import type { BoardPreset } from "./map-graph.ts"
 import type { FogState } from "./observation.ts"
 import { getTechCost } from "./ruleset.ts"
@@ -75,6 +78,15 @@ export interface EngineState {
   readonly tileFirstOwner?: Readonly<Record<TileId, PlayerId>>
   /** M10: first_step_once 有効時、この手番で最初に1歩移動した部隊ID。手番交代時にリセット。 */
   readonly scoutFirstStepUnitId?: UnitId | null
+  // ---- M14（島の状態だけが持つ。従来の状態・MBT 射影は省略のまま互換） ----
+  /** 勢力ごとの永続紋章（上限 MAX_FACTION_EMBLEMS）。 */
+  readonly factionEmblems?: Readonly<Record<PlayerId, readonly FactionEmblem[]>>
+  /** 効果解決に使う Ruleset。省略時は config から互換 Ruleset を作る（buildRulesetFromRuleConfig）。 */
+  readonly rulesetDef?: RulesetDefinition
+  readonly islandId?: string
+  readonly scenarioId?: string
+  /** 勢力ごとの文明 ID（rulesetDef.civilizations のキー）。 */
+  readonly civilizationIds?: Readonly<Record<PlayerId, string>>
 }
 
 export interface CommandRejection {
@@ -245,7 +257,7 @@ export function validateUnlockTech(state: EngineState, tech: TechId): CommandVal
       return reject("TechPrerequisiteNotMet", `先行技術 ${owned} 系統が前提 ${state.config.medievalRequiredTechs} に足りない`)
     }
   }
-  const cost = getTechCost(state.config, tech, p)
+  const cost = getTechCost(state.config, tech, p, factionSources(state, p))
   if (state.science[p] < cost) return reject("InsufficientScience", `科学 ${state.science[p]} が ${tech} の ${cost} に足りない`)
   return ACCEPTED
 }

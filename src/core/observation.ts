@@ -9,7 +9,13 @@
 //   初期探索: 両首都と初期 visibleTiles を探索済みにし、初期スナップショットを持つ（M5a-04）。
 //   同期: 毎操作の後に visibleTiles(p) を探索済みへ加え、そのマスのスナップショットを真の値で上書きする。視界外の探索済みマスは
 //     前のスナップショットを保つ（再暗転）。
+import { connectedEmpireSources, factionSourcesWithScope, ownTileSources, resourceSlotIdOf, scopeOf } from "./effect-sources.ts"
+import type { EffectTile } from "./effect-sources.ts"
+import { resolveCombatDamageBreakdown } from "./effects.ts"
+import type { CombatDamageResolution, CombatSide, CombatStrike, EffectSource, EffectSpec, FactionEmblem } from "./effects.ts"
 import type { GameEvent } from "./events.ts"
+import { resolveDefaultArchetype } from "./extension-types.ts"
+import type { PublicRulesetView } from "./extension-types.ts"
 import type { BoardPreset, MapGraph } from "./map-graph.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type {
@@ -71,6 +77,17 @@ export interface ObservedTile {
   readonly feature: LandFeature | null
   readonly capitalOf: PlayerId | null
   readonly snapshot: TileSnapshot | null
+  /**
+   * M14: 資源スロット ID（静的情報）。Explored・Visible の資源マスだけが持ち、Unexplored と資源のないマスでは省略する
+   * （省略は null と同義。従来の観測リテラルとの互換のため値 null は入れない）。読み出しは observedResourceSlotIdOf を使う。
+   */
+  readonly resourceSlotId?: string | null
+}
+
+/** 観測マスの資源スロット ID（未探索・資源なしは null）。 */
+export function observedResourceSlotIdOf(tile: ObservedTile | undefined): string | null {
+  if (tile === undefined || tile.visibility === "Unexplored") return null
+  return tile.resourceSlotId ?? null
 }
 
 /** 観測射影の1部隊（見えている部隊だけ載る）。 */
@@ -149,6 +166,10 @@ export interface PlayerObservation {
    * （このとき phase も PlayerTurn に正規化し、相手が選択フェーズにいること自体を秘匿する）。
    */
   readonly pendingRuinsChoice: PendingRuinsChoice | null
+  /** M14: 自勢力の永続紋章（God 視点は勢力 A）。紋章を持たない状態では空。 */
+  readonly ownEmblems: readonly FactionEmblem[]
+  /** M14: 相手勢力の永続紋章。霧ありの進行中は秘匿（null）、霧なし・God・決着後は公開（God 視点は勢力 B）。 */
+  readonly opponentEmblems: readonly FactionEmblem[] | null
 }
 
 const HIDDEN_ECONOMY: HiddenEconomy = Object.freeze({
@@ -304,6 +325,10 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
   const capitalOf = (t: TileId): PlayerId | null => PLAYER_IDS.find((p) => state.board.capitals[p] === t) ?? null
 
   const tiles: Record<TileId, ObservedTile> = {}
+  const slotOf = (tile: TileState): { readonly resourceSlotId?: string } => {
+    const slot = tile.terrain === "Land" ? resourceSlotIdOf(tile, state.config) : null
+    return slot === null ? {} : { resourceSlotId: slot }
+  }
   for (const t of allTiles) {
     const tile = state.tiles[t]
     if (visible.has(t)) {
@@ -314,6 +339,7 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
         feature: tile.feature,
         capitalOf: capitalOf(t),
         snapshot: snapshotOfTile(tile),
+        ...slotOf(tile),
       }
     } else if (memory !== null && explored.has(t)) {
       tiles[t] = {
@@ -323,6 +349,7 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
         feature: tile.feature,
         capitalOf: capitalOf(t),
         snapshot: memory.snapshots[t] ?? null,
+        ...slotOf(tile),
       }
     } else {
       tiles[t] = { id: t, visibility: "Unexplored", terrain: null, feature: null, capitalOf: null, snapshot: null }
@@ -390,8 +417,12 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
     economicConnectedCounts,
     roundEndLockedEconA,
     pendingRuinsChoice: choiceShown ? (state.pendingRuinsChoices[0] ?? null) : null,
+    ownEmblems: state.factionEmblems?.[viewer === "God" ? "A" : viewer] ?? NO_EMBLEMS,
+    opponentEmblems: isPublic ? (state.factionEmblems?.[viewer === "God" ? "B" : otherPlayer(viewer)] ?? NO_EMBLEMS) : null,
   }
 }
+
+const NO_EMBLEMS: readonly FactionEmblem[] = Object.freeze([])
 
 // ---- イベントフィルタ（M5a-05） ----
 
@@ -508,4 +539,151 @@ export function projectEventsForPlayer(
   return events
     .filter((event) => isEventObservableBy(event, viewer, beforeState, afterState))
     .map((event) => projectEventForViewer(event, viewer, beforeState, afterState))
+}
+
+// ---- 霧下の戦闘予測（M14、B-04: PlayerObservation と PublicRulesetView だけを入力にする） ----
+
+export interface ObservedCombatPrediction {
+  /** 先制ダメージ（クリティカルは含めない）。 */
+  readonly firstStrike: CombatDamageResolution
+  /** 反撃ダメージ（撃破予測・反撃なしなら null）。 */
+  readonly counter: CombatDamageResolution | null
+  readonly defenderKilled: boolean
+  /** 観測に含まれない効果（霧内の接続資源・非公開の敵紋章・未探索の地形）で結果が変わり得るか。 */
+  readonly hasHiddenUncertainty: boolean
+}
+
+export interface ObservedCombatOptions {
+  /** 攻撃側が手番開始位置に留まっているか（丘など stationed 条件。観測に無い自軍の手番情報。省略時 true）。 */
+  readonly attackerStationedAtTurnStart?: boolean
+  /** 公開済みの文明 ID（セットアップ時に公開）。 */
+  readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+}
+
+const COMBAT_KINDS: ReadonlySet<string> = new Set(["CombatAtkMod", "CombatDefMod", "CounterAtkMod", "IgnoreTerrainDefense"])
+const isCombatEffect = (e: EffectSpec): boolean => COMBAT_KINDS.has(e.kind)
+
+function observedEffectTile(tile: ObservedTile): EffectTile {
+  return {
+    id: tile.id,
+    terrain: tile.terrain,
+    feature: tile.feature,
+    facilities: tile.snapshot?.facilities ?? [],
+    resourceSlotId: observedResourceSlotIdOf(tile),
+  }
+}
+
+interface ObservedSide {
+  readonly side: CombatSide
+  readonly hidden: boolean
+}
+
+function observedCombatSide(
+  obs: PlayerObservation,
+  ruleset: PublicRulesetView,
+  unit: ObservedUnit,
+  stationed: boolean,
+  options: ObservedCombatOptions,
+): ObservedSide {
+  const ctx = { config: ruleset.baseConfig, rulesetDef: ruleset }
+  const tile = obs.tiles[unit.pos]
+  let hidden = tile === undefined || tile.visibility === "Unexplored"
+  const sources: EffectSource[] = []
+  if (tile !== undefined && tile.visibility !== "Unexplored") sources.push(...ownTileSources(observedEffectTile(tile), ctx))
+  // 接続領の資源効果: 経済が公開されている勢力だけ観測から組み立てる。秘匿なら、公開 Ruleset に接続領の戦闘効果があれば不確実。
+  const economy = obs.economy[unit.owner]
+  if (economy.shown) {
+    const tiles: Record<TileId, EffectTile> = {}
+    for (const t of economy.connectedTiles) {
+      const observed = obs.tiles[t]
+      if (observed !== undefined && observed.visibility !== "Unexplored") tiles[t] = observedEffectTile(observed)
+    }
+    sources.push(...connectedEmpireSources(tiles, Object.keys(tiles).map(Number), ctx))
+  } else if (
+    Object.values(ruleset.tileSpecs).some((spec) => spec.effects.some((e) => isCombatEffect(e) && scopeOf(e, "tile") === "connectedEmpire"))
+  ) {
+    hidden = true
+  }
+  // 勢力: 公開済みの文明と、観測できる紋章（自軍は常に、相手は公開時のみ）。
+  const faction: EffectSource[] = []
+  const civId = options.civilizationIds?.[unit.owner]
+  const civ = civId === undefined ? undefined : ruleset.civilizations[civId]
+  if (civ !== undefined && civ.effects.length > 0) faction.push({ sourceKind: "civ", sourceId: `civ:${civ.id}`, labelKey: civ.labelKey, effects: civ.effects })
+  const own = obs.viewer === "God" ? unit.owner === "A" : unit.owner === obs.viewer
+  const emblems = own ? obs.ownEmblems : obs.opponentEmblems
+  if (emblems === null) {
+    if (ruleset.ruinsPool.some((o) => o.effects.some((e) => e.kind === "GrantFactionEmblem" && isCombatEffect(e.effect)))) hidden = true
+  } else {
+    for (const emblem of emblems) {
+      faction.push({ sourceKind: "emblem", sourceId: `emblem:${emblem.emblemId}`, labelKey: emblem.labelKey, effects: [emblem.effect] })
+    }
+  }
+  sources.push(...factionSourcesWithScope(faction, ["faction", "connectedEmpire"]))
+  const archetype = resolveDefaultArchetype(ruleset)
+  if (archetype.effects.length > 0) {
+    sources.push({ sourceKind: "unit", sourceId: `unit:${archetype.id}`, labelKey: `unit.${archetype.id}`, effects: archetype.effects })
+  }
+  return {
+    side: { sources, stationedAtTurnStart: stationed, standingFeature: tile?.terrain === "Land" ? tile.feature : null },
+    hidden,
+  }
+}
+
+function predictObservedCombat(
+  obs: PlayerObservation,
+  ruleset: PublicRulesetView,
+  attackerId: UnitId,
+  targetTile: TileId,
+  kind: "melee" | "ranged",
+  options: ObservedCombatOptions,
+): ObservedCombatPrediction | null {
+  const attacker = obs.units[attackerId]
+  const defender = Object.values(obs.units).find((u) => u.pos === targetTile && u.hp > 0)
+  if (attacker === undefined || defender === undefined || attacker.owner === defender.owner) return null
+  const archetype = resolveDefaultArchetype(ruleset)
+  const a = observedCombatSide(obs, ruleset, attacker, options.attackerStationedAtTurnStart ?? true, options)
+  // 防御側の stationed は先制の計算に使わない（反撃は *_first 修飾の対象外）。
+  const d = observedCombatSide(obs, ruleset, defender, true, options)
+  const firstKind: CombatStrike = kind === "melee" ? "melee_first" : "ranged_first"
+  const firstStrike = resolveCombatDamageBreakdown({
+    strike: firstKind,
+    basePower: kind === "melee" ? archetype.attackPower : archetype.rangedAttackPower,
+    attacker: a.side,
+    defender: d.side,
+  })
+  const defenderKilled = defender.hp <= firstStrike.value
+  const targetObserved = obs.tiles[targetTile]
+  const countered =
+    !defenderKilled && (kind === "melee" || (targetObserved?.snapshot?.facilities.includes("Defense") ?? false))
+  const counter = countered
+    ? resolveCombatDamageBreakdown({
+        strike: kind === "melee" ? "melee_counter" : "ranged_counter",
+        basePower: kind === "melee" ? archetype.attackPower : archetype.rangedCounterPower,
+        attacker: d.side,
+        defender: a.side,
+      })
+    : null
+  return { firstStrike, counter, defenderKilled, hasHiddenUncertainty: a.hidden || d.hidden }
+}
+
+/** 観測と公開 Ruleset だけから近接戦闘を予測する（真状態・未探索資源・非公開紋章を入力に取らない）。 */
+export function predictObservedMeleeCombat(
+  obs: PlayerObservation,
+  publicRuleset: PublicRulesetView,
+  attackerId: UnitId,
+  targetTile: TileId,
+  options: ObservedCombatOptions = {},
+): ObservedCombatPrediction | null {
+  return predictObservedCombat(obs, publicRuleset, attackerId, targetTile, "melee", options)
+}
+
+/** 観測と公開 Ruleset だけから長距離戦闘を予測する（射程の検証はしない）。 */
+export function predictObservedRangedCombat(
+  obs: PlayerObservation,
+  publicRuleset: PublicRulesetView,
+  attackerId: UnitId,
+  targetTile: TileId,
+  options: ObservedCombatOptions = {},
+): ObservedCombatPrediction | null {
+  return predictObservedCombat(obs, publicRuleset, attackerId, targetTile, "ranged", options)
 }

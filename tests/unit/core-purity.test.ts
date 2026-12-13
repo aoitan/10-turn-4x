@@ -105,3 +105,82 @@ describe("src/core の純粋性", () => {
     })
   }
 })
+
+// ---- M14-WP1: islands/ を含む再帰走査と、本体ロジックの島 ID・資源バリアント文字列分岐の禁止 ----
+describe("M14-WP1: src/core（islands/ 含む）の再帰純粋性と効果データ化", () => {
+  const listRecursive = (dir: URL, prefix = ""): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      if (entry.isDirectory()) return listRecursive(new URL(`${entry.name}/`, dir), `${prefix}${entry.name}/`)
+      return entry.name.endsWith(".ts") ? [`${prefix}${entry.name}`] : []
+    })
+  const allFiles = listRecursive(CORE_DIR)
+  const read = (file: string): string => stripComments(readFileSync(new URL(file, CORE_DIR), "utf8"))
+
+  it("coreRecursiveScanTest: 新設の effects.ts・extension-types.ts・island-validator.ts・islands/ 配下が走査対象に含まれる", () => {
+    expect(allFiles).toEqual(
+      expect.arrayContaining(["effects.ts", "extension-types.ts", "island-validator.ts", "effect-sources.ts", "islands/classic-compat.ts"]),
+    )
+    expect(allFiles.some((f) => f.startsWith("islands/"))).toBe(true)
+  })
+
+  for (const file of allFiles) {
+    it(`noForbiddenApiRecursiveTest: ${file} は DOM・IO・時刻・乱数・web に依存しない`, () => {
+      const hits = FORBIDDEN.filter(([, pattern]) => pattern.test(read(file))).map(([name]) => name)
+      expect(hits).toEqual([])
+    })
+  }
+
+  it("effects.ts・extension-types.ts・island-validator.ts は乱数（rng.ts）・状態遷移（resolver/engine）に依存しない純粋モジュール", () => {
+    for (const file of ["effects.ts", "extension-types.ts", "island-validator.ts"]) {
+      const imports = [...read(file).matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1])
+      expect(imports.filter((p) => /rng|resolver|engine|ai-runner|observation/.test(p)), file).toEqual([])
+      expect(read(file)).not.toMatch(/\bnextRngUint32\b|\brollPercent\b/)
+    }
+  })
+
+  const RESOURCE_VARIANT_LITERALS = [
+    "grain",
+    "ore1",
+    "ore2",
+    "ore_front",
+    "iron_recruit",
+    "iron_heal",
+    "iron_atk",
+    "iron_recruit_0t",
+    "iron_heal_0t",
+    "iron_fac_0t",
+    "iron_rec_sci",
+  ]
+  const ISLAND_ID_PATTERN = /["'`](?:classic_mediterranean|classic_compat|island_?[0-9]|test_spore[a-z_]*)["'`]/
+  const BODY_FILES = ["economy.ts", "resolver.ts", "ai.ts", "victory.ts", "validation.ts", "observation.ts", "effects.ts", "effect-sources.ts", "engine.ts"]
+
+  it("noHardcodedVariantBranchTest: 本体ロジックに資源バリアント文字列・特定島 ID が存在しない（互換テーブルは islands/ と ruleset.ts の列挙のみ）", () => {
+    const hits: string[] = []
+    for (const file of BODY_FILES) {
+      const code = read(file)
+      for (const v of RESOURCE_VARIANT_LITERALS) {
+        if (new RegExp(`["'\`]${v}["'\`]`).test(code)) hits.push(`${file}: ${v}`)
+      }
+      if (ISLAND_ID_PATTERN.test(code)) hits.push(`${file}: island id`)
+    }
+    expect(hits).toEqual([])
+  })
+
+  it("economy.ts は資源バリアントの型・判定関数（ResourceVariant・getResourceVariant）に依存せず、効果評価（effects.ts）を使う", () => {
+    const code = read("economy.ts")
+    expect(code).not.toMatch(/\bResourceVariant\b|\bgetResourceVariant\b|\bvariant\s*===/)
+    expect(code).toMatch(/from\s+["']\.\/effects\.ts["']/)
+  })
+
+  it("resolver.ts は森・丘の直書き分岐を持たず、戦闘と道路閾値を効果解決（resolveCombatDamageBreakdown・resolveRoadThreshold）で計算する", () => {
+    const code = read("resolver.ts")
+    expect(code).not.toMatch(/["']Forest["']|["']Hill["']/)
+    expect(code).toMatch(/\bresolveCombatDamageBreakdown\b/)
+    expect(code).toMatch(/\bresolveRoadThreshold\b/)
+  })
+
+  it("ai.ts の禁止 import（validation|resolver|map-graph|engine|ai-runner|ruins|rng）は増えていない", () => {
+    const imports = [...read("ai.ts").matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1])
+    expect(imports.filter((p) => /validation|resolver|map-graph|engine|ai-runner|ruins|rng/.test(p))).toEqual([])
+  })
+})

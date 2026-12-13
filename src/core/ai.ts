@@ -3,9 +3,13 @@
 // 公開設定、同一手番内に記憶した通行不能な未探索マス。状態本体・盤面の地形表・検証器・解決器は参照しない（静的テストで確かめる）。
 // 乱数を使わず、同じ入力には常に同じ AiDecision を返す。DOM・IO・時刻に依存しない。入力は書き換えない。
 // M5c: 遺跡報酬の選択フェーズ（RuinsRewardChoice）では、観測に載った先頭の保留の候補だけを scoreRuinsRewardOption で評価する（M5c-04）。
+import { connectedEmpireSources, resourceSpecOf } from "./effect-sources.ts"
+import type { EffectTile } from "./effect-sources.ts"
+import { modifiersFrom, resolveFacilityCostBreakdown, resolveNumericWithLayers, resolveRecruitCostBreakdown } from "./effects.ts"
+import type { EffectSource } from "./effects.ts"
 import type { ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
 import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
-import type { ResourceVariant, RuleConfig } from "./ruleset.ts"
+import type { RuleConfig } from "./ruleset.ts"
 import type { BoardId, FacilityType, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
 
@@ -306,23 +310,30 @@ function hillBonusOf(v: View, unit: AiOwnUnitDetail): number {
   return unit.pos === unit.stationedAtTurnStart && here?.feature === "Hill" ? v.config.hillAttackBonus : 0
 }
 
+/** 観測したマスを効果評価用のタイルへ（資源スロットは観測に載った値、未探索は特徴なし）。 */
+function effectTileOf(tile: ObservedTile): EffectTile {
+  return {
+    id: tile.id,
+    terrain: tile.terrain,
+    feature: tile.feature,
+    facilities: tile.snapshot?.facilities ?? [],
+    resourceSlotId: tile.feature === "Resource" ? (tile.resourceSlotId ?? null) : null,
+  }
+}
+
+/** 観測マスの資源スロットのタイル種（効果データで評価し、資源 ID の文字列分岐を持たない）。 */
+const observedResourceSpec = (tile: ObservedTile, config: RuleConfig) => resourceSpecOf(effectTileOf(tile), { config })
+
 function tileResourceTreasuryIncome(tile: ObservedTile, connected: boolean, config: RuleConfig): number {
   if (tile.feature !== "Resource") return 0
-  const variant = config.resourceVariants[tile.id]
-  if (variant === "grain" || variant === undefined) {
-    return connected ? config.resourceBonusTreasury : config.resourceEnclaveBonusTreasury
-  }
-  if (variant === "iron_recruit" || variant === "iron_heal") return connected ? 1 : 0
-  return 0
+  const spec = observedResourceSpec(tile, config)
+  return (connected ? spec?.stableYield?.treasury : spec?.stableYield?.enclaveTreasury) ?? 0
 }
 
 function firstArrivalTreasuryEstimate(tile: ObservedTile, config: RuleConfig): number {
   if (tile.terrain !== "Land") return 0
   if (tile.feature !== "Resource") return config.firstArrivalIncome
-  const variant = config.resourceVariants[tile.id]
-  if (variant === "grain" || variant === undefined) return config.firstArrivalIncome + config.resourceFirstArrivalTreasury
-  if (variant === "iron_recruit" || variant === "iron_heal") return config.firstArrivalIncome + 1
-  return config.firstArrivalIncome
+  return config.firstArrivalIncome + (observedResourceSpec(tile, config)?.firstArrivalYield?.treasury ?? 0)
 }
 
 function computeEconomicSnapshot(
@@ -479,18 +490,20 @@ function recruitTiles(v: View): TileId[] {
   return out
 }
 
-function hasObservedConnectedVariant(v: View, variant: ResourceVariant): boolean {
+/** 自軍の観測済み接続領の資源から、接続領全体に効く発生元（ConnectedCostDiscount・CombatAtkMod 等）。 */
+function observedEmpireSources(v: View): EffectSource[] {
   const economy = v.obs.economy[v.me]
-  if (!economy.shown) return false
-  return economy.connectedTiles.some((t) => tileOf(v, t)?.feature === "Resource" && v.config.resourceVariants[t] === variant)
+  if (!economy.shown) return []
+  const tiles: Record<TileId, EffectTile> = {}
+  for (const t of economy.connectedTiles) {
+    const tile = tileOf(v, t)
+    if (tile?.feature === "Resource") tiles[t] = effectTileOf(tile)
+  }
+  return connectedEmpireSources(tiles, Object.keys(tiles).map(Number), { config: v.config })
 }
 
 function recruitCandidates(v: View): Scored[] {
-  const hasRecruitDiscount =
-    hasObservedConnectedVariant(v, "iron_recruit") ||
-    hasObservedConnectedVariant(v, "iron_recruit_0t") ||
-    hasObservedConnectedVariant(v, "iron_rec_sci")
-  const effectiveRecruitCost = Math.max(0, v.config.recruitCost - (hasRecruitDiscount ? 2 : 0))
+  const effectiveRecruitCost = resolveRecruitCostBreakdown(v.config.recruitCost, observedEmpireSources(v)).value
   if (v.slots < 1 || v.treasury < effectiveRecruitCost) return []
   if (recruitTiles(v).length === 0) {
     // 候補がなければ不発（資金・科学の少額ボーナス）。
@@ -521,11 +534,11 @@ function facilityCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   const tile = tileOf(v, unit.pos)
   if (tile?.terrain !== "Land" || tile.snapshot?.owner !== v.me) return []
   const out: Scored[] = []
-  const facilityDiscount = hasObservedConnectedVariant(v, "iron_fac_0t") ? 2 : 0
+  const empire = observedEmpireSources(v)
   for (const facility of FACILITY_TYPES) {
     if (tile.snapshot.facilities.includes(facility)) continue
     if (facility === "Defense" && v.config.defenseRequiresCombatTech && !v.myTechs.includes("Combat")) continue
-    const effectiveCost = Math.max(0, getFacilityCost(v.config, facility) - facilityDiscount)
+    const effectiveCost = resolveFacilityCostBreakdown(getFacilityCost(v.config, facility), empire).value
     if (v.treasury < effectiveCost) continue
     const onCapital = unit.pos === v.myCapital
     const score = facilityScore(v, facility, onCapital, tile, effectiveCost)
@@ -571,7 +584,10 @@ function facilityScore(v: View, facility: FacilityType, onCapital: boolean, tile
 
 function meleeCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   if (!canCommand(v, unit)) return []
-  const myAttackPower = v.config.attackPower + (hasObservedConnectedVariant(v, "iron_atk") ? 1 : 0)
+  const meleeAll = modifiersFrom(observedEmpireSources(v), (e) =>
+    e.kind === "CombatAtkMod" && e.appliesTo === "melee_all" ? { delta: e.delta, stackKey: e.stackKey } : null,
+  )
+  const myAttackPower = resolveNumericWithLayers({ base: v.config.attackPower, modifiers: meleeAll, clamp: { min: 1 } }).value
   const out: Scored[] = []
   for (const t of neighborsIn(v.ctx.topology, unit.pos)) {
     const enemy = v.unitAtTile.get(t)

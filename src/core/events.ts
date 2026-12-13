@@ -116,6 +116,11 @@ export interface UnitAutoHealedEvent extends EventBase {
   readonly tileId: TileId
   readonly amount: number
   readonly newHp: number
+  /**
+   * M14: 回復の段階（島の状態だけが持つ）。capture_heal は手番末①の CaptureHeal、connected_heal は⑤の接続回復
+   * （healAmount + AutoHealMod）、terrain_regenerate は⑤の TerrainRegenerate。
+   */
+  readonly sourceKind?: "capture_heal" | "connected_heal" | "terrain_regenerate"
 }
 
 export interface GameEndedEvent extends EventBase {
@@ -175,6 +180,10 @@ export interface RuinsExploredEvent extends EventBase {
   readonly newScience: number
   /** M5c: 選択した候補の ID（選択式報酬のときだけ）。 */
   readonly rewardId?: string
+  /** M14: 獲得した永続紋章の ID（三択カードに紋章があり、獲得したときだけ）。 */
+  readonly emblemGranted?: string
+  /** M14: 紋章上限・重複取得で代替ボーナスへ変換したか（変換したときだけ true）。 */
+  readonly fallbackApplied?: boolean
 }
 
 /** M5c: 未探索遺跡の初回領有で報酬候補を提示した（RuinsRewardChoice フェーズの開始・キューへの追加）。 */
