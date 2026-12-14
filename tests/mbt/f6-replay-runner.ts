@@ -418,13 +418,31 @@ export function f6EventLeaks(
       problems.push(`${p} に ${shown.kind}#${shown.seq} が漏れた（相手の回復の段階 sourceKind）`)
     }
   }
-  // 順序: 相手の集約回復（部隊 ID 順に並べ替えてよい）以外は、元のイベントの順序を保つ。
+  // 順序: 相手の集約回復（部隊 ID 順に並べ替えてよい）以外は、元のイベントの順序を保つ。相手の集約回復のスロットは、期待される最終回復の
+  // 元の位置（healOrigIndices、昇順）を先頭から順に割り当てて、他のイベントとの前後関係を厳密に確かめる。
+  const healOrigIndices: number[] = []
+  if (!fullyPublic) {
+    const sightAfterForOrder = sightOfModel(expAfter, p)
+    const lastIndexByUnit = new Map<UnitId, number>()
+    events.forEach((e, idx) => {
+      if (e.kind !== "UnitAutoHealed" || e.owner === p) return
+      if (!sightAfterForOrder.has(e.tileId) || after.units[e.unitId]?.hp !== e.newHp) return
+      lastIndexByUnit.set(e.unitId, idx)
+    })
+    healOrigIndices.push(...[...lastIndexByUnit.values()].sort((a, b) => a - b))
+  }
+  let healCursor = 0
   let last = -1
   for (const shown of kept) {
     const original = matchedOf.get(shown)
     if (original === undefined) continue
-    if (!fullyPublic && original.kind === "UnitAutoHealed" && original.owner !== p) continue
-    const i = originalIndexOf.get(original) as number
+    let i: number | undefined
+    if (!fullyPublic && original.kind === "UnitAutoHealed" && original.owner !== p) {
+      i = healOrigIndices[healCursor++]
+      if (i === undefined) continue
+    } else {
+      i = originalIndexOf.get(original) as number
+    }
     if (i <= last) problems.push(`${p}: ${shown.kind}#${shown.seq} の順序が元のイベントと違う`)
     last = Math.max(last, i)
   }

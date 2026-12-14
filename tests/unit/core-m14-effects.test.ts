@@ -755,4 +755,3 @@ describe("仮想世界（sampleDeterminizedState）: 目撃済みの敵が立つ
     }
   })
 })
-

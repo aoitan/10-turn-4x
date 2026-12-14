@@ -386,5 +386,21 @@ describe("イベントフィルタの漏れ検査（projectEventsForPlayer）", 
       expect(problems).not.toEqual([])
       expect(problems.join("\n")).toMatch(/欠落|伏せた/)
     })
+
+    it("Sol 4: 相手の集約回復2件（部隊 ID 順）を TurnAdvanced の後ろ、または先行する可視イベントの前へ動かすと、順序違反として検出する", () => {
+      const { kept, leaks } = scenario()
+      const isHeal = (e: GameEvent) => e.kind === "UnitAutoHealed"
+      const heals = kept.filter(isHeal)
+      expect(heals.length).toBe(2)
+      const rest = kept.filter((e) => !isHeal(e))
+      const turnAt = rest.findIndex((e) => e.kind === "TurnAdvanced")
+      expect(turnAt).toBeGreaterThanOrEqual(0)
+      // 後ろへ: TurnAdvanced の後ろへ回復2件を移す。
+      expect(leaks([...rest.slice(0, turnAt + 1), ...heals, ...rest.slice(turnAt + 1)]).join("\n")).toMatch(/順序/)
+      // 前へ: 元は先行する可視イベントの後ろにある回復2件を、先頭へ移す。
+      const firstHeal = kept.findIndex(isHeal)
+      expect(firstHeal).toBeGreaterThan(0)
+      expect(leaks([...heals, ...rest]).join("\n")).toMatch(/順序/)
+    })
   })
 })
