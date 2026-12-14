@@ -4,14 +4,20 @@
 //      2 状態で、AI 入力・decideAiCommand・rankAiCandidates・ISMCTS の候補と優先度・決定論化粒子・探索結果が完全一致する（非干渉）。
 //   3. 文明の VictoryThresholdMod と、タイル種・資源・紋章の効果（18 プリミティブ）が AI 評価に効き、M10 までの AI・SIM の挙動は不変。
 import { describe, expect, it } from "vitest"
-import { AI_PROFILES, decideAiCommand, rankAiCandidates, scoreRuinsRewardOption } from "../../src/core/ai.ts"
+import { AI_PROFILES, decideAiCommand, hasExtendedScoringEffects, rankAiCandidates, scoreRuinsRewardOption } from "../../src/core/ai.ts"
 import type { AiDecision, AiDecisionContext, AiOwnUnitDetail } from "../../src/core/ai.ts"
 import { buildAiDecisionContext, simulateAiMatch, stepAiPlayer } from "../../src/core/ai-runner.ts"
-import type { FactionEmblem, GrantFactionEmblemSpec, InstantEffectSpec } from "../../src/core/effects.ts"
-import { applyCommand, createInitialStateFromIsland, projectObservation, replayRecord } from "../../src/core/engine.ts"
+import { applyCivilizationsToConfig, CIVILIZATION_IDS } from "../../src/core/civilizations.ts"
+import type { CivilizationId } from "../../src/core/civilizations.ts"
+import type { EffectSpec, FactionEmblem, GrantFactionEmblemSpec, InstantEffectSpec } from "../../src/core/effects.ts"
+import { applyCommand, createInitialState, createInitialStateFromIsland, projectObservation, replayRecord } from "../../src/core/engine.ts"
 import type { EngineState } from "../../src/core/engine.ts"
-import { computeFnv1a32Hex, projectPublicRuleset } from "../../src/core/extension-types.ts"
-import type { CoreIslandManifest } from "../../src/core/extension-types.ts"
+import { computeFnv1a32Hex, facilitySpecId, featureSpecId, projectPublicRuleset } from "../../src/core/extension-types.ts"
+import type { CoreIslandManifest, PublicRulesetView } from "../../src/core/extension-types.ts"
+import { ASTRAL_CIVILIZATION_OF_CLASSIC } from "../../src/core/islands/astral-sanctuary.ts"
+import { M10_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { createVariantConfig } from "../../src/sim/actions.ts"
+import { getSimBoardPreset } from "../../src/sim/experimental-boards.ts"
 import { getCoreIslandManifest } from "../../src/core/islands/index.ts"
 import type { ObservedTile, ObservedUnit, PlayerObservation } from "../../src/core/observation.ts"
 import { freezeState } from "../../src/core/resolver.ts"
@@ -613,5 +619,205 @@ describe("M14-WP3: 従来盤面（M3〜M10 プリセット・BOARD_IDS）の AI�
       expect(ctx.observation.tiles[t].visibility).not.toBe("Unexplored")
       expect(sanitized.config.resourceVariants[t]).toBe(r.state.config.resourceVariants[t])
     }
+  })
+})
+
+// ---- M14-A2 Major 2: 拡張効果のない島（M10 と等価）は採点も M10 の評価式に戻る ----
+
+describe("M14-A2: hasExtendedScoringEffects と M10 互換島の採点一致", () => {
+  const M10_EQUIVALENT = [
+    { islandId: "astral_sanctuary", civOf: (c: CivilizationId): string => ASTRAL_CIVILIZATION_OF_CLASSIC[c] },
+    { islandId: "classic_mediterranean", civOf: (c: CivilizationId): string => c },
+  ] as const
+
+  const legacyState = (a: CivilizationId, b: CivilizationId, seed: number): EngineState =>
+    createInitialState(
+      "grid6x6_hex",
+      createVariantConfig(applyCivilizationsToConfig(M10_RULE_CONFIG, { A: a, B: b }), true, seed),
+      getSimBoardPreset("grid6x6_hex"),
+    )
+  const islandState = (m: CoreIslandManifest, civA: string, civB: string, seed: number): EngineState =>
+    createInitialStateFromIsland(m, { civA, civB, rngSeed: seed })
+  const initialObs = (s: EngineState): PlayerObservation => buildAiDecisionContext(s, "A").observation
+
+  it("classic_mediterranean・astral_sanctuary は false、ferro_cogs（通行不能）・spore_veins（アーキタイプ効果・紋章）は true", () => {
+    for (const id of ["classic_mediterranean", "astral_sanctuary", "ferro_cogs", "spore_veins"] as const) {
+      const m = getCoreIslandManifest(id)
+      const civs = civIdsOf(m)
+      const s = islandState(m, civs[0], civs[0], 1)
+      const view = projectPublicRuleset(m.ruleset)
+      const ctx = buildAiDecisionContext(s, "A")
+      expect(hasExtendedScoringEffects(view, ctx.config, ctx.observation), id).toBe(id === "ferro_cogs" || id === "spore_veins")
+    }
+  })
+
+  /** 旧経路と島経路を同じコマンド列で進め、各手の前に全プロファイルの rankAiCandidates（スコア・候補順・reason）を比べる。 */
+  function lockstep(m: CoreIslandManifest, civOf: (c: CivilizationId) => string, a: CivilizationId, b: CivilizationId, seed: number): number {
+    let ls = legacyState(a, b, seed)
+    let is = islandState(m, civOf(a), civOf(b), seed)
+    let steps = 0
+    for (let i = 0; i < 600 && ls.status === "Playing"; i++) {
+      const lctx = buildAiDecisionContext(ls, ls.activePlayer)
+      const ictx = buildAiDecisionContext(is, is.activePlayer)
+      expect(ictx.ruleset).toBeDefined()
+      expect(hasExtendedScoringEffects(ictx.ruleset!, ictx.config, ictx.observation)).toBe(false)
+      for (const profile of AI_PROFILES) {
+        expect(rankAiCandidates(ictx, profile), `${m.islandId} ${a}×${b} step ${i} ${profile}`).toEqual(rankAiCandidates(lctx, profile))
+      }
+      const profile = AI_PROFILES[i % AI_PROFILES.length]
+      const lo = stepAiPlayer(ls, { profile })
+      const io = stepAiPlayer(is, { profile })
+      expect(io.decision?.command).toEqual(lo.decision?.command)
+      if (!lo.advanced) break
+      ls = lo.state
+      is = io.state
+      steps++
+    }
+    expect(is.status).toBe(ls.status)
+    expect(is.winner).toBe(ls.winner)
+    return steps
+  }
+
+  for (const { islandId, civOf } of M10_EQUIVALENT) {
+    it(`${islandId}: 全文明 × 全プロファイルで rankAiCandidates が M10_RULE_CONFIG 経路と同一（スコア・候補順・reason）`, () => {
+      const m = getCoreIslandManifest(islandId)
+      let steps = 0
+      for (const civ of CIVILIZATION_IDS) {
+        steps += lockstep(m, civOf, civ, "none", 3)
+        steps += lockstep(m, civOf, "none", civ, 4)
+      }
+      expect(steps).toBeGreaterThan(500)
+    })
+
+    it(`${islandId}: heuristic / noisy-heuristic 対局が M10_RULE_CONFIG 経路と完全一致する（全文明・全プロファイル）`, () => {
+      const islandVariant = { ...BASELINE, id: "island" }
+      const comparable = (r: ReturnType<typeof playSimMatch>) => ({ w: r.winner, v: r.victoryReason, t: r.turns, a: r.vpA, b: r.vpB, c: r.commands })
+      for (const civ of CIVILIZATION_IDS) {
+        for (const [k, profile] of AI_PROFILES.entries()) {
+          const other = AI_PROFILES[(k + 1) % AI_PROFILES.length]
+          for (const policy of ["heuristic", "noisy-heuristic"] as const) {
+            const seed = 40 + k
+            const common = { seed, policyA: policy, policyB: policy, profileA: profile, profileB: other, ...(policy === "noisy-heuristic" ? { searchSeed: 900 + k } : {}) }
+            const legacy = playSimMatch({ ...common, boardId: "grid6x6_hex", variant: { ...BASELINE, configOverrides: applyCivilizationsToConfig(M10_RULE_CONFIG, { A: civ, B: "none" }) } })
+            const island = playSimMatch({ ...common, island: { manifest: m(islandId), civA: civOf(civ), civB: civOf("none") }, variant: islandVariant })
+            expect(comparable(island), `${islandId} ${policy} ${civ} ${profile}/${other}`).toEqual(comparable(legacy))
+          }
+        }
+      }
+    })
+  }
+  function m(id: string): CoreIslandManifest {
+    return getCoreIslandManifest(id)
+  }
+
+  describe("拡張効果をデータ定義に加えると自動的に拡張評価になる", () => {
+    const astral = getCoreIslandManifest("astral_sanctuary")
+    const base = projectPublicRuleset(astral.ruleset)
+    const obs = initialObs(islandState(astral, "astral_none", "astral_none", 1))
+    const cfg = buildAiDecisionContext(islandState(astral, "astral_none", "astral_none", 1), "A").config
+    const withTileSpec = (id: string, patch: Partial<PublicRulesetView["tileSpecs"][string]>): PublicRulesetView => ({
+      ...base,
+      tileSpecs: { ...base.tileSpecs, [id]: { ...base.tileSpecs[id], id, passable: true, effects: [], ...patch } },
+    })
+    const resourceSlot = Object.keys(base.tileSpecs).find((k) => !k.includes(":") && base.tileSpecs[k].effects.some((e) => e.kind === "ConnectedCostDiscount")) as string
+    const forest = featureSpecId("Forest")
+    const hill = featureSpecId("Hill")
+    const defense = facilitySpecId("Defense")
+    const forestDef = base.tileSpecs[forest].effects[0]
+
+    it("基準（島1そのもの）と、stackKey だけを変えた森・資源の M10 標準効果は false", () => {
+      expect(hasExtendedScoringEffects(base, cfg, obs)).toBe(false)
+      expect(hasExtendedScoringEffects(withTileSpec(forest, { effects: [{ ...forestDef, stackKey: "renamed" } as EffectSpec] }), cfg, obs)).toBe(false)
+      expect(hasExtendedScoringEffects(withTileSpec("extra_slot", { effects: [{ kind: "AutoHealMod", delta: 1, scope: "connectedEmpire", stackKey: "x" }] }), cfg, obs)).toBe(false)
+    })
+
+    it("資源の CombatDefMod・passable: false・森/丘/防衛施設の値変更・アーキタイプ効果・紋章・文明の拡張効果は true", () => {
+      const cases: [string, PublicRulesetView, PlayerObservation][] = [
+        ["資源に CombatDefMod", withTileSpec(resourceSlot, { ...base.tileSpecs[resourceSlot], effects: [...base.tileSpecs[resourceSlot].effects, { kind: "CombatDefMod", delta: 1, stackKey: "x" }] }), obs],
+        ["passable: false", withTileSpec("wall", { passable: false }), obs],
+        ["森の軽減量", withTileSpec(forest, { effects: [{ ...forestDef, delta: (forestDef as { delta: number }).delta + 1 } as EffectSpec] }), obs],
+        ["森の効果 2 件", withTileSpec(forest, { effects: [forestDef, { kind: "CounterAtkMod", delta: 1, stackKey: "y" }] }), obs],
+        ["丘の条件", withTileSpec(hill, { effects: [{ ...base.tileSpecs[hill].effects[0], condition: "always" } as EffectSpec] }), obs],
+        ["防衛施設の適用範囲", withTileSpec(defense, { effects: [{ ...base.tileSpecs[defense].effects[0], appliesTo: "all" } as EffectSpec] }), obs],
+        ["資源に YieldMod", withTileSpec("extra_slot", { effects: [{ kind: "YieldMod", currency: "science", connected: 1, enclave: 0, scope: "tile", stackKey: "z" }] }), obs],
+        [
+          "アーキタイプの TerrainRegenerate",
+          { ...base, unitArchetypes: Object.fromEntries(Object.entries(base.unitArchetypes).map(([k, a]) => [k, { ...a, effects: [{ kind: "TerrainRegenerate", feature: "Forest", amount: 1 }] }])) } as PublicRulesetView,
+          obs,
+        ],
+        ["遺跡プールの紋章", { ...base, ruinsPool: [...base.ruinsPool, { id: "e", labelKey: "e", effects: [emblemsOf(getCoreIslandManifest("spore_veins"))[0]] }] }, obs],
+        ["観測した自軍の紋章", base, { ...obs, ownEmblems: [toEmblem(emblemsOf(getCoreIslandManifest("spore_veins"))[0])] }],
+        ["公開された相手の紋章", base, { ...obs, opponentEmblems: [toEmblem(emblemsOf(getCoreIslandManifest("spore_veins"))[0])] }],
+        [
+          "文明の CombatAtkMod",
+          { ...base, civilizations: { ...base.civilizations, astral_none: { ...base.civilizations.astral_none, effects: [{ kind: "CombatAtkMod", delta: 1, appliesTo: "melee_first", stackKey: "c" }] } } },
+          obs,
+        ],
+      ]
+      for (const [label, ruleset, o] of cases) expect(hasExtendedScoringEffects(ruleset, cfg, o), label).toBe(true)
+    })
+
+    it("拡張効果を加えた Ruleset を AI 入力に渡すと、M10 経路と異なる拡張評価（島の採点）に切り替わる", () => {
+      const extended = withTileSpec(resourceSlot, { ...base.tileSpecs[resourceSlot], effects: [...base.tileSpecs[resourceSlot].effects, { kind: "CombatDefMod", delta: 1, stackKey: "x" }] })
+      const walled = withTileSpec("wall", { passable: false })
+      let s = islandState(astral, "astral_none", "astral_none", 5)
+      let diffExtended = 0
+      let diffWalled = 0
+      for (let i = 0; i < 300 && s.status === "Playing"; i++) {
+        const ctx = buildAiDecisionContext(s, s.activePlayer)
+        for (const profile of AI_PROFILES) {
+          const plain = rankAiCandidates(ctx, profile)
+          if (JSON.stringify(rankAiCandidates({ ...ctx, ruleset: extended }, profile)) !== JSON.stringify(plain)) diffExtended++
+          if (JSON.stringify(rankAiCandidates({ ...ctx, ruleset: walled }, profile)) !== JSON.stringify(plain)) diffWalled++
+        }
+        const out = stepAiPlayer(s, { profile: AI_PROFILES[i % AI_PROFILES.length] })
+        if (!out.advanced) break
+        s = out.state
+      }
+      expect(diffExtended).toBeGreaterThan(0)
+      expect(diffWalled).toBeGreaterThan(0)
+    })
+  })
+})
+
+// ---- M14-A2 Major 1: playSimMatch の swapSearchStreams ----
+
+describe("M14-A2: playSimMatch の swapSearchStreams（席交換時の探索ストリーム入れ替え）", () => {
+  const MASK_A = 0x9e3779b9
+  const MASK_B = 0x85ebca6b
+  const spore = getCoreIslandManifest("spore_veins")
+  const island = { manifest: spore, civA: noneCiv(spore), civB: noneCiv(spore) }
+  const run = (extra: Partial<Parameters<typeof playSimMatch>[0]>) =>
+    playSimMatch({ island, variant: BASELINE, seed: 21, policyA: "noisy-heuristic", policyB: "noisy-heuristic", ...extra })
+  const key = (r: ReturnType<typeof playSimMatch>) => JSON.stringify({ w: r.winner, v: r.victoryReason, t: r.turns, c: r.commands })
+
+  it("決定論: 同じ入力（swapSearchStreams: true）は同じ棋譜を返す", () => {
+    expect(key(run({ searchSeed: 777, swapSearchStreams: true }))).toBe(key(run({ searchSeed: 777, swapSearchStreams: true })))
+  })
+
+  it("後方互換: 省略時と false は同一。単一ストリーム（searchSeed なし・ismcts なし）では true も効果を持たない", () => {
+    expect(key(run({ searchSeed: 777, swapSearchStreams: false }))).toBe(key(run({ searchSeed: 777 })))
+    expect(key(run({ swapSearchStreams: true }))).toBe(key(run({})))
+    const legacy = (extra: Partial<Parameters<typeof playSimMatch>[0]>) =>
+      key(playSimMatch({ boardId: "grid6x6_hex", variant: BASELINE, seed: 11, policyA: "noisy-heuristic", policyB: "noisy-heuristic", profileA: "science", profileB: "economic", ...extra }))
+    expect(legacy({ swapSearchStreams: true })).toBe(legacy({}))
+  })
+
+  it("true で A/B の探索ストリームが入れ替わる（searchSeed ^ MASK_A ^ MASK_B の未交換対局と同一）・未交換とは別の対局になる", () => {
+    for (const searchSeed of [777, 0x12345678, 31]) {
+      const swapped = run({ searchSeed, swapSearchStreams: true })
+      const equivalent = run({ searchSeed: (searchSeed ^ MASK_A ^ MASK_B) >>> 0 })
+      expect(key(swapped)).toBe(key(equivalent))
+    }
+    const differs = [777, 778, 779].some((searchSeed) => key(run({ searchSeed, swapSearchStreams: true })) !== key(run({ searchSeed })))
+    expect(differs).toBe(true)
+  })
+
+  it("ismcts 対局（searchSeed 省略時の固定マスター）でも true で入れ替わり、決定論を保つ", () => {
+    const opts = { island, variant: BASELINE, seed: 22, policyA: "ismcts" as const, policyB: "noisy-heuristic" as const, ismctsOptions: FAST_ISMCTS, maxTotalSteps: 40 }
+    const a = playSimMatch({ ...opts, swapSearchStreams: true })
+    const b = playSimMatch({ ...opts, swapSearchStreams: true })
+    expect(key(a)).toBe(key(b))
+    expect(key(playSimMatch({ ...opts, swapSearchStreams: false }))).toBe(key(playSimMatch(opts)))
   })
 })

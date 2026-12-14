@@ -88,6 +88,12 @@ export interface PlaySimMatchOptions {
    * （実局 seed と探索の乱数を分離する比較実験用）。未指定なら ismcts 対局は固定の DEFAULT_ISMCTS_SEARCH_SEED、ismcts 無しなら seed から導出（HEAD 互換の単一ストリーム）。
    */
   readonly searchSeed?: number
+  /**
+   * M14-A2: true なら独立ストリーム時（ismcts 対局または searchSeed 指定時）に A/B の探索ストリームのマスクを入れ替える
+   * （A 席が B 用マスク、B 席が A 用マスク）。同一 seed で席を交換した対局が、同じ席の対局と同一の乱数割当にならないようにする。
+   * 省略時・false 時は従来と同一。単一ストリーム（independentStreams でない）時は効果を持たない。
+   */
+  readonly swapSearchStreams?: boolean
   readonly policyA: SimPolicyName
   readonly policyB: SimPolicyName
   readonly profileA?: AiProfile
@@ -183,9 +189,10 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
   const independentStreams = usesIsmcts || options.searchSeed !== undefined
   // ismcts を含む対局は searchSeed 省略時も対局 seed を混ぜず、固定の探索マスターを使う。
   const streamSeed = options.searchSeed ?? (usesIsmcts ? DEFAULT_ISMCTS_SEARCH_SEED : seed)
+  const swapStreams = independentStreams && options.swapSearchStreams === true
   const aiRng: Record<PlayerId, number> = {
-    A: initRngState((streamSeed ^ AI_STREAM_MASK_A) >>> 0),
-    B: independentStreams ? initRngState((streamSeed ^ AI_STREAM_MASK_B) >>> 0) : 0,
+    A: initRngState((streamSeed ^ (swapStreams ? AI_STREAM_MASK_B : AI_STREAM_MASK_A)) >>> 0),
+    B: independentStreams ? initRngState((streamSeed ^ (swapStreams ? AI_STREAM_MASK_A : AI_STREAM_MASK_B)) >>> 0) : 0,
   }
   const streamOf = (player: PlayerId): PlayerId => (independentStreams ? player : "A")
   const drawSeed = (player: PlayerId): number => {

@@ -16,6 +16,7 @@ import type { RuleConfig } from "../../../src/core/ruleset.ts"
 import { applyAiCommand } from "../../../src/sim/actions.ts"
 import { playSimMatch } from "../../../src/sim/policies.ts"
 import type { InfoRegime, SimPolicyName } from "../../../src/sim/types.ts"
+import { deriveSearchSeed } from "./m14-balance-stats.ts"
 
 /**
  * 探索（search）フェーズ専用のパラメータ・パッチ。ホールドアウトでは常に null（ロック済みのソースをそのまま使う）。
@@ -146,10 +147,8 @@ export interface MechanismCounts {
   readonly winnerEmblems: number
 }
 
-/** 局 seed とソルトから探索シードを導出する（対局 seed の乱数列とは別系列）。 */
-export function deriveSearchSeed(salt: number, seed: number): number {
-  return (Math.imul(seed >>> 0, 0x9e3779b1) ^ salt) >>> 0
-}
+// 探索シードの導出は純粋モジュール（m14-balance-stats.ts）に置き、message リスナーを持つこの worker を他の worker から import しなくて済むようにする。
+export { deriveSearchSeed } from "./m14-balance-stats.ts"
 
 function measure(manifest: CoreIslandManifest, civA: string, civB: string, seed: number, commands: readonly AiCommand[], bridgeTiles: readonly number[], winner: "A" | "B" | "Draw"): MechanismCounts {
   let state: EngineState = createInitialStateFromIsland(manifest, { civA, civB, rngSeed: seed })
@@ -164,7 +163,7 @@ function measure(manifest: CoreIslandManifest, civA: string, civB: string, seed:
   for (const command of commands) {
     const res = applyAiCommand(state, command)
     if (!res.ok) throw new Error(`再生でコマンドが拒否された（seed ${seed}）: ${res.reason}`)
-    for (const e of res.events as readonly Record<string, unknown>[]) {
+    for (const e of res.events as unknown as readonly Record<string, unknown>[]) {
       if (e.kind === "UnitStepped" && bridgeTiles.includes(e.to as number)) {
         bridgeStepsTotal++
         if (e.owner === winner) winnerBridgeSteps++
@@ -213,6 +212,8 @@ export function runIslandTask(task: IslandTask): IslandGame[] {
       variant,
       seed,
       searchSeed: deriveSearchSeed(task.searchSalt, seed),
+      // M14-A2 Major 1: x=B の局は A/B の探索ストリームを入れ替え、同一 seed の x=A 局と別割当の正当な席交換にする（ミラーセルでも同一局にならない）。
+      swapSearchStreams: task.xSeat === "B",
       policyA: seatA.policy,
       policyB: seatB.policy,
       ...(seatA.profile !== undefined ? { profileA: seatA.profile } : {}),

@@ -26,7 +26,7 @@ import {
   resolveRecruitCostBreakdown,
 } from "./effects.ts"
 import type { BaseInput, EffectSource, EffectSpec, FactionEmblem, InstantEffectSpec, NonEmblemInstantEffectSpec } from "./effects.ts"
-import { resolveDefaultArchetype } from "./extension-types.ts"
+import { facilitySpecId, featureSpecId, resolveDefaultArchetype } from "./extension-types.ts"
 import type { PublicRuleConfig, PublicRulesetView } from "./extension-types.ts"
 import { predictObservedMeleeCombat, predictObservedRangedCombat } from "./observation.ts"
 import type { ObservedCombatOptions, ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
@@ -330,7 +330,7 @@ interface View extends Passability {
   readonly config: PublicRuleConfig
   /** 効果解決の文脈（公開設定＋公開 Ruleset のタイル種・文明・ユニット種）。 */
   readonly effectCtx: Pick<EffectContext, "config" | "rulesetDef">
-  /** 公開 Ruleset（島の状態のみ。null は従来の互換経路）。 */
+  /** 採点に使う公開 Ruleset（拡張効果を持つ島のみ。null は M10 の評価式＝従来の互換経路。hasExtendedScoringEffects）。 */
   readonly ruleset: PublicRulesetView | null
   /** 自勢力の文明・紋章の発生元（VictoryThresholdMod・ConnectedCostDiscount 等の勢力効果）。 */
   readonly myFaction: readonly EffectSource[]
@@ -490,6 +490,61 @@ function computeEconomicSnapshot(
   }
 }
 
+// ---- M14-A2 Major 2: M10 互換の標準効果集合の判定 ----
+
+/** 公開 Ruleset の文明効果のうち、M10 の評価式がそのまま扱える種類（勢力別設定に写像済みの効果）。 */
+const STANDARD_CIVILIZATION_EFFECT_KINDS: ReadonlySet<EffectSpec["kind"]> = new Set<EffectSpec["kind"]>(["InitialTech", "VictoryThresholdMod", "FirstStepScout"])
+
+/** 効果が 1 件だけで、その実質定義（stackKey 以外）が期待値と一致するか。 */
+function isSingleStandardEffect(effects: readonly EffectSpec[], matches: (e: EffectSpec) => boolean): boolean {
+  return effects.length === 1 && matches(effects[0])
+}
+
+/** 特徴・施設以外のタイル種（資源スロット等）で M10 の評価式が扱える効果か（接続領の費用割引・自動回復・近接攻撃補正）。 */
+const isStandardSlotEffect = (e: EffectSpec): boolean =>
+  e.kind === "ConnectedCostDiscount" ||
+  e.kind === "AutoHealMod" ||
+  (e.kind === "CombatAtkMod" && e.appliesTo === "melee_all" && (e.scope ?? "tile") === "connectedEmpire")
+
+/**
+ * M14-A2: 公開 Ruleset・公開設定・観測の構造だけから、M10 互換の標準効果集合を超える拡張効果があるかを判定する純関数。
+ * 島 ID・資源 ID・文明名の文字列は使わない。false なら M10 の評価式（従来経路）で候補を採点し、M10_RULE_CONFIG と同一の判断を返す。
+ */
+export function hasExtendedScoringEffects(ruleset: PublicRulesetView, config: PublicRuleConfig, obs: PlayerObservation): boolean {
+  if (Object.values(ruleset.unitArchetypes).some((a) => a.effects.length > 0)) return true
+  if (ruleset.ruinsPool.some((option) => option.effects.some((e) => e.kind === "GrantFactionEmblem"))) return true
+  if ((obs.ownEmblems?.length ?? 0) > 0 || (obs.opponentEmblems?.length ?? 0) > 0) return true
+  if (Object.values(ruleset.civilizations).some((civ) => civ.effects.some((e) => !STANDARD_CIVILIZATION_EFFECT_KINDS.has(e.kind)))) return true
+  const forestId = featureSpecId("Forest")
+  const hillId = featureSpecId("Hill")
+  const defenseId = facilitySpecId("Defense")
+  for (const [specId, spec] of Object.entries(ruleset.tileSpecs)) {
+    if (spec.passable === false) return true
+    if (specId === forestId || specId === defenseId) {
+      const delta = specId === forestId ? config.forestDefenseReduction : config.defenseFacilityReduction
+      const standard = isSingleStandardEffect(
+        spec.effects,
+        (e) => e.kind === "CombatDefMod" && (e.scope ?? "tile") === "tile" && e.appliesTo === "first_and_ranged_counter" && e.delta === delta,
+      )
+      if (!standard) return true
+    } else if (specId === hillId) {
+      const standard = isSingleStandardEffect(
+        spec.effects,
+        (e) =>
+          e.kind === "CombatAtkMod" &&
+          (e.scope ?? "tile") === "tile" &&
+          e.appliesTo === "all_first" &&
+          e.condition === "stationedHill" &&
+          e.delta === config.hillAttackBonus,
+      )
+      if (!standard) return true
+    } else if (!spec.effects.every(isStandardSlotEffect)) {
+      return true
+    }
+  }
+  return false
+}
+
 function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
   const obs = ctx.observation
   const me = ctx.player
@@ -518,7 +573,8 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     profile,
     config: ctx.config,
     effectCtx,
-    ruleset: ctx.ruleset ?? null,
+    // M14-A2: 拡張効果のない Ruleset（M10 と等価な島）は採点だけ従来経路に戻す。効果解決（effectCtx・myFaction）は常に ctx.ruleset を使う。
+    ruleset: ctx.ruleset !== undefined && hasExtendedScoringEffects(ctx.ruleset, ctx.config, obs) ? ctx.ruleset : null,
     myFaction,
     remainingTurns: Math.max(0, ctx.config.maxTurns - obs.turn + 1),
     w: WEIGHTS[profile],

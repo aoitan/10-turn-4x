@@ -93,7 +93,7 @@
 
 ## 意図的変異テスト（`npm run formal:mutation:f9`）
 
-- 実行: 2026-12-14T00:38:38.179Z
+- 実行: 2026-12-14T12:06:50.352Z
 - 結果: **変異 18/18 件を検出**（形式 11 件・TS 7 件）、変異前の基準 11/11 件が成立、一時ディレクトリの残り 0 件
 
 ### 形式側（formal/f9_extension_effects.qnt の一時コピーを1件ずつ書き換え、狙った不変条件を TLC 全探索）
@@ -101,16 +101,16 @@
 | ID | 変異 | インスタンス | 不変条件 | 変更行 | 判定 | 生成状態 | 深さ | 補足 |
 |---|---|---|---|---|---|---|---|---|
 | FM1-stackkey-double-count | stackKey 二重加算（同一キーの全発生元を applied にする） | f9_compose_combat | invL3AtMostOnePerKey | 1 | 検出 | 155 | 4 | — |
-| FM2-fourth-emblem | 紋章4個目を許可（上限判定 >= 3 を >= 4 にする） | f9_emblem | invEmblemCap | 1 | 検出 | 320 | 6 | — |
+| FM2-fourth-emblem | 紋章4個目を許可（上限判定 >= 3 を >= 4 にする） | f9_emblem | invEmblemCap | 1 | 検出 | 294 | 6 | — |
 | FM3-fog-leak | 霧漏洩（予測の先制ダメージに真状態の実ダメージを使う） | f9_fog | invFogNonInterference | 1 | 検出 | 141 | 2 | — |
 | FM4-missing-l4-clamp | L4 クランプ欠落（戦闘ダメージ >= 1 の丸めをしない） | f9_compose_combat | invL4Clamp | 1 | 検出 | 209 | 4 | — |
 | FM5-recovery-order-inversion | ⑤ 段階順序の逆転（TerrainRegenerate → 接続回復）。終端 HP ではなく段階別イベント列で検出 | f9_turnend | invStageOrder | 15 | 検出 | 13576 | 2 | — |
 | FM6-no-capital-fall-check | ③ 首都陥落判定の欠落（B 首都を奪っても決着しない） | f9_turnend | invCapitalFallDecides | 1 | 検出 | 13640 | 2 | — |
 | FM7-no-halt-after-capital-fall | ③ 決着後も ④ 生産・⑤ 回復を実行する（即時リターンの欠落） | f9_turnend | invHaltAfterCapitalFall | 1 | 検出 | 13640 | 2 | — |
-| FM8-order-dependent-representative | 同値競合の代表が入力順依存（sourceKind・sourceId の全順序を外す） | f9_compose_combat | invPermutationInvariant | 981 | 検出 | 159 | 4 | — |
+| FM8-order-dependent-representative | 同値競合の代表が入力順依存（sourceKind・sourceId の全順序を外す） | f9_compose_combat | invPermutationInvariant | 981 | 検出 | 152 | 4 | — |
 | FM9-l2-zero-replacement | L2 Override 0件で L1 を 0 に置換する | f9_compose_road | invL2Override | 1 | 検出 | — | — | 初期状態で違反（TLC は探索統計を出さない） |
 | FM10-capture-heal-skips-enemy | CaptureHeal が敵領奪取で発火しない（中立地だけ） | f9_turnend | invCaptureHealFires | 1 | 検出 | 13578 | 2 | — |
-| FM11-mutates-finished-state | 決着後の idle が部隊 A0 の HP を有効範囲内で 1 書き換える（4 なら 3、それ以外は +1。invHpRange は成立したまま） | f9_turnend | invFrozenAfterFinish | 344 | 検出 | 27336 | 3 | — |
+| FM11-mutates-finished-state | 決着後の idle が部隊 A0 の HP を有効範囲内で 1 書き換える（4 なら 3、それ以外は +1。invHpRange は成立したまま） | f9_turnend | invFrozenAfterFinish | 344 | 検出 | 27335 | 3 | — |
 
 変異前の基準（同じ不変条件が元のモデルで成立すること＝検出が空虚でないことの確認）:
 
@@ -145,7 +145,7 @@
 
 ## MBT トレース
 
-- `artifacts/m14-f9-traces/`: freshシード（baseSeed=454445）、22 実行・480 本（生成 2026-12-14T00:34:43.655Z）。再生は `tests/mbt/f9-conformance.test.ts`。
+- `artifacts/m14-f9-traces/`: freshシード（baseSeed=749369）、22 実行・480 本（生成 2026-12-14T12:03:01.282Z）。再生は `tests/mbt/f9-conformance.test.ts`。
 
 ## 保証境界（§5.1.1）
 

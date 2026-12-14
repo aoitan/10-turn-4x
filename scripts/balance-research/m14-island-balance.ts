@@ -6,13 +6,16 @@
 //     node scripts/balance-research/m14-island-balance.ts --phase search --island ferro_cogs [--cells 1,2,3,4] [--patch <json>] [--n1 60 --n2 400 --n3 100 --n4 20]
 //   ホールドアウト（ロック済みソースのみ。--patch は拒否）:
 //     node scripts/balance-research/m14-island-balance.ts --phase holdout --island both --out docs/reports/... --json ...
-//   島1 決定論一致:
-//     node scripts/balance-research/m14-island-balance.ts --phase parity
+//   島1 決定論一致（4 部構成。全部 PASS でなければ終了コード 1）:
+//     node scripts/balance-research/m14-island-balance.ts --phase parity [--out <md>]
 //
-// シード: 探索は SEARCH_SEED_START から SEARCH_SEED_SPAN 個、ホールドアウトは HOLDOUT_SEED_START から HOLDOUT_SEED_SPAN 個の
-// 互いに素な範囲だけを使う（起動時に重なりがないこと、要求局数が範囲に収まることを検査し、違反なら終了コード 2）。
+// シード: 探索は SEARCH_SEED_START から SEARCH_SEED_SPAN 個、ホールドアウトは HOLDOUT_SEED_START（v3）から HOLDOUT_SEED_SPAN 個の
+// 互いに素な範囲だけを使う。使用済みの旧ホールドアウト v1（20291500〜20296499）・v2（20331500〜20336499）は RETIRED_HOLDOUT_V1 / V2 として登録し、どのフェーズからも使わない。
+// 起動時に 探索 / 廃止 v1 / 廃止 v2 / v3 / パリティ / M10 保存実績 の範囲が互いに素であること、派生探索シードの衝突が 0 件であること、
+// 要求局数が範囲に収まることを検査し、違反なら終了コード 2。
 // 探索乱数（MCTS / ISMCTS / noisy の手選択）は局 seed とフェーズ別ソルトから導出する独立ストリーム（対局 seed の PRNG とは別系列）。
 //
+// 全セルで席交換の対（同一 seed を x=A / x=B。x=B の局は探索ストリームも入れ替える swapSearchStreams）。セル1・2 は A席スコアで判定する。
 // 情報前提（InfoRegime）: セル1 は mcts-fullinfo 同士（full_info_ignores_fog: ルール上は fogEnabled=true だが探索は霧を無視）、
 // セル2・3 は noisy-heuristic 同士（observation_only_fog_on: fogEnabled=true の観測射影のみ）、
 // セル4 は ismcts（imperfect_info_fog_on）vs noisy-heuristic（observation_only_fog_on）。各局の席別 InfoRegime を実測で記録・検査する。
@@ -20,39 +23,50 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { dirname } from "node:path"
 import { Worker } from "node:worker_threads"
-import { applyCivilizationsToConfig, CIVILIZATION_IDS } from "../../src/core/civilizations.ts"
+import { CIVILIZATION_IDS } from "../../src/core/civilizations.ts"
 import { computeDefinitionRevision } from "../../src/core/extension-types.ts"
-import { ASTRAL_CIVILIZATION_OF_CLASSIC } from "../../src/core/islands/astral-sanctuary.ts"
 import { FERRO_BRIDGE_TILES } from "../../src/core/islands/ferro-cogs.ts"
 import { getCoreIslandManifest } from "../../src/core/islands/index.ts"
-import { M10_RULE_CONFIG } from "../../src/core/ruleset.ts"
-import { createInitialState, createInitialStateFromIsland } from "../../src/core/engine.ts"
-import type { EngineState } from "../../src/core/engine.ts"
-import { applyAiCommand, createVariantConfig } from "../../src/sim/actions.ts"
-import { getSimBoardPreset } from "../../src/sim/experimental-boards.ts"
-import { playSimMatch } from "../../src/sim/policies.ts"
-import type { SimMatchResult, SimPolicyName } from "../../src/sim/types.ts"
+import type { SimPolicyName } from "../../src/sim/types.ts"
+import { ROTATE_PAIRS } from "./lib/m10-game-setup.ts"
+import { ISLANDS, OFFICIAL_OUTCOMES, checksFor, countDerivedSeedCollisions, deriveSearchSeed, findRangeOverlap, inRange, pct1, rangeEnd, stats } from "./lib/m14-balance-stats.ts"
+import type { CellDef, CellStats, Check, IslandId, SeedRange } from "./lib/m14-balance-stats.ts"
 import type { Contestant, IslandGame, IslandPatch, IslandTask } from "./lib/m14-island-worker.ts"
-import { applyIslandPatch, deriveSearchSeed } from "./lib/m14-island-worker.ts"
+import { applyIslandPatch } from "./lib/m14-island-worker.ts"
+import { ISLAND_ONLY_KEYS, M10_CELL1_SPEC, M10_CELL2_SPEC, M10_SAVED_SEED_BASE } from "./lib/m14-parity-worker.ts"
+import type { ParityGame, ParityTask } from "./lib/m14-parity-worker.ts"
 
-// ---- シード範囲（探索とホールドアウトは互いに素） ----
+// ---- シード範囲（探索・廃止 v1・廃止 v2・ホールドアウト v3・パリティは互いに素） ----
 export const SEARCH_SEED_START = 20271500
 export const SEARCH_SEED_SPAN = 5000
-export const HOLDOUT_SEED_START = 20291500
+/**
+ * 廃止: 旧ホールドアウト v1（20291500〜20296499、ソルト 0x401d0e7）。M14-A2 監査前の席交換なしセル1・2で 1 回使用済み。
+ * 席交換ありの再検証では再利用せず、どのフェーズも使わない（重なり・派生衝突の検査対象としてだけ登録する）。
+ */
+export const RETIRED_HOLDOUT_V1_START = 20291500
+export const RETIRED_HOLDOUT_V1_SPAN = 5000
+const RETIRED_HOLDOUT_V1_SALT = 0x401d0e7
+/**
+ * 廃止: 旧ホールドアウト v2（20331500〜20336499、ソルト 0x401d0e9）。席交換あり再検証で n3=400 を 1 回使用済み（軍事 55.1%/55.3% で FAIL）。
+ * どのフェーズも使わない（重なり・派生衝突の検査対象としてだけ登録する）。
+ */
+export const RETIRED_HOLDOUT_V2_START = 20331500
+export const RETIRED_HOLDOUT_V2_SPAN = 5000
+const RETIRED_HOLDOUT_V2_SALT = 0x401d0e9
+/** ホールドアウト v3（完全未使用の新規帯。事前固定の増量局数で 1 回だけ使う）。 */
+export const HOLDOUT_SEED_START = 20351500
 export const HOLDOUT_SEED_SPAN = 5000
 /** 島1 パリティ専用（探索・ホールドアウトとも重ならない）。 */
 export const PARITY_SEED_START = 20311500
+export const PARITY_SEED_SPAN = 1000
+const PARITY_SALT = 0x7a11
 const SEARCH_SALT = 0x5ea4c401
-const HOLDOUT_SALT_VALUE = 0x401d0e7
+const HOLDOUT_SALT_VALUE = 0x401d0eb
 
 type Phase = "search" | "holdout" | "parity"
-const ISLANDS = ["ferro_cogs", "spore_veins"] as const
-type IslandId = (typeof ISLANDS)[number]
 
 const CIV_PREFIX: Record<IslandId, string> = { ferro_cogs: "ferro", spore_veins: "spore" }
 const SPECIALIZED = ["military", "economic", "science", "scout"] as const
-/** 平均決着ターンの許容範囲（ロードマップ §4.3 セル1）。 */
-const TURN_RANGE: Record<IslandId, readonly [number, number]> = { ferro_cogs: [6.5, 9.5], spore_veins: [6.0, 9.0] }
 
 interface Args {
   phase: Phase
@@ -86,10 +100,10 @@ function parseArgs(argv: readonly string[]): Args {
     islands: [...ISLANDS],
     cells: [1, 2, 3, 4],
     // 局数の下限はセル1 100・セル3 各 100。点推定 45〜55% の判定の標本誤差を抑えるため、ホールドアウト実行前に
-    // 既定をセル1 400（400 seed 連番）・セル3 各 400（200 seed × 席交換）へ固定した（WP-5）。
+    // 既定をセル1 400・セル3 各 400 へ固定した（WP-5）。M14-A2 以降は全セル席交換の対（セル1 200 seed × 2 席・セル2 500 seed × 2 席）。
     n1: 400,
-    n2: 1000,
-    n3: 400,
+    n2: 2000,
+    n3: 2000,
     n4: 60,
     mctsIterations: 40,
     ismctsIterations: undefined,
@@ -124,10 +138,10 @@ function parseArgs(argv: readonly string[]): Args {
         if (a.cells.some((c) => c > 4)) fail("--cells は 1..4")
         break
       case "--n1":
-        a.n1 = int(flag, value, 1)
+        a.n1 = int(flag, value, 2)
         break
       case "--n2":
-        a.n2 = int(flag, value, 1)
+        a.n2 = int(flag, value, 2)
         break
       case "--n3":
         a.n3 = int(flag, value, 2)
@@ -171,24 +185,37 @@ function parseArgs(argv: readonly string[]): Args {
   }
   if (a.phase === "holdout" && a.patchPath !== null) fail("ホールドアウトでは --patch を使えない（ロック済みソースだけを検証する）")
   if (a.phase !== "search" && a.seedOffset !== 0) fail("--seed-offset は探索フェーズ専用（ホールドアウトは範囲先頭から固定）")
-  if (a.n3 % 2 !== 0 || a.n4 % 2 !== 0) fail("--n3・--n4 は席交換の対にするため偶数")
+  if (a.n1 % 2 !== 0 || a.n2 % 2 !== 0 || a.n3 % 2 !== 0 || a.n4 % 2 !== 0) fail("--n1〜--n4 は席交換の対にするため偶数")
   return a
 }
 
 // ---- シード割り当て ----
 
-interface SeedRange {
-  readonly start: number
-  readonly span: number
-}
-const SEARCH_RANGE: SeedRange = { start: SEARCH_SEED_START, span: SEARCH_SEED_SPAN }
-const HOLDOUT_RANGE: SeedRange = { start: HOLDOUT_SEED_START, span: HOLDOUT_SEED_SPAN }
+const SEARCH_RANGE: SeedRange = { name: "探索", start: SEARCH_SEED_START, span: SEARCH_SEED_SPAN }
+const RETIRED_HOLDOUT_V1: SeedRange = { name: "廃止ホールドアウト v1", start: RETIRED_HOLDOUT_V1_START, span: RETIRED_HOLDOUT_V1_SPAN }
+const RETIRED_HOLDOUT_V2: SeedRange = { name: "廃止ホールドアウト v2", start: RETIRED_HOLDOUT_V2_START, span: RETIRED_HOLDOUT_V2_SPAN }
+const HOLDOUT_RANGE: SeedRange = { name: "ホールドアウト v3", start: HOLDOUT_SEED_START, span: HOLDOUT_SEED_SPAN }
+const PARITY_RANGE: SeedRange = { name: "パリティ", start: PARITY_SEED_START, span: PARITY_SEED_SPAN }
+/** M10 保存実績パリティ（Part 1・2）が使う M10 のホールドアウト seed（M10 Phase A 由来。M14 の各範囲と交わらないこと）。 */
+const M10_SAVED_RANGE: SeedRange = { name: "M10 保存実績", start: M10_SAVED_SEED_BASE, span: Math.max(M10_CELL1_SPEC.n, M10_CELL2_SPEC.n / 2) }
+const ALL_RANGES: readonly SeedRange[] = [SEARCH_RANGE, RETIRED_HOLDOUT_V1, RETIRED_HOLDOUT_V2, HOLDOUT_RANGE, PARITY_RANGE, M10_SAVED_RANGE]
 
+/** 範囲の互いに素と、派生探索シードの衝突 0 件を起動時に検査する（違反は終了コード 2）。 */
 function assertDisjointRanges(): void {
-  const endS = SEARCH_RANGE.start + SEARCH_RANGE.span
-  const endH = HOLDOUT_RANGE.start + HOLDOUT_RANGE.span
-  if (!(endS <= HOLDOUT_RANGE.start || endH <= SEARCH_RANGE.start)) fail("探索とホールドアウトのシード範囲が重なっている")
-  if (PARITY_SEED_START < Math.max(endS, endH)) fail("パリティ用シードが探索・ホールドアウトと重なっている")
+  const overlap = findRangeOverlap(ALL_RANGES)
+  if (overlap !== null) fail(`シード範囲が重なっている: ${overlap}`)
+  if (new Set([SEARCH_SALT, RETIRED_HOLDOUT_V1_SALT, RETIRED_HOLDOUT_V2_SALT, HOLDOUT_SALT_VALUE, PARITY_SALT]).size !== 5) fail("探索・廃止 v1・廃止 v2・v3・パリティのソルトが重複している")
+  const collisions = countDerivedSeedCollisions(
+    [
+      { range: SEARCH_RANGE, salt: SEARCH_SALT },
+      { range: RETIRED_HOLDOUT_V1, salt: RETIRED_HOLDOUT_V1_SALT },
+      { range: RETIRED_HOLDOUT_V2, salt: RETIRED_HOLDOUT_V2_SALT },
+      { range: HOLDOUT_RANGE, salt: HOLDOUT_SALT_VALUE },
+      { range: PARITY_RANGE, salt: PARITY_SALT },
+    ],
+    deriveSearchSeed,
+  )
+  if (collisions !== 0) fail(`派生探索シードの衝突 ${collisions} 件`)
 }
 
 /** 範囲先頭（+offset）から count 個の連番（範囲超過は終了）。全セルで共通の連番を使う（共通乱数による横並び比較）。 */
@@ -197,18 +224,15 @@ function seedsFrom(range: SeedRange, count: number, offset = 0): number[] {
   return Array.from({ length: count }, (_, i) => range.start + offset + i)
 }
 
-function inRange(seed: number, range: SeedRange): boolean {
-  return seed >= range.start && seed < range.start + range.span
-}
-
 // ---- 並列実行 ----
 
 const MCTS_CHUNK = 4
 const ISMCTS_CHUNK = 2
 const FAST_CHUNK = 100
 
-async function runTasks(tasks: readonly IslandTask[], jobs: number): Promise<IslandGame[][]> {
-  const parts: IslandGame[][] = new Array(tasks.length)
+/** worker プールで tasks を並列実行し、タスク順の結果配列を返す（worker は {index, task} を受けて {index, games|error} を返す）。 */
+async function runPool<T, G>(workerUrl: URL, tasks: readonly T[], jobs: number): Promise<G[][]> {
+  const parts: G[][] = new Array(tasks.length)
   let next = 0
   let done = 0
   const started = Date.now()
@@ -218,7 +242,7 @@ async function runTasks(tasks: readonly IslandTask[], jobs: number): Promise<Isl
       { length: workerCount },
       () =>
         new Promise<void>((resolve, reject) => {
-          const worker = new Worker(new URL("./lib/m14-island-worker.ts", import.meta.url))
+          const worker = new Worker(workerUrl)
           const feed = (): void => {
             if (next >= tasks.length) {
               void worker.terminate().then(() => resolve())
@@ -227,7 +251,7 @@ async function runTasks(tasks: readonly IslandTask[], jobs: number): Promise<Isl
             const index = next++
             worker.postMessage({ index, task: tasks[index] })
           }
-          worker.on("message", (msg: { index: number; games?: IslandGame[]; error?: string }) => {
+          worker.on("message", (msg: { index: number; games?: G[]; error?: string }) => {
             if (msg.error !== undefined) {
               reject(new Error(msg.error))
               return
@@ -246,19 +270,10 @@ async function runTasks(tasks: readonly IslandTask[], jobs: number): Promise<Isl
   return parts
 }
 
-// ---- セル定義 ----
+const runTasks = (tasks: readonly IslandTask[], jobs: number): Promise<IslandGame[][]> =>
+  runPool<IslandTask, IslandGame>(new URL("./lib/m14-island-worker.ts", import.meta.url), tasks, jobs)
 
-interface CellDef {
-  readonly cell: number
-  readonly key: string
-  readonly label: string
-  readonly x: Contestant
-  readonly y: Contestant
-  /** 席交換の対（同一 seed を x=A / x=B の両方で回す）か、ミラーの連番か。 */
-  readonly paired: boolean
-  readonly n: number
-  readonly expectedInfoRegime: { readonly x: string; readonly y: string }
-}
+// ---- セル定義 ----
 
 function cellDefs(island: IslandId, args: Args): CellDef[] {
   const p = CIV_PREFIX[island]
@@ -269,10 +284,10 @@ function cellDefs(island: IslandId, args: Args): CellDef[] {
     out.push({
       cell: 1,
       key: "cell1",
-      label: "セル1 mcts-fullinfo ミラー（無印）",
+      label: "セル1 mcts-fullinfo ミラー（無印・席交換）",
       x: C("mcts-fullinfo", none),
       y: C("mcts-fullinfo", none),
-      paired: false,
+      paired: true,
       n: args.n1,
       expectedInfoRegime: { x: "full_info_ignores_fog", y: "full_info_ignores_fog" },
     })
@@ -280,10 +295,10 @@ function cellDefs(island: IslandId, args: Args): CellDef[] {
     out.push({
       cell: 2,
       key: "cell2",
-      label: "セル2 noisy-heuristic ミラー（無印・霧ON）",
+      label: "セル2 noisy-heuristic ミラー（無印・霧ON・席交換）",
       x: C("noisy-heuristic", none),
       y: C("noisy-heuristic", none),
-      paired: false,
+      paired: true,
       n: args.n2,
       expectedInfoRegime: { x: "observation_only_fog_on", y: "observation_only_fog_on" },
     })
@@ -338,118 +353,6 @@ function buildTasks(island: IslandId, def: CellDef, args: Args, range: SeedRange
   return tasks
 }
 
-// ---- 集計 ----
-
-const INSTANT = ["CapitalFall", "ScienceVictory", "EconomicVictory"] as const
-
-interface CellStats {
-  readonly n: number
-  readonly s: number
-  readonly sd: number
-  readonly ciLo: number
-  readonly ciHi: number
-  readonly seatAScore: number
-  readonly winsX: number
-  readonly winsY: number
-  readonly draws: number
-  readonly forcedCloseCount: number
-  readonly reasons: Record<string, number>
-  readonly meanTurns: number
-  /** 決着理由ごとの平均決着ターン（どの勝ち筋が試合を短くしているかの診断用）。 */
-  readonly meanTurnsByReason: Record<string, number>
-  readonly infoRegimes: Record<string, number>
-  readonly seeds: { readonly min: number; readonly max: number; readonly count: number }
-}
-
-function stats(games: readonly IslandGame[]): CellStats {
-  const n = games.length
-  const scores = games.map((g) => g.xScore)
-  const s = scores.reduce((a, b) => a + b, 0) / n
-  const sd = n > 1 ? Math.sqrt(scores.reduce((a, b) => a + (b - s) ** 2, 0) / (n - 1)) : 0
-  const half = (1.96 * sd) / Math.sqrt(n)
-  const reasons: Record<string, number> = {}
-  const infoRegimes: Record<string, number> = {}
-  for (const g of games) {
-    const r = g.winner === "Draw" ? "Draw" : g.reason
-    reasons[r] = (reasons[r] ?? 0) + 1
-    const ir = `A=${g.infoRegimeA}/B=${g.infoRegimeB}/fog=${g.fogEnabled}`
-    infoRegimes[ir] = (infoRegimes[ir] ?? 0) + 1
-  }
-  const seeds = games.map((g) => g.seed)
-  const meanTurnsByReason: Record<string, number> = {}
-  for (const r of Object.keys(reasons)) {
-    const gs = games.filter((g) => (g.winner === "Draw" ? "Draw" : g.reason) === r)
-    meanTurnsByReason[r] = gs.reduce((a, g) => a + g.turns, 0) / gs.length
-  }
-  return {
-    n,
-    s,
-    sd,
-    ciLo: s - half,
-    ciHi: s + half,
-    seatAScore: games.reduce((a, g) => a + (g.winner === "A" ? 1 : g.winner === "Draw" ? 0.5 : 0), 0) / n,
-    winsX: games.filter((g) => g.xScore === 1).length,
-    winsY: games.filter((g) => g.xScore === 0).length,
-    draws: games.filter((g) => g.winner === "Draw").length,
-    forcedCloseCount: games.filter((g) => g.forced).length,
-    reasons,
-    meanTurns: games.reduce((a, g) => a + g.turns, 0) / n,
-    meanTurnsByReason,
-    infoRegimes,
-    seeds: { min: Math.min(...seeds), max: Math.max(...seeds), count: new Set(seeds).size },
-  }
-}
-
-interface Check {
-  readonly name: string
-  readonly value: string
-  readonly pass: boolean
-}
-
-const pct1 = (x: number): string => `${(100 * x).toFixed(1)}%`
-
-function checksFor(island: IslandId, def: CellDef, st: CellStats, games: readonly IslandGame[]): Check[] {
-  const checks: Check[] = []
-  const inBand = st.s >= 0.45 && st.s <= 0.55
-  // 席別 InfoRegime の実測が期待どおり（x/y の席に応じて）
-  const regimeOk = games.every((g) => {
-    const xr = g.xSeat === "A" ? g.infoRegimeA : g.infoRegimeB
-    const yr = g.xSeat === "A" ? g.infoRegimeB : g.infoRegimeA
-    return xr === def.expectedInfoRegime.x && yr === def.expectedInfoRegime.y && g.fogEnabled
-  })
-  checks.push({ name: "InfoRegime・fogEnabled=true が全局で期待どおり", value: `${def.expectedInfoRegime.x} / ${def.expectedInfoRegime.y}`, pass: regimeOk })
-  checks.push({ name: "forcedCloseCount === 0", value: String(st.forcedCloseCount), pass: st.forcedCloseCount === 0 })
-  if (def.cell === 1 || def.cell === 2) {
-    checks.push({ name: `N >= ${def.cell === 1 ? 100 : 500}`, value: String(st.n), pass: st.n >= (def.cell === 1 ? 100 : 500) })
-    checks.push({ name: "S（A席スコア）45.0〜55.0%", value: pct1(st.s), pass: inBand })
-    checks.push({ name: "95%CI ⊂ [35%, 65%]", value: `[${pct1(st.ciLo)}, ${pct1(st.ciHi)}]`, pass: st.ciLo >= 0.35 && st.ciHi <= 0.65 })
-  }
-  if (def.cell === 1) {
-    const N = st.n
-    const inst = INSTANT.map((r) => st.reasons[r] ?? 0)
-    const instTotal = inst.reduce((a, b) => a + b, 0)
-    INSTANT.forEach((r, i) => {
-      checks.push({ name: `${r} >= 12%（全決着局分母）`, value: pct1(inst[i] / N), pass: inst[i] / N >= 0.12 })
-      checks.push({ name: `${r} >= 15%（即時3種計分母）`, value: instTotal === 0 ? "-" : pct1(inst[i] / instTotal), pass: instTotal > 0 && inst[i] / instTotal >= 0.15 })
-    })
-    const vpDraw = (st.reasons.VpVictory ?? 0) + (st.reasons.Draw ?? 0)
-    checks.push({ name: "VpVictory + Draw <= 40%", value: pct1(vpDraw / N), pass: vpDraw / N <= 0.4 })
-    const [lo, hi] = TURN_RANGE[island]
-    checks.push({ name: `平均決着ターン ${lo}〜${hi}T`, value: st.meanTurns.toFixed(2), pass: st.meanTurns >= lo && st.meanTurns <= hi })
-    const total = Object.values(st.reasons).reduce((a, b) => a + b, 0)
-    checks.push({ name: "全決着局 = N（Draw 含む）", value: `${total}/${N}`, pass: total === N })
-  }
-  if (def.cell === 3) {
-    checks.push({ name: "N >= 100", value: String(st.n), pass: st.n >= 100 })
-    checks.push({ name: "特化文明スコア 45.0〜55.0%（点推定）", value: pct1(st.s), pass: inBand })
-  }
-  if (def.cell === 4) {
-    checks.push({ name: "N >= 40", value: String(st.n), pass: st.n >= 40 })
-    checks.push({ name: "ismcts スコア >= 50.0%（点推定）", value: pct1(st.s), pass: st.s >= 0.5 })
-  }
-  return checks
-}
-
 // ---- メカニズム ----
 
 interface MechSummary {
@@ -499,154 +402,200 @@ function mechSummary(island: IslandId, all: readonly { def: CellDef; games: read
   }
 }
 
-// ---- 島1 パリティ ----
+// ---- 島1 パリティ（4 部構成） ----
 //
-// 2 部構成で確認する（どちらも 25 文明組合せ全件、seed は PARITY_SEED_START〜）。
-//  (a) mcts-fullinfo 自己対局の完全一致: 旧経路（grid6x6_hex + M10_RULE_CONFIG + 文明の RuleConfig 写像）と
-//      島1 マニフェストでそれぞれ対局し、勝者・決着理由・ターン・VP・全コマンド列・終局技術・霧設定が一致すること。
-//      全情報探索は EngineState を直接読むため、同一ルールなら探索木・乱数消費まで一致する。
-//  (b) noisy-heuristic の旧コマンド列再生によるエンジン決定論一致: 旧経路の noisy-heuristic 対局で得たコマンド列を、
-//      旧経路と島1 の両エンジンへ 1 手ずつ適用し、各手の受理・イベント列・状態ダイジェスト（文明 ID・定義参照を除く全状態）が
-//      一致すること。
-//      noisy-heuristic 自己対局そのものの比較にしないのは、AI 入力の PublicRulesetView が島経路では Ruleset の
-//      常在効果（島1 の文明 iron_atk 等）を公開し、src/core/ai.ts の islandMeleeCandidates（predictObservedMeleeCombat の
-//      hasHiddenUncertainty → uncertainty = 4 * caution）で次点以下の候補スコアが変わり、softmax の抽選確率が
-//      ずれうるため（最上位候補は同一なので貪欲 heuristic の手は一致する）。これは AI の観測入力の差であってルール・
-//      エンジンの差ではないため、エンジン決定論は (b) の再生一致で、探索 AI の一致は (a) で確認する。
+// いずれも旧経路（grid6x6_hex + M10 の RuleConfig）と島1 マニフェスト（astral_sanctuary）で同じ条件の対局を回し、
+// 勝者・決着理由・ターン・VP・全コマンド列・終局技術・霧設定の完全一致を数える（lib/m14-parity-worker.ts）。
+//  Part 1: M10 保存実績セル1（mcts-fullinfo・none vs none・seedBase 20261400・N=120・席交換なし・searchSeed なし）。
+//          0 不一致に加え、保存値 A勝率 54/120・制覇 26・科学 32・経済 62・VP 0・分 0 と完全一致すること。
+//  Part 2: M10 保存実績セル2（heuristic / rotate・mil_combat vs none・seedBase 20261400・N=600・席交換あり。ROTATE_PAIRS は m10-worker と同一）。
+//          0 不一致に加え、保存値 軍事 334/600・A席 156/300・B席 178/300 と完全一致すること。
+//  Part 3: 25 文明組合せ mcts-fullinfo 自己対局（PARITY_SEED_START、iterations=20）で 0 不一致。
+//  Part 4: 25 文明組合せ × paritySeeds の noisy-heuristic 独立自己対局の直接比較（noisyDirectMatches === 全局）と、
+//          旧経路コマンド列の両エンジン再生（各手の受理・イベント列・状態ダイジェスト・終局）で 0 不一致。
+// M14-A2 Major 2 の修正（src/core/ai.ts hasExtendedScoringEffects）で、拡張効果のない島1 は AI の採点も M10 の評価式に戻るため、
+// Part 4 の独立自己対局（softmax 抽選）まで完全一致を合格条件にする。
 
-interface ParityPart {
+interface ParityOutcomeCounts {
+  readonly aWin: number
+  readonly bWin: number
+  readonly draw: number
+  readonly cap: number
+  readonly sci: number
+  readonly econ: number
+  readonly vp: number
+}
+
+interface ParityPartReport {
+  readonly part: 1 | 2 | 3 | 4
+  readonly title: string
   readonly games: number
-  readonly mismatches: number
   readonly commands: number
+  readonly mismatches: number
   readonly detail: string[]
+  /** 保存値との照合（Part 1・2 のみ）: 項目名 → { 期待, 旧経路, 島1 }。 */
+  readonly saved: { readonly name: string; readonly expected: string; readonly legacy: string; readonly island: string; readonly pass: boolean }[]
+  readonly extra: string[]
+  readonly pass: boolean
 }
 
-interface ParityResult {
-  readonly mcts: ParityPart
-  readonly replay: ParityPart
-  /** 参考: noisy-heuristic 自己対局を両経路で直接比べたときの一致局数（合否には使わない）。 */
-  readonly noisyDirectMatches: number
-}
-
-/**
- * 島経路だけが持つ表現上のキー（ユニットの archetypeId = 既定アーキタイプ、タイルの resourceSlotId = 資源スロット参照、
- * 遺跡候補の instantEffects = 同じ候補の effects を効果プリミティブ列で表したもの、UnitAutoHealed の sourceKind = 回復の出所注記）。
- * 50 局の全手比較で、島経路にだけ現れ旧経路と値が食い違うキーはこの 4 種だけだった。いずれも旧経路では暗黙
- * （既定ユニット・RuleConfig の resourceVariants・effects の数値表現）で、ルール結果は状態の他の値とイベントに現れる。
- */
-const ISLAND_ONLY_KEYS = new Set(["archetypeId", "resourceSlotId", "instantEffects", "sourceKind"])
-function normalizedJson(value: unknown): string {
-  return JSON.stringify(value, (k, v) => (ISLAND_ONLY_KEYS.has(k) ? undefined : v))
-}
-
-/** 定義参照・文明 ID・盤面プリセット・config・島経路のみの表現キーを除いた状態ダイジェスト（ルール結果の比較用）。 */
-function stateDigest(s: EngineState): string {
-  return normalizedJson({
-    turn: s.turn,
-    activePlayer: s.activePlayer,
-    phase: s.phase,
-    remainingSlots: s.remainingSlots,
-    maxSlotsThisTurn: s.maxSlotsThisTurn,
-    status: s.status,
-    winner: s.winner,
-    victoryReason: s.victoryReason,
-    units: s.units,
-    tiles: s.tiles,
-    treasury: s.treasury,
-    science: s.science,
-    exploredRuinsCount: s.exploredRuinsCount,
-    nextUnitSeq: s.nextUnitSeq,
-    rngState: s.rngState,
-    connectedTiles: s.connectedTiles,
-    defeatedEnemyCount: s.defeatedEnemyCount,
-    vp: s.vpBreakdown === null ? null : { A: s.vpBreakdown.A.total, B: s.vpBreakdown.B.total },
-    techs: s.techs,
-    techFirstUnlockedTurn: s.techFirstUnlockedTurn,
-    nextSeq: s.nextSeq,
-    fog: s.fog,
-    pendingRuinsChoices: s.pendingRuinsChoices,
-  })
-}
-
-function runParity(seedCount: number): ParityResult {
-  const astral = getCoreIslandManifest("astral_sanctuary")
-  const classicVariantOf = (a: string, b: string) => ({
-    id: "m10",
-    group: "custom",
-    label: "M10_RULE_CONFIG",
-    description: "",
-    fogEnabled: true,
-    configOverrides: applyCivilizationsToConfig(M10_RULE_CONFIG, { A: a as never, B: b as never }),
-  })
-  const islandVariant = { id: "astral", group: "custom", label: "astral", description: "", fogEnabled: true, configOverrides: {} }
-  const comparable = (r: SimMatchResult): string =>
-    JSON.stringify({ w: r.winner, v: r.victoryReason, t: r.turns, a: r.vpA, b: r.vpB, c: r.commands, tech: r.techsUnlocked, fog: r.fogEnabled })
-  const mctsDetail: string[] = []
-  const replayDetail: string[] = []
-  let mctsMismatches = 0
-  let mctsCommands = 0
-  let mctsGames = 0
-  let replayMismatches = 0
-  let replayCommands = 0
-  let replayGames = 0
-  let noisyDirectMatches = 0
-  for (const a of CIVILIZATION_IDS) {
-    for (const b of CIVILIZATION_IDS) {
-      const civA = ASTRAL_CIVILIZATION_OF_CLASSIC[a]
-      const civB = ASTRAL_CIVILIZATION_OF_CLASSIC[b]
-      const classicVariant = classicVariantOf(a, b)
-      // (a) mcts-fullinfo 自己対局
-      {
-        const seed = PARITY_SEED_START
-        const common = { seed, searchSeed: deriveSearchSeed(0x7a11, seed), policyA: "mcts-fullinfo" as const, policyB: "mcts-fullinfo" as const, mctsOptions: { iterations: 20 } }
-        const legacy = playSimMatch({ ...common, boardId: "grid6x6_hex", variant: classicVariant })
-        const island = playSimMatch({ ...common, island: { manifest: astral, civA, civB }, variant: islandVariant })
-        mctsGames++
-        mctsCommands += legacy.commands.length
-        if (comparable(legacy) !== comparable(island)) {
-          mctsMismatches++
-          if (mctsDetail.length < 10) mctsDetail.push(`${a}×${b} seed ${seed}`)
-        }
-      }
-      // (b) noisy-heuristic の旧コマンド列を両エンジンで再生
-      for (let i = 0; i < seedCount; i++) {
-        const seed = PARITY_SEED_START + i
-        const common = { seed, searchSeed: deriveSearchSeed(0x7a11, seed), policyA: "noisy-heuristic" as const, policyB: "noisy-heuristic" as const }
-        const legacy = playSimMatch({ ...common, boardId: "grid6x6_hex", variant: classicVariant })
-        const direct = playSimMatch({ ...common, island: { manifest: astral, civA, civB }, variant: islandVariant })
-        if (comparable(legacy) === comparable(direct)) noisyDirectMatches++
-        let ls: EngineState = createInitialState("grid6x6_hex", createVariantConfig(classicVariant.configOverrides, true, seed), getSimBoardPreset("grid6x6_hex"))
-        let is: EngineState = createInitialStateFromIsland(astral, { civA, civB, rngSeed: seed })
-        let diverged: string | null = stateDigest(ls) === stateDigest(is) ? null : "初期状態"
-        for (let k = 0; k < legacy.commands.length && diverged === null; k++) {
-          const lr = applyAiCommand(ls, legacy.commands[k])
-          const ir = applyAiCommand(is, legacy.commands[k])
-          replayCommands++
-          if (!lr.ok || !ir.ok) {
-            diverged = `コマンド ${k} の受理（旧 ${lr.ok ? "受理" : lr.reason} / 島1 ${ir.ok ? "受理" : ir.reason}）`
-            break
-          }
-          if (normalizedJson(lr.events) !== normalizedJson(ir.events)) diverged = `コマンド ${k} のイベント列`
-          else if (stateDigest(lr.state) !== stateDigest(ir.state)) diverged = `コマンド ${k} 後の状態`
-          ls = lr.state
-          is = ir.state
-        }
-        if (diverged === null && (ls.status !== "Finished" || ls.winner !== legacy.winner || ls.victoryReason !== legacy.victoryReason || ls.turn !== legacy.turns)) {
-          diverged = "終局状態が旧経路の対局結果と不一致"
-        }
-        replayGames++
-        if (diverged !== null) {
-          replayMismatches++
-          if (replayDetail.length < 10) replayDetail.push(`${a}×${b} seed ${seed}: ${diverged}`)
-        }
-      }
-    }
-  }
+const outcomeCounts = (gs: readonly ParityGame[], side: "legacy" | "island"): ParityOutcomeCounts => {
+  const w = (g: ParityGame): string => (side === "legacy" ? g.winner : g.islandWinner)
+  const r = (g: ParityGame): string => (side === "legacy" ? g.reason : g.islandReason)
   return {
-    mcts: { games: mctsGames, mismatches: mctsMismatches, commands: mctsCommands, detail: mctsDetail },
-    replay: { games: replayGames, mismatches: replayMismatches, commands: replayCommands, detail: replayDetail },
-    noisyDirectMatches,
+    aWin: gs.filter((g) => w(g) === "WinnerA").length,
+    bWin: gs.filter((g) => w(g) === "WinnerB").length,
+    draw: gs.filter((g) => w(g) === "Draw").length,
+    cap: gs.filter((g) => r(g) === "CapitalFall").length,
+    sci: gs.filter((g) => r(g) === "ScienceVictory").length,
+    econ: gs.filter((g) => r(g) === "EconomicVictory").length,
+    vp: gs.filter((g) => r(g) === "VpVictory").length,
   }
+}
+
+/** Part 2 の軍事文明の勝数（席交換: swapped でない局は A 席、swapped の局は B 席が軍事文明）。 */
+const civWins = (gs: readonly ParityGame[], side: "legacy" | "island"): { total: number; seatA: number; seatB: number } => {
+  const w = (g: ParityGame): string => (side === "legacy" ? g.winner : g.islandWinner)
+  const seatA = gs.filter((g) => !g.swapped && w(g) === "WinnerA").length
+  const seatB = gs.filter((g) => g.swapped && w(g) === "WinnerB").length
+  return { total: seatA + seatB, seatA, seatB }
+}
+
+const frac = (k: number, n: number): string => `${k}/${n}（${n === 0 ? "-" : `${((100 * k) / n).toFixed(1)}%`}）`
+
+function partBase(part: 1 | 2 | 3 | 4, title: string, gs: readonly ParityGame[]) {
+  const bad = gs.filter((g) => !g.match)
+  return {
+    part,
+    title,
+    games: gs.length,
+    commands: gs.reduce((a, g) => a + g.commands, 0),
+    mismatches: bad.length,
+    detail: bad.slice(0, 10).map((g) => `${g.label} seed ${g.seed}${g.swapped ? "（席交換）" : ""}`),
+  }
+}
+
+function savedCheck(name: string, expected: number, n: number, legacy: number, island: number) {
+  return { name, expected: frac(expected, n), legacy: frac(legacy, n), island: frac(island, n), pass: legacy === expected && island === expected }
+}
+
+export function summarizeParity(all: readonly ParityGame[], paritySeeds: number): ParityPartReport[] {
+  const p1 = all.filter((g) => g.part === 1)
+  const p2 = all.filter((g) => g.part === 2)
+  const p3 = all.filter((g) => g.part === 3)
+  const p4 = all.filter((g) => g.part === 4)
+  const out: ParityPartReport[] = []
+  {
+    const base = partBase(1, `M10 保存実績セル1: mcts-fullinfo 無印ミラー（seedBase ${M10_SAVED_SEED_BASE}・N=${M10_CELL1_SPEC.n}・席交換なし・searchSeed なし・既定 iterations）`, p1)
+    const l = outcomeCounts(p1, "legacy")
+    const i = outcomeCounts(p1, "island")
+    const n = p1.length
+    const saved = [
+      savedCheck("A勝率", 54, n, l.aWin, i.aWin),
+      savedCheck("制覇（CapitalFall）", 26, n, l.cap, i.cap),
+      savedCheck("科学（ScienceVictory）", 32, n, l.sci, i.sci),
+      savedCheck("経済（EconomicVictory）", 62, n, l.econ, i.econ),
+      savedCheck("VP（VpVictory）", 0, n, l.vp, i.vp),
+      savedCheck("分（Draw）", 0, n, l.draw, i.draw),
+    ]
+    const pass = n === M10_CELL1_SPEC.n && base.mismatches === 0 && saved.every((x) => x.pass)
+    out.push({ ...base, saved, extra: [], pass })
+  }
+  {
+    const base = partBase(
+      2,
+      `M10 保存実績セル2: heuristic / rotate・mil_combat vs none（seedBase ${M10_SAVED_SEED_BASE}・N=${M10_CELL2_SPEC.n}・席交換あり・ROTATE_PAIRS ${ROTATE_PAIRS.map(([a, b]) => `${a}/${b}`).join("・")}）`,
+      p2,
+    )
+    const l = civWins(p2, "legacy")
+    const i = civWins(p2, "island")
+    const n = p2.length
+    const half = p2.filter((g) => !g.swapped).length
+    const saved = [
+      savedCheck("軍事文明の勝数", 334, n, l.total, i.total),
+      savedCheck("A席（軍事文明が A）", 156, half, l.seatA, i.seatA),
+      savedCheck("B席（軍事文明が B）", 178, n - half, l.seatB, i.seatB),
+    ]
+    const pass = n === M10_CELL2_SPEC.n && half === n / 2 && base.mismatches === 0 && saved.every((x) => x.pass)
+    out.push({ ...base, saved, extra: [], pass })
+  }
+  {
+    const base = partBase(3, `25 文明組合せ mcts-fullinfo 自己対局（seed ${PARITY_SEED_START}・iterations=20・searchSeed あり）`, p3)
+    out.push({ ...base, saved: [], extra: [], pass: p3.length === 25 && base.mismatches === 0 })
+  }
+  {
+    const base = partBase(4, `25 文明組合せ noisy-heuristic 独立自己対局（各組合せ ${paritySeeds} seed、seed ${PARITY_SEED_START}〜）`, p4)
+    const replayBad = p4.filter((g) => g.replayDiverged !== null)
+    const replayCommands = p4.reduce((a, g) => a + (g.replayCommands ?? 0), 0)
+    const direct = p4.filter((g) => g.match).length
+    const expected = 25 * paritySeeds
+    const extra = [
+      `独立自己対局の直接比較 noisyDirectMatches = ${direct}/${expected}（${direct === expected ? "全局一致" : "不一致あり"}）`,
+      `旧経路コマンド列の両エンジン再生: ${p4.length} 局（${replayCommands} 手）中 不一致 ${replayBad.length} 局${replayBad.length > 0 ? `（${replayBad.slice(0, 10).map((g) => `${g.label} seed ${g.seed}: ${g.replayDiverged}`).join(", ")}）` : ""}（島経路のみの表現キー ${[...ISLAND_ONLY_KEYS].join("・")} は除外）`,
+    ]
+    out.push({ ...base, saved: [], extra, pass: p4.length === expected && direct === expected && base.mismatches === 0 && replayBad.length === 0 })
+  }
+  return out
+}
+
+function buildParityTasks(paritySeeds: number): ParityTask[] {
+  const tasks: ParityTask[] = []
+  const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i)
+  // 重い Part 1（既定 iterations の mcts-fullinfo）を先頭に置く。
+  const p1 = range(M10_CELL1_SPEC.n)
+  for (let off = 0; off < p1.length; off += 2) tasks.push({ kind: "m10", part: 1, indices: p1.slice(off, off + 2) })
+  for (const a of CIVILIZATION_IDS) for (const b of CIVILIZATION_IDS) tasks.push({ kind: "mcts25", a, b, seed: PARITY_SEED_START })
+  const p2 = range(M10_CELL2_SPEC.n)
+  for (let off = 0; off < p2.length; off += 50) tasks.push({ kind: "m10", part: 2, indices: p2.slice(off, off + 50) })
+  const seeds = Array.from({ length: paritySeeds }, (_, i) => PARITY_SEED_START + i)
+  if (seeds.some((x) => !inRange(x, PARITY_RANGE))) fail("パリティ seed が範囲外")
+  for (const a of CIVILIZATION_IDS) for (const b of CIVILIZATION_IDS) tasks.push({ kind: "noisy25", a, b, seeds })
+  return tasks
+}
+
+function parityMarkdown(parts: readonly ParityPartReport[], paritySeeds: number, elapsedSec: number, jobs: number): string {
+  const lines: string[] = []
+  const pass = parts.every((p) => p.pass)
+  lines.push("# 島1 astral_sanctuary と M10 旧経路（grid6x6_hex + M10 の RuleConfig）の決定論一致（4 部構成）", "")
+  lines.push(`- 比較キー: 勝者・決着理由・ターン・VP・全コマンド列・終局技術・霧設定（各局で旧経路と島1 の SimMatchResult を比較）`)
+  lines.push(`- seed: Part 1・2 は M10 保存実績の ${M10_SAVED_SEED_BASE}〜、Part 3・4 はパリティ専用 ${PARITY_SEED_START}〜（探索・ホールドアウト v1/v2/v3 と非重複）。Part 4 は各組合せ ${paritySeeds} seed`)
+  lines.push(`- 所要 ${elapsedSec.toFixed(0)} 秒・${jobs} 並列`, "")
+  lines.push("| Part | 内容 | 局数 | 手数（旧経路） | 不一致 | 判定 |")
+  lines.push("| --- | --- | ---: | ---: | ---: | --- |")
+  for (const p of parts) lines.push(`| ${p.part} | ${p.title} | ${p.games} | ${p.commands} | ${p.mismatches} | ${p.pass ? "PASS" : "FAIL"} |`)
+  lines.push("")
+  for (const p of parts) {
+    lines.push(`## Part ${p.part}`, "", `- ${p.title}`)
+    lines.push(`- 旧経路と島1 の対局比較: ${p.games} 局（${p.commands} 手）中 不一致 ${p.mismatches} 局${p.detail.length > 0 ? `（${p.detail.join(", ")}）` : ""}`)
+    if (p.saved.length > 0) {
+      lines.push("", "| 保存値との照合 | M10 保存値 | 旧経路（再実行） | 島1 | 判定 |", "| --- | ---: | ---: | ---: | --- |")
+      for (const x of p.saved) lines.push(`| ${x.name} | ${x.expected} | ${x.legacy} | ${x.island} | ${x.pass ? "一致" : "不一致"} |`)
+      lines.push("")
+    }
+    for (const e of p.extra) lines.push(`- ${e}`)
+    lines.push(`- 判定: ${p.pass ? "PASS" : "FAIL"}`, "")
+  }
+  lines.push(`## 総合: ${pass ? "PASS（全 4 部・0 不一致）" : "FAIL"}`, "")
+  return `${lines.join("\n")}\n`
+}
+
+async function runParityPhase(args: Args): Promise<boolean> {
+  const started = Date.now()
+  const tasks = buildParityTasks(args.paritySeeds)
+  process.stderr.write(`parity: ${tasks.length} 塊\n`)
+  const parts = await runPool<ParityTask, ParityGame>(new URL("./lib/m14-parity-worker.ts", import.meta.url), tasks, args.jobs)
+  const summary = summarizeParity(parts.flat(), args.paritySeeds)
+  const text = parityMarkdown(summary, args.paritySeeds, (Date.now() - started) / 1000, args.jobs)
+  if (args.out !== null) {
+    mkdirSync(dirname(args.out), { recursive: true })
+    writeFileSync(args.out, text, "utf8")
+  }
+  if (args.json !== null) {
+    mkdirSync(dirname(args.json), { recursive: true })
+    writeFileSync(args.json, `${JSON.stringify({ paritySeeds: args.paritySeeds, parts: summary }, null, 2)}\n`, "utf8")
+  }
+  process.stdout.write(text)
+  return summary.every((p) => p.pass)
 }
 
 // ---- 出力 ----
@@ -663,15 +612,25 @@ interface IslandReport {
 function toMarkdown(args: Args, range: SeedRange, reports: readonly IslandReport[], elapsedSec: number): string {
   const lines: string[] = []
   lines.push(`# M14 島バランス（phase=${args.phase}）`, "")
-  lines.push(`- シード範囲: ${args.phase === "holdout" ? "ホールドアウト" : "探索"} ${range.start}〜${range.start + range.span - 1}（探索 ${SEARCH_SEED_START}〜${SEARCH_SEED_START + SEARCH_SEED_SPAN - 1} とホールドアウト ${HOLDOUT_SEED_START}〜${HOLDOUT_SEED_START + HOLDOUT_SEED_SPAN - 1} は互いに素）`)
+  lines.push(
+    `- シード範囲: ${range.name} ${range.start}〜${rangeEnd(range) - 1}（${ALL_RANGES.map((r) => `${r.name} ${r.start}〜${rangeEnd(r) - 1}`).join(" / ")} は互いに素。派生探索シードの衝突 0 件を起動時に検査）`,
+  )
+  lines.push(
+    `- 廃止: 旧ホールドアウト v1 ${RETIRED_HOLDOUT_V1_START}〜${RETIRED_HOLDOUT_V1_START + RETIRED_HOLDOUT_V1_SPAN - 1}（ソルト 0x${RETIRED_HOLDOUT_V1_SALT.toString(16)}）は M14-A2 監査前の席交換なしセル1・2で使用済み、旧ホールドアウト v2 ${RETIRED_HOLDOUT_V2_START}〜${RETIRED_HOLDOUT_V2_START + RETIRED_HOLDOUT_V2_SPAN - 1}（ソルト 0x${RETIRED_HOLDOUT_V2_SALT.toString(16)}）は n3=400 で使用済み（軍事 55.1%/55.3% で FAIL）のため、いずれも再利用しない。ホールドアウトは完全未使用の v3（${HOLDOUT_SEED_START}〜、ソルト 0x${HOLDOUT_SALT_VALUE.toString(16)}）を使う`,
+  )
   lines.push(`- 探索乱数: 局 seed とフェーズ別ソルト（${args.phase === "holdout" ? "HOLDOUT" : "SEARCH"}）から導出した独立ストリーム。mcts-fullinfo iterations=${args.mctsIterations}、ismcts ${args.ismctsIterations !== undefined ? `iterations=${args.ismctsIterations}` : "既定設定"}、プロファイル既定（balanced）`)
-  lines.push(`- 局数: セル1 N=${args.n1}（ミラー連番）/ セル2 N=${args.n2}（ミラー連番）/ セル3 各 N=${args.n3}（${args.n3 / 2} seed × 席交換）/ セル4 N=${args.n4}（${args.n4 / 2} seed × 席交換）`)
+  lines.push(
+    `- 局数: セル1 N=${args.n1}（${args.n1 / 2} seed × 席交換）/ セル2 N=${args.n2}（${args.n2 / 2} seed × 席交換）/ セル3 各 N=${args.n3}（${args.n3 / 2} seed × 席交換）/ セル4 N=${args.n4}（${args.n4 / 2} seed × 席交換）。x=B の局は A/B の探索ストリームを入れ替える（swapSearchStreams）`,
+  )
+  lines.push(
+    `- 集計: 強制終了局は通常集計（N・S・CI・A席スコア・決着内訳・平均T）から外して forced 列に別集計。セル1・2 の合否は A席スコアとその 95%CI、セル1 の決着数は5分類（${OFFICIAL_OUTCOMES.join("・")}）の明示合算`,
+  )
   lines.push(`- 所要 ${elapsedSec.toFixed(0)} 秒・${args.jobs} 並列${args.seedOffset !== 0 ? `・seed オフセット +${args.seedOffset}` : ""}${args.patchPath !== null ? `・パッチ ${args.patchPath}` : "・パッチなし（ソースどおり）"}`, "")
   for (const r of reports) {
     lines.push(`## ${r.island}（rulesetRevision ${r.rulesetRevision} / scenarioRevision ${r.scenarioRevision}）`, "")
     if (r.patch !== null) lines.push("```json", JSON.stringify(r.patch), "```", "")
-    lines.push("| セル | N | seed 範囲（件数） | InfoRegime（実測・局数） | x勝/分/y勝 | S（x）| 95%CI | A席スコア | 決着内訳 | 平均T | forced | 判定 |")
-    lines.push("| --- | ---: | --- | --- | --- | ---: | --- | ---: | --- | ---: | ---: | --- |")
+    lines.push("| セル | N（通常/全実行） | x席 A/B | seed 範囲（件数） | InfoRegime（実測・局数） | x勝/分/y勝 | S（x）| 95%CI | A勝/分/B勝 | A席スコア | A席 95%CI | 決着内訳 | 平均T | forced | 判定 |")
+    lines.push("| --- | ---: | --- | --- | --- | --- | ---: | --- | --- | ---: | --- | --- | ---: | ---: | --- |")
     for (const c of r.cells) {
       const st = c.stats
       const reasons = Object.entries(st.reasons)
@@ -681,7 +640,7 @@ function toMarkdown(args: Args, range: SeedRange, reports: readonly IslandReport
       const regimes = Object.entries(st.infoRegimes).map(([k, v]) => `${k}: ${v}`).join("; ")
       const allPass = c.checks.every((ch) => ch.pass)
       lines.push(
-        `| ${c.def.label} | ${st.n} | ${st.seeds.min}〜${st.seeds.max}（${st.seeds.count}） | ${regimes} | ${st.winsX}/${st.draws}/${st.winsY} | ${pct1(st.s)} | [${pct1(st.ciLo)}, ${pct1(st.ciHi)}] | ${pct1(st.seatAScore)} | ${reasons} | ${st.meanTurns.toFixed(2)} | ${st.forcedCloseCount} | ${allPass ? "PASS" : "FAIL"} |`,
+        `| ${c.def.label} | ${st.n}/${st.totalGames} | ${st.xSeatCounts.A}/${st.xSeatCounts.B} | ${st.seeds.min}〜${st.seeds.max}（${st.seeds.count}） | ${regimes} | ${st.winsX}/${st.draws}/${st.winsY} | ${pct1(st.s)} | [${pct1(st.ciLo)}, ${pct1(st.ciHi)}] | ${st.winsA}/${st.draws}/${st.winsB} | ${pct1(st.seatAScore)} | [${pct1(st.seatACiLo)}, ${pct1(st.seatACiHi)}] | ${reasons} | ${st.meanTurns.toFixed(2)} | ${st.forcedCloseCount} | ${allPass ? "PASS" : "FAIL"} |`,
       )
     }
     lines.push("")
@@ -708,29 +667,13 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2))
   const started = Date.now()
   if (args.phase === "parity") {
-    const r = runParity(args.paritySeeds)
-    const pass = r.mcts.mismatches === 0 && r.replay.mismatches === 0
-    const part = (p: ParityPart): string => `${p.games} 局（${p.commands} 手）中 不一致 ${p.mismatches} 局${p.detail.length > 0 ? `（${p.detail.join(", ")}）` : ""} → ${p.mismatches === 0 ? "PASS（100% 一致）" : "FAIL"}`
-    const text = [
-      "# 島1 astral_sanctuary と M10_RULE_CONFIG（grid6x6_hex 旧経路）の決定論一致",
-      "",
-      `- seed ${PARITY_SEED_START}〜（探索・ホールドアウトと非重複）、25 文明組合せ全件`,
-      `- (a) mcts-fullinfo 自己対局（iterations=20、各組合せ 1 seed）: 勝者・決着理由・ターン・VP・全コマンド列・終局技術・霧設定を比較 — ${part(r.mcts)}`,
-      `- (b) noisy-heuristic 旧経路コマンド列の両エンジン再生（各組合せ ${args.paritySeeds} seed）: 各手の受理・イベント列・状態ダイジェスト・終局を比較（島経路のみの表現キー ${[...ISLAND_ONLY_KEYS].join("・")} は除外） — ${part(r.replay)}`,
-      `- 参考（合否外）: noisy-heuristic 自己対局を両経路で直接比べた一致 ${r.noisyDirectMatches}/${r.replay.games} 局。不一致は AI 観測入力の差（島経路の PublicRulesetView が文明常在効果 iron_atk を公開し、src/core/ai.ts islandMeleeCandidates の hasHiddenUncertainty 減点 4×caution が次点以下の softmax 確率を変える。最上位候補は同一）で、エンジン差ではない（(b) で確認）`,
-      `- 総合: ${pass ? "PASS" : "FAIL"}`,
-      "",
-    ].join("\n")
-    if (args.out !== null) {
-      mkdirSync(dirname(args.out), { recursive: true })
-      writeFileSync(args.out, text, "utf8")
-    }
-    process.stdout.write(text)
+    const pass = await runParityPhase(args)
+    process.stderr.write(`パリティ総合判定: ${pass ? "PASS" : "FAIL"}\n`)
     if (!pass) process.exitCode = 1
     return
   }
   const range = args.phase === "holdout" ? HOLDOUT_RANGE : SEARCH_RANGE
-  const other = args.phase === "holdout" ? SEARCH_RANGE : HOLDOUT_RANGE
+  const others = ALL_RANGES.filter((r) => r !== range)
   const salt = args.phase === "holdout" ? HOLDOUT_SALT_VALUE : SEARCH_SALT
   const reports: IslandReport[] = []
   for (const island of args.islands) {
@@ -740,7 +683,7 @@ async function main(): Promise<void> {
     defs.forEach((def, i) => {
       for (const t of buildTasks(island, def, args, range, salt)) {
         // 防御: 使う seed が自フェーズ範囲内で、他フェーズ範囲と交わらないこと
-        if (t.seeds.some((s) => !inRange(s, range) || inRange(s, other))) fail("シード分離違反")
+        if (t.seeds.some((s) => !inRange(s, range) || others.some((o) => inRange(s, o)))) fail("シード分離違反")
         tasks.push(t)
         owner.push(i)
       }
@@ -777,7 +720,17 @@ async function main(): Promise<void> {
     mkdirSync(dirname(args.json), { recursive: true })
     writeFileSync(
       args.json,
-      `${JSON.stringify({ args: { ...args, patch: args.patch }, seedRanges: { search: SEARCH_RANGE, holdout: HOLDOUT_RANGE, paritySeedStart: PARITY_SEED_START }, elapsedSec: elapsed, reports }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          args: { ...args, patch: args.patch },
+          seedRanges: { search: SEARCH_RANGE, retiredHoldoutV1: RETIRED_HOLDOUT_V1, retiredHoldoutV2: RETIRED_HOLDOUT_V2, holdout: HOLDOUT_RANGE, parity: PARITY_RANGE, m10Saved: M10_SAVED_RANGE },
+          salts: { search: SEARCH_SALT, retiredHoldoutV1: RETIRED_HOLDOUT_V1_SALT, retiredHoldoutV2: RETIRED_HOLDOUT_V2_SALT, holdout: HOLDOUT_SALT_VALUE, parity: PARITY_SALT },
+          elapsedSec: elapsed,
+          reports,
+        },
+        null,
+        2,
+      )}\n`,
       "utf8",
     )
   }
