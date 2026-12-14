@@ -1,0 +1,10 @@
+Verdict: CHANGES_REQUIRED
+
+`db7c543..HEAD` と `29ca374..HEAD` を監査しました。右ドックを `1260px` 以上に限定する是正は確認できました。新たに下端ドックへ切り替わる `1100×800` では、盤面中央下のヘクスが遮蔽されます。
+
+- **Sol Reaudit #1（Major）— 一部解消。** B-04 §4.3 に打撃別の3分岐が入りました。近接 `Unexplored` で予測入口3つが `null` を返し、ドックに「視界外のため予測は不明」が出るアサーションを確認しました。長距離の `Visible` は必須アサートになり、不確定時の内訳抑止と古典地中海の反撃のみ不確定の回帰検査も追加されています。`M14-D11` には不確定時の2分岐が記載されていますが、`hasHiddenUncertainty=false` の確定値・内訳表示が明記されていません。B-04 と同じ3分岐を記載してください。 [B-04](/Users/aoitan/workspace/100apps/10-turn-4x/docs/spec/ux-redesign-and-wireframes.md:247) · [M14-D11](/Users/aoitan/workspace/100apps/10-turn-4x/docs/decisions/decision-log.md:481) · [回帰テスト](/Users/aoitan/workspace/100apps/10-turn-4x/tests/unit/web-m14-ux.test.ts:671)
+- **Sol Reaudit #2（Medium）— 記録の是正を確認。** 指標Bと参考のUI非遮蔽正味面積率が併記され、Mobile `390×844` の6画面は `44×44px` 未満が `0/17` 件と記録されています。`1260×800` は左右 `+5.38px`、`36/36` 非遮蔽、指標A/Bは `81.51% / 66.53%`。`1280×800` は `36/36` 非遮蔽、指標A/B/正味は `81.71% / 65.49% / 64.46%` です。最新Desktop PNGは配置と整合します。Mobile PNGは遺跡選択を閉じた後のため、17要素の寸法は保存レポートで確認しました。`1100×800` の記録は右端ヘクスと操作バーの離間を確認したものです。 [検証レポート](/Users/aoitan/workspace/100apps/10-turn-4x/docs/handoffs/reports/m14-ux-redesign-verification.md:13)
+- **Sol Reaudit #3（Major）— 右ドックの是正を確認。中間幅に新規の遮蔽あり。** `1260px` 以上で右ドックと左側UIの `148px` 上限が適用され、ドック開閉時に `cw - 372px` の幅予約とズーム表示が同期します。§3.2・§4.2・`M14-D10` の閾値と `-50px` シフトも一致し、§3.2 の旧 `48px`・`76px` 表記は解消しています。**新規 Major** として、`1100×800` の下端ドックは盤面の高さを予約せずに重なります。CSSと盤面座標から算出すると、最下段 `#33` の中心は約 `(643, 704)` で、記録されたドック矩形 `x=230〜870, y=650〜736` の内側です。下端ドック展開時も fit の高さにドック分を予約し、`1100×800` と `1259×800` で全ヘクスと操作先の非遮蔽を確認してください。 [index.html](/Users/aoitan/workspace/100apps/10-turn-4x/index.html:347) · [fit計算](/Users/aoitan/workspace/100apps/10-turn-4x/src/web/main.ts:612) · [ドック開閉](/Users/aoitan/workspace/100apps/10-turn-4x/src/web/main.ts:951) · [1100pxの保存矩形](/Users/aoitan/workspace/100apps/10-turn-4x/docs/handoffs/reports/m14-ux-redesign-verification.md:32)
+
+**保護パス・検証**　`29ca374..HEAD` で `src/core/`、`src/sim/`、`formal/`、`tests/mbt/`、保護UIテスト4本、`public/` は変更ゼロです。両範囲の `git diff --check` と指定の `tsc` は終了コード `0`。Vitest は未実行で、`:5174` への接続・操作も行っていません。
+
