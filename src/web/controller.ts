@@ -7,6 +7,7 @@ import {
   canBuildFacility,
   chooseRuinsReward,
   createInitialState,
+  createInitialStateFromIsland,
   endPlayerTurn,
   getAvailableAttacks,
   getAvailableMoves,
@@ -25,23 +26,38 @@ import {
   applyCivilizationsToConfig,
   civilizationOfConfig,
   getCivilizationSpec,
+  getEffectiveFacilityCost,
   getEffectiveRecruitCost,
   stepAiPlayer,
   MAX_AI_STEPS_PER_TURN,
 } from "../core/engine.ts"
-import type { AiDecision, AiProfile, CivilizationId, CommandResult, EngineState } from "../core/engine.ts"
+import type { AiCommand, AiDecision, AiProfile, CivilizationId, CommandResult, EngineState, ResourceVariant } from "../core/engine.ts"
+import { publicRulesetOf } from "../core/ai-runner.ts"
+import type { BreakdownEntry, EffectSource } from "../core/effects.ts"
 import type { GameEvent } from "../core/events.ts"
+import { computeDefinitionRevision, projectPublicRuleset } from "../core/extension-types.ts"
+import type { PublicRulesetView, ReplayRecord } from "../core/extension-types.ts"
+import { getCoreIslandManifest } from "../core/islands/index.ts"
+import type { IslandId } from "../core/islands/index.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
-import { isEventObservableBy, projectEventsForPlayer, projectObservation, renumberVisibleSeq } from "../core/observation.ts"
+import {
+  isEventObservableBy,
+  observedResourceSlotIdOf,
+  predictObservedMeleeCombat,
+  predictObservedRangedCombat,
+  projectEventsForPlayer,
+  projectObservation,
+  renumberVisibleSeq,
+} from "../core/observation.ts"
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasury, getTechCost } from "../core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, buildRulesetFromRuleConfig, createRuleConfig, getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { BoardId, FacilityType, GameStatus, PendingRuinsChoice, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, sortedUnitIds } from "../core/types.ts"
 import { countConnectedAndEnclave } from "../core/supply.ts"
 import { unitAt } from "../core/validation.ts"
 import { computeVpBreakdown, countOwnedFacilities } from "../core/victory.ts"
-import { predictRangedDamage } from "./board.ts"
+import { getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import { interpretBoardKey, moveHexCursor } from "./keyboard.ts"
 import type { Direction } from "./keyboard.ts"
 import {
@@ -52,6 +68,7 @@ import {
   formatResourceVariantName,
   formatRuinsChoicePrompt,
   formatSystemMessage,
+  observedFactionSourcesOf,
 } from "./messages.ts"
 import type { SystemMessage, UiHint } from "./messages.ts"
 
@@ -59,7 +76,7 @@ import type { SystemMessage, UiHint } from "./messages.ts"
 export const BOARD_ZOOM_PERCENTS = [50, 75, 100, 125, 150] as const
 export type BoardZoomPercent = (typeof BOARD_ZOOM_PERCENTS)[number]
 export type BoardZoom = "fit" | BoardZoomPercent
-export const DEFAULT_BOARD_ZOOM: BoardZoom = 100
+export const DEFAULT_BOARD_ZOOM: BoardZoom = "fit"
 
 /** 画面から切り替えられる固定盤面（M8 で 6×6 を本番既定へ昇格）。7×7 は M3 の内海・半島型。 */
 export const SELECTABLE_BOARDS = ["grid6x6_hex", "grid4x5_hex", "grid2x4_hex", "grid3x3_hex", "grid7x7_hex"] as const satisfies readonly BoardId[]
@@ -106,7 +123,24 @@ export interface LastAiDecision {
   readonly fallback: boolean
 }
 
+/** 画面の段階（M14-WP6 の2ステップ導入）。archipelago=群島セレクト、setup=選択島のセットアップ、playing=本編。 */
+export type AppScreen = "archipelago" | "setup" | "playing"
+
+/** 島ごとの無印文明 ID（島選択時にここへリセットし、別島の文明の混在を構造的に防ぐ）。 */
+export const ISLAND_NONE_CIVILIZATION: Readonly<Record<IslandId, string>> = Object.freeze({
+  classic_mediterranean: "none",
+  astral_sanctuary: "astral_none",
+  ferro_cogs: "ferro_none",
+  spore_veins: "spore_none",
+})
+
 export interface AppState {
+  /** 2ステップ導入の画面段階。従来の createAppState({ boardId, config }) は "playing"。 */
+  readonly screen: AppScreen
+  /** 選択中の島。従来の盤面 ID 起動（互換経路）では null。 */
+  readonly islandId: IslandId | null
+  /** 開始以降に成功した操作（人間・AI）のコマンド列。ReplayRecord のエクスポート元。開始・やり直し・島切替でリセットする。 */
+  readonly replayCommands: readonly AiCommand[]
   readonly boardId: BoardId
   readonly game: EngineState
   readonly selectedUnitId: UnitId | null
@@ -125,7 +159,7 @@ export interface AppState {
   /** 再初期化の土台にする設定（既定は DEFAULT_RULE_CONFIG）。 */
   readonly baseConfig: RuleConfig
   /** 勢力ごとの選択文明（M9）。切り替えると同じ盤面を最初から始め直す。 */
-  readonly civilizations: Readonly<Record<PlayerId, CivilizationId>>
+  readonly civilizations: Readonly<Record<PlayerId, string>>
   /** 徴兵の配置先マスを選んでいる最中（候補が2マス以上のとき）。 */
   readonly recruiting: boolean
   /** 対戦モード（既定は人間 vs 人間）。 */
@@ -156,6 +190,8 @@ export interface AvailableActions {
   readonly canRecruit: boolean
   /** 現在の手番勢力の実効徴兵コスト（接続中の鉄バリエーションを反映）。 */
   readonly recruitCost: number
+  /** 施設ごとの実効建設費（島の Ruleset・接続資源の割引を反映）。読み取り専用の視点では基準値。 */
+  readonly facilityCosts: Readonly<Record<FacilityType, number>>
   /** 徴兵の配置候補（首都優先・ID 昇順）。 */
   readonly recruitCandidates: readonly TileId[]
   /** 候補がなく、徴兵すると不発になる（資金と行動枠は足りている）。 */
@@ -236,6 +272,124 @@ export function observeApp(app: AppState): PlayerObservation {
   return projectObservation(app.game, effectiveViewer(app))
 }
 
+// ---- 霧非漏洩の戦闘予測（M14 B-04）と、観測だけから作る勢力の効果発生元 ----
+
+/** 盤面・ボトムドックに出す戦闘予測。観測射影＋公開 Ruleset だけから作る（霧内の資源・非公開の紋章は入力に取らない）。 */
+export interface CombatPredictionView {
+  readonly kind: "melee" | "ranged"
+  readonly firstStrike: number
+  /** 反撃ダメージ。撃破予測・反撃なしなら null。 */
+  readonly counter: number | null
+  readonly defenderKilled: boolean
+  /** 観測に含まれない効果で結果が変わり得る（「?」や範囲表記の根拠）。 */
+  readonly hasHiddenUncertainty: boolean
+  readonly breakdown: readonly BreakdownEntry[]
+  readonly counterBreakdown?: readonly BreakdownEntry[]
+}
+
+const legacyPublicRulesetCache = new WeakMap<object, PublicRulesetView>()
+
+/**
+ * 公開 Ruleset 射影。島の状態は rulesetDef の射影、互換経路（rulesetDef なし）は RuleConfig から作った互換 Ruleset の射影
+ * （どちらも resourceVariants・rngSeed・revision を含まない）。
+ */
+export function publicRulesetForGame(game: EngineState): PublicRulesetView {
+  if (game.rulesetDef !== undefined) return publicRulesetOf(game.rulesetDef)
+  const cached = legacyPublicRulesetCache.get(game.config)
+  if (cached !== undefined) return cached
+  const built = Object.freeze(projectPublicRuleset(buildRulesetFromRuleConfig(game.config)))
+  legacyPublicRulesetCache.set(game.config, built)
+  return built
+}
+
+/** セットアップ時に公開される両勢力の文明 ID。 */
+function publicCivilizationIds(game: EngineState): Readonly<Record<PlayerId, string>> {
+  return game.civilizationIds ?? { A: civilizationOfConfig(game.config, "A"), B: civilizationOfConfig(game.config, "B") }
+}
+
+function observedFactionSources(game: EngineState, obs: PlayerObservation, player: PlayerId): EffectSource[] {
+  return observedFactionSourcesOf(game, obs, player)
+}
+
+/** 観測 obs と公開 Ruleset だけから、攻撃部隊 attackerId の targetTile への戦闘を予測する。見えない標的・自軍でない攻撃部隊は null。 */
+export function buildCombatPrediction(
+  game: EngineState,
+  obs: PlayerObservation,
+  kind: "melee" | "ranged",
+  attackerId: UnitId,
+  targetTile: TileId,
+): CombatPredictionView | null {
+  if (!Object.hasOwn(obs.units, attackerId)) return null
+  const attacker = game.units[attackerId]
+  const options = { attackerStationedAtTurnStart: attacker.pos === attacker.stationedAtTurnStart, civilizationIds: publicCivilizationIds(game) }
+  const ruleset = publicRulesetForGame(game)
+  const predicted =
+    kind === "melee"
+      ? predictObservedMeleeCombat(obs, ruleset, attackerId, targetTile, options)
+      : predictObservedRangedCombat(obs, ruleset, attackerId, targetTile, options)
+  if (predicted === null) return null
+  return {
+    kind,
+    firstStrike: predicted.firstStrike.value,
+    counter: predicted.counter === null ? null : predicted.counter.value,
+    defenderKilled: predicted.defenderKilled,
+    hasHiddenUncertainty: predicted.hasHiddenUncertainty,
+    breakdown: predicted.firstStrike.breakdown,
+    ...(predicted.counter === null ? {} : { counterBreakdown: predicted.counter.breakdown }),
+  }
+}
+
+/** 表示用: 長距離の予測先制ダメージ。予測できなければ "?"。 */
+function predictRangedFirstStrike(game: EngineState, obs: PlayerObservation, attackerId: UnitId, targetTile: TileId): number | "?" {
+  return buildCombatPrediction(game, obs, "ranged", attackerId, targetTile)?.firstStrike ?? "?"
+}
+
+function predictSelection(app: AppState, targetTile: TileId, kind: "melee" | "ranged" | "auto"): CombatPredictionView | null {
+  const selected = app.selectedUnitId
+  if (selected === null || app.game.status !== "Playing" || isReadOnlyView(app)) return null
+  const obs = observeApp(app)
+  const unit = obs.units[selected]
+  if (unit === undefined) return null
+  const resolved = kind === "auto" ? (app.game.board.graph.neighbors(unit.pos).includes(targetTile) ? "melee" : "ranged") : kind
+  return buildCombatPrediction(app.game, obs, resolved, selected, targetTile)
+}
+
+/** 選択部隊から targetTile への近接戦闘予測（観測＋公開 Ruleset のみ）。 */
+export function predictSelectionMelee(app: AppState, targetTile: TileId): CombatPredictionView | null {
+  return predictSelection(app, targetTile, "melee")
+}
+
+/** 選択部隊から targetTile への長距離戦闘予測（観測＋公開 Ruleset のみ）。 */
+export function predictSelectionRanged(app: AppState, targetTile: TileId): CombatPredictionView | null {
+  return predictSelection(app, targetTile, "ranged")
+}
+
+/** 選択部隊から targetTile への戦闘予測。隣接なら近接、それ以外は長距離。 */
+export function predictSelectionCombat(app: AppState, targetTile: TileId): CombatPredictionView | null {
+  return predictSelection(app, targetTile, "auto")
+}
+
+/**
+ * 開始以降の操作を ReplayRecord として書き出す。島で開始した状態（islandId あり）だけ。互換経路は null。
+ * rulesetRevision / scenarioRevision は内容から再計算した値で、replayRecord の照合にそのまま通る。
+ */
+export function exportReplayRecord(app: AppState): ReplayRecord | null {
+  if (app.islandId === null) return null
+  const { ruleset, scenario } = getCoreIslandManifest(app.islandId)
+  return {
+    schemaVersion: 1,
+    islandId: app.islandId,
+    rulesetId: ruleset.id,
+    rulesetRevision: computeDefinitionRevision(ruleset),
+    scenarioId: scenario.id,
+    scenarioRevision: computeDefinitionRevision(scenario),
+    civA: app.civilizations.A,
+    civB: app.civilizations.B,
+    rngSeed: app.game.config.rngSeed,
+    commands: app.replayCommands,
+  }
+}
+
 /**
  * 人間がいま遺跡報酬を選べる（M5c-T04）。観測射影（phase・pendingRuinsChoice）だけで判定する。
  * 相手視点・霧ありの AI 手番では観測が PlayerTurn・null に正規化されるので、常に false になり何も漏れない。
@@ -304,6 +458,10 @@ export function availableActions(state: AppState): AvailableActions {
   const recruitCost = getEffectiveRecruitCost(game, game.activePlayer)
   const affordable = playing && game.remainingSlots >= 1 && game.treasury[game.activePlayer] >= recruitCost
   const player = game.activePlayer
+  const sources = observedFactionSources(game, observeApp(state), player)
+  const facilityCosts = Object.fromEntries(
+    FACILITY_TYPES.map((facility) => [facility, isReadOnlyView(state) ? getFacilityCost(game.config, facility) : getEffectiveFacilityCost(game, player, facility)]),
+  ) as Record<FacilityType, number>
   const techs = Object.fromEntries(
     TECH_IDS.map((tech): [TechId, TechStatus] => {
       const unlocked = game.techs[player].includes(tech)
@@ -315,7 +473,7 @@ export function availableActions(state: AppState): AvailableActions {
         tech,
         {
           unlocked,
-          cost: getTechCost(game.config, tech, player),
+          cost: getTechCost(game.config, tech, player, sources),
           canUnlock: playing && (state.uncheckedMode || validateUnlockTech(game, tech).ok),
           prereqMet: tech !== "Medieval" || owned >= game.config.medievalRequiredTechs,
           firstUnlockedTurn: first,
@@ -334,6 +492,7 @@ export function availableActions(state: AppState): AvailableActions {
     canBuild,
     canRecruit: playing && (state.uncheckedMode || affordable),
     recruitCost,
+    facilityCosts,
     recruitCandidates,
     recruitMisfireReady: affordable && recruitCandidates.length === 0,
     inRuinsChoice: pendingChoice !== null,
@@ -359,22 +518,35 @@ interface StartOptions {
   readonly viewMode: ViewMode
   readonly boardZoom: BoardZoom
   readonly baseConfig: RuleConfig
-  readonly civilizations: Readonly<Record<PlayerId, CivilizationId>>
+  readonly civilizations: Readonly<Record<PlayerId, string>>
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
   readonly aiAutoPlay: boolean
+  readonly islandId: IslandId | null
+  readonly screen: AppScreen
+}
+
+/** 島の初期状態（マニフェスト由来。霧・海進入・勝利閾値などは島の Ruleset が決める）。 */
+function createIslandGame(islandId: IslandId, civilizations: Readonly<Record<PlayerId, string>>): EngineState {
+  return createInitialStateFromIsland(getCoreIslandManifest(islandId), { civA: civilizations.A, civB: civilizations.B })
 }
 
 function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEntry[]): AppState {
-  const game = createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig, o.civilizations))
+  const game =
+    o.islandId === null
+      ? createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig, o.civilizations as Readonly<Record<PlayerId, CivilizationId>>))
+      : createIslandGame(o.islandId, o.civilizations)
   return {
-    boardId: o.boardId,
+    screen: o.screen,
+    islandId: o.islandId,
+    replayCommands: [],
+    boardId: game.boardId,
     game,
     selectedUnitId: null,
     cursorTile: firstUnitTile(game, 0),
     uncheckedMode: o.unchecked,
-    seaPassable: o.seaPassable,
-    fogEnabled: o.fogEnabled,
+    seaPassable: o.islandId === null ? o.seaPassable : game.config.seaPassable,
+    fogEnabled: o.islandId === null ? o.fogEnabled : game.config.fogEnabled,
     viewMode: o.viewMode,
     boardZoom: o.boardZoom,
     baseConfig: o.baseConfig,
@@ -406,9 +578,11 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     matchMode: state.matchMode,
     aiProfile: state.aiProfile,
     aiAutoPlay: state.aiAutoPlay,
+    islandId: state.islandId,
+    screen: state.screen,
     ...overrides,
   }
-  const { label } = getBoardPreset(o.boardId)
+  const label = o.islandId === null ? getBoardPreset(o.boardId).label : getIslandFlavor(o.islandId).title
   return buildState(o, (game) => [systemEntry(game, message(label))])
 }
 
@@ -423,20 +597,28 @@ export interface CreateAppOptions {
   readonly aiAutoPlay?: boolean
   /** 土台の設定（例: M4B_RULE_CONFIG は霧なし）。fogEnabled / seaPassable は設定の値に従う。 */
   readonly config?: RuleConfig
-  /** 勢力ごとの選択文明（M9）。省略時は config から逆引き（既定は none）。 */
-  readonly civilizations?: Partial<Record<PlayerId, CivilizationId>>
+  /** 勢力ごとの選択文明（M9）。省略時は config から逆引き（既定は none）。島開始では島の文明 ID。 */
+  readonly civilizations?: Partial<Record<PlayerId, string>>
+  /** 島で開始する（M14-WP6）。指定すると createInitialStateFromIsland で初期化し、boardId・config は無視する。 */
+  readonly islandId?: IslandId
+  /** 開始時の画面段階。島指定なしの互換経路は既定 "playing"、島指定は既定 "playing"（ブラウザ起動は "archipelago" を渡す）。 */
+  readonly screen?: AppScreen
 }
 
 /** 記録を持たない開始状態。第1引数は盤面 ID、またはオプション（config で M4B_RULE_CONFIG などを指定できる）。 */
 export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "grid6x6_hex", seaPassableArg = false): AppState {
   const options: CreateAppOptions = typeof boardOrOptions === "string" ? { boardId: boardOrOptions, seaPassable: seaPassableArg } : boardOrOptions
   const baseConfig = options.config ?? DEFAULT_RULE_CONFIG
-  const civilizations: Readonly<Record<PlayerId, CivilizationId>> = Object.freeze({
-    A: options.civilizations?.A ?? civilizationOfConfig(baseConfig, "A"),
-    B: options.civilizations?.B ?? civilizationOfConfig(baseConfig, "B"),
-  })
+  const islandId = options.islandId ?? null
+  const civilizations: Readonly<Record<PlayerId, string>> = Object.freeze(
+    islandId !== null
+      ? { A: options.civilizations?.A ?? ISLAND_NONE_CIVILIZATION[islandId], B: options.civilizations?.B ?? ISLAND_NONE_CIVILIZATION[islandId] }
+      : { A: options.civilizations?.A ?? civilizationOfConfig(baseConfig, "A"), B: options.civilizations?.B ?? civilizationOfConfig(baseConfig, "B") },
+  )
   return buildState(
     {
+      islandId,
+      screen: options.screen ?? "playing",
       boardId: options.boardId ?? "grid6x6_hex",
       unchecked: false,
       seaPassable: options.seaPassable ?? baseConfig.seaPassable,
@@ -454,16 +636,62 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
 }
 
 /** 勢力 player の文明を変更し、同じ盤面で最初からやり直す。 */
-export function setCivilization(state: AppState, player: PlayerId, civ: CivilizationId): AppState {
-  if (!CIVILIZATION_IDS.includes(civ) || state.civilizations[player] === civ) return state
+export function setCivilization(state: AppState, player: PlayerId, civ: string): AppState {
+  if (state.civilizations[player] === civ) return state
+  // 島では、その島の Ruleset の文明だけを選べる（別島の文明の混在を構造的に防ぐ）。
+  const valid =
+    state.islandId === null
+      ? (CIVILIZATION_IDS as readonly string[]).includes(civ)
+      : Object.hasOwn(getCoreIslandManifest(state.islandId).ruleset.civilizations, civ)
+  if (!valid) return state
   const civilizations = Object.freeze({ ...state.civilizations, [player]: civ })
-  const civName = getCivilizationSpec(civ).name
+  const civName =
+    state.islandId === null ? getCivilizationSpec(civ as CivilizationId).name : (getIslandFlavor(state.islandId).civilizations[civ]?.title ?? civ)
   return startGame(state, { civilizations }, (label) => ({ kind: "CivilizationChanged", player, civName, label }))
+}
+
+/** 島の文明を無印へそろえる（島切替・やり直し用）。 */
+function neutralCivilizations(islandId: IslandId): Readonly<Record<PlayerId, string>> {
+  return Object.freeze({ A: ISLAND_NONE_CIVILIZATION[islandId], B: ISLAND_NONE_CIVILIZATION[islandId] })
+}
+
+/**
+ * 島を選ぶ（Step 1）。島を切り替え、文明をその島の無印へリセットし、マニフェストから新しいゲームを作る。
+ * 画面が群島セレクトなら島セットアップ（"setup"）へ進む。それ以外の画面段階は保つ。
+ */
+export function selectIsland(state: AppState, islandId: IslandId): AppState {
+  const screen: AppScreen = state.screen === "archipelago" ? "setup" : state.screen
+  return startGame(state, { islandId, civilizations: neutralCivilizations(islandId), screen }, (label) => ({ kind: "IslandSelected", label }))
+}
+
+/** 島セットアップ（Step 2）を開く。画面段階を setup にして島を選ぶ。 */
+export function openIslandSetup(state: AppState, islandId: IslandId): AppState {
+  return startGame(state, { islandId, civilizations: neutralCivilizations(islandId), screen: "setup" }, (label) => ({ kind: "IslandSelected", label }))
+}
+
+/** 1クリックで群島セレクト（Step 1）へ戻る。ゲームは保ち、選択と徴兵選択待ちを外す。 */
+export function backToArchipelago(state: AppState): AppState {
+  return { ...state, screen: "archipelago", selectedUnitId: null, recruiting: false, lastRejection: null, hint: null }
+}
+
+/** 結果画面などから、同じ島の島セットアップ（Step 2）へ戻る。島・文明・モードはそのまま保つ。 */
+export function returnToIslandSetup(state: AppState): AppState {
+  return { ...state, screen: "setup", selectedUnitId: null, recruiting: false, lastRejection: null, hint: null }
+}
+
+/**
+ * 出陣する（Step 2 → 本編）。最新の設定・文明で最初から始め、リプレイ記録を初期化して画面段階を playing にする。
+ * 島未選択（互換経路）のときは、現在の盤面を最初から始める。
+ */
+export function startIslandMatch(state: AppState): AppState {
+  return startGame(state, { screen: "playing" }, (label) => ({ kind: "IslandMatchStarted", label }))
 }
 
 /** 盤面を選んで最初から始める。検証モード・海進入・霧・視点の設定は保つ。 */
 export function selectBoard(state: AppState, boardId: BoardId): AppState {
-  return startGame(state, { boardId }, (label) => ({ kind: "BoardSelected", label }))
+  // 固定盤面（互換経路）へ移る。島の文明は持ち越さず、無印文明へ戻す。
+  const civilizations = state.islandId === null ? state.civilizations : Object.freeze({ A: "none", B: "none" })
+  return startGame(state, { boardId, islandId: null, civilizations, screen: "playing" }, (label) => ({ kind: "BoardSelected", label }))
 }
 
 /** 同じ盤面を最初からやり直す。 */
@@ -473,12 +701,15 @@ export function restartGame(state: AppState): AppState {
 
 /** 海へ進入可（航路テスト）を切り替え、同じ盤面を新しい設定で最初から始める。 */
 export function toggleSeaPassable(state: AppState): AppState {
+  // 島の海進入・霧は島の Ruleset が決めるので、ここでは変えない（互換盤面のテスト用スイッチ）。
+  if (state.islandId !== null) return state
   const enabled = !state.seaPassable
   return startGame(state, { seaPassable: enabled }, (label) => ({ kind: "SeaModeChanged", enabled, label }))
 }
 
 /** 戦場の霧を切り替え、同じ盤面を新しい設定で最初から始める。 */
 export function toggleFogEnabled(state: AppState): AppState {
+  if (state.islandId !== null) return state
   const enabled = !state.fogEnabled
   return startGame(state, { fogEnabled: enabled }, (label) => ({ kind: "FogModeChanged", enabled, label }))
 }
@@ -573,11 +804,24 @@ export function describeTileDetail(
   const visible = observed.visibility === "Visible"
   const rows: TileDetailRow[] = []
   if (!visible) rows.push({ label: "状態", value: "探索済み（記憶・視界外）" })
-  const resourceVariant = isLand && observed.feature === "Resource" ? game.config.resourceVariants[tileId] : undefined
-  const featureLabel = resourceVariant !== undefined ? `資源:${formatResourceVariantName(resourceVariant)}` : DETAIL_FEATURE[observed.feature ?? "Plain"]
+  // 資源は観測射影の静的情報（探索済みのマスだけ）から読む。真状態の資源配置は参照しない。
+  const observedSlot = isLand && observed.feature === "Resource" ? observedResourceSlotIdOf(observed) : null
+  const islandResource = game.islandId === undefined || observedSlot === null ? undefined : getIslandFlavor(game.islandId).resourceLabels[observedSlot]
+  const resourceVariant: ResourceVariant | undefined =
+    game.islandId === undefined && observedSlot !== null && observedSlot !== "Resource" ? (observedSlot as ResourceVariant) : undefined
+  const featureLabel =
+    islandResource !== undefined
+      ? `資源:${islandResource.name}`
+      : resourceVariant !== undefined
+        ? `資源:${formatResourceVariantName(resourceVariant)}`
+        : DETAIL_FEATURE[observed.feature ?? "Plain"]
   rows.push(
     { label: "地形", value: `${DETAIL_TERRAIN[terrain]}${isLand ? `（${featureLabel}）` : ""}${capital === null ? "" : `・勢力${capital}の首都`}` },
-    ...(resourceVariant === undefined ? [] : [{ label: "資源効果", value: formatResourceVariantEffect(resourceVariant) }]),
+    ...(islandResource !== undefined
+      ? [{ label: "資源効果", value: islandResource.desc }]
+      : resourceVariant === undefined
+        ? []
+        : [{ label: "資源効果", value: formatResourceVariantEffect(resourceVariant) }]),
     { label: "所有者", value: owner === null ? "領有なし" : `勢力${owner}` },
   )
   // 補給状態は、所有者の経済が公開されている視点の、視界内のマスだけ。
@@ -603,7 +847,7 @@ export function describeTileDetail(
     rows.push({
       label: "長距離攻撃",
       value: visible
-        ? `${selectedUnitId}から射撃できる（予測先制ダメージ${predictRangedDamage(game, selectedUnitId, tileId)}。進入なし）`
+        ? `${selectedUnitId}から射撃できる（予測先制ダメージ${predictRangedFirstStrike(game, obs, selectedUnitId, tileId)}。進入なし）`
         : `${selectedUnitId}から射撃できる（視界外のため予測先制ダメージは不明。進入なし）`,
     })
   }
@@ -699,7 +943,7 @@ export function visibleFeedback(app: AppState): { readonly rejection: string | n
 }
 
 /** エンジンの結果を取り込む。拒否なら状態は進めず、理由を表示用に持つ（拒否ログは実行側だけが読める）。 */
-function applyResult(state: AppState, result: CommandResult): AppState {
+function applyResult(state: AppState, result: CommandResult, command?: AiCommand): AppState {
   if (!result.ok) {
     const text = formatCommandRejection(result.reason, result.detail)
     const entry: LogEntry = { tone: "rejection", turn: state.game.turn, player: state.game.activePlayer, text, visibleTo: [state.game.activePlayer] }
@@ -712,6 +956,7 @@ function applyResult(state: AppState, result: CommandResult): AppState {
     log: [...state.log, ...eventEntries(observed)],
     lastObservedEvents: observed,
     lastEventBatchSeq: state.lastEventBatchSeq + 1,
+    replayCommands: command === undefined ? state.replayCommands : [...state.replayCommands, command],
     lastRejection: null,
     hint: null,
   }
@@ -737,6 +982,7 @@ export function advanceAiStep(state: AppState): AppState {
     log: [...state.log, ...eventEntries(observed)],
     lastObservedEvents: observed,
     lastEventBatchSeq: state.lastEventBatchSeq + 1,
+    replayCommands: outcome.decision === null ? state.replayCommands : [...state.replayCommands, outcome.decision.command],
     aiBlockedUnexplored: turnPassed || after.status === "Finished" ? [] : outcome.blockedUnexploredTiles,
     lastAiDecision: outcome.decision === null ? state.lastAiDecision : { player: before.activePlayer, decision: outcome.decision, fallback: outcome.fallback },
     selectedUnitId: keepSelected ? selected : null,
@@ -809,7 +1055,7 @@ export function clickOrActivateTile(state: AppState, tileId: TileId): AppState {
     if (!state.uncheckedMode && !getAvailableRecruitTiles(game).includes(tileId)) {
       return { ...moved, lastRejection: null, hint: { kind: "RecruitNotCandidate", tile: tileId } }
     }
-    return { ...applyResult(moved, recruitUnit(game, tileId)), recruiting: false }
+    return { ...applyResult(moved, recruitUnit(game, tileId), { kind: "Recruit", targetTile: tileId }), recruiting: false }
   }
 
   const occupant = unitAt(game, tileId)
@@ -820,7 +1066,7 @@ export function clickOrActivateTile(state: AppState, tileId: TileId): AppState {
     if (ownOccupant !== undefined) return { ...moved, selectedUnitId: ownOccupant.id, lastRejection: null, hint: null }
     if (state.uncheckedMode && occupant !== undefined) {
       // 手番外の部隊を動かそうとした扱いにして、エンジンの拒否文言を確かめる。
-      return applyResult(moved, stepUnit(game, occupant.id, tileId))
+      return applyResult(moved, stepUnit(game, occupant.id, tileId), { kind: "StepMove", unitId: occupant.id, toTile: tileId })
     }
     const hint: UiHint = occupant === undefined ? { kind: "NoUnitAtTile", tile: tileId } : { kind: "SelectOwnUnit" }
     return { ...moved, lastRejection: null, hint }
@@ -842,7 +1088,12 @@ export function clickOrActivateTile(state: AppState, tileId: TileId): AppState {
     : isAttack
       ? attackUnit(game, selectedId, tileId)
       : stepUnit(game, selectedId, tileId)
-  const next = applyResult(moved, command)
+  const recorded: AiCommand = ranged
+    ? { kind: "RangedAttack", unitId: selectedId, targetTile: tileId }
+    : isAttack
+      ? { kind: "MeleeAttack", unitId: selectedId, targetTile: tileId }
+      : { kind: "StepMove", unitId: selectedId, toTile: tileId }
+  const next = applyResult(moved, command, recorded)
   return next.game === game ? next : { ...next, selectedUnitId: keepSelection(next.game, selectedId) }
 }
 
@@ -856,7 +1107,7 @@ export function unlockTechForActivePlayer(state: AppState, tech: TechId): AppSta
   if (isReadOnlyView(state)) return state
   const blocked = ruinsChoiceBlock(state)
   if (blocked !== null) return blocked
-  return settle(applyResult(state, unlockTech(state.game, tech)))
+  return settle(applyResult(state, unlockTech(state.game, tech), { kind: "UnlockTech", tech }))
 }
 
 /** 追加研究（行動枠1と資金を使い、科学を得る。ファンブルは半減）。 */
@@ -864,7 +1115,7 @@ export function triggerAdditionalResearch(state: AppState): AppState {
   if (isReadOnlyView(state)) return state
   const blocked = ruinsChoiceBlock(state)
   if (blocked !== null) return blocked
-  return settle(applyResult(state, additionalResearch(state.game)))
+  return settle(applyResult(state, additionalResearch(state.game), { kind: "AdditionalResearch" }))
 }
 
 /** 手番終了。次の手番の最初の部隊へカーソルを移す。 */
@@ -872,7 +1123,7 @@ export function endCurrentTurn(state: AppState): AppState {
   if (state.game.status === "Finished" || isReadOnlyView(state)) return state
   const blocked = ruinsChoiceBlock(state)
   if (blocked !== null) return blocked
-  const next = applyResult(state, endPlayerTurn(state.game))
+  const next = applyResult(state, endPlayerTurn(state.game), { kind: "EndPlayerTurn" })
   if (next.game === state.game) return next
   // 次の手番の部隊へカーソルを移すのは、その部隊が見える視点（次の手番の勢力か God）のときだけ。固定視点なら位置を漏らさない。
   const viewer = effectiveViewer(next)
@@ -894,7 +1145,7 @@ export function chooseRuinsRewardAction(state: AppState, choiceIndex: number): A
       return { ...state, recruiting: false, lastRejection: null, hint: { kind: "RuinsChoiceInvalid" } }
     }
   }
-  const next = applyResult(state, chooseRuinsReward(state.game, choiceIndex))
+  const next = applyResult(state, chooseRuinsReward(state.game, choiceIndex), { kind: "ChooseRuinsReward", choiceIndex })
   if (next.game === state.game) return next
   const turnPassed = next.game.activePlayer !== state.game.activePlayer || next.game.turn !== state.game.turn
   const settled = settle({ ...next, selectedUnitId: null, recruiting: false, aiBlockedUnexplored: turnPassed || next.game.status === "Finished" ? [] : next.aiBlockedUnexplored })
@@ -923,7 +1174,7 @@ export function buildFacilityForSelection(state: AppState, facility: FacilityTyp
   if (game.status === "Finished") return { ...state, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
   const unitId = buildTarget(state)
   if (unitId === null) return { ...state, recruiting: false, lastRejection: null, hint: { kind: "BuildNeedUnit" } }
-  const next = applyResult({ ...state, recruiting: false }, buildFacility(game, unitId, facility))
+  const next = applyResult({ ...state, recruiting: false }, buildFacility(game, unitId, facility), { kind: "BuildFacility", unitId, facility })
   return next.game === game ? next : { ...next, selectedUnitId: keepSelection(next.game, unitId) }
 }
 
@@ -941,7 +1192,9 @@ export function triggerRecruit(state: AppState): AppState {
   if (candidates.length >= 2 && !state.recruiting) {
     return { ...state, recruiting: true, lastRejection: null, hint: { kind: "RecruitChoose", tiles: candidates } }
   }
-  return { ...applyResult(state, recruitUnit(game, candidates[0])), recruiting: false }
+  const target = candidates[0]
+  const recruitCommand: AiCommand = target === undefined ? { kind: "Recruit" } : { kind: "Recruit", targetTile: target }
+  return { ...applyResult(state, recruitUnit(game, target), recruitCommand), recruiting: false }
 }
 
 export interface KeyResult {
@@ -966,6 +1219,12 @@ export function applyBoardKey(state: AppState, key: string, tagName?: string, fo
       return { state: clickOrActivateTile(origin, origin.cursorTile), handled: true }
     case "Deselect":
       return { state: deselectUnit(state), handled: true }
+    case "ZoomIn":
+      return { state: setBoardZoom(state, stepBoardZoom(state.boardZoom, "in")), handled: true }
+    case "ZoomOut":
+      return { state: setBoardZoom(state, stepBoardZoom(state.boardZoom, "out")), handled: true }
+    case "ZoomFit":
+      return { state: setBoardZoom(state, "fit"), handled: true }
   }
 }
 
@@ -989,8 +1248,8 @@ export interface EconomyProgress {
  */
 export interface EconomyHudRow {
   readonly player: PlayerId
-  /** 選択中の文明 ID（M9）。 */
-  readonly civilization: CivilizationId
+  /** 選択中の文明 ID（M9。島では島固有の文明 ID）。 */
+  readonly civilization: string
   /** この勢力の中世解禁コスト（科学文明の割引反映済み）。 */
   readonly medievalCost: number
   /** 経済が公開されている（自軍・霧なし・決着後・God）。 */
@@ -1022,6 +1281,8 @@ export interface EconomyHudRow {
 }
 
 export interface EconomyHud {
+  /** 島 ID（互換経路は null）。島固有の文明名・技術名を引く。 */
+  readonly islandId: IslandId | null
   readonly rows: Readonly<Record<PlayerId, EconomyHudRow>>
   /** true なら vp は決着時の確定値。 */
   readonly final: boolean
@@ -1056,8 +1317,8 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
     const hasMedieval = obs.techs[player].includes("Medieval")
     const base = {
       player,
-      civilization: civilizationOfConfig(game.config, player),
-      medievalCost: getTechCost(game.config, "Medieval", player),
+      civilization: publicCivilizationIds(game)[player],
+      medievalCost: getTechCost(game.config, "Medieval", player, observedFactionSources(game, obs, player)),
       defeatedEnemies: obs.defeatedEnemyCount[player],
       unlockedTechs: obs.techs[player],
       maxSlotsThisTurn: player === obs.activePlayer ? obs.maxSlotsThisTurn : null,
@@ -1083,7 +1344,7 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
     const facilities = countOwnedFacilities(observedTiles as unknown as Parameters<typeof countOwnedFacilities>[0], player)
     const econConnected = obs.economicConnectedCounts[player] ?? economy.connectedTiles.length
     const lockedIn = player === "A" && obs.roundEndLockedEconA === true
-    const treasuryTarget = getEconomicVictoryTreasury(game.config, player)
+    const treasuryTarget = getEconomicVictoryTreasury(game.config, player, observedFactionSources(game, obs, player))
     const achieved = lockedIn || (econConnected >= game.config.economicVictoryTiles && economy.treasury >= treasuryTarget)
     const progress: EconomyProgress = {
       connected: econConnected,
@@ -1109,6 +1370,7 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
     }
   }
   return {
+    islandId: game.islandId !== undefined && isFlavorIslandId(game.islandId) ? game.islandId : null,
     rows: { A: row("A"), B: row("B") },
     final: obs.vpBreakdown !== null,
     activePlayer: obs.activePlayer,

@@ -1,583 +1,638 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" data-island="astral_sanctuary">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>10ターン4X 〜古代地中海覇権記〜</title>
+    <title>10ターン4X 〜群島覇権記〜</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpolygon points=%228,1 14,4.5 14,11.5 8,15 2,11.5 2,4.5%22 fill=%22%231d4ed8%22/%3E%3Ctext x=%228%22 y=%2211%22 font-size=%227%22 text-anchor=%22middle%22 fill=%22%23fff%22%3E4X%3C/text%3E%3C/svg%3E" />
     <style>
-      :root {
-        /* 夜の地中海 × 青銅と金。--parchment 系はカード内の差し色として残す。 */
-        --parchment: #efe4c8;
-        --parchment-deep: #d9c79d;
-        --ink: #0b1620;
-        --ink-2: #102030;
-        --card: #142636;
-        --card-2: #1a2f42;
-        --card-3: #21384d;
-        --bronze: #8a6d3b;
-        --gold: #d6a945;
-        --gold-bright: #f0c96a;
-        --gold-soft: rgba(214, 169, 69, 0.14);
-        --sea-frame: #0f3a54;
-        --a: #6b9cf5;
-        --b: #ef6f66;
-        --line: rgba(214, 186, 128, 0.16);
-        --line-strong: rgba(214, 186, 128, 0.34);
-        --bg: var(--ink);
-        --text: #ebe3d1;
-        --muted: #a79d88;
-        --serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
-        --sans: "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+      /* ===== テーマトークン（島ごと。main.ts が島フレーバーの themeTokens と同期して上書きする。--parchment は互換トークン） ===== */
+      :root,
+      [data-island="astral_sanctuary"] {
+        --bg: #10243b; --bg-deep: #0a1626; --card: #1b3554; --card-2: #24456b; --card-3: #2c5280;
+        --accent: #d4a64a; --accent-bright: #f0c96b; --border: #3a5d86; --text: #f4efe4; --muted: #a9b7c9;
+        --sea-frame: #274a73; --danger: #e25b5b; --line: rgba(255, 255, 255, 0.14); --line-strong: rgba(255, 255, 255, 0.3);
         color-scheme: dark;
       }
+      [data-island="ferro_cogs"] {
+        --bg: #1c2026; --bg-deep: #12151a; --card: #262b33; --card-2: #323944; --card-3: #3d4552;
+        --accent: #c99a3e; --accent-bright: #e6b85c; --border: #4a4f58; --text: #ece8dd; --muted: #9a968c;
+        --sea-frame: #3a2a22; --danger: #d4603f; --line: rgba(255, 255, 255, 0.14); --line-strong: rgba(255, 255, 255, 0.3);
+        color-scheme: dark;
+      }
+      [data-island="spore_veins"] {
+        --bg: #0c1821; --bg-deep: #07111a; --card: #132a27; --card-2: #1b3a36; --card-3: #234a45;
+        --accent: #2dd4bf; --accent-bright: #e879f9; --border: #1f5a52; --text: #d7f5ef; --muted: #7fb5ac;
+        --sea-frame: #0f3a3a; --danger: #f43f5e; --line: rgba(255, 255, 255, 0.14); --line-strong: rgba(255, 255, 255, 0.3);
+        color-scheme: dark;
+      }
+      [data-island="classic_mediterranean"] {
+        --bg: #f4efe3; --bg-deep: #e6dfcd; --card: #fffaf0; --card-2: #f3ead6; --card-3: #e9dcc0;
+        --accent: #8a5a1b; --accent-bright: #b7791f; --border: #cdbf9f; --text: #1c1917; --muted: #6b6252;
+        --sea-frame: #bae6fd; --danger: #b91c1c; --line: rgba(0, 0, 0, 0.14); --line-strong: rgba(0, 0, 0, 0.3);
+        color-scheme: light;
+      }
+      :root {
+        --parchment: #efe4c8;
+        --parchment-deep: #d9c79d;
+        --a: #3b82f6;
+        --b: #ef4444;
+        --serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+        --sans: "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+        --top-bar-h: 44px;
+        --goal-strip-h: 28px;
+        --bar-h: 56px;
+      }
       * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; }
       body {
-        margin: 0;
         font-family: var(--sans);
         color: var(--text);
-        background:
-          radial-gradient(1200px 600px at 20% -10%, rgba(214, 169, 69, 0.10), transparent 60%),
-          radial-gradient(900px 700px at 100% 0%, rgba(56, 110, 160, 0.18), transparent 60%),
-          linear-gradient(180deg, var(--ink-2) 0%, var(--ink) 100%);
-        background-attachment: fixed;
-        line-height: 1.55;
-        min-height: 100vh;
+        background: radial-gradient(1100px 600px at 20% -10%, rgba(255, 255, 255, 0.06), transparent 60%), linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+        line-height: 1.5;
       }
       ::selection { background: rgba(214, 169, 69, 0.35); }
-      a, code { color: var(--gold-bright); }
-      code { font-size: 0.92em; background: rgba(255, 255, 255, 0.06); padding: 1px 5px; border-radius: 4px; }
-      header {
-        position: sticky;
-        top: 0;
-        z-index: 30;
-        padding: 10px 22px;
-        background: linear-gradient(180deg, rgba(11, 22, 32, 0.96) 0%, rgba(16, 32, 48, 0.92) 100%);
-        backdrop-filter: blur(8px);
-        border-bottom: 1px solid var(--line-strong);
-        box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.25);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px 16px;
-        align-items: center;
-        justify-content: space-between;
+      code { font-size: 0.92em; background: rgba(127, 127, 127, 0.18); padding: 1px 5px; border-radius: 4px; }
+      .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+      [hidden] { display: none !important; }
+      h1, h2, h3, h4 { font-family: var(--serif); margin: 0; }
+      .note { font-size: 12px; color: var(--muted); }
+      ul.note { padding-left: 18px; margin: 8px 0; }
+
+      /* ===== ボタン・フォーム共通 ===== */
+      button {
+        font: inherit; font-size: 13.5px; padding: 6px 12px; min-height: 36px;
+        border: 1px solid var(--line-strong); border-radius: 8px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
+        color: var(--text); cursor: pointer;
+        transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
       }
-      /* 雷文（ギリシャ雷紋）風の細い帯 */
-      header::after {
-        content: "";
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -5px;
-        height: 4px;
-        background:
-          repeating-linear-gradient(90deg, var(--gold) 0 6px, transparent 6px 8px, var(--gold) 8px 10px, transparent 10px 16px);
-        opacity: 0.35;
-        pointer-events: none;
+      button:hover:not(:disabled) { border-color: var(--accent); background: rgba(127, 127, 127, 0.16); }
+      button:active:not(:disabled) { transform: translateY(1px); }
+      button:disabled { opacity: 0.38; cursor: not-allowed; }
+      button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-bright); font-weight: bold; box-shadow: inset 0 0 0 1px var(--accent); }
+      button.primary-btn { background: linear-gradient(180deg, var(--accent-bright) 0%, var(--accent) 100%); color: #1a1408; border-color: var(--accent-bright); font-weight: bold; letter-spacing: 0.05em; }
+      button.primary-btn:hover:not(:disabled) { filter: brightness(1.08); color: #1a1408; }
+      select { font: inherit; background: var(--card-3); color: var(--text); border: 1px solid var(--line-strong); border-radius: 7px; padding: 4px 8px; min-height: 34px; }
+      input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
+      textarea { width: 100%; min-height: 4.5em; font: inherit; background: var(--bg-deep); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px; }
+      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
+      g[data-tile-id]:focus-visible { outline: 4px solid #7c3aed; outline-offset: -4px; }
+      g[data-tile-id]:focus-visible > polygon:first-child { stroke: #7c3aed; stroke-width: 8; stroke-dasharray: 14 6; }
+
+      /* ===== 画面（Step 1 / Step 2 / 本編）。本編以外は内部スクロール、ページ自体は縦スクロールしない ===== */
+      .screen { height: 100vh; height: 100dvh; width: 100%; }
+      #archipelago-screen, #island-setup-screen { overflow-x: hidden; overflow-y: auto; padding: 20px 20px 28px; }
+      .screen-inner { max-width: 1180px; margin: 0 auto; }
+      .screen-title { font-size: 26px; letter-spacing: 0.08em; color: var(--accent-bright); }
+      .screen-sub { margin: 6px 0 18px; font-size: 13px; color: var(--muted); }
+
+      /* ----- Step 1: 群島セレクト ----- */
+      .island-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+      .island-card {
+        --ic-bg: var(--card); --ic-bg2: var(--card-2); --ic-accent: var(--accent); --ic-text: var(--text); --ic-muted: var(--muted); --ic-border: var(--border);
+        display: flex; flex-direction: column; align-items: stretch; gap: 8px; text-align: left; padding: 12px;
+        border-radius: 16px; border: 2px solid var(--ic-border); color: var(--ic-text);
+        background: linear-gradient(180deg, var(--ic-bg2) 0%, var(--ic-bg) 100%);
+        min-height: 44px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
       }
-      .brand-group { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-      header h1 {
-        font-family: var(--serif);
-        font-size: 20px;
-        font-weight: 700;
-        margin: 0;
-        letter-spacing: 0.08em;
-        color: var(--gold-bright);
-        text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 0 18px rgba(214, 169, 69, 0.25);
+      .island-card:hover:not(:disabled), .island-card:focus-visible { border-color: var(--ic-accent); transform: translateY(-2px); }
+      .island-visual { display: block; border-radius: 10px; overflow: hidden; border: 1px solid var(--ic-border); }
+      .island-visual svg { display: block; width: 100%; height: auto; }
+      .island-name { font-family: var(--serif); font-size: 19px; font-weight: bold; color: var(--ic-accent); }
+      .island-en { font-size: 11px; letter-spacing: 0.1em; color: var(--ic-muted); }
+      .island-tagline { font-size: 13px; line-height: 1.5; }
+      .island-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+      .island-tag { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--ic-accent); color: var(--ic-accent); }
+      .island-diff { font-size: 12px; color: var(--ic-muted); }
+      .island-time { font-size: 12px; font-weight: bold; color: var(--ic-text); }
+      .island-cta { margin-top: auto; font-weight: bold; color: var(--ic-accent); }
+      .archive-section { margin-top: 22px; padding-top: 14px; border-top: 1px dashed var(--line-strong); }
+      .archive-section h2 { font-size: 13px; letter-spacing: 0.16em; color: var(--muted); margin-bottom: 8px; }
+      .island-card.archive { flex-direction: row; align-items: center; gap: 14px; }
+      .island-card.archive .island-visual { flex: 0 0 120px; }
+      .island-card.archive .island-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+      /* ----- Step 2: 選択島セットアップ ----- */
+      .setup-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+      .setup-head .island-badge { font-size: 28px; }
+      .setup-group { margin: 18px 0; }
+      .setup-label { font-family: var(--serif); font-weight: bold; font-size: 12px; letter-spacing: 0.14em; margin: 0 0 8px; display: block; color: var(--accent); }
+      .mode-pill-group { display: flex; flex-wrap: wrap; gap: 8px; }
+      .mode-pill-group button { border-radius: 999px; padding: 8px 16px; min-height: 44px; }
+      .civ-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+      .civ-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px 12px; min-height: 96px; border-radius: 12px; }
+      .civ-card[aria-pressed="true"] { background: linear-gradient(180deg, rgba(127, 127, 127, 0.28), rgba(127, 127, 127, 0.06)); }
+      .civ-emblem { display: inline-block; font-size: 16px; line-height: 1; vertical-align: -1px; margin-right: 3px; }
+      .civ-card-title { font-family: var(--serif); font-weight: bold; font-size: 14px; line-height: 1.3; }
+      .civ-card-sub { font-size: 11px; color: var(--accent); font-weight: bold; line-height: 1.35; }
+      .civ-card-desc { font-size: 11px; color: var(--muted); line-height: 1.4; font-weight: normal; }
+      .setup-footer { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 12px 0 4px; margin-top: 18px; background: linear-gradient(180deg, transparent, var(--bg-deep) 40%); }
+      .setup-footer .primary-btn { padding: 10px 28px; font-size: 16px; min-height: 48px; }
+
+      /* ----- 本編: 100dvh 1画面完結 ----- */
+      #game-screen { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+      #hud { position: relative; z-index: 20; display: grid; flex: none; background: linear-gradient(180deg, var(--card-2), var(--card)); box-shadow: 0 1px 0 var(--line-strong); }
+      #top-bar { grid-area: 1 / 1; position: relative; display: flex; align-items: center; gap: 10px; height: var(--top-bar-h); padding: 0 8px; min-width: 0; }
+      #top-bar .top-cluster { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      #island-name { font-family: var(--serif); font-weight: bold; color: var(--accent-bright); white-space: nowrap; }
+      #island-name .island-badge { margin-right: 4px; }
+      #turn-label { font-family: var(--serif); font-weight: bold; white-space: nowrap; font-size: 14px; }
+      #turn-civ-label { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+      #action-pips { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: bold; white-space: nowrap; }
+      .pip { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--accent); }
+      .pip.on { background: var(--accent-bright); }
+      #economy-hud { display: inline-flex; gap: 8px; font-size: 13px; font-weight: bold; white-space: nowrap; }
+      #economy-hud .eco-item { padding: 1px 8px; border-radius: 999px; background: rgba(127, 127, 127, 0.2); }
+      #ai-status { margin: 0; font-size: 11px; color: var(--muted); padding: 2px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #ai-status:empty { display: none; }
+      #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      .top-right { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+      .icon-btn { min-width: 44px; min-height: 44px; padding: 0 6px; font-size: 17px; border-color: transparent; background: transparent; }
+      #goal-strip { grid-area: 1 / 1; justify-self: end; margin-right: 150px; align-self: stretch; display: flex; align-items: center; pointer-events: none; z-index: 1; }
+      #goal-strip .goal-strip { display: flex; align-items: center; gap: 14px; }
+      .goal-item { position: relative; display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+      .goal-label { color: var(--muted); }
+      .goal-value { font-weight: bold; }
+      .goal-item[data-goal-done="true"] .goal-value { color: var(--accent-bright); }
+      .goal-meter { width: 46px; height: 6px; border-radius: 999px; background: rgba(127, 127, 127, 0.3); overflow: hidden; }
+      .goal-meter > span { display: block; height: 100%; background: var(--accent-bright); }
+      #top-bar, #goal-strip { font-size: 13px; }
+
+      #settings-menu { position: absolute; z-index: 30; right: 8px; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 80px); overflow-y: auto; display: grid; gap: 8px; padding: 12px; background: var(--card-2); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5); }
+      #settings-menu button { min-height: 40px; text-align: left; }
+      .audio-menu summary { cursor: pointer; list-style: none; padding: 8px 10px; min-height: 40px; display: flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 8px; }
+      .audio-menu summary::-webkit-details-marker { display: none; }
+      .audio-popover { display: grid; gap: 10px; padding: 10px 4px 2px; font-size: 13px; }
+      .audio-popover label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+      .audio-popover input[type="range"] { width: 120px; }
+
+      /* 盤面ステージ */
+      #board-stage { position: relative; flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, rgba(255, 255, 255, 0.1), transparent 70%), var(--sea-frame); }
+      #board { flex: 1 1 0; min-height: 0; min-width: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 0; -webkit-overflow-scrolling: touch; }
+      #board > svg { display: block; flex: none; margin: auto; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35)); }
+      #board[data-zoom="fit"] { overflow: hidden; }
+      /* fit: SVG はコンテナの幅・高さの両方に収まる最大サイズ。--fit-w/--fit-h は main.ts が実測して px で与える（未計測時は CSS の比率指定）。 */
+      #board.fit-mode > svg, #board[data-zoom="fit"] > svg {
+        width: var(--fit-w, 100%) !important; height: var(--fit-h, auto) !important;
+        max-width: 100%; max-height: 100%; min-width: 0 !important; object-fit: contain;
+        aspect-ratio: var(--board-aspect, 1.173 / 1);
       }
-      .header-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-      #status {
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-        color: var(--text);
-        background: rgba(255, 255, 255, 0.04);
-        padding: 4px 12px;
-        border-radius: 999px;
-        border: 1px solid var(--line-strong);
-      }
-      #status:empty { display: none; }
-      main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); column-gap: 18px; padding: 20px; align-items: start; grid-template-rows: auto auto auto 1fr; max-width: 1520px; margin: 0 auto; }
-      section {
-        position: relative;
-        background: linear-gradient(180deg, var(--card-2) 0%, var(--card) 100%);
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 14px 16px;
-        margin-bottom: 18px;
-        min-width: 0;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 32px rgba(0, 0, 0, 0.28);
-      }
-      /* デスクトップ: 左列に盤面・詳細・状況・凡例、右列に手番操作パネル（4 行にまたがる）。 */
-      .board-section, .detail-section, .economy-section, .legend-section { grid-column: 1; }
-      .turn-section { grid-column: 2; grid-row: 1 / span 4; }
-      /* スマホ幅: 1 カラムにし、盤面のすぐ直下に手番操作パネルを置く（DOM 順どおり）。 */
-      @media (max-width: 900px) {
-        main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 10px; }
-        .board-section, .turn-section, .detail-section, .economy-section, .legend-section { grid-column: 1; grid-row: auto; }
-        header { padding: 8px 12px; position: relative; }
-        header h1 { font-size: 17px; }
-      }
-      h2 {
-        font-family: var(--serif);
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 0.18em;
-        margin: 0 0 12px;
-        color: var(--gold);
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line-strong), transparent); }
-      h2::before { content: "◆"; font-size: 8px; color: var(--gold); opacity: 0.8; }
-      #board {
-        overflow: auto;
-        -webkit-overflow-scrolling: touch;
-        background:
-          radial-gradient(ellipse at 50% 40%, rgba(120, 190, 220, 0.20), transparent 70%),
-          linear-gradient(160deg, #17435c 0%, #0e2b3d 100%);
-        border: 1px solid var(--line-strong);
-        border-radius: 10px;
-        padding: 10px;
-        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5), inset 0 8px 40px rgba(0, 0, 0, 0.45);
-      }
-      #board svg { display: block; width: var(--board-svg-width, 100%); height: auto; margin: 0 auto; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35)); }
-      .board-stage { position: relative; }
+      #board:not([data-zoom="fit"]) > svg { width: var(--board-svg-width, 100%); height: auto; }
       .fx-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
-      .fx-node {
-        position: absolute;
-        left: 0;
-        top: 0;
-        transform: translate(-50%, -50%);
-        pointer-events: none;
-        will-change: transform, opacity;
-      }
-      .fx-ripple {
-        width: 44px;
-        height: 44px;
-        border-radius: 999px;
-        border: 3px solid var(--gold);
-        animation: fxRipple 0.72s ease-out forwards;
-      }
+      .fx-node { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: none; will-change: transform, opacity; }
+      .fx-ripple { width: 44px; height: 44px; border-radius: 999px; border: 3px solid var(--accent); animation: fxRipple 0.72s ease-out forwards; }
       .fx-ripple[data-tone="A"] { border-color: #1d4ed8; }
       .fx-ripple[data-tone="B"] { border-color: #b91c1c; }
       .fx-ripple[data-tone="ruins"] { border-color: #7c3aed; }
       .fx-ripple[data-tone="build"] { border-color: #b45309; }
-      .fx-clash {
-        padding: 2px 7px;
-        border-radius: 999px;
-        background: rgba(185, 28, 28, 0.92);
-        color: #fff;
-        font-weight: bold;
-        font-size: 13px;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-        animation: fxClash 0.85s ease-out forwards;
-      }
+      .fx-clash { padding: 2px 7px; border-radius: 999px; background: rgba(185, 28, 28, 0.92); color: #fff; font-weight: bold; font-size: 13px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); animation: fxClash 0.85s ease-out forwards; }
       .fx-clash.crit { background: linear-gradient(135deg, #d97706 0%, #b91c1c 100%); border: 2px solid #fef3c7; font-size: 14px; }
-      .fx-defeat {
-        font-size: 18px;
-        font-weight: bold;
-        color: #7f1d1d;
-        text-shadow: 0 1px 4px #fff;
-        animation: fxFloat 0.9s ease-out forwards;
-      }
-      .fx-float {
-        padding: 1px 6px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: bold;
-        background: rgba(255, 253, 247, 0.94);
-        border: 1px solid var(--bronze);
-        color: #1f1912;
-        animation: fxFloat 0.85s ease-out forwards;
-      }
+      .fx-defeat { font-size: 18px; font-weight: bold; color: #fecaca; text-shadow: 0 1px 4px #000; animation: fxFloat 0.9s ease-out forwards; }
+      .fx-float { padding: 1px 6px; border-radius: 999px; font-size: 12px; font-weight: bold; background: rgba(255, 253, 247, 0.94); border: 1px solid #8a6d3b; color: #1f1912; animation: fxFloat 0.85s ease-out forwards; }
       .fx-float[data-tone="gold"] { color: #92400e; border-color: #d97706; }
       .fx-float[data-tone="science"] { color: #1e40af; border-color: #2563eb; }
       .fx-float[data-tone="heal"] { color: #166534; border-color: #16a34a; }
-      .fx-line {
-        height: 4px;
-        border-radius: 999px;
-        transform-origin: 0 50%;
-        animation: fxLine 0.48s ease-out forwards;
-      }
+      .fx-line { height: 4px; border-radius: 999px; transform-origin: 0 50%; animation: fxLine 0.48s ease-out forwards; }
       .fx-line.step { background: linear-gradient(90deg, rgba(240, 201, 106, 0.2), rgba(240, 201, 106, 0.95)); }
       .fx-line.arrow { height: 3px; background: linear-gradient(90deg, rgba(124, 58, 237, 0.35), #a78bfa); }
-      .turn-banner {
-        position: absolute;
-        left: 50%;
-        top: 18px;
-        transform: translateX(-50%) translateY(-8px);
-        z-index: 8;
-        pointer-events: none;
-        font-family: var(--serif);
-        background: linear-gradient(180deg, rgba(20, 38, 54, 0.96) 0%, rgba(11, 22, 32, 0.96) 100%);
-        border: 1px solid var(--gold);
-        border-radius: 999px;
-        padding: 6px 20px;
-        font-size: 15px;
-        font-weight: bold;
-        letter-spacing: 0.08em;
-        color: var(--gold-bright);
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(214, 169, 69, 0.12);
-        opacity: 0;
-        transition: opacity 0.18s ease, transform 0.18s ease;
-        white-space: nowrap;
-        max-width: calc(100% - 24px);
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
+      .turn-banner { position: absolute; left: 50%; top: 14px; transform: translateX(-50%) translateY(-8px); z-index: 8; pointer-events: none; font-family: var(--serif); background: var(--card); border: 1px solid var(--accent); border-radius: 999px; padding: 6px 20px; font-size: 15px; font-weight: bold; letter-spacing: 0.08em; color: var(--accent-bright); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
       .turn-banner.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-      .audio-menu { position: relative; }
-      .audio-menu > summary {
-        list-style: none;
-        cursor: pointer;
-        padding: 6px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.04);
-        color: var(--text);
-        font-size: 13px;
-        min-height: 34px;
-        display: inline-flex;
-        align-items: center;
-        transition: background 0.12s ease, border-color 0.12s ease;
-      }
-      .audio-menu > summary:hover { border-color: var(--gold); background: rgba(214, 169, 69, 0.10); }
-      .audio-menu[open] > summary { border-color: var(--gold); color: var(--gold-bright); }
-      .audio-menu > summary::-webkit-details-marker { display: none; }
-      .audio-popover {
-        position: absolute;
-        left: 0;
-        right: auto;
-        top: calc(100% + 8px);
-        z-index: 35;
-        min-width: 240px;
-        max-width: calc(100vw - 24px);
-        background: var(--card-2);
-        border: 1px solid var(--line-strong);
-        border-radius: 12px;
-        padding: 12px 14px;
-        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
-        display: grid;
-        gap: 10px;
-        font-size: 13px;
-      }
-      .audio-popover.align-right { left: auto; right: 0; }
-      .audio-popover label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .audio-popover input[type="range"] { width: 120px; }
-      @keyframes fxRipple {
-        0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.95; }
-        100% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
-      }
-      @keyframes fxClash {
-        0% { transform: translate(-50%, -50%) scale(0.75); opacity: 0; }
-        25% { transform: translate(-50%, -65%) scale(1.12); opacity: 1; }
-        100% { transform: translate(-50%, -105%) scale(0.95); opacity: 0; }
-      }
-      @keyframes fxFloat {
-        0% { transform: translate(-50%, -40%); opacity: 0; }
-        20% { transform: translate(-50%, -65%); opacity: 1; }
-        100% { transform: translate(-50%, -135%); opacity: 0; }
-      }
-      @keyframes fxLine {
-        0% { opacity: 0.95; }
-        100% { opacity: 0; }
-      }
+      @keyframes fxRipple { 0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.95; } 100% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; } }
+      @keyframes fxClash { 0% { transform: translate(-50%, -50%) scale(0.75); opacity: 0; } 25% { transform: translate(-50%, -65%) scale(1.12); opacity: 1; } 100% { transform: translate(-50%, -105%) scale(0.95); opacity: 0; } }
+      @keyframes fxFloat { 0% { transform: translate(-50%, -40%); opacity: 0; } 20% { transform: translate(-50%, -65%); opacity: 1; } 100% { transform: translate(-50%, -135%); opacity: 0; } }
+      @keyframes fxLine { 0% { opacity: 0.95; } 100% { opacity: 0; } }
+      /* 視覚フィードバック（盤面 SVG 内の予定領有リング・回復セグメント・未行動ハロー、ボタンのパルス通知） */
+      @keyframes fxBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+      @keyframes fxPulse { 0%, 100% { opacity: 0.95; } 50% { opacity: 0.35; } }
+      @keyframes btnPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(240, 201, 107, 0.7); } 50% { box-shadow: 0 0 0 7px rgba(240, 201, 107, 0); } }
+      .fx-blink { animation: fxBlink 1.1s ease-in-out infinite; }
+      .fx-pulse { animation: fxPulse 1.6s ease-in-out infinite; }
+      .unit-halo, .plan-ring, .heal-seg { transform-box: fill-box; transform-origin: center; }
+      button.fx-pulse { animation: btnPulse 1.6s ease-in-out infinite; border-color: var(--accent-bright); }
+      button.attention { box-shadow: 0 0 0 3px var(--accent-bright); }
       @media (prefers-reduced-motion: reduce) {
         .fx-ripple, .fx-clash, .fx-defeat, .fx-float, .fx-line { animation-duration: 0.01ms !important; }
-        .turn-banner { transition: none !important; }
+        .fx-blink, .fx-pulse, .unit-halo, .plan-ring, .heal-seg, button.fx-pulse { animation: none !important; }
+        .turn-banner, button { transition: none !important; }
       }
-      @media (max-width: 900px) {
-        .audio-menu > summary { min-height: 44px; }
-        .audio-popover { left: 0; right: auto; max-width: calc(100vw - 24px); }
-      }
-      .board-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-      .board-header h2 { margin: 0; flex: 1; min-width: 10em; }
-      .board-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 0; }
-      .board-zoom button { min-height: 32px; min-width: 34px; border-radius: 0; margin-left: -1px; font-size: 13px; padding: 4px 10px; }
-      .board-zoom button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
-      .board-zoom button:nth-child(4) { border-radius: 0 8px 8px 0; }
-      .board-zoom .note { margin-left: 10px; }
-      #tile-detail { font-size: 13.5px; }
-      #tile-detail h3 { font-size: 14px; margin: 0 0 8px; color: var(--text); font-family: var(--serif); }
-      #tile-detail dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0; }
-      #tile-detail dt, #tile-detail dd { padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
-      #tile-detail dt { font-weight: 600; color: var(--muted); padding-right: 18px; }
-      #tile-detail dd { margin: 0; }
+
+      /* 盤面上のフローティング要素 */
+      #stage-top { position: absolute; z-index: 8; top: 10px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(420px, calc(100% - 24px)); pointer-events: none; }
+      #stage-top > * { pointer-events: auto; }
+      #emblems-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 2px 10px; border-radius: 999px; background: var(--card); border-color: var(--accent); }
+      .emblem-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+      .emblem-chip, .keyword-chip { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent-bright); background: rgba(0, 0, 0, 0.2); white-space: nowrap; }
+      .keyword-chip { border-color: var(--line-strong); color: var(--text); }
+      .emblem-chip[data-side="opponent"] { border-style: dashed; border-color: var(--b); color: var(--text); }
+      #emblems-detail { padding: 8px 10px; font-size: 12px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4); }
+      #emblems-detail p { margin: 0 0 4px; }
+      #hint { font-size: 13px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+      #hint:empty, #rejection:empty { display: none; }
+      #rejection { font-size: 13px; color: #fff; background: var(--danger); border-radius: 10px; padding: 6px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+      #toast-log { position: absolute; z-index: 8; left: 12px; bottom: 68px; max-width: min(340px, calc(100% - 24px)); min-height: 44px; padding: 4px 12px; text-align: left; font-size: 12px; background: var(--card); border-color: var(--line-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 0.6s ease; }
+      #toast-log.fade { opacity: 0; }
+      #recruit-note { position: absolute; z-index: 8; right: 12px; bottom: 68px; max-width: 300px; margin: 0; padding: 4px 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--accent); pointer-events: none; }
+
+      /* 下端アクションバー（デスクトップ: 盤面余白に重ねる四隅のフローティング／モバイル: 56px の固定バー） */
+      #bottom-action-bar { position: absolute; z-index: 10; left: 0; right: 0; top: var(--top-bar-h); bottom: 0; pointer-events: none; }
+      #bottom-action-bar > * { position: absolute; display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+      .bar-zoom { left: 12px; bottom: 12px; }
+      .bar-panels { right: 12px; top: 10px; }
+      .bar-turn { right: 12px; bottom: 12px; }
+      #bottom-action-bar button { min-height: 44px; min-width: 44px; background: var(--card); }
+      #bottom-action-bar button[aria-pressed="true"] { background: var(--card-2); }
+      #zoom-status { font-size: 11px; color: var(--muted); padding: 2px 8px; border-radius: 999px; background: var(--card); max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #end-turn { min-width: 120px; font-size: 15px; }
+      #end-turn.attention, #end-turn.fx-pulse { animation: btnPulse 1.4s ease-in-out infinite; }
+
+      /* コンテキスト・ボトムドック（選択時のみ表示） */
+      #context-dock { position: absolute; z-index: 12; left: 0; right: 0; margin: 0 auto; bottom: 4px; width: min(760px, calc(100% - 440px)); max-height: 70px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 8px; background: color-mix(in srgb, var(--card) 94%, transparent); border: 1px solid var(--accent); border-radius: 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
+      .dock-info { min-width: 0; max-height: 62px; overflow-y: auto; font-size: 12px; line-height: 1.35; }
+      .dock-info > * { margin: 0 0 2px; }
+      .dock-buttons { display: flex; gap: 6px; }
+      .dock-buttons button { min-width: 44px; min-height: 44px; padding: 0 10px; font-size: 13px; }
+      #selection { font-weight: bold; }
+      #tile-detail h3 { display: inline; font-size: 12px; margin: 0 6px 0 0; color: var(--accent-bright); }
+      #tile-detail dl { display: inline; margin: 0; }
+      #tile-detail dt, #tile-detail dd { display: inline; margin: 0; }
+      #tile-detail dt { color: var(--muted); }
+      #tile-detail dt::after { content: ":"; }
+      #tile-detail dd { margin-right: 8px; }
+      #combat-preview p, #combat-preview ul { margin: 0; }
+      .dock-unit span, .dock-targets { margin-right: 8px; }
+      .dock-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+      .breakdown ul { padding-left: 16px; }
+      .uncertain { color: var(--accent-bright); }
+
+      /* 戦況ログドロワー */
+      #log-drawer { position: fixed; z-index: 35; top: 0; right: 0; bottom: 0; width: min(380px, 100vw); display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--line-strong); box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45); }
+      #log-drawer .modal-close { min-height: 44px; }
+      #log-drawer header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+      #log { margin: 0; padding: 4px 12px 12px; list-style: none; overflow-y: auto; flex: 1; font-size: 12.5px; }
+      #log li { padding: 5px 2px; border-bottom: 1px solid var(--line); }
+      #log .meta { display: inline-block; min-width: 7em; color: var(--accent); font-weight: 600; }
+      #log .rejection { color: var(--danger); }
+      #log .system { color: var(--muted); font-style: italic; }
+
+      /* 開発者ドロワー（⚙ → 開発者ツール） */
+      #dev-drawer { position: fixed; z-index: 32; right: 8px; top: calc(var(--top-bar-h) + 6px); width: min(380px, calc(100vw - 16px)); max-height: calc(100dvh - 120px); overflow-y: auto; padding: 8px 12px; background: var(--card-2); border: 1px dashed var(--line-strong); border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5); }
+      #dev-drawer > summary { cursor: pointer; font-weight: 600; font-size: 13px; min-height: 36px; display: flex; align-items: center; }
+      .dev-grid { display: grid; gap: 8px; margin-top: 8px; }
+      .dev-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; }
+      .dev-grid label { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+      .memo-grid { display: grid; gap: 8px; }
+      .memo-grid label { display: block; font-size: 13px; font-weight: bold; }
+      #memo-output { min-height: 8em; margin-top: 8px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+      /* モーダル */
+      .overlay-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(4, 8, 14, 0.82); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
+      .overlay-card { background: linear-gradient(180deg, var(--card-2) 0%, var(--card) 100%); border: 1px solid var(--line-strong); border-radius: 18px; padding: 22px 26px; max-width: 900px; width: 100%; max-height: 92vh; max-height: 92dvh; overflow-y: auto; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); position: relative; }
+      .overlay-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+      .overlay-header button { flex-shrink: 0; white-space: nowrap; min-height: 44px; }
+      .overlay-title { font-size: 24px; color: var(--accent-bright); letter-spacing: 0.06em; }
+      .overlay-subtitle { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+      .modal-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+      .modal-footer button { min-height: 44px; }
+      .tech-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+      .tech-grid button { min-height: 52px; }
+      .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+      .guide-card, .result-card, .hud-card { background: rgba(0, 0, 0, 0.14); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+      .guide-card h3 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+      .guide-badge { font-family: var(--sans); font-size: 10px; background: rgba(127, 127, 127, 0.2); color: var(--accent-bright); border: 1px solid var(--line-strong); padding: 1px 8px; border-radius: 999px; }
+      .guide-card ul { margin: 0; padding-left: 18px; font-size: 13px; }
+      .guide-card li + li { margin-top: 5px; }
       .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
       .legend li { display: flex; gap: 8px; align-items: baseline; }
       .legend-symbol { min-width: 6.5em; font-weight: bold; color: var(--text); }
       .legend-swatch { display: inline-block; flex: none; width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(0, 0, 0, 0.6); align-self: center; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
-      button {
-        font: inherit;
-        font-size: 13.5px;
-        padding: 7px 14px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 100%);
-        color: var(--text);
-        cursor: pointer;
-        transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease, box-shadow 0.12s ease, color 0.12s ease;
-      }
-      button:hover:not(:disabled) { border-color: var(--gold); background: rgba(214, 169, 69, 0.12); color: #fff; }
-      button:active:not(:disabled) { transform: translateY(1px); }
-      button:disabled { opacity: 0.38; cursor: not-allowed; }
-      button[aria-pressed="true"] { background: var(--gold-soft); border-color: var(--gold); color: var(--gold-bright); font-weight: bold; box-shadow: inset 0 0 0 1px rgba(214, 169, 69, 0.35); }
-      button.primary-btn {
-        background: linear-gradient(180deg, #f0c96a 0%, #c9952f 100%);
-        color: #1d1406;
-        border-color: #f5d68a;
-        font-weight: bold;
-        letter-spacing: 0.06em;
-        box-shadow: 0 4px 16px rgba(214, 169, 69, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.4);
-      }
-      button.primary-btn:hover:not(:disabled) { background: linear-gradient(180deg, #f7d684 0%, #d6a23a 100%); border-color: #fbe3a6; color: #1d1406; box-shadow: 0 6px 22px rgba(214, 169, 69, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
-      button.primary-btn:disabled { box-shadow: none; }
-      select, input[type="checkbox"] { font: inherit; }
-      select {
-        background: var(--card-3);
-        color: var(--text);
-        border: 1px solid var(--line-strong);
-        border-radius: 7px;
-        padding: 4px 8px;
-      }
-      input[type="checkbox"], input[type="range"] { accent-color: var(--gold); }
-      .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
       .hud { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-      .hud-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(0, 0, 0, 0.18); }
-      .hud-card[data-player="A"] { border-left: 4px solid var(--a); background: linear-gradient(90deg, rgba(107, 156, 245, 0.10), rgba(0, 0, 0, 0.15) 40%); }
-      .hud-card[data-player="B"] { border-left: 4px dashed var(--b); background: linear-gradient(90deg, rgba(239, 111, 102, 0.10), rgba(0, 0, 0, 0.15) 40%); }
-      .hud-card h3 { margin: 0 0 8px; font-size: 15px; font-family: var(--serif); color: var(--text); }
-      .hud-card dl { margin: 8px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 12.5px; }
-      .hud-card dt { font-weight: 600; color: var(--muted); }
-      .hud-card dd { margin: 0; }
-      .hud-bars { display: grid; gap: 7px; margin: 8px 0; padding: 10px 12px; background: rgba(0, 0, 0, 0.22); border-radius: 8px; border: 1px solid var(--line); }
+      .hud-card[data-player="A"], .result-card[data-player="A"] { border-left: 4px solid var(--a); }
+      .hud-card[data-player="B"], .result-card[data-player="B"] { border-left: 4px dashed var(--b); }
+      .hud-card h3, .result-card h3 { margin: 0 0 8px; font-size: 15px; }
+      .hud-card dl, .result-card dl { margin: 8px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 12.5px; }
+      .hud-card dt, .result-card dt { font-weight: 600; color: var(--muted); }
+      .hud-card dd, .result-card dd { margin: 0; }
+      .hud-bars { display: grid; gap: 7px; margin: 8px 0; padding: 10px 12px; background: rgba(0, 0, 0, 0.18); border-radius: 8px; border: 1px solid var(--line); }
       .hud-bar-row { display: grid; grid-template-columns: 8.2em 1fr; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; }
-      .hud-progress { height: 7px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden; }
+      .hud-progress { height: 7px; background: rgba(127, 127, 127, 0.3); border-radius: 999px; overflow: hidden; }
       .hud-progress-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
       .hud-fill-econ { background: linear-gradient(90deg, #2f9e5c, #5fd08a); }
       .hud-fill-gold { background: linear-gradient(90deg, #c98a1c, #f0c96a); }
       .hud-fill-sci { background: linear-gradient(90deg, #3a6fd8, #7fb0ff); }
-      #hint { min-height: 1.5em; font-size: 13px; color: var(--text); margin: 6px 0; }
-      #rejection { margin: 4px 0; color: #ffc9c4; font-size: 13px; }
-      #rejection:empty { display: none; }
-      #rejection:not(:empty) { background: rgba(239, 111, 102, 0.12); border: 1px solid rgba(239, 111, 102, 0.5); border-radius: 8px; padding: 6px 10px; }
-      h3 { font-size: 12px; margin: 18px 0 6px; color: var(--gold); letter-spacing: 0.12em; font-family: var(--serif); }
-      g[data-tile-id]:focus-visible { outline: 4px solid #7c3aed; outline-offset: -4px; }
-      g[data-tile-id]:focus-visible > polygon:first-child { stroke: #7c3aed; stroke-width: 8; stroke-dasharray: 14 6; }
-      #log { margin: 0; padding: 0; list-style: none; max-height: 280px; overflow-y: auto; font-size: 12.5px; }
-      #log li { padding: 5px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
-      #log .meta { display: inline-block; min-width: 7em; color: var(--gold); font-weight: 600; }
-      #log .rejection { color: #ffb3ab; }
-      #log .system { color: var(--muted); font-style: italic; }
-      .memo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
-      .memo-grid label { display: block; font-size: 13px; font-weight: bold; }
-      textarea { width: 100%; min-height: 4.5em; font: inherit; background: var(--ink); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px; }
-      #memo-output { width: 100%; min-height: 8em; margin-top: 8px; }
-      .bottom { padding: 0 20px 28px; max-width: 1520px; margin: 0 auto; }
-      .actions button { min-height: 36px; }
-      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
-      #ruins-choice-panel { border: 1px solid var(--gold); border-radius: 12px; padding: 12px 14px; margin: 12px 0; background: linear-gradient(180deg, rgba(214, 169, 69, 0.14), rgba(214, 169, 69, 0.04)); box-shadow: 0 0 0 4px rgba(214, 169, 69, 0.08); }
-      #ruins-choice-panel h3 { margin: 0 0 6px; color: var(--gold-bright); }
-      .ruins-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; width: 100%; min-height: 48px; padding: 10px 12px; }
+      .hidden-economy { margin: 0 0 4px; font-weight: bold; }
+      .result-epilogue-box { font-family: var(--serif); background: rgba(127, 127, 127, 0.12); border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 10px; padding: 14px 16px; margin: 10px 0 16px; line-height: 1.8; }
+      .result-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+      .ruins-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; width: 100%; min-height: 56px; padding: 10px 12px; }
       .ruins-head { font-weight: bold; }
       .ruins-story { font-size: 12px; color: var(--muted); }
-      .note { font-size: 12px; color: var(--muted); }
-      ul.note { padding-left: 18px; margin: 8px 0; }
-      .hidden-economy { margin: 0 0 4px; font-weight: bold; }
-      .hud-card[data-economy-shown="false"] { opacity: 0.85; }
-      .turn-top-banner {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        background: linear-gradient(135deg, rgba(214, 169, 69, 0.16) 0%, rgba(214, 169, 69, 0.04) 100%);
-        border: 1px solid var(--line-strong);
-        border-radius: 10px;
-        padding: 10px 14px;
-        margin-bottom: 10px;
+      #ruins-choice-options { display: grid; gap: 8px; margin-top: 10px; }
+      #ruins-emblems { margin-top: 12px; font-size: 12px; color: var(--muted); }
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.35); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+
+      /* ===== レスポンシブ ===== */
+      @media (min-width: 901px) and (max-width: 1100px) {
+        #goal-strip { grid-area: 2 / 1; justify-self: stretch; margin-right: 0; height: var(--goal-strip-h); padding: 0 10px; justify-content: center; }
       }
-      #turn-label { font-size: 17px; color: var(--gold-bright); font-family: var(--serif); letter-spacing: 0.06em; }
-      .player-hud-mini { font-size: 12px; font-weight: 600; color: var(--text); opacity: 0.85; }
-      .turn-section > .actions:first-of-type { margin-top: 10px; }
-      #end-turn { flex: 1 1 auto; min-height: 42px; font-size: 15px; }
-      details.drawer { margin-top: 16px; border: 1px dashed var(--line-strong); border-radius: 10px; padding: 8px 12px; background: rgba(0, 0, 0, 0.15); }
-      details.drawer > summary { cursor: pointer; font-weight: 600; font-size: 12.5px; color: var(--muted); }
-      details.drawer > summary:hover { color: var(--text); }
-      details.drawer section { background: transparent; box-shadow: none; border: 0; padding: 4px 0; }
-      .dev-grid { display: grid; gap: 8px; margin-top: 8px; }
-      .dev-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; }
-      /* オーバーレイ（タイトル・ルールガイド・勝敗リザルト） */
-      .overlay-backdrop[hidden] { display: none; }
-      .overlay-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 40;
-        background: radial-gradient(ellipse at center, rgba(11, 22, 32, 0.78), rgba(4, 8, 12, 0.92));
-        backdrop-filter: blur(3px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-        overflow-y: auto;
-      }
-      .overlay-card {
-        background: linear-gradient(180deg, var(--card-2) 0%, var(--card) 100%);
-        border: 1px solid var(--line-strong);
-        border-radius: 18px;
-        padding: 24px 28px;
-        max-width: 900px;
-        width: 100%;
-        max-height: 92vh;
-        overflow-y: auto;
-        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        position: relative;
-      }
-      .overlay-card::before {
-        content: "";
-        position: absolute;
-        left: 28px;
-        right: 28px;
-        top: 0;
-        height: 3px;
-        border-radius: 0 0 4px 4px;
-        background: linear-gradient(90deg, transparent, var(--gold), transparent);
-      }
-      .overlay-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-      .overlay-header button { flex-shrink: 0; white-space: nowrap; }
-      .overlay-title { font-family: var(--serif); font-size: 26px; margin: 0; color: var(--gold-bright); letter-spacing: 0.06em; display: block; }
-      .overlay-title::before, .overlay-title::after { content: none; }
-      .overlay-subtitle { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
-      .setup-group { margin: 18px 0; }
-      .setup-label { font-family: var(--serif); font-weight: bold; font-size: 12px; letter-spacing: 0.14em; margin: 0 0 8px; display: block; color: var(--gold); }
-      .mode-pill-group { display: flex; flex-wrap: wrap; gap: 8px; }
-      .mode-pill-group button { border-radius: 999px; padding: 8px 16px; }
-      .civ-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(156px, 1fr)); gap: 10px; }
-      .civ-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px 12px; min-height: 90px; border-radius: 12px; }
-      .civ-card[aria-pressed="true"] { background: linear-gradient(180deg, rgba(214, 169, 69, 0.22), rgba(214, 169, 69, 0.06)); }
-      .civ-emblem { display: inline-block; font-size: 16px; line-height: 1; vertical-align: -1px; margin-right: 3px; }
-      .civ-card-title { font-family: var(--serif); font-weight: bold; font-size: 14px; line-height: 1.3; color: var(--text); }
-      .civ-card-sub { font-size: 11px; color: var(--gold); font-weight: bold; line-height: 1.35; }
-      .civ-card-desc { font-size: 11px; color: var(--muted); line-height: 1.4; font-weight: normal; }
-      .result-card h3 { margin: 0 0 6px; font-size: 14px; }
       @media (max-width: 900px) {
         button, select { min-height: 44px; }
-        .board-zoom button { min-width: 44px; min-height: 44px; }
-        .actions button { min-height: 44px; }
+        .screen-title { font-size: 20px; }
+        #archipelago-screen, #island-setup-screen { padding: 12px 12px 20px; }
+        .island-cards { grid-template-columns: minmax(0, 1fr); }
         .civ-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .overlay-card { padding: 16px 16px 0; }
+        .overlay-card { padding: 16px 14px; }
         .overlay-title { font-size: 20px; }
-        .modal-footer { position: sticky; bottom: 0; background: var(--card); padding: 10px 0 12px; margin-top: 12px; border-top: 1px solid var(--line); z-index: 2; }
+        .dev-grid label, .audio-popover label { min-height: 44px; }
+        #settings-menu button, .audio-menu summary, #dev-drawer summary, #dev-drawer .actions button { min-height: 44px; }
+        #settings-menu input[type="checkbox"], #dev-drawer input[type="checkbox"] { width: 44px; height: 44px; flex: none; margin: 0; }
+        #settings-menu input[type="range"] { height: 44px; }
+        #top-bar { gap: 6px; padding: 0 2px 0 8px; }
+        #top-bar .top-cluster { gap: 6px; }
+        #island-name .island-name-text, #turn-civ-label { display: none; }
+        #turn-label { font-size: 13px; }
+        #economy-hud { gap: 4px; font-size: 12px; }
+        #economy-hud .eco-item { padding: 1px 6px; }
+        .icon-btn { min-width: 44px; min-height: 44px; }
+        #goal-strip { grid-area: 2 / 1; justify-self: stretch; margin-right: 0; height: var(--goal-strip-h); padding: 0 8px; }
+        #goal-strip .goal-strip { width: 100%; gap: 8px; }
+        .goal-item { flex: 1 1 0; min-width: 0; font-size: 11px; gap: 4px; padding-bottom: 5px; }
+        .goal-label { overflow: hidden; text-overflow: ellipsis; max-width: 5.2em; }
+        .goal-meter { position: absolute; left: 0; right: 0; bottom: 1px; width: auto; height: 3px; }
+        #bottom-action-bar { position: static; flex: none; order: 3; height: var(--bar-h); display: flex; align-items: center; justify-content: space-between; gap: 1px; padding: 0 2px; background: var(--card); border-top: 1px solid var(--line-strong); pointer-events: auto; }
+        #bottom-action-bar > * { position: static; gap: 1px; }
+        .bar-zoom, .bar-panels, .bar-turn { margin: 0; }
+        #bottom-action-bar button { padding: 0 2px; font-size: 12px; line-height: 1.15; min-width: 44px; min-height: 44px; }
+        #zoom-reset { display: none; }
+        #zoom-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); padding: 0; }
+        #recruit { min-width: 52px; white-space: normal; overflow-wrap: anywhere; font-size: 11px; }
+        #end-turn, #open-result { min-width: 60px; font-size: 12px; letter-spacing: 0; padding: 0 1px; }
+        #board-stage { order: 2; }
+        #hud { order: 1; }
+        #stage-top { top: 8px; left: 8px; right: 8px; max-width: none; }
+        #toast-log { left: 8px; right: 8px; bottom: auto; top: 112px; max-width: none; }
+        #recruit-note { right: 8px; bottom: 8px; max-width: 70%; }
+        #context-dock { left: 0; right: 0; width: auto; margin: 0; bottom: var(--bar-h); max-height: 124px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; border-radius: 12px 12px 0 0; padding: 4px 8px 6px; }
+        #game-screen > #context-dock { position: absolute; }
+        .dock-info { max-height: 66px; }
+        .dock-buttons { justify-content: space-between; }
+        .dock-buttons button { flex: 1 1 0; }
+        #dev-drawer { left: 8px; right: 8px; width: auto; top: 76px; max-height: calc(100dvh - 140px); }
+        #settings-menu { right: 4px; }
       }
-      .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
-      .guide-card { background: rgba(0, 0, 0, 0.18); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
-      .guide-card h3 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 8px; color: var(--text); letter-spacing: 0.04em; }
-      .guide-badge { font-family: var(--sans); font-size: 10px; letter-spacing: 0.04em; background: var(--gold-soft); color: var(--gold-bright); border: 1px solid var(--line-strong); padding: 1px 8px; border-radius: 999px; }
-      .guide-card ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); }
-      .guide-card li + li { margin-top: 5px; }
-      .result-epilogue-box { font-family: var(--serif); background: linear-gradient(180deg, rgba(214, 169, 69, 0.12), rgba(214, 169, 69, 0.03)); border: 1px solid var(--line-strong); border-left: 3px solid var(--gold); border-radius: 10px; padding: 14px 16px; margin: 10px 0 16px; line-height: 1.8; }
-      .result-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-      .result-card { background: rgba(0, 0, 0, 0.18); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
-      .result-card[data-player="A"] { border-top: 3px solid var(--a); }
-      .result-card[data-player="B"] { border-top: 3px dashed var(--b); }
-      .result-card h4 { margin: 0 0 8px; font-size: 15px; font-family: var(--serif); }
-      .result-card dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; }
-      .result-card dt { font-weight: 600; color: var(--muted); }
-      .result-card dd { margin: 0; }
-      .modal-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 18px; }
-      .modal-footer .primary-btn { padding: 10px 22px; font-size: 15px; }
-      ::-webkit-scrollbar { width: 10px; height: 10px; }
-      ::-webkit-scrollbar-thumb { background: rgba(214, 186, 128, 0.22); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
-      ::-webkit-scrollbar-track { background: transparent; }
     </style>
   </head>
-  <body>
-    <header>
-      <div class="brand-group">
-        <h1>10ターン4X 〜古代地中海覇権記〜</h1>
-        <span id="status" role="status" aria-live="polite"></span>
-      </div>
-      <div class="header-actions">
-        <button id="audio-mute" type="button" aria-pressed="false" title="音声ミュート切替">🔊 音ON</button>
-        <details id="audio-menu" class="audio-menu">
-          <summary>音響・演出</summary>
-          <div class="audio-popover">
-            <label><input type="checkbox" id="bgm-toggle" checked /> 古代BGM</label>
-            <label>SE音量 <input type="range" id="se-volume" min="0" max="100" value="70" /></label>
-            <label>BGM音量 <input type="range" id="bgm-volume" min="0" max="100" value="35" /></label>
-            <label>演出速度
-              <select id="fx-speed">
-                <option value="normal" selected>標準</option>
-                <option value="fast">高速</option>
-                <option value="skip">演出なし</option>
-              </select>
-            </label>
-          </div>
-        </details>
-        <button id="open-rules" type="button">ルールガイド</button>
-        <button id="open-setup" type="button">対戦セットアップ</button>
-        <button id="open-result" type="button" hidden>結果を見る</button>
-        <button id="restart" type="button">最初からやり直す</button>
-      </div>
-    </header>
-    <main>
-    <section class="board-section" aria-labelledby="board-title">
-      <div class="board-header">
-        <h2 id="board-title">古代地中海マップ</h2>
-        <div class="board-zoom" role="group" aria-label="盤面の縮尺">
-          <button id="zoom-fit" type="button" aria-pressed="false">全体フィット</button>
-          <button id="zoom-out" type="button" aria-label="盤面を縮小">−</button>
-          <button id="zoom-reset" type="button" aria-pressed="true">100%</button>
-          <button id="zoom-in" type="button" aria-label="盤面を拡大">＋</button>
-          <span id="zoom-status" class="note" role="status" aria-live="polite"></span>
+  <body data-island="astral_sanctuary" data-screen="archipelago">
+    <!-- Step 1: 群島セレクト -->
+    <section id="archipelago-screen" class="screen" aria-labelledby="archipelago-title">
+      <div class="screen-inner">
+        <h1 id="archipelago-title" class="screen-title">10ターン4X 〜群島覇権記〜</h1>
+        <p class="screen-sub">浮島を選ぶ。わずか10ターン（約5分）で軍事・科学・経済の覇権を競う軽量ストラテジー。</p>
+        <div id="island-cards" class="island-cards" role="group" aria-label="浮島の選択"></div>
+        <div class="archive-section">
+          <h2>互換アーカイブ</h2>
+          <div id="archive-cards" role="group" aria-label="互換アーカイブ"></div>
         </div>
-      </div>
-      <div class="board-stage">
-        <div id="board"></div>
-        <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
-        <div id="turn-banner" class="turn-banner" aria-hidden="true"></div>
+        <p class="note" style="margin-top:14px;"><button id="archipelago-rules" type="button">ルールを見る</button></p>
       </div>
     </section>
-    <section class="turn-section" aria-labelledby="turn-title">
-      <h2 id="turn-title">司令パネル</h2>
-      <div class="turn-top-banner">
-        <strong id="turn-label"></strong>
-        <span id="turn-civ-label" class="player-hud-mini"></span>
+
+    <!-- Step 2: 選択島のセットアップ -->
+    <section id="island-setup-screen" class="screen" aria-labelledby="island-setup-title" hidden>
+      <div class="screen-inner">
+        <div class="setup-head">
+          <button id="island-back" type="button">← 群島に戻る</button>
+          <h2 id="island-setup-title" class="screen-title"></h2>
+        </div>
+        <p id="island-setup-sub" class="screen-sub"></p>
+        <div class="setup-group">
+          <span class="setup-label">対戦モード</span>
+          <div id="setup-modes" class="mode-pill-group" role="group" aria-label="対戦モード選択"></div>
+        </div>
+        <div class="setup-group">
+          <span class="setup-label">あなた（勢力A）の文明</span>
+          <div id="island-civ-a" class="civ-card-grid" role="group" aria-label="勢力Aの文明選択"></div>
+        </div>
+        <div class="setup-group">
+          <span class="setup-label">相手（勢力B）の文明</span>
+          <div id="island-civ-b" class="civ-card-grid" role="group" aria-label="勢力Bの文明選択"></div>
+        </div>
+        <div class="setup-group dev-controls">
+          <label>AIの戦術傾向
+            <select id="setup-ai-profile">
+              <option value="balanced" selected>バランス（標準）</option>
+              <option value="aggressive">好戦（攻撃重視）</option>
+              <option value="science">科学重視</option>
+              <option value="economic">経済重視</option>
+            </select>
+          </label>
+        </div>
+        <div class="setup-footer">
+          <button id="setup-rules" type="button">ルールを見る</button>
+          <button id="island-start" type="button" class="primary-btn">出陣する</button>
+        </div>
       </div>
-      <p id="selection" role="status" aria-live="polite" class="note"></p>
-      <p id="hint" role="status" aria-live="polite"></p>
-      <p id="rejection" role="alert"></p>
-      <div class="actions">
-        <button id="end-turn" type="button" class="primary-btn">手番終了</button>
-        <button id="deselect" type="button">選択解除 (Esc)</button>
+    </section>
+
+    <!-- 本編: 100dvh 1画面完結（案1: フルキャンバス盤面＋フローティングHUD＋選択時ボトムドック） -->
+    <div id="game-screen" class="screen" hidden>
+      <div id="hud">
+        <header id="top-bar">
+          <div class="top-cluster">
+            <span id="island-name"></span>
+            <strong id="turn-label"></strong>
+            <span id="turn-civ-label"></span>
+            <span id="action-pips" aria-label="行動枠"></span>
+            <span id="economy-hud" role="group" aria-label="資金と科学"></span>
+          </div>
+          <span id="status" role="status" aria-live="polite"></span>
+          <div class="top-right">
+            <button id="audio-mute" type="button" class="icon-btn" aria-pressed="false" aria-label="音声ミュート切替" title="音声ミュート切替">🔊</button>
+            <button id="open-rules" type="button" class="icon-btn" aria-label="ルールガイド" title="ルールガイド">?</button>
+            <button id="open-settings" type="button" class="icon-btn" aria-label="設定・開発者" aria-expanded="false" aria-controls="settings-menu" title="設定・開発者">⚙</button>
+          </div>
+          <div id="settings-menu" role="group" aria-label="設定" hidden>
+            <details id="audio-menu" class="audio-menu">
+              <summary>🔊 音響・演出</summary>
+              <div class="audio-popover">
+                <label><input type="checkbox" id="bgm-toggle" checked /> BGM</label>
+                <label>SE音量 <input type="range" id="se-volume" min="0" max="100" value="70" /></label>
+                <label>BGM音量 <input type="range" id="bgm-volume" min="0" max="100" value="35" /></label>
+                <label>演出速度
+                  <select id="fx-speed">
+                    <option value="normal" selected>標準</option>
+                    <option value="fast">高速</option>
+                    <option value="skip">演出なし</option>
+                  </select>
+                </label>
+              </div>
+            </details>
+            <button id="restart" type="button">最初からやり直す</button>
+            <button id="back-to-archipelago" type="button">群島に戻る（島を選び直す）</button>
+            <button id="open-dev" type="button" aria-expanded="false" aria-controls="dev-drawer">開発者ツールを開く</button>
+          </div>
+        </header>
+        <div id="goal-strip" role="group" aria-label="勝利進捗"></div>
       </div>
-      <div id="ruins-choice-panel" role="region" aria-labelledby="ruins-choice-title" hidden>
-        <h3 id="ruins-choice-title">遺跡の探索報酬を選択</h3>
-        <p id="ruins-choice-prompt" role="status" aria-live="polite"></p>
-        <div id="ruins-choice-options" class="actions" role="group" aria-labelledby="ruins-choice-title"></div>
+
+      <nav id="bottom-action-bar" aria-label="盤面操作">
+        <div class="bar-zoom board-zoom" role="group" aria-label="盤面の縮尺">
+          <button id="zoom-fit" type="button" aria-pressed="true" aria-label="全体フィット">Fit</button>
+          <button id="zoom-out" type="button" aria-label="盤面を縮小">−</button>
+          <button id="zoom-reset" type="button" aria-pressed="false">100%</button>
+          <button id="zoom-in" type="button" aria-label="盤面を拡大">＋</button>
+          <span id="zoom-status" role="status" aria-live="polite"></span>
+        </div>
+        <div class="bar-panels" role="group" aria-label="パネル">
+          <button id="open-tech" type="button" aria-haspopup="dialog">技術</button>
+          <button id="open-economy" type="button" aria-haspopup="dialog">両国</button>
+          <button id="open-log" type="button" aria-haspopup="dialog">ログ</button>
+        </div>
+        <div class="bar-turn" role="group" aria-label="手番操作">
+          <button id="recruit" type="button">徴兵</button>
+          <button id="end-turn" type="button" class="primary-btn">手番終了</button>
+          <button id="open-result" type="button" hidden>結果</button>
+        </div>
+      </nav>
+
+      <div id="board-stage">
+        <div id="board" class="fit-mode" data-zoom="fit"></div>
+        <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+        <div id="turn-banner" class="turn-banner" aria-hidden="true"></div>
+        <div id="stage-top">
+          <button id="emblems-pill" type="button" aria-expanded="false" aria-controls="emblems-detail" aria-label="紋章" hidden></button>
+          <div id="emblems-detail" hidden></div>
+          <p id="ai-status" role="status" aria-live="polite"></p>
+          <p id="hint" role="status" aria-live="polite"></p>
+          <p id="rejection" role="alert"></p>
+        </div>
+        <button id="toast-log" type="button" aria-live="polite" aria-label="最新の戦況（タップで履歴）" hidden></button>
+        <p id="recruit-note" class="note" role="status" aria-live="polite" hidden></p>
       </div>
-      <h3>建設と徴兵</h3>
-      <div class="actions" role="group" aria-label="施設の建設と徴兵">
-        <button id="build-economic" type="button">経済施設</button>
-        <button id="build-science" type="button">科学施設</button>
-        <button id="build-defense" type="button">防衛施設</button>
-        <button id="recruit" type="button">徴兵</button>
+
+      <aside id="context-dock" aria-label="選択中の詳細" hidden>
+        <div class="dock-info">
+          <p id="selection" role="status" aria-live="polite"></p>
+          <div id="tile-detail" aria-live="polite"></div>
+          <div id="combat-preview"></div>
+        </div>
+        <div class="dock-buttons" role="group" aria-label="建設と選択解除">
+          <button id="build-economic" type="button">経済</button>
+          <button id="build-science" type="button">科学</button>
+          <button id="build-defense" type="button">防衛</button>
+          <button id="deselect" type="button" title="選択解除 (Esc)">解除</button>
+        </div>
+      </aside>
+
+      <!-- 技術ツリー -->
+      <div id="tech-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="tech-title" hidden>
+        <div class="overlay-card">
+          <div class="overlay-header">
+            <div>
+              <h2 id="tech-title" class="overlay-title">技術開発と追加研究</h2>
+              <p class="overlay-subtitle">技術は科学を払って解禁（行動枠0）。中世は先行2系統で解禁。</p>
+            </div>
+            <button id="tech-close" type="button" class="modal-close">閉じる</button>
+          </div>
+          <div class="tech-grid" id="tech-panel" role="group" aria-labelledby="tech-title">
+            <button id="tech-combat" type="button">戦闘</button>
+            <button id="tech-navigation" type="button">航海</button>
+            <button id="tech-domestic" type="button">内政</button>
+            <button id="tech-medieval" type="button">中世</button>
+            <button id="additional-research" type="button">追加研究</button>
+          </div>
+          <ul id="tech-status" class="note"></ul>
+        </div>
       </div>
-      <p id="recruit-note" class="note" role="status" aria-live="polite" hidden></p>
-      <p class="note">建設は歩く前の部隊で自国の陸マスへ。徴兵は首都か隣接する接続済み自領へ新部隊を配置します。</p>
-      <h3 id="tech-title">技術開発と追加研究</h3>
-      <div class="actions" id="tech-panel" role="group" aria-labelledby="tech-title">
-        <button id="tech-combat" type="button">戦闘</button>
-        <button id="tech-navigation" type="button">航海</button>
-        <button id="tech-domestic" type="button">内政</button>
-        <button id="tech-medieval" type="button">中世</button>
-        <button id="additional-research" type="button">追加研究</button>
+
+      <!-- 両国比較 -->
+      <div id="economy-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="economy-title" hidden>
+        <div class="overlay-card">
+          <div class="overlay-header">
+            <div>
+              <h2 id="economy-title" class="overlay-title">両勢力の状況・勝利進捗</h2>
+              <p class="overlay-subtitle">霧で見えない情報は ? で表示されます。</p>
+            </div>
+            <button id="economy-close" type="button" class="modal-close">閉じる</button>
+          </div>
+          <div id="economy-detail" role="region" aria-live="polite" aria-label="勢力ごとの経済状況"></div>
+        </div>
       </div>
-      <ul id="tech-status" class="note"></ul>
-      <p id="ai-status" role="status" aria-live="polite" class="note"></p>
-      <details id="dev-drawer" class="drawer">
+
+      <!-- 遺跡三択（RuinsRewardChoice 中は最優先で自動表示） -->
+      <div id="ruins-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="ruins-choice-title" hidden>
+        <div class="overlay-card">
+          <div id="ruins-choice-panel" role="region" aria-labelledby="ruins-choice-title" hidden>
+            <h2 id="ruins-choice-title" class="overlay-title">遺跡の探索報酬を選択</h2>
+            <p id="ruins-choice-prompt" role="status" aria-live="polite"></p>
+            <div id="ruins-choice-options" role="group" aria-labelledby="ruins-choice-title"></div>
+            <div id="ruins-emblems"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ルールガイド -->
+      <div id="guide-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="guide-title" hidden>
+        <div class="overlay-card">
+          <div class="overlay-header">
+            <div>
+              <h2 id="guide-title" class="overlay-title">簡易ルールガイド</h2>
+              <p class="overlay-subtitle">遊び方・勝利条件・地形と霧のポイント</p>
+            </div>
+            <button id="guide-close" type="button" class="modal-close">閉じる</button>
+          </div>
+          <div id="guide-body" class="guide-grid"></div>
+          <h3 style="margin:16px 0 6px;">記号・地形の凡例</h3>
+          <div id="legend"></div>
+          <h3 style="margin:16px 0 6px;">キー操作ガイド</h3>
+          <ul id="key-guide" class="legend"></ul>
+          <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は移動力が残る限り続けて動けます（1歩止めは Esc）。HP と攻撃力は内部値（HP4 = 表示2）。詳細用語は <code>docs/glossary.md</code> を参照。</p>
+          <p class="note">無制限入力テストモードでは、候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、29種の拒否理由の文言を確認できます（⚙ → 開発者ツール）。</p>
+        </div>
+      </div>
+
+      <!-- 勝敗リザルト -->
+      <div id="result-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="result-title" hidden>
+        <div class="overlay-card">
+          <div class="overlay-header">
+            <div>
+              <h2 id="result-title" class="overlay-title">決着</h2>
+              <p id="result-subtitle" class="overlay-subtitle"></p>
+            </div>
+            <button id="result-close" type="button" class="modal-close">盤面を確認する</button>
+          </div>
+          <div id="result-epilogue-box" class="result-epilogue-box">
+            <p id="result-epilogue" style="margin:0;"></p>
+          </div>
+          <div id="result-scores"></div>
+          <div id="replay-section" hidden>
+            <p class="note">対局記録（ReplayRecord）を書き出して再現できます。</p>
+            <div class="actions">
+              <button id="export-replay" type="button" hidden>ReplayRecord をコピー</button>
+              <span id="replay-status" class="note" role="status" aria-live="polite"></span>
+            </div>
+            <textarea id="replay-output" readonly aria-label="ReplayRecord" hidden></textarea>
+          </div>
+          <div class="modal-footer">
+            <button id="result-archipelago" type="button">別の島で遊ぶ</button>
+            <button id="result-setup" type="button">文明を変えて再挑戦</button>
+            <button id="result-rematch" type="button" class="primary-btn">同じ設定でもう一戦</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 戦況ログドロワー -->
+      <aside id="log-drawer" aria-label="戦況ログ" hidden>
+        <header>
+          <h2 id="log-title" style="font-size:15px;">戦況ログ</h2>
+          <button id="log-close" type="button" class="modal-close">閉じる</button>
+        </header>
+        <ol id="log"></ol>
+      </aside>
+
+      <!-- 折りたたみ開発者メニュー（⚙ → 開発者ツールを開く） -->
+      <details id="dev-drawer" open hidden>
         <summary>詳細設定・開発者検証ツール</summary>
         <div class="dev-grid">
           <div class="dev-controls">
@@ -620,131 +675,40 @@
           <div class="dev-controls">
             <label><input type="checkbox" id="ai-auto" checked /> AI 自動進行</label>
             <label><input type="checkbox" id="fog-enabled" checked /> 戦場の霧（M5a）</label>
-            <label><input type="checkbox" id="sea-passable" /> 海へ進入可（航路テスト）</label>
+            <label>AI 速度
+              <select id="ai-speed">
+                <option value="normal" selected>標準</option>
+                <option value="fast">高速</option>
+                <option value="skip">演出なし</option>
+              </select>
+            </label>
           </div>
           <div class="actions" role="group" aria-label="AI 手動進行">
             <button id="ai-step" type="button">AI 1手進める</button>
             <button id="ai-run-turn" type="button">AI 手番完了</button>
           </div>
+          <div class="dev-controls">
+            <label>
+              <input type="checkbox" id="sea-passable" />
+              海へ進入可（航路テスト）
+            </label>
+          </div>
           <label class="note"><input type="checkbox" id="unchecked" /> 無制限入力テストモード（候補外のマス・敵部隊などを不正操作のままエンジンへ渡し、29種の拒否理由の文言を確認する）</label>
-          <p class="note">技術は科学を払って解禁（行動枠0）。中世（科学36）は先行2系統で解禁、経済勝利（自力接続8以上・資金90以上・占領敵地除外、A達成ロックイン）と合わせてB手番末に判定。M9/M10 6×6 盤面は初期⚒鉄・外周◈鉱石配置。</p>
-          <h3>キー操作ガイド</h3>
-          <ul id="key-guide" class="legend"></ul>
-          <p class="note">盤面のマスをクリックするか、カーソルを動かして Enter / Space で選ぶ。選択中の部隊は移動力が残る限り続けて動けます（1歩止めは Esc）。</p>
-        </div>
-      </details>
-    </section>
-    <section class="detail-section" aria-labelledby="tile-detail-title">
-      <h2 id="tile-detail-title">選択マスの詳細</h2>
-      <div id="tile-detail" aria-live="polite"></div>
-    </section>
-    <section class="economy-section" aria-labelledby="economy-title">
-      <h2 id="economy-title">両勢力の状況・勝利進捗</h2>
-      <div id="economy-hud" role="region" aria-live="polite" aria-label="勢力ごとの経済状況"></div>
-    </section>
-    <section class="legend-section" aria-labelledby="legend-title">
-      <h2 id="legend-title">記号・地形の凡例</h2>
-      <div id="legend"></div>
-      <p class="note">詳細用語は <code>docs/glossary.md</code> を参照。HP と攻撃力は内部値（HP4 = 表示2）。</p>
-    </section>
-    </main>
-    <div class="bottom">
-      <section aria-labelledby="log-title">
-        <h2 id="log-title">戦況ログ</h2>
-        <ol id="log"></ol>
-      </section>
-      <details class="drawer">
-        <summary>プレイメモ（開発・検証用）</summary>
-        <section aria-labelledby="memo-title" style="margin-top:8px;">
-          <h2 id="memo-title">作業後メモ</h2>
-          <div class="memo-grid" id="memo-fields"></div>
           <div class="actions">
-            <button id="memo-copy" type="button">Markdownにまとめてコピー</button>
-            <span id="memo-status" class="note" role="status" aria-live="polite"></span>
+            <button id="open-result-dev" type="button">結果・リプレイ記録を開く</button>
           </div>
-          <textarea id="memo-output" readonly aria-label="Markdownまとめ" hidden></textarea>
-        </section>
+          <p class="note">技術は科学を払って解禁（行動枠0）。中世（科学36）は先行2系統で解禁、経済勝利（自力接続8以上・資金90以上・占領敵地除外、A達成ロックイン）と合わせてB手番末に判定。M9/M10 6×6 盤面は初期⚒鉄・外周◈鉱石配置。</p>
+          <details>
+            <summary>プレイメモ（開発・検証用）</summary>
+            <div class="memo-grid" id="memo-fields"></div>
+            <div class="actions">
+              <button id="memo-copy" type="button">Markdownにまとめてコピー</button>
+              <span id="memo-status" class="note" role="status" aria-live="polite"></span>
+            </div>
+            <textarea id="memo-output" readonly aria-label="Markdownまとめ" hidden></textarea>
+          </details>
+        </div>
       </details>
-    </div>
-
-    <!-- タイトル ＆ 対戦セットアップ -->
-    <div id="title-overlay" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="setup-heading">
-      <div class="overlay-card">
-        <div class="overlay-header">
-          <div>
-            <h2 id="setup-heading" class="overlay-title">10ターン4X 〜古代地中海覇権記〜</h2>
-            <p class="overlay-subtitle">わずか10ターンで古代世界の覇権を競う軽量ストラテジー。軍事・科学・経済の3つの勝利を目指せ。</p>
-          </div>
-          <button id="setup-rules" type="button">ルールを見る</button>
-        </div>
-        <div class="setup-group">
-          <span class="setup-label">対戦モード</span>
-          <div id="setup-modes" class="mode-pill-group" role="group" aria-label="対戦モード選択">
-            <button type="button" data-setup-mode="human-vs-ai" aria-pressed="true">1人プレイ（vs AI・おすすめ）</button>
-            <button type="button" data-setup-mode="human-vs-human" aria-pressed="false">2人対戦（ローカル交代）</button>
-            <button type="button" data-setup-mode="ai-vs-ai" aria-pressed="false">AI観戦モード</button>
-          </div>
-        </div>
-        <div class="setup-group">
-          <span class="setup-label">あなた（勢力A）の文明</span>
-          <div id="setup-civ-a" class="civ-card-grid" role="group" aria-label="勢力Aの文明選択"></div>
-        </div>
-        <div class="setup-group">
-          <span class="setup-label">相手（勢力B）の文明</span>
-          <div id="setup-civ-b" class="civ-card-grid" role="group" aria-label="勢力Bの文明選択"></div>
-        </div>
-        <div class="setup-group dev-controls">
-          <label>AIの戦術傾向
-            <select id="setup-ai-profile">
-              <option value="balanced" selected>バランス（標準）</option>
-              <option value="aggressive">攻撃重視</option>
-              <option value="science">科学重視</option>
-              <option value="economic">経済重視</option>
-            </select>
-          </label>
-          <label>盤面マップ
-            <select id="setup-board"></select>
-          </label>
-        </div>
-        <div class="modal-footer">
-          <button id="start-game" type="button" class="primary-btn">出陣する（ゲーム開始）</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ルールガイド モーダル -->
-    <div id="rules-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="rules-heading" hidden>
-      <div class="overlay-card">
-        <div class="overlay-header">
-          <div>
-            <h2 id="rules-heading" class="overlay-title">簡易ルールガイド</h2>
-            <p class="overlay-subtitle">遊び方・勝利条件・地形と霧のポイント</p>
-          </div>
-          <button id="close-rules" type="button">閉じる</button>
-        </div>
-        <div id="rules-body" class="guide-grid"></div>
-      </div>
-    </div>
-
-    <!-- 勝敗リザルト モーダル -->
-    <div id="result-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="result-title" hidden>
-      <div class="overlay-card">
-        <div class="overlay-header">
-          <div>
-            <h2 id="result-title" class="overlay-title">決着</h2>
-            <p id="result-subtitle" class="overlay-subtitle"></p>
-          </div>
-          <button id="result-close" type="button">盤面を確認する</button>
-        </div>
-        <div class="result-epilogue-box">
-          <p id="result-epilogue" style="margin:0;"></p>
-        </div>
-        <div id="result-scores"></div>
-        <div class="modal-footer">
-          <button id="result-setup" type="button">文明を変えて再挑戦</button>
-          <button id="result-rematch" type="button" class="primary-btn">同じ設定でもう一戦</button>
-        </div>
-      </div>
     </div>
 
     <script type="module" src="/src/web/main.ts"></script>

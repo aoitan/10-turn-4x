@@ -101,33 +101,53 @@ describe("renderBoardSvg", () => {
     expect(tileGroup(svg, 14)).toContain("★首都B")
   })
 
-  it("ownerTest: 領有は A が実線・B が破線、文字でも [A] [B] を示す", () => {
+  it("ownerTest: 領有は A が実線青枠＋淡青ティント、B が破線赤枠＋淡赤ティント（色覚非依存の実線/破線差）。文字行は出さず aria に残す", () => {
     const svg = svgOf(createAppState("grid4x5_hex"))
-    expect(tileGroup(svg, 0)).toContain("[A]")
+    expect(tileGroup(svg, 0)).toContain('data-owner="A"')
+    expect(tileGroup(svg, 0)).toContain('fill="#3b82f6" fill-opacity="0.22"')
     expect(tileGroup(svg, 0)).not.toContain("stroke-dasharray")
-    expect(tileGroup(svg, 19)).toContain("[B]")
-    expect(tileGroup(svg, 19)).toContain("stroke-dasharray")
-    expect(tileGroup(svg, 12)).toContain("通:0")
+    expect(tileGroup(svg, 0)).not.toContain("[A]")
+    expect(tileGroup(svg, 19)).toContain('data-owner="B"')
+    expect(tileGroup(svg, 19)).toContain('fill="#ef4444" fill-opacity="0.22"')
+    expect(tileGroup(svg, 19)).toContain('stroke-dasharray="9 5"')
+    expect(tileGroup(svg, 19)).not.toContain("[B]")
+    expect(ariaOf(tileGroup(svg, 0))).toContain("勢力Aの領有")
+    expect(ariaOf(tileGroup(svg, 19))).toContain("勢力Bの領有")
+    expect(ariaOf(tileGroup(svg, 12))).toContain("通行0回")
+    expect(tileGroup(svg, 12)).not.toContain("通:0")
   })
 
   it("unitTest: A は円・B は菱形で、ID・HP・移動力・行動状況を出す", () => {
     const svg = svgOf(createAppState("grid4x5_hex"))
     expect(tileGroup(svg, 5)).toContain("●A0")
+    expect(tileGroup(svg, 5)).toContain('data-unit="A0"')
     expect(tileGroup(svg, 5)).toContain("<circle")
     expect(tileGroup(svg, 5)).toContain("HP:4 移:2")
-    expect(tileGroup(svg, 5)).toContain("未行動")
+    // 「未行動」の文字は出さず、未行動ハロー（淡い脈動）と data 属性で示す。
+    expect(tileGroup(svg, 5)).not.toContain("未行動")
+    expect(tileGroup(svg, 5)).toContain('class="unit-halo fx-pulse"')
+    expect(tileGroup(svg, 5)).toContain('data-unit-ready="true"')
+    expect(tileGroup(svg, 5)).toContain('data-unit-hp="4/4"')
     expect(tileGroup(svg, 14)).toContain("◆B0")
-    expect(tileGroup(svg, 14)).not.toContain("<circle")
+    expect(tileGroup(svg, 14)).toContain('data-unit="B0"')
+    // B は菱形の台座（polygon）。A の円台座（data-unit の circle）とは形が違う。
+    expect(tileGroup(svg, 14)).toMatch(/<polygon data-unit="B0"/)
+    expect(tileGroup(svg, 14)).not.toContain("unit-halo")
     expect(tileGroup(svg, 14)).toContain("HP:4 移:0")
   })
 
   it("cursorTest: キーボードカーソルは二重枠と文字で示し、移動で追従する", () => {
     let app = createAppState("grid4x5_hex")
-    expect(tileGroup(svgOf(app), 5)).toContain("カーソル")
-    expect(svgOf(app).match(/>カーソル<\/text>/g)).toHaveLength(1)
+    expect(tileGroup(svgOf(app), 5)).toContain('data-cursor="true"')
+    expect(ariaOf(tileGroup(svgOf(app), 5))).toContain("カーソル位置")
+    // 二重枠（黒の外枠＋白の内枠）と左向き三角で示し、「カーソル」の文字行は出さない。
+    expect(tileGroup(svgOf(app), 5)).toContain('stroke="#111827" stroke-width="3"')
+    expect(tileGroup(svgOf(app), 5)).toContain('stroke="#ffffff" stroke-width="2"')
+    expect(svgOf(app).match(/>カーソル<\/text>/g)).toBeNull()
+    expect(svgOf(app).match(/data-cursor="true"/g)).toHaveLength(1)
     app = moveCursor(app, "Right")
-    expect(tileGroup(svgOf(app), 6)).toContain("カーソル")
-    expect(tileGroup(svgOf(app), 5)).not.toContain("カーソル")
+    expect(tileGroup(svgOf(app), 6)).toContain('data-cursor="true"')
+    expect(tileGroup(svgOf(app), 5)).not.toContain("data-cursor")
   })
 
   it("highlightTest: 選択部隊の枠、移動候補（歩）、攻撃候補（攻）", () => {
@@ -146,18 +166,24 @@ describe("renderBoardSvg", () => {
 
   it("plannedCaptureTest: 手番中の自軍部隊が滞在する非自領マスに終領予定を出す", () => {
     const svg = svgOf(click(createAppState("grid4x5_hex"), 5, 11))
-    expect(tileGroup(svg, 11)).toContain("終領→A")
-    expect(tileGroup(svg, 5)).not.toContain("終領")
-    expect(tileGroup(svg, 11)).toContain("行動済")
+    // 手番終了時の領有予定: 点滅する予定領有リング＋小旗（<title>/aria にも明記）。通過しただけ・自領のマスには出さない。
+    expect(tileGroup(svg, 11)).toContain('class="plan-ring fx-blink"')
+    expect(tileGroup(svg, 11)).toContain('data-plan-flag="A"')
+    expect(ariaOf(tileGroup(svg, 11))).toContain("手番終了時に領有予定")
+    expect(tileGroup(svg, 11)).toContain("<title>")
+    expect(tileGroup(svg, 5)).not.toContain("plan-ring")
+    expect(tileGroup(svg, 5)).not.toContain("data-plan-flag")
+    expect(tileGroup(svg, 11)).not.toContain("終領→")
   })
 
   it("roadTest: 通行回数が2回に達したマスは道バッジを出す", () => {
     const app = click(createAppState("grid4x5_hex"), 5, 11, 12, 10, 11)
     expect(app.game.tiles[11].hasRoad).toBe(true)
     const group = tileGroup(svgOf(app), 11)
-    expect(group).toContain("道")
-    expect(group).toContain("通:2")
     expect(group).toContain('data-road="true"')
+    expect(group).toContain('data-road-art="road"')
+    expect(ariaOf(group)).toContain("通行2回")
+    expect(group).not.toContain("通:2")
   })
 
   for (const boardId of BOARD_IDS) {
@@ -230,10 +256,11 @@ describe("接続・飛び地・収穫済み・回復予定の表示（色に頼�
   it("enclaveTest: 飛び地自領は「◇飛地」と破線の縁取り、aria-label にも含む", () => {
     const app = withTiles(createAppState("grid4x5_hex"), { 17: { owner: "A" } })
     const group = tileGroup(svgOf(app), 17)
-    expect(group).toContain("◇飛地")
+    expect(group).toContain('data-enclave-mark="true"')
     expect(group).toContain('data-supply="enclave"')
     expect(group).toContain('stroke-dasharray="3 4"')
     expect(ariaOf(group)).toContain("飛び地")
+    expect(group).not.toContain("◇飛地")
     expect(group).not.toContain("接続")
   })
 
@@ -246,10 +273,11 @@ describe("接続・飛び地・収穫済み・回復予定の表示（色に頼�
   it("harvestedTest: 収穫済みは「★済」、未収穫の陸は「未収」で区別し aria-label にも含む", () => {
     const app = withTiles(createAppState("grid4x5_hex"), { 5: { harvestedThisTurn: true } })
     const svg = svgOf(app)
-    expect(tileGroup(svg, 5)).toContain("★済")
     expect(tileGroup(svg, 5)).toContain('data-harvested="true"')
+    expect(tileGroup(svg, 5)).not.toContain("★済")
     expect(ariaOf(tileGroup(svg, 5))).toContain("今ターン収穫済み")
-    expect(tileGroup(svg, 0)).toContain("未収")
+    // 文字行の「★済」「未収」は出さない（aria の「未収穫」だけ残す）。
+    expect(tileGroup(svg, 0)).not.toMatch(/>[^<]*未収[^<]*<\/text>/)
     expect(ariaOf(tileGroup(svg, 0))).toContain("未収穫")
     expect(tileGroup(svg, 0)).not.toContain("data-harvested")
   })
@@ -271,15 +299,17 @@ describe("接続・飛び地・収穫済み・回復予定の表示（色に頼�
       ...a,
       game: { ...a.game, units: { ...a.game.units, A0: { ...a.game.units.A0, hp, pos } } } as EngineState,
     })
-    expect(tileGroup(svgOf(app), 5)).not.toContain("回復+")
+    expect(tileGroup(svgOf(app), 5)).not.toContain("heal-seg")
     app = hurt(app, 2)
     const group = tileGroup(svgOf(app), 5)
-    expect(group).toContain("回復+1")
+    // 手番終了時の回復予定: HP バー末尾の緑の点滅セグメント（heal-seg）と「+1」。
+    expect(group).toContain('class="heal-seg fx-blink"')
+    expect(group).toContain(">+1<")
     expect(ariaOf(group)).toContain("手番末に回復予定")
     const enclave = withTiles(hurt(createAppState("grid4x5_hex"), 2, 17), { 17: { owner: "A" } })
-    expect(tileGroup(svgOf(enclave), 17)).not.toContain("回復+")
+    expect(tileGroup(svgOf(enclave), 17)).not.toContain("heal-seg")
     const enemyTurn = withTiles(hurt(createAppState("grid4x5_hex"), 2), {})
-    expect(tileGroup(svgOf({ ...enemyTurn, game: { ...enemyTurn.game, activePlayer: "B" } as EngineState }), 5)).not.toContain("回復+")
+    expect(tileGroup(svgOf({ ...enemyTurn, game: { ...enemyTurn.game, activePlayer: "B" } as EngineState }), 5)).not.toContain("heal-seg")
   })
 
   it("capitalFallNoHealTest: 手番終了で首都陥落する状態では、他マスの負傷部隊にも「回復+1」を出さない（M3-A01-R02）", () => {
@@ -297,11 +327,11 @@ describe("接続・飛び地・収穫済み・回復予定の表示（色に頼�
     })
     // A0 が相手首都（14）に滞在: 手番終了で首都陥落となり、回復は行われない
     const falling = svgOf(place(14))
-    expect(tileGroup(falling, 10)).not.toContain("回復+")
+    expect(tileGroup(falling, 10)).not.toContain("heal-seg")
     expect(ariaOf(tileGroup(falling, 10))).not.toContain("回復予定")
     // 首都に滞在していない通常の手番では回復予定を出す
     const normal = svgOf(place(5))
-    expect(tileGroup(normal, 10)).toContain("回復+1")
+    expect(tileGroup(normal, 10)).toContain("heal-seg")
     expect(ariaOf(tileGroup(normal, 10))).toContain("手番末に回復予定")
   })
 
@@ -377,11 +407,14 @@ describe("7地形の描画（M4a-T04）", () => {
 
   it("facilityBadgeTest: 施設は経・科・防のバッジで出す（順序は固定）", () => {
     const all = withTiles(seven, { 5: { facilities: ["Defense", "Science", "Economic"] } })
-    expect(tileGroup(svgOf(all), 5)).toContain("[経・科・防]")
+    // 施設はタイル下縁の小型シンボルバッジ（最大3種・順序は経済→科学→防衛で固定）。文字の [経・科・防] 行は出さない。
+    const icons = (group: string): string[] => [...group.matchAll(/data-facility-icon="(\w+)"/g)].map((m) => m[1] ?? "")
+    expect(icons(tileGroup(svgOf(all), 5))).toEqual(["Economic", "Science", "Defense"])
+    expect(tileGroup(svgOf(all), 5)).not.toContain("[経・科・防]")
     const two = withTiles(seven, { 5: { facilities: ["Defense", "Economic"] } })
-    expect(tileGroup(svgOf(two), 5)).toContain("[経・防]")
-    expect(tileGroup(svgOf(two), 5)).not.toContain("科")
-    expect(tileGroup(svg, 5)).not.toMatch(/\[[経科防・]+\]/)
+    expect(icons(tileGroup(svgOf(two), 5))).toEqual(["Economic", "Defense"])
+    expect(ariaOf(tileGroup(svgOf(two), 5))).not.toContain("科学施設")
+    expect(icons(tileGroup(svg, 5))).toEqual([])
   })
 })
 
@@ -535,7 +568,9 @@ describe("7×7 の視認性（文字が重ならず、六角形から出ない�
     const group = tileGroup(svgOf(crowded()), 9)
     const [cx, cy] = polygonCenter(group)
     const boxes = boxesOf(group)
-    expect(boxes.length).toBeGreaterThan(6)
+    // 全ヘクス5〜6行の常時テキストは撤廃済み。残る文字は短い見出し・部隊行・回復表示だけ（最大5行）。
+    expect(boxes.length).toBeGreaterThanOrEqual(2)
+    expect(boxes.length).toBeLessThanOrEqual(5)
     for (const b of boxes) {
       const lim = Math.min(halfWidthAt(b.top - cy, RADIUS), halfWidthAt(b.bottom - cy, RADIUS))
       expect(b.left - cx, b.text).toBeGreaterThanOrEqual(-lim - 0.5)
@@ -587,7 +622,8 @@ describe("7×7 の視認性（文字が重ならず、六角形から出ない�
   it("strictRowGapTest: 全部入りのマスの各行は、文字高さ（fontSize×1.35）分の縦間隔を空けて並ぶ", () => {
     const group = tileGroup(svgOf(crowded()), 9)
     const boxes = boxesOf(group)
-    expect(boxes.length).toBeGreaterThan(6)
+    expect(boxes.length).toBeGreaterThanOrEqual(2)
+    expect(boxes.length).toBeLessThanOrEqual(5)
     const sizes = [...group.matchAll(/font-size="(\d+)"/g)].map((m) => Number(m[1]))
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(11)
     strictCheck(group, "crowded")
@@ -618,7 +654,8 @@ describe("7×7 の視認性（文字が重ならず、六角形から出ない�
   })
 
   it("minWidthTest: SVG は viewBox 幅に応じた最小表示幅を持ち、12 単位の文字が 10px 以上で読める", () => {
-    const svg = svgOf(createAppState("grid7x7_hex"))
+    // 既定の縮尺は全体フィット（fit）。100% 表示のときの最小表示幅を確かめる。
+    const svg = svgOf({ ...createAppState("grid7x7_hex"), boardZoom: 100 })
     const width = Number(svg.match(/viewBox="0 0 ([\d.]+) /)![1])
     const min = Number(svg.match(/style="min-width:(\d+)px"/)![1])
     expect(min).toBeGreaterThanOrEqual(Math.floor(width * MIN_TEXT_SCALE))

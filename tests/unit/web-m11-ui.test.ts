@@ -127,18 +127,27 @@ describe("M11 カスタムSVGアート・ユニット状態・HUDプログレス
   })
 })
 
-describe("M11 index.html: 古代地中海テーマ・タイトル/セットアップ・ルールガイド・リザルト・開発者折りたたみ", () => {
-  it("必要なゲーム画面モーダルと開発者折りたたみ要素を持ち、全 ID が一意で外部URLを含まない", () => {
+describe("M11 → M14-WP6 index.html: 2ステップ導入・モーダル群・開発者折りたたみ（旧 title-overlay / rules-modal 構造は廃止）", () => {
+  it("必要な画面・モーダル・開発者折りたたみ要素を持ち、全 ID が一意で外部URLを含まない", () => {
     const html = htmlText()
     for (const id of [
-      "title-overlay",
-      "start-game",
-      "open-setup",
+      "archipelago-screen",
+      "island-setup-screen",
+      "game-screen",
+      "island-back",
+      "island-start",
+      "island-civ-a",
+      "island-civ-b",
+      "setup-modes",
+      "setup-ai-profile",
       "open-rules",
       "open-result",
-      "rules-modal",
-      "close-rules",
-      "rules-body",
+      "guide-modal",
+      "guide-body",
+      "guide-close",
+      "tech-modal",
+      "economy-modal",
+      "ruins-modal",
       "result-modal",
       "result-title",
       "result-epilogue",
@@ -146,13 +155,28 @@ describe("M11 index.html: 古代地中海テーマ・タイトル/セットア�
       "result-rematch",
       "result-setup",
       "result-close",
+      "export-replay",
+      "log-drawer",
       "dev-drawer",
+      "back-to-archipelago",
     ]) {
       expect(html, `#${id}`).toContain(`id="${id}"`)
     }
+    // 旧タイトル・旧ルールガイドの構造は残さない。
+    for (const id of ["title-overlay", "start-game", "open-setup", "rules-modal", "close-rules", "rules-body"]) expect(html, `#${id}`).not.toContain(`id="${id}"`)
     expect(html).toContain("<details id=\"dev-drawer\"")
     expect(html).toContain("--parchment")
+    for (const island of ["classic_mediterranean", "astral_sanctuary", "ferro_cogs", "spore_veins"]) expect(html, island).toContain(`data-island="${island}"`)
     const ids = html.match(/id="([^"]+)"/g) ?? []
     expect(ids.length).toBe(new Set(ids).size)
+    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/)
+  })
+
+  it("ガイド・凡例・キー操作・拒否理由の言及を保ち、reduced-motion とフィードバックアニメのクラスがある", () => {
+    const html = htmlText()
+    for (const id of ["key-guide", "legend"]) expect(html, id).toContain(`id="${id}"`)
+    expect(html).toContain("29種の拒否理由")
+    expect(html).toContain("prefers-reduced-motion: reduce")
+    for (const cls of [".fx-blink", ".fx-pulse", ".unit-halo", ".plan-ring", ".heal-seg"]) expect(html, cls).toContain(cls)
   })
 })

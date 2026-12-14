@@ -1,0 +1,530 @@
+// M14-WP6 Pass 1B: 案1 UX（2ステップ導入・島フレーバー・AssetPack・霧非漏洩の予測・5層 Z-order・ReplayRecord 出力）の契約テスト。
+// 旧 DOM 契約（5セクション縦積み・タイル内5行テキスト）は web-board / web-m6a / web-m11 側で新契約へ移行済み。ここは新規の受け入れ契約を固定する。
+import { readFileSync } from "node:fs"
+import { describe, expect, it, vi } from "vitest"
+import type { FactionEmblem } from "../../src/core/effects.ts"
+import { createInitialStateFromIsland, replayRecord } from "../../src/core/engine.ts"
+import type { EngineState } from "../../src/core/engine.ts"
+import { getCoreIslandManifest } from "../../src/core/islands/index.ts"
+import { freezeState } from "../../src/core/resolver.ts"
+import { createRuleConfig } from "../../src/core/ruleset.ts"
+import type { AssetSlotEntry } from "../../src/web/asset-pack.ts"
+
+// AssetPackManifest の差し替え: 未生成スロット（既定）では実体の resolveAssetSlot をそのまま使い、テストが override.slots を埋めたときだけ上書きする。
+const override = vi.hoisted(() => ({ slots: {} as Record<string, AssetSlotEntry> }))
+vi.mock("../../src/web/asset-pack.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/web/asset-pack.ts")>()
+  return {
+    ...actual,
+    resolveAssetSlot: (islandId: string | null | undefined, logicalId: string) => override.slots[logicalId] ?? actual.resolveAssetSlot(islandId, logicalId),
+    resolveAssetSlotHref: (islandId: string | null | undefined, logicalId: string, options?: Parameters<typeof actual.resolveAssetSlotHref>[2]) => {
+      const slot = override.slots[logicalId]
+      return slot === undefined ? actual.resolveAssetSlotHref(islandId, logicalId, options) : slot.spritePath
+    },
+  }
+})
+
+const { ASSET_PACKS, LOGICAL_ASSET_IDS, renderIslandPreviewSvg, resolveAssetSlot } = await import("../../src/web/asset-pack.ts")
+const { buildBoardView, renderBoardSvg, renderContextDockHtml, renderEconomyHudHtml, renderEmblemsHtml, renderGoalStripHtml } = await import("../../src/web/board.ts")
+const controller = await import("../../src/web/controller.ts")
+const { ALL_ISLAND_IDS, ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, ISLAND_FLAVORS, getIslandFlavor } = await import("../../src/web/flavors/index.ts")
+const { BOARD_TERRAIN_KEYS } = await import("../../src/web/flavors/types.ts")
+const screens = await import("../../src/web/screens.ts")
+const { FOCUS_ORDER } = await import("../../src/web/focus.ts")
+
+type AppState = import("../../src/web/controller.ts").AppState
+const {
+  ISLAND_NONE_CIVILIZATION,
+  advanceAiTurn,
+  backToArchipelago,
+  buildEconomyHud,
+  clickOrActivateTile,
+  createAppState,
+  exportReplayRecord,
+  openIslandSetup,
+  predictSelectionCombat,
+  returnToIslandSetup,
+  setAiProfile,
+  setCivilization,
+  setMatchMode,
+  startIslandMatch,
+} = controller
+
+const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")
+const tileGroup = (svg: string, id: number): string => {
+  const start = svg.indexOf(`<g data-tile-id="${id}"`)
+  return svg.slice(start, svg.indexOf("</g>", start) + 4)
+}
+const ISLANDS = ["astral_sanctuary", "ferro_cogs", "spore_veins"] as const
+
+describe("Step 1 → Step 2 → 本編の導線（2ステップ導入）", () => {
+  const boot = (): AppState => setMatchMode(createAppState({ screen: "archipelago", islandId: "astral_sanctuary" }), "human-vs-ai")
+
+  it("起動は群島セレクト・既定の島は星冠の白亜神域・既定の対戦モードは human-vs-ai", () => {
+    const app = boot()
+    expect(app.screen).toBe("archipelago")
+    expect(app.islandId).toBe("astral_sanctuary")
+    expect(app.matchMode).toBe("human-vs-ai")
+    expect(app.boardZoom).toBe("fit")
+  })
+
+  it("Step 1: 3島カード＋互換アーカイブ（古典地中海）があり、各カードにキービジュアル・副題・キャッチ・タグ・差分・所要時間を含む", () => {
+    expect([...ARCHIPELAGO_ISLAND_IDS]).toEqual([...ISLANDS])
+    expect([...ARCHIVE_ISLAND_IDS]).toEqual(["classic_mediterranean"])
+    const cards = screens.renderIslandCardsHtml()
+    expect(cards.match(/<button\b[^>]*class="island-card"/g)).toHaveLength(3)
+    expect(cards).not.toContain('data-island-id="classic_mediterranean"')
+    for (const id of ISLANDS) {
+      const f = getIslandFlavor(id)
+      expect(cards).toContain(`data-island-id="${id}"`)
+      expect(cards).toContain(renderIslandPreviewSvg(id))
+      for (const text of [f.title, f.englishTitle, f.tagline, f.ruleSummary, ...f.featureTags]) expect(cards, text).toContain(text)
+      expect(f.estimatedTime).toBe("10ターン / 約5分")
+      expect(cards).toContain(f.estimatedTime)
+    }
+    const archive = screens.renderArchiveCardsHtml()
+    expect(archive).toContain('data-island-id="classic_mediterranean"')
+    expect(archive).toContain('data-archive="true"')
+    expect(archive).toContain(getIslandFlavor("classic_mediterranean").title)
+  })
+
+  it("カード選択で Step 2（island-setup）へ進み、文明はその島の無印へリセットされ、1クリックで Step 1 へ戻れる", () => {
+    for (const id of [...ISLANDS, "classic_mediterranean"] as const) {
+      const setup = openIslandSetup(boot(), id)
+      expect(setup.screen).toBe("setup")
+      expect(setup.islandId).toBe(id)
+      expect(setup.civilizations).toEqual({ A: ISLAND_NONE_CIVILIZATION[id], B: ISLAND_NONE_CIVILIZATION[id] })
+      const back = backToArchipelago(setup)
+      expect(back.screen).toBe("archipelago")
+      expect(back.islandId).toBe(id)
+    }
+  })
+
+  it("島を選び直すと文明は新しい島の無印へ戻り、別島の文明は混在できない（選べない・カードにも出ない）", () => {
+    let app = openIslandSetup(boot(), "astral_sanctuary")
+    app = setCivilization(app, "A", "astral_military")
+    expect(app.civilizations.A).toBe("astral_military")
+    // 別島の文明 ID は構造的に拒否される（同一参照＝無変更）。
+    expect(setCivilization(app, "A", "spore_military")).toBe(app)
+    expect(setCivilization(app, "B", "ferro_economic")).toBe(app)
+    app = openIslandSetup(backToArchipelago(app), "spore_veins")
+    expect(app.civilizations).toEqual({ A: "spore_none", B: "spore_none" })
+    for (const id of ISLANDS) {
+      const own = Object.keys(getIslandFlavor(id).civilizations)
+      expect(own).toHaveLength(5)
+      const html = screens.renderCivCardsHtml(id, own[0] as string)
+      expect([...html.matchAll(/data-civ-id="([^"]+)"/g)].map((m) => m[1])).toEqual(own)
+      for (const other of ISLANDS.filter((x) => x !== id)) {
+        for (const foreign of Object.keys(getIslandFlavor(other).civilizations)) expect(html).not.toContain(`data-civ-id="${foreign}"`)
+      }
+    }
+  })
+
+  it("Step 2 の対戦モードは4種（既定 human-vs-ai が押下済み）、AI 傾向は4種を選べ、出陣で本編（playing）が始まる", () => {
+    const pills = screens.renderMatchModePillsHtml("human-vs-ai")
+    expect([...pills.matchAll(/data-setup-mode="([^"]+)"/g)].map((m) => m[1])).toEqual(["human-vs-ai", "human-vs-human", "ai-vs-human", "ai-vs-ai"])
+    expect(pills).toMatch(/data-setup-mode="human-vs-ai" aria-pressed="true"/)
+    for (const profile of ["balanced", "aggressive", "science", "economic"] as const) expect(setAiProfile(openIslandSetup(boot(), "ferro_cogs"), profile).aiProfile).toBe(profile)
+    let app = openIslandSetup(boot(), "ferro_cogs")
+    app = setCivilization(app, "A", "ferro_military")
+    const started = startIslandMatch(app)
+    expect(started.screen).toBe("playing")
+    expect(started.islandId).toBe("ferro_cogs")
+    expect(started.civilizations.A).toBe("ferro_military")
+    expect(started.replayCommands).toEqual([])
+    expect(started.game.status).toBe("Playing")
+    expect(started.game.islandId).toBe("ferro_cogs")
+    // 結果画面から同じ島のセットアップへ戻る（島・文明は保持）。
+    const again = returnToIslandSetup(started)
+    expect(again.screen).toBe("setup")
+    expect(again.civilizations.A).toBe("ferro_military")
+  })
+
+  it("index.html と main.ts が2ステップの配線を持つ（画面 ID・カード委譲・出陣・テーマ同期・音響プリセット・ズーム既定 fit）", () => {
+    const html = read("index.html")
+    for (const id of ["archipelago-screen", "island-setup-screen", "game-screen", "island-cards", "archive-cards", "island-back", "island-start", "setup-modes", "setup-ai-profile"]) expect(html).toContain(`id="${id}"`)
+    expect(html).toMatch(/<button id="island-back" type="button">← 群島に戻る<\/button>/)
+    expect(html).toContain("出陣する")
+    const main = read("src/web/main.ts")
+    for (const word of ["screen: \"archipelago\"", "islandId: \"astral_sanctuary\"", "openIslandSetup", "startIslandMatch", "backToArchipelago", "themeTokens", "setAudioPreset", "audioPreset", "document.documentElement", "dataset.island"]) {
+      expect(main, word).toContain(word)
+    }
+    expect(main).not.toMatch(/new\s+(webkit)?AudioContext/)
+  })
+})
+
+describe("4島の IslandFlavorDefinition（必須定義の完備）", () => {
+  const facilityTypes = ["Economic", "Science", "Defense"] as const
+  const techs = ["Combat", "Navigation", "Domestic", "Medieval"] as const
+
+  it("ISLAND_FLAVORS は4島を持ち、群島の順序と互換アーカイブが一致する", () => {
+    expect(Object.keys(ISLAND_FLAVORS).sort()).toEqual([...ALL_ISLAND_IDS].sort())
+  })
+
+  for (const id of ALL_ISLAND_IDS) {
+    it(`${id}: 5文明・資源・施設・技術・遺跡三択・ガイド・エピローグ・オーディオプリセット・テーマ・盤面パレットが揃い、core の Ruleset と整合する`, () => {
+      const f = getIslandFlavor(id)
+      const manifest = getCoreIslandManifest(id)
+      const civIds = Object.keys(f.civilizations)
+      expect(civIds).toHaveLength(5)
+      // 文明 ID は core の Ruleset の文明と1対1。
+      expect(civIds.sort()).toEqual(Object.keys(manifest.ruleset.civilizations).sort())
+      for (const civ of Object.values(f.civilizations)) for (const text of [civ.title, civ.emblem, civ.tagline, civ.lore, civ.strategyHint]) expect(text.length).toBeGreaterThan(0)
+      for (const fac of facilityTypes) expect(f.facilityLabels[fac].title.length).toBeGreaterThan(0)
+      for (const tech of techs) expect(f.techLabels[tech].title.length).toBeGreaterThan(0)
+      expect(Object.keys(f.resourceLabels).length).toBeGreaterThanOrEqual(1)
+      for (const slot of new Set(Object.values(manifest.scenario.resourceSlots))) expect(f.resourceLabels, `資源スロット ${slot}`).toHaveProperty(slot)
+      expect(Object.keys(f.ruins).length).toBeGreaterThanOrEqual(3)
+      expect(f.ruleGuideSections.length).toBeGreaterThanOrEqual(3)
+      expect(["mediterranean", "astral", "ferro", "spore"]).toContain(f.audioPreset)
+      for (const key of BOARD_TERRAIN_KEYS) {
+        expect(f.boardPalette.terrain[key]).toMatch(/^#/)
+        expect(f.boardPalette.memoryFill[key]).toMatch(/^#/)
+      }
+      for (const [k, v] of Object.entries(f.themeTokens)) if (k !== "colorScheme") expect(v, k).toMatch(/^#/)
+      expect(["dark", "light"]).toContain(f.themeTokens.colorScheme)
+      expect(f.estimatedTime).toBe("10ターン / 約5分")
+      expect(f.featureTags.length).toBeGreaterThanOrEqual(2)
+      // エピローグ: 勝敗・引き分けの全パターンで title/subtitle/body を返す。
+      const civs = { A: civIds[0] as string, B: civIds[1] as string }
+      for (const [winner, reason] of [["WinnerA", "CapitalFall"], ["WinnerB", "ScienceVictory"], ["WinnerA", "EconomicVictory"], ["Draw", "TurnLimit"]] as const) {
+        const e = f.formatVictoryEpilogue(winner, reason as never, civs)
+        expect(e.title.length, `${winner}/${reason}`).toBeGreaterThan(0)
+        expect(e.body.length).toBeGreaterThan(0)
+      }
+    })
+  }
+
+  it("WP-5 確定値の文言: 島ごとの基準差分サマリが core の Ruleset 確定値（経済の接続数・資金・技術コスト）と一致する", () => {
+    for (const id of ["astral_sanctuary", "ferro_cogs", "spore_veins"] as const) {
+      const cfg = getCoreIslandManifest(id).ruleset.baseConfig
+      const f = getIslandFlavor(id)
+      const text = [f.ruleSummary, ...f.ruleGuideSections.flatMap((s) => s.items)].join("\n")
+      expect(text, `${id}: 経済の接続数`).toContain(String(cfg.economicVictoryTiles))
+      expect(text, `${id}: 経済の資金`).toContain(String(cfg.economicVictoryTreasury))
+    }
+    const ferro = getCoreIslandManifest("ferro_cogs").ruleset.baseConfig
+    expect(getIslandFlavor("ferro_cogs").ruleSummary).toContain(`接続${ferro.economicVictoryTiles}＆資金${ferro.economicVictoryTreasury}`)
+    expect(getIslandFlavor("ferro_cogs").ruleSummary).toContain(`コスト${ferro.medievalTechCost}`)
+    const spore = getCoreIslandManifest("spore_veins").ruleset.baseConfig
+    expect(getIslandFlavor("spore_veins").ruleSummary).toContain(`接続${spore.economicVictoryTiles}＆資金${spore.economicVictoryTreasury}`)
+  })
+})
+
+describe("AssetPackManifest: 未生成スロットは null でベクター SVG にフォールバックし、登録済みなら <image>、Unexplored は画像を描かない", () => {
+  const playing = (islandId: (typeof ISLANDS)[number] = "astral_sanctuary"): AppState => createAppState({ islandId, screen: "playing", viewMode: "God" })
+  const reset = (): void => {
+    for (const key of Object.keys(override.slots)) delete override.slots[key]
+  }
+
+  it("3島の pack は Stage 1（SVG 先行）で slots が空。論理アセット ID は必須13＋任意3、未登録は resolveAssetSlot が null", () => {
+    expect(LOGICAL_ASSET_IDS.length).toBe(16)
+    for (const id of ISLANDS) {
+      expect(ASSET_PACKS[id].islandId).toBe(id)
+      expect(ASSET_PACKS[id].slots).toEqual({})
+      for (const logical of LOGICAL_ASSET_IDS) expect(resolveAssetSlot(id, logical), `${id}/${logical}`).toBeNull()
+    }
+    expect(resolveAssetSlot("unknown_island", "terrain.plain")).toBeNull()
+    expect(resolveAssetSlot(null, "terrain.plain")).toBeNull()
+  })
+
+  it("未生成スロットでは <image> を一切出さず、ベクター SVG（polygon / path / circle）で描き切る", () => {
+    reset()
+    for (const id of ISLANDS) {
+      const svg = renderBoardSvg(buildBoardView(playing(id)))
+      expect(svg).not.toContain("<image")
+      expect(svg).toContain("<polygon")
+      expect(svg).toContain("data-terrain-art=")
+      expect(svg).not.toContain("<rect")
+    }
+    expect(read("src/web/asset-pack.ts")).not.toMatch(/\bfetch\(/)
+  })
+
+  it("スロットに spritePath を登録した manifest では <image href=...> を描く（地形・駒）。Unexplored のタイルには画像を絶対に描かない", () => {
+    reset()
+    const sprite = (path: string): AssetSlotEntry => ({ spritePath: path, width: 64, height: 64, anchor: [32, 32], bounds: { w: 60, h: 52 }, camera: "top_down" })
+    override.slots["terrain.plain"] = sprite("./assets/packs/test/plain.png")
+    override.slots["unit.default"] = sprite("./assets/packs/test/unit.png")
+    try {
+      const app = playing()
+      const svg = renderBoardSvg(buildBoardView(app))
+      expect(svg).toMatch(/<image [^>]*data-terrain-art="Plain"[^>]*href="\.\/assets\/packs\/test\/plain\.png"/)
+      expect(svg).toMatch(/<image [^>]*data-unit-art="A0"[^>]*href="\.\/assets\/packs\/test\/unit\.png"/)
+      // 霧視点（A）: 未探索タイルの <g> に画像は入らず、霧テクスチャのみ。
+      const fog = createAppState({ islandId: "astral_sanctuary", screen: "playing", viewMode: "A" })
+      const fogSvg = renderBoardSvg(buildBoardView(fog))
+      const unexplored = [...fogSvg.matchAll(/<g data-tile-id="(\d+)" data-visibility="Unexplored"/g)].map((m) => Number(m[1]))
+      expect(unexplored.length).toBeGreaterThan(10)
+      for (const id of unexplored) expect(tileGroup(fogSvg, id), `#${id}`).not.toContain("<image")
+      // 可視タイルには画像が出ている（登録が効いている）。
+      expect(fogSvg).toContain("<image")
+      // 画像の有無でヘクスの当たり判定（role=button・data-tile-id）は変わらない。
+      expect(fogSvg.match(/role="button"/g)).toHaveLength(36)
+    } finally {
+      reset()
+    }
+  })
+})
+
+describe("霧非漏洩の予測（B-04）: 公開観測が同一で隠れた状態だけ異なる2状態で、盤面・予測・ドックが完全一致する", () => {
+  const shell: FactionEmblem = { emblemId: "emblem_shell", labelKey: "emblem.shell", effect: { kind: "CombatDefMod", delta: 1, scope: "faction", appliesTo: "all", stackKey: "emblem_shell" } }
+  const craft = (s: EngineState, patch: Partial<EngineState>): EngineState => freezeState({ ...s, ...patch })
+
+  /** spore_veins・A 視点（霧あり）。A0 の隣（視界内）に B1 を置いて近接・遠距離予測の対象にする。 */
+  const scene = (hidden: "plain" | "variant"): { app: AppState; target: number; hiddenTile: number } => {
+    const base = createAppState({ islandId: "spore_veins", screen: "playing", viewMode: "A" })
+    let game = base.game
+    const target = game.board.graph.neighbors(game.units.A0.pos).find((t) => game.board.graph.getTerrain(t) === "Land" && !Object.values(game.units).some((u) => u.pos === t))
+    if (target === undefined) throw new Error("標的マスがない")
+    game = craft(game, { units: { ...game.units, B1: { ...game.units.B1, pos: target, stationedAtTurnStart: target, hp: 3 } } })
+    // A 視点で未探索の甲殻菌床マス（spore_chitin）。
+    const obs0 = controller.observeApp({ ...base, game })
+    const hiddenTile = Number(Object.entries(getCoreIslandManifest("spore_veins").scenario.resourceSlots).find(([t, slot]) => slot === "spore_chitin" && obs0.tiles[Number(t)]?.visibility === "Unexplored")?.[0])
+    if (!Number.isFinite(hiddenTile)) throw new Error("未探索の甲殻菌床マスがない")
+    if (hidden === "variant") {
+      game = craft(game, {
+        tiles: { ...game.tiles, [hiddenTile]: { ...game.tiles[hiddenTile], resourceSlotId: "spore_nectar" } },
+        factionEmblems: { A: [], B: [shell] },
+        config: createRuleConfig({ ...game.config, rngSeed: 987654321 }),
+        rngState: (game.rngState + 12345) >>> 0,
+      })
+    }
+    const app = clickOrActivateTile({ ...base, game, cursorTile: target }, game.units.A0.pos)
+    return { app: { ...app, cursorTile: target }, target, hiddenTile }
+  }
+
+  const a = scene("plain")
+  const b = scene("variant")
+
+  it("前提: 真状態は異なる（未探索の資源スロット・敵の非公開紋章・rngSeed/rngState）が、A の観測は同一で A0 が選択されている", () => {
+    expect(a.app.game.tiles[a.hiddenTile].resourceSlotId).toBe("spore_chitin")
+    expect(b.app.game.tiles[b.hiddenTile].resourceSlotId).toBe("spore_nectar")
+    expect(a.app.game.factionEmblems?.B).not.toEqual(b.app.game.factionEmblems?.B)
+    expect(a.app.game.config.rngSeed).not.toBe(b.app.game.config.rngSeed)
+    expect(a.app.game.rngState).not.toBe(b.app.game.rngState)
+    expect(controller.observeApp(a.app)).toEqual(controller.observeApp(b.app))
+    expect(a.app.selectedUnitId).toBe("A0")
+    expect(controller.observeApp(a.app).tiles[a.hiddenTile]?.visibility).toBe("Unexplored")
+  })
+
+  it("renderBoardSvg が 1 ビットも変わらず完全一致し、秘匿値（資源スロット ID・紋章・シード）を含まない", () => {
+    const svgA = renderBoardSvg(buildBoardView(a.app))
+    const svgB = renderBoardSvg(buildBoardView(b.app))
+    expect(svgA).toBe(svgB)
+    // 未探索の甲殻菌床マスには資源の手がかり（スロット名・資源記号）が一切ない。可視の資源マスは自分の観測として表示してよい。
+    for (const hiddenSlot of ["spore_chitin", "spore_nectar", "spore_sac"]) expect(tileGroup(svgA, a.hiddenTile), hiddenSlot).not.toContain(hiddenSlot)
+    expect(tileGroup(svgA, a.hiddenTile)).toContain('data-visibility="Unexplored"')
+    expect(tileGroup(svgA, a.hiddenTile)).not.toContain("data-terrain-art")
+    for (const secret of ["emblem_shell", "emblem.shell", "987654321", String(a.app.game.config.rngSeed)]) expect(svgA, secret).not.toContain(secret)
+  })
+
+  it("predictSelectionCombat（近接・遠距離・BreakdownEntry[] を含む）が完全一致し、hasHiddenUncertainty は確定値を出さない側に倒れる", () => {
+    const pa = predictSelectionCombat(a.app, a.target)
+    const pb = predictSelectionCombat(b.app, b.target)
+    expect(pa).not.toBeNull()
+    expect(pa).toEqual(pb)
+    expect(pa?.breakdown.length).toBeGreaterThan(0)
+    expect(pa?.breakdown).toEqual(pb?.breakdown)
+    expect(pa?.counterBreakdown).toEqual(pb?.counterBreakdown)
+    expect(pa?.hasHiddenUncertainty).toBe(pb?.hasHiddenUncertainty)
+    expect(JSON.stringify(pa)).not.toMatch(/emblem_shell|spore_chitin|spore_nectar/)
+  })
+
+  it("renderContextDockHtml・紋章チップ・ゴールストリップ・経済 HUD が完全一致し、敵の非公開紋章・シードを出さない", () => {
+    const dockA = renderContextDockHtml(a.app)
+    expect(dockA).toBe(renderContextDockHtml(b.app))
+    expect(dockA).toContain("先制ダメージ")
+    expect(renderEmblemsHtml(a.app)).toBe(renderEmblemsHtml(b.app))
+    expect(renderGoalStripHtml(a.app)).toBe(renderGoalStripHtml(b.app))
+    const hudA = renderEconomyHudHtml(buildEconomyHud(a.app.game, "A"))
+    expect(hudA).toBe(renderEconomyHudHtml(buildEconomyHud(b.app.game, "A")))
+    for (const html of [dockA, renderEmblemsHtml(a.app), renderGoalStripHtml(a.app), hudA]) {
+      for (const secret of ["emblem_shell", "spore_chitin", "987654321", String(a.app.game.config.rngSeed)]) expect(html, secret).not.toContain(secret)
+    }
+    expect(renderEmblemsHtml(b.app)).not.toContain('data-side="opponent"')
+  })
+
+  it("rngSeed は全公開（God・決着後）のときだけ HUD に出る。霧の進行中（A 視点）の DOM には出さない", () => {
+    const seed = String(a.app.game.config.rngSeed)
+    expect(renderEconomyHudHtml(buildEconomyHud(a.app.game, "A"))).not.toContain(seed)
+    expect(renderEconomyHudHtml(buildEconomyHud(a.app.game, "God"))).toContain(seed)
+  })
+})
+
+describe("5層 Z-order と現在/予定状態の記号（<title>・ネスト <g> ゼロ）", () => {
+  /** 首都・自領・道・施設・資源・遺跡・部隊を持つマスを作る（astral・God 視点）。 */
+  const richScene = (): { app: AppState; tile: number } => {
+    const base = createAppState({ islandId: "astral_sanctuary", screen: "playing", viewMode: "God" })
+    const a0 = base.game.units.A0
+    const tile = base.game.board.graph.neighbors(a0.pos).find((t) => base.game.board.graph.getTerrain(t) === "Land") as number
+    const tiles = { ...base.game.tiles, [tile]: { ...base.game.tiles[tile], owner: "A" as const, hasRoad: true, traffic: 3, facilities: ["Economic", "Defense"] as const, harvestedThisTurn: true } }
+    const units = { ...base.game.units, A1: { ...base.game.units.A1, pos: tile, hp: 2 } }
+    return { app: { ...base, game: freezeState({ ...base.game, tiles, units }) }, tile }
+  }
+
+  it("全タイルは <title> を先頭に持つ1階層の <g>。盤面 SVG にネストした <g> はゼロ（ボタン数＝<g> 数）", () => {
+    for (const islandId of ISLANDS) {
+      const svg = renderBoardSvg(buildBoardView(createAppState({ islandId, screen: "playing", viewMode: "A" })))
+      expect(svg.match(/<g\b/g)).toHaveLength(36)
+      expect(svg.match(/<\/g>/g)).toHaveLength(36)
+      expect(svg.match(/<title>/g)).toHaveLength(36)
+      for (const id of Array.from({ length: 36 }, (_, i) => i)) {
+        const group = tileGroup(svg, id)
+        expect(group.match(/<g\b/g), `#${id}`).toHaveLength(1)
+        expect(group, `#${id}`).toMatch(/^<g [^>]*role="button"[^>]*><title>[^<]+<\/title>/)
+      }
+    }
+  })
+
+  it("描画順（下→上）: ①地形アート → ②領有ティント・道路 → ③施設・首都バッジ → ④部隊（ハロー→台座→HPセグメント）。霧では ⑤ 以外の画像を出さない", () => {
+    const { app, tile } = richScene()
+    const group = tileGroup(renderBoardSvg(buildBoardView(app)), tile)
+    const idx = (needle: string): number => group.indexOf(needle)
+    const order = ["<polygon", 'fill="#3b82f6" fill-opacity="0.22"', 'data-road-art="road"', 'data-facility-icon="Economic"', 'class="unit-halo', 'data-unit="A1"', "<line"]
+    const positions = order.map(idx)
+    expect(positions.every((p) => p >= 0), JSON.stringify(positions)).toBe(true)
+    expect(positions).toEqual([...positions].sort((x, y) => x - y))
+    expect(group).toContain('data-owner="A"')
+    // 平地では 地形アート → 道路 の順（地形が最下層）。
+    const plainApp: AppState = { ...app, game: freezeState({ ...app.game, tiles: { ...app.game.tiles, [tile]: { ...app.game.tiles[tile], feature: "Plain" as const, resourceSlotId: null } } }) }
+    const plain = tileGroup(renderBoardSvg(buildBoardView(plainApp)), tile)
+    expect(plain.indexOf("data-terrain-art=")).toBeGreaterThan(plain.indexOf('fill-opacity="0.22"'))
+    expect(plain.indexOf("data-terrain-art=")).toBeLessThan(plain.indexOf('data-road-art="road"'))
+  })
+
+  it("現在領有は塗り＋実/破線外枠、領有予定は点滅リング＋小旗、回復予定は HP バー末尾の緑の点滅セグメント。いずれも <title> に明記", () => {
+    const base = createAppState({ islandId: "astral_sanctuary", screen: "playing", viewMode: "God" })
+    // 領有予定: 自軍部隊が非自領の陸マスへ滞在。
+    const a0 = base.game.units.A0
+    const empty = base.game.board.graph.neighbors(a0.pos).find((t) => base.game.board.graph.getTerrain(t) === "Land" && base.game.tiles[t].owner === null) as number
+    const moved = clickOrActivateTile(clickOrActivateTile(base, a0.pos), empty)
+    const svg = renderBoardSvg(buildBoardView(moved))
+    const planned = tileGroup(svg, empty)
+    expect(planned).toContain('class="plan-ring fx-blink"')
+    expect(planned).toMatch(/data-plan-flag="A"/)
+    expect(planned).toMatch(/<title>[^<]*手番終了時に領有予定/)
+    // 通過しただけ・元の自領には出さない。
+    expect(tileGroup(svg, a0.pos)).not.toContain("plan-ring")
+    // 回復予定: 負傷した自軍部隊が接続領に滞在。
+    const hurt: AppState = { ...base, game: freezeState({ ...base.game, units: { ...base.game.units, A0: { ...base.game.units.A0, hp: 2 } } }) }
+    const healTile = tileGroup(renderBoardSvg(buildBoardView(hurt)), a0.pos)
+    expect(healTile).toContain('class="heal-seg fx-blink"')
+    expect(healTile).toMatch(/<title>[^<]*手番末に回復予定/)
+    expect(healTile).toContain(">+1<")
+    // A は実線・B は破線（色覚非依存）。
+    const owners = renderBoardSvg(buildBoardView(base))
+    expect(tileGroup(owners, a0.pos)).not.toContain('stroke-dasharray="9 5"')
+    const bCapital = Object.values(base.game.units).find((u) => u.owner === "B")!.pos
+    expect(tileGroup(owners, bCapital)).toContain('stroke-dasharray="9 5"')
+  })
+
+  it("index.html にフィードバックアニメのクラスと prefers-reduced-motion の停止指定がある", () => {
+    const html = read("index.html")
+    for (const cls of [".fx-blink", ".fx-pulse", ".unit-halo", ".plan-ring", ".heal-seg"]) expect(html, cls).toContain(cls)
+    const reduced = html.slice(html.indexOf("@media (prefers-reduced-motion: reduce)"))
+    expect(reduced).toMatch(/\.fx-blink[^{]*\{[^}]*animation:\s*none/)
+  })
+})
+
+describe("ReplayRecord の出力: 対局完了後の再生一致と、霧の進行中に出さない境界", () => {
+  const playToEnd = (islandId: "astral_sanctuary" | "spore_veins"): AppState => {
+    let app = startIslandMatch(setMatchMode(openIslandSetup(createAppState({ screen: "archipelago", islandId }), islandId), "ai-vs-ai"))
+    for (let i = 0; i < 40 && app.game.status === "Playing"; i++) app = advanceAiTurn(app)
+    return app
+  }
+
+  for (const islandId of ["astral_sanctuary", "spore_veins"] as const) {
+    it(`${islandId}: AI 対 AI で決着まで進め、exportReplayRecord を replayRecord で再生すると最終状態が一致する`, () => {
+      const app = playToEnd(islandId)
+      expect(app.game.status).toBe("Finished")
+      const record = exportReplayRecord(app)
+      expect(record).not.toBeNull()
+      expect(record?.islandId).toBe(islandId)
+      expect(record?.commands.length).toBeGreaterThan(0)
+      expect(record?.rngSeed).toBe(app.game.config.rngSeed)
+      const replayed = replayRecord(record!, getCoreIslandManifest).state
+      expect(replayed.status).toBe("Finished")
+      expect(replayed.winner).toBe(app.game.winner)
+      expect(replayed.victoryReason).toBe(app.game.victoryReason)
+      expect(replayed.tiles).toEqual(app.game.tiles)
+      expect(replayed.units).toEqual(app.game.units)
+      expect(replayed.rngState).toBe(app.game.rngState)
+      // JSON 往復しても再生できる（クリップボードへの出力と同じ形）。
+      const viaJson = replayRecord(JSON.parse(JSON.stringify(record)), getCoreIslandManifest).state
+      expect(viaJson.rngState).toBe(app.game.rngState)
+    })
+  }
+
+  it("互換経路（島なし）の対局は ReplayRecord を出さない。やり直し・島切替・出陣でコマンド列がリセットされる", () => {
+    expect(exportReplayRecord(createAppState("grid6x6_hex"))).toBeNull()
+    const app = playToEnd("astral_sanctuary")
+    expect(startIslandMatch(app).replayCommands).toEqual([])
+    expect(controller.restartGame(app).replayCommands).toEqual([])
+    expect(openIslandSetup(app, "ferro_cogs").replayCommands).toEqual([])
+  })
+
+  it("main.ts の出力ボタンは Finished または God のときだけ表示・有効で、押下時にも再確認し、それ以外は出力欄を空にする", () => {
+    const main = read("src/web/main.ts")
+    expect(main).toMatch(/function replayExportAllowed\(\): boolean \{\s*return app\.game\.status === "Finished" \|\| app\.viewMode === "God"\s*\}/)
+    expect(main).toContain("exportReplayButton.hidden = !allowed")
+    expect(main).toContain("exportReplayButton.disabled = !allowed")
+    expect(main).toMatch(/replayExportAllowed\(\) \? exportReplayRecord\(app\) : null/)
+    expect(main).toContain('replayOutputEl.value = ""')
+    // exportReplayRecord を呼ぶのは許可判定を通る2か所だけ。
+    expect(main.match(/exportReplayRecord\(app\)/g)).toHaveLength(2)
+    expect(main).not.toMatch(/game\.treasury|game\.science|pendingRuinsChoices/)
+    const html = read("index.html")
+    expect(html).toMatch(/<button id="export-replay" type="button" hidden>/)
+    expect(html).toMatch(/id="replay-section" hidden/)
+  })
+})
+
+describe("下端バー・ドック・モーダルの DOM 契約と、FOCUS_ORDER と index.html の並び", () => {
+  const html = read("index.html")
+
+  it("全 HTML id が一意で、仕様の要素契約（トップバー・フローティング・ドック・トースト・モーダル群・開発者ドロワー）を満たす", () => {
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])
+    expect(new Set(ids).size).toBe(ids.length)
+    const required = [
+      "top-bar", "island-name", "turn-label", "action-pips", "economy-hud", "goal-strip", "status", "audio-mute", "open-rules", "open-settings",
+      "emblems-pill", "open-tech", "open-economy", "open-log", "zoom-fit", "zoom-out", "zoom-in", "zoom-status", "recruit", "recruit-note", "end-turn",
+      "context-dock", "selection", "tile-detail", "combat-preview", "build-economic", "build-science", "build-defense", "deselect",
+      "toast-log", "log-drawer", "log",
+      "tech-modal", "tech-panel", "tech-combat", "tech-navigation", "tech-domestic", "tech-medieval", "additional-research",
+      "economy-modal", "ruins-modal", "ruins-choice-panel", "ruins-choice-options", "guide-modal", "key-guide", "legend",
+      "result-modal", "export-replay",
+      "dev-drawer", "sea-passable", "board-select", "fog-enabled", "view-mode", "unchecked", "ai-auto", "ai-step", "ai-speed", "restart", "back-to-archipelago",
+      "hint", "rejection", "memo-fields", "memo-copy", "memo-status", "memo-output",
+    ]
+    for (const id of required) expect(ids, id).toContain(id)
+    expect(html).toMatch(/id="status" role="status" aria-live="polite"/)
+    expect(html).toMatch(/<details id="dev-drawer"/)
+    expect(html).not.toMatch(/<audio|\.mp3|\.wav/)
+  })
+
+  it("FOCUS_ORDER の各 ID（盤面 tile 以外）が index.html に存在し、出現位置が昇順になる", () => {
+    const positions = FOCUS_ORDER.filter((id) => id !== "tile").map((id) => html.indexOf(`id="${id}"`))
+    expect(positions.every((p) => p >= 0)).toBe(true)
+    expect(positions).toEqual([...positions].sort((x, y) => x - y))
+  })
+
+  it("モバイル 390 幅の下端バー: 8ボタンが 44px 以上で並ぶ予算（最小幅の合計が 390px 以内）", () => {
+    // CSS の min-width 指定から合計を見積もる（実ブラウザ計測の補助。zoom-reset は非表示）。
+    const widths = { zoom: 44 * 3, panels: 44 * 3, recruit: 52, end: 60 }
+    const gaps = 1 * 7
+    const padding = 2 * 2
+    expect(widths.zoom + widths.panels + widths.recruit + widths.end + gaps + padding).toBeLessThanOrEqual(390)
+    expect(html).toMatch(/#zoom-reset\s*\{\s*display:\s*none;\s*\}/)
+    expect(html).toMatch(/#recruit\s*\{\s*min-width:\s*52px/)
+  })
+
+  it("createInitialStateFromIsland は4島で動作する（出陣直前の状態が作れる）", () => {
+    for (const id of ALL_ISLAND_IDS) {
+      const manifest = getCoreIslandManifest(id)
+      const none = ISLAND_NONE_CIVILIZATION[id]
+      const s = createInitialStateFromIsland(manifest, { civA: none, civB: none })
+      expect(s.status).toBe("Playing")
+    }
+    expect(backToArchipelago).toBeTypeOf("function")
+  })
+})
