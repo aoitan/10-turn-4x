@@ -548,24 +548,27 @@ function aggregatedHealOf(event: Extract<GameEvent, { kind: "UnitAutoHealed" }>,
 }
 
 /**
- * events の各要素について、viewer に見せるイベント（見せないなら null）を同じ添字で返す（UI の観測ログと projectEventsForPlayer の正準）。
- * isEventObservableBy・projectEventForViewer を1件ずつ適用したうえで、霧ありの進行中は相手部隊の集約済み回復イベントを、
- * それらが占める位置の中で部隊 ID 順に並べ替える（段階の順序から未探索マスの地形や秘匿効果を推論させない。M14-A1-M1）。
+ * events のうち viewer が知ってよいイベントだけを、閲覧者向けにした可視イベント列（コンパクトな配列）で返す
+ * （UI の観測ログと projectEventsForPlayer の正準）。isEventObservableBy で残したイベントに projectEventForViewer を適用し、
+ * 霧ありの進行中は相手部隊の集約済み回復イベントを、それらが占める位置の中で部隊 ID 順に並べ替える（段階の順序から未探索マスの
+ * 地形や秘匿効果を推論させない。M14-A1-M1）。さらに可視イベントだけから 0 始まりの seq を付け直す。
+ * 非可視イベントの位置（null 埋め）や元イベントの添字・件数は返さない（バッチ長・欠番から伏せた回復段階数を数えさせない。M14-A1-M1）。
+ * 戻り値の k 番目は、events のうち isEventObservableBy が true の要素の k 番目の位置に対応する（件数は常に一致）。
  */
 export function projectEventBatchForViewer(
   events: readonly GameEvent[],
   viewer: ObservationViewer,
   beforeState: EngineState,
   afterState: EngineState,
-): readonly (GameEvent | null)[] {
-  const out = events.map((event) =>
-    isEventObservableBy(event, viewer, beforeState, afterState) ? projectEventForViewer(event, viewer, beforeState, afterState) : null,
-  )
+): readonly GameEvent[] {
+  const out = events
+    .filter((event) => isEventObservableBy(event, viewer, beforeState, afterState))
+    .map((event) => projectEventForViewer(event, viewer, beforeState, afterState))
   if (!isFogMaskedView(viewer, beforeState, afterState)) return out
   const slots: number[] = []
   for (let i = 0; i < out.length; i++) {
     const e = out[i]
-    if (e !== null && e.kind === "UnitAutoHealed" && e.owner !== viewer) slots.push(i)
+    if (e.kind === "UnitAutoHealed" && e.owner !== viewer) slots.push(i)
   }
   if (slots.length > 1) {
     const heals = slots.map((i) => out[i] as Extract<GameEvent, { kind: "UnitAutoHealed" }>)
@@ -586,22 +589,21 @@ export function isFogMaskedView(viewer: ObservationViewer, beforeState: EngineSt
 }
 
 /**
- * 可視イベント（null 以外）に、並び順どおり 0, 1, 2, ... の seq を付けた凍結コピーを返す（入力は書き換えない。M14-A1-M1）。
+ * 可視イベント列に、並び順どおり 0, 1, 2, ... の seq を付けた凍結コピーを返す（入力は書き換えない。M14-A1-M1）。
  * 霧ありの進行中の閲覧者向けイベント列の公開連番の正準。複数の操作分を結合した列にも使う。
  */
-export function renumberVisibleSeq<E extends GameEvent | null>(events: readonly E[]): E[] {
-  let next = 0
-  return events.map((e) => (e === null ? e : (Object.freeze({ ...e, seq: next++ }) as unknown as E)))
+export function renumberVisibleSeq(events: readonly GameEvent[]): GameEvent[] {
+  return events.map((e, i) => Object.freeze({ ...e, seq: i }) as GameEvent)
 }
 
-/** events のうち viewer が知ってよいものだけを、projectEventBatchForViewer で閲覧者向けにして返す。 */
+/** events のうち viewer が知ってよいものだけを、閲覧者向けにして返す（projectEventBatchForViewer と同一の可視イベント列）。 */
 export function projectEventsForPlayer(
   events: readonly GameEvent[],
   viewer: ObservationViewer,
   beforeState: EngineState,
   afterState: EngineState,
 ): readonly GameEvent[] {
-  return projectEventBatchForViewer(events, viewer, beforeState, afterState).filter((e): e is GameEvent => e !== null)
+  return projectEventBatchForViewer(events, viewer, beforeState, afterState)
 }
 
 // ---- 霧下の戦闘予測（M14、B-04: PlayerObservation と PublicRulesetView だけを入力にする） ----

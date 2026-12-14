@@ -19,8 +19,8 @@ import { getAvailableRecruitTiles, projectEventsForPlayer, projectObservation } 
 import type { EngineState } from "../../src/core/engine.ts"
 import type { GameEvent } from "../../src/core/events.ts"
 import type { ObservationViewer } from "../../src/core/observation.ts"
-import { FACILITY_TYPES, PLAYER_IDS, TECH_IDS, otherPlayer } from "../../src/core/types.ts"
-import type { PlayerId, TechId } from "../../src/core/types.ts"
+import { FACILITY_TYPES, PLAYER_IDS, TECH_IDS, otherPlayer, sortedUnitIds } from "../../src/core/types.ts"
+import type { PlayerId, TechId, TurnUnit, UnitId } from "../../src/core/types.ts"
 import { f5Successors } from "../../scripts/f5-tech-ranged-witness.mjs"
 import { classifyF6Transitions } from "../../scripts/f6-hybrid-fog-witness.mjs"
 import { parseStrictItfJson } from "../../scripts/itf-strict.mjs"
@@ -474,6 +474,70 @@ export function f6EventLeaks(
       leak = "視界外の相手首都への防衛施設の付与"
     }
     if (leak !== null) problems.push(`${p} に ${describe(e)} が漏れた（${leak}）`)
+  }
+  problems.push(...f6OpponentHealProblems(events, kept, p, before, after, sightAfter))
+  return problems
+}
+
+type HealEvent = Extract<GameEvent, { kind: "UnitAutoHealed" }>
+
+/**
+ * 霧ありの進行中、相手部隊の回復について期待される可視イベント列を正本ルールから組み立て、kept の相手回復と完全一致するかを
+ * 確かめる（M14-A1-M1）。期待は、操作後の1歩外の範囲（モデルの sightAfter）内のマスにいて操作後の HP（after）に到達した部隊ごとに
+ * ちょうど1件で、回復量は操作前の HP から最終 HP までの合計差、段階 sourceKind は持たない。並びは相手回復のスロットの中で
+ * sortedUnitIds 順。中間段階の追加（件数過剰）・最終段階だけの回復量への差し替え（合計量の不一致）・可視の集約回復の削除（欠落）・
+ * 並びの違いを検出する。
+ */
+function f6OpponentHealProblems(
+  events: readonly GameEvent[],
+  kept: readonly GameEvent[],
+  p: PlayerId,
+  before: EngineState,
+  after: EngineState,
+  sightAfter: ReadonlySet<number>,
+): string[] {
+  const problems: string[] = []
+  const expectedByUnit = new Map<UnitId, HealEvent>()
+  for (const e of events) {
+    if (e.kind !== "UnitAutoHealed" || e.owner === p) continue
+    if (!sightAfter.has(e.tileId) || after.units[e.unitId]?.hp !== e.newHp) continue
+    // 同じ部隊の最終 HP に届く回復が複数あっても、期待は部隊あたり1件（最後のもの）だけ。
+    const beforeHp = before.units[e.unitId]?.hp ?? e.newHp - e.amount
+    const { sourceKind: _hidden, seq: _seq, ...rest } = e
+    expectedByUnit.set(e.unitId, { ...rest, amount: e.newHp - beforeHp, seq: 0 } as HealEvent)
+  }
+  const shownHeals = kept.filter((e): e is HealEvent => e.kind === "UnitAutoHealed" && e.owner !== p)
+  const describe = (e: GameEvent): string => `${e.kind}#${e.seq}`
+  const seenUnits = new Set<UnitId>()
+  for (const shown of shownHeals) {
+    const expected = expectedByUnit.get(shown.unitId)
+    if (expected === undefined) {
+      problems.push(`${p} に ${describe(shown)} が漏れた（期待しない相手の回復 ${shown.unitId}。最終 HP に届かない段階か1歩外の外）`)
+      continue
+    }
+    if (seenUnits.has(shown.unitId)) {
+      problems.push(`${p} に ${describe(shown)} が漏れた（相手の部隊 ${shown.unitId} の回復が複数件。回復段階の件数は部隊ごとに1件へ集約する）`)
+      continue
+    }
+    seenUnits.add(shown.unitId)
+    // 段階 sourceKind の残存は f6EventLeaks の照合ループで報告する（ここでは本体だけ比べる）。
+    const { seq: _s, sourceKind: _k, ...body } = shown as HealEvent & Record<string, unknown>
+    const { seq: _e, ...want } = expected as HealEvent & Record<string, unknown>
+    if (!f6DeepEqual(body, want)) {
+      problems.push(
+        `${p}: ${describe(shown)} を書き換えた（相手の集約回復は合計量 ${String(expected.amount)}・最終 HP ${expected.newHp} の1件。` +
+          `実際は回復量 ${String(shown.amount)}・HP ${shown.newHp}）`,
+      )
+    }
+  }
+  for (const [unitId, expected] of expectedByUnit) {
+    if (!seenUnits.has(unitId)) problems.push(`${p}: 可視の相手の集約回復 ${expected.kind}（${unitId}）を伏せた（欠落）`)
+  }
+  const shownOrder = shownHeals.map((e) => e.unitId)
+  const order = sortedUnitIds(Object.fromEntries(shownOrder.map((id) => [id, after.units[id]])) as Record<UnitId, TurnUnit>)
+  const sorted = [...shownOrder].sort((a, b) => order.indexOf(a) - order.indexOf(b))
+  if (shownOrder.some((id, i) => id !== sorted[i])) {
+    problems.push(`${p}: 相手の集約回復の順序が部隊 ID 順でない（${JSON.stringify(shownOrder)}）`)
   }
   return problems
 }

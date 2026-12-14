@@ -32,7 +32,7 @@ import {
 import type { AiDecision, AiProfile, CivilizationId, CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
-import { projectEventBatchForViewer, projectObservation, renumberVisibleSeq } from "../core/observation.ts"
+import { isEventObservableBy, projectEventsForPlayer, projectObservation, renumberVisibleSeq } from "../core/observation.ts"
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasury, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
@@ -618,20 +618,26 @@ export function deselectUnit(state: AppState): AppState {
 }
 
 /**
- * 各イベントを、勢力ごとの projectEventBatchForViewer（isEventObservableBy・projectEventForViewer に加え、相手部隊の回復の
- * 部隊 ID 順の並べ替え。M14-A1-M1）で射影した観測記録にする。
+ * 各イベントを、勢力ごとの projectEventsForPlayer（isEventObservableBy・projectEventForViewer に加え、相手部隊の回復の
+ * 部隊 ID 順の並べ替え。M14-A1-M1）で射影した観測記録にする。コアは可視イベントだけのコンパクトな列を返すので、
+ * isEventObservableBy が true の要素へ、勢力ごとのカーソルで可視列を先頭から順に割り当てる（件数は常に一致する）。
  */
 function observeEvents(events: readonly GameEvent[], before: EngineState, after: EngineState): ObservedGameEvent[] {
-  const batches = Object.fromEntries(PLAYER_IDS.map((p) => [p, projectEventBatchForViewer(events, p, before, after)])) as Record<
+  const shown = Object.fromEntries(PLAYER_IDS.map((p) => [p, projectEventsForPlayer(events, p, before, after)])) as Record<
     PlayerId,
-    readonly (GameEvent | null)[]
+    readonly GameEvent[]
   >
-  return events.map((event, i) => {
-    const visibleTo = PLAYER_IDS.filter((p) => batches[p][i] !== null)
+  const cursor = Object.fromEntries(PLAYER_IDS.map((p) => [p, 0])) as Record<PlayerId, number>
+  const observed = events.map((event) => {
+    const visibleTo = PLAYER_IDS.filter((p) => isEventObservableBy(event, p, before, after))
     const eventByViewer: Partial<Record<PlayerId, GameEvent>> = {}
-    for (const p of visibleTo) eventByViewer[p] = batches[p][i] as GameEvent
+    for (const p of visibleTo) eventByViewer[p] = shown[p][cursor[p]++]
     return { event, visibleTo, eventByViewer }
   })
+  for (const p of PLAYER_IDS) {
+    if (cursor[p] !== shown[p].length) throw new Error(`observeEvents: ${p} の可視イベント数が一致しない（${cursor[p]} / ${shown[p].length}）`)
+  }
+  return observed
 }
 
 /** 観測済みイベント列をログ項目へ変換する。 */

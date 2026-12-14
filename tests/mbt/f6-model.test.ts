@@ -11,6 +11,7 @@ import {
   unlockTech,
 } from "../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
+import type { GameEvent } from "../../src/core/events.ts"
 import { DEFAULT_RULE_CONFIG, M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { TILE_VISIBILITIES } from "../../src/core/observation.ts"
 import type { PlayerObservation } from "../../src/core/observation.ts"
@@ -306,5 +307,84 @@ describe("イベントフィルタの漏れ検査（projectEventsForPlayer）", 
     }
     // God・霧なし・決着後は元の seq のまま。
     expect(projectEventsForPlayer(ended.events, "God", before, after)).toEqual(ended.events)
+  })
+
+  describe("f6OpponentHealContractTest: 相手の回復は部隊ごとの合計1件だけを期待し、段階の追加・合計量の差し替え・欠落を検出する（M14-A1-M1）", () => {
+    // B の手番終了で B0・B1 が回復する盤面を、A の視界内（B1 はマス 2、B0 はマス 7）へ置き直す。B1 は森相当の2段階回復
+    // （接続回復 +2 → 地形再生 +1、合計 +3）、B0 は1段階回復（+1）の生イベント列を組み立てる（生の並びは B1 → B0）。
+    const scenario = () => {
+      let s = ok(unlockTech(init(), "Combat"))
+      s = ok(endPlayerTurn(s))
+      const place = (st: EngineState, hp: Record<string, number>): EngineState => ({
+        ...st,
+        units: {
+          ...st.units,
+          B0: { ...st.units["B0"], pos: 7, hp: hp["B0"] },
+          B1: { ...st.units["B1"], pos: 2, hp: hp["B1"] },
+        },
+      })
+      const before = place(s, { B0: 2, B1: 1 })
+      const ended = CORE_F6_ENGINE.endPlayerTurn(before)
+      expect(ended.ok).toBe(true)
+      const after = place((ended as { state: EngineState }).state, { B0: 3, B1: 4 })
+      const base = ended.events.filter((e) => e.kind !== "UnitAutoHealed")
+      const at = base.findIndex((e) => e.kind === "PlayerTurnEnded")
+      const seq0 = ended.events[0].seq
+      const heals: GameEvent[] = [
+        { kind: "UnitAutoHealed", unitId: "B1", owner: "B", tileId: 2, amount: 2, newHp: 3, sourceKind: "connected_heal", seq: 0, turn: before.turn },
+        { kind: "UnitAutoHealed", unitId: "B1", owner: "B", tileId: 2, amount: 1, newHp: 4, sourceKind: "terrain_regenerate", seq: 0, turn: before.turn },
+        { kind: "UnitAutoHealed", unitId: "B0", owner: "B", tileId: 7, amount: 1, newHp: 3, seq: 0, turn: before.turn },
+      ]
+      const events = [...base.slice(0, at), ...heals, ...base.slice(at)].map((e, i) => ({ ...e, seq: seq0 + i }) as GameEvent)
+      const exp = (st: EngineState) => projectF6EngineState(st)
+      const kept = projectEventsForPlayer(events, "A", before, after)
+      const leaks = (shown: readonly GameEvent[]) =>
+        f6EventLeaks(events, shown.map((e, i) => ({ ...e, seq: i }) as GameEvent), "A", before, after, exp(before), exp(after))
+      return { events, kept, leaks }
+    }
+    const healsOf = (es: readonly GameEvent[]) => es.filter((e) => e.kind === "UnitAutoHealed")
+
+    it("正しいフィルタ: B0・B1 とも合計1件（段階なし・部隊 ID 順・B1 は合計 +3）で、漏れなし", () => {
+      const { kept, leaks } = scenario()
+      expect(healsOf(kept)).toEqual([
+        expect.objectContaining({ unitId: "B0", amount: 1, newHp: 3 }),
+        expect.objectContaining({ unitId: "B1", amount: 3, newHp: 4 }),
+      ])
+      expect(healsOf(kept).some((e) => "sourceKind" in e)).toBe(false)
+      expect(leaks(kept)).toEqual([])
+      // 並びを生の順（B1 → B0）へ戻すと部隊 ID 順の違反として検出する。
+      const i0 = kept.findIndex((e) => e.kind === "UnitAutoHealed" && e.unitId === "B0")
+      const i1 = kept.findIndex((e) => e.kind === "UnitAutoHealed" && e.unitId === "B1")
+      const swapped = kept.map((e, i) => (i === i0 ? kept[i1] : i === i1 ? kept[i0] : e))
+      expect(leaks(swapped).join("\n")).toMatch(/順序/)
+    })
+
+    it("Sol 1: sourceKind を消した中間回復（B1 の接続回復 +2 → HP 3）を追加すると、件数過剰として検出する", () => {
+      const { kept, leaks } = scenario()
+      const at = kept.findIndex((e) => e.kind === "UnitAutoHealed" && e.unitId === "B1")
+      const stage: GameEvent = { kind: "UnitAutoHealed", unitId: "B1", owner: "B", tileId: 2, amount: 2, newHp: 3, seq: 0, turn: kept[at].turn }
+      const tampered = [...kept.slice(0, at), stage, ...kept.slice(at)]
+      expect(tampered.some((e) => "sourceKind" in e)).toBe(false)
+      const problems = leaks(tampered)
+      expect(problems).not.toEqual([])
+      expect(problems.join("\n")).toMatch(/B1|回復/)
+    })
+
+    it("Sol 2: 合計回復 +3 を最終段階の +1 へ差し替えると、合計量の不一致として検出する", () => {
+      const { kept, leaks } = scenario()
+      const tampered = kept.map((e) => (e.kind === "UnitAutoHealed" && e.unitId === "B1" ? ({ ...e, amount: 1 } as GameEvent) : e))
+      const problems = leaks(tampered)
+      expect(problems).not.toEqual([])
+      expect(problems.join("\n")).toMatch(/書き換えた|合計量/)
+    })
+
+    it("Sol 3: 可視の集約回復（B1）を削除すると、欠落として検出する", () => {
+      const { kept, leaks } = scenario()
+      const tampered = kept.filter((e) => !(e.kind === "UnitAutoHealed" && e.unitId === "B1"))
+      expect(tampered.length).toBe(kept.length - 1)
+      const problems = leaks(tampered)
+      expect(problems).not.toEqual([])
+      expect(problems.join("\n")).toMatch(/欠落|伏せた/)
+    })
   })
 })

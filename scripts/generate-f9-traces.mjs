@@ -21,7 +21,7 @@ const INSTANCES = [
   { main: "f9_compose_heal", steps: 4 },
   { main: "f9_compose_road", steps: 4 },
   { main: "f9_emblem", steps: 7 },
-  { main: "f9_turnend", steps: 4 },
+  { main: "f9_turnend", steps: 4, nTraces: 160 },
   { main: "f9_civ", steps: 1 },
   { main: "f9_fog", steps: 2 },
 ]
@@ -33,13 +33,14 @@ mkdirSync(OUT_DIR, { recursive: true })
 
 const runs = []
 for (const inst of INSTANCES) {
+  const nTraces = inst.nTraces ?? N_TRACES
   for (const seed of SEEDS) {
     const prefix = join(OUT_DIR, `${inst.main}-s${seed}`)
     const proc = spawnSync(
       QUINT,
       [
-        "run", FILE, `--main=${inst.main}`, "--mbt", `--seed=${seed}`, `--max-samples=${N_TRACES * 4}`, `--max-steps=${inst.steps}`,
-        "--invariant=allInvariants", `--n-traces=${N_TRACES}`, `--out-itf=${prefix}-{seq}.itf.json`, "--verbosity=1",
+        "run", FILE, `--main=${inst.main}`, "--mbt", `--seed=${seed}`, `--max-samples=${nTraces * 4}`, `--max-steps=${inst.steps}`,
+        "--invariant=allInvariants", `--n-traces=${nTraces}`, `--out-itf=${prefix}-{seq}.itf.json`, "--verbosity=1",
       ],
       { cwd: ROOT, encoding: "utf8", env: FORMAL_ENV },
     )
@@ -48,7 +49,7 @@ for (const inst of INSTANCES) {
       console.error(proc.stderr ?? "")
       process.exit(proc.status ?? 1)
     }
-    runs.push({ main: inst.main, seed, steps: inst.steps, traces: N_TRACES })
+    runs.push({ main: inst.main, seed, steps: inst.steps, traces: nTraces })
   }
 }
 

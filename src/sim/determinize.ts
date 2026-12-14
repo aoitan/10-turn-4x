@@ -48,7 +48,7 @@ import type {
   TurnUnit,
   UnitId,
 } from "../core/types.ts"
-import { PLAYER_IDS, TECH_IDS, otherPlayer } from "../core/types.ts"
+import { LAND_FEATURES, PLAYER_IDS, TECH_IDS, otherPlayer } from "../core/types.ts"
 import { computeActionSlots } from "../core/validation.ts"
 import { filterEconomicConnectedTiles } from "../core/victory.ts"
 
@@ -387,6 +387,15 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
   const slotIds = ruleset === undefined ? [] : resourceSlotIdsOf(ruleset)
   const passableSlotIds = slotIds.filter((k) => ruleset?.tileSpecs[k].passable !== false)
   const featurePassable = (f: LandFeature): boolean => ruleset?.tileSpecs[featureSpecId(f)]?.passable !== false
+  // 公開 Ruleset 上で部隊が立てる陸の特徴（資源は通行可能なスロットがあるときだけ）。目撃済みの敵が立つ未探索マスの候補（M14-A1-M4）。
+  const enemyCanStandOn = (f: LandFeature): boolean =>
+    featurePassable(f) && (f !== "Resource" || ruleset === undefined || passableSlotIds.length > 0)
+  const passableLandFeatures: readonly LandFeature[] = LAND_FEATURES.filter(enemyCanStandOn)
+  const standableFeatureFor = (r: Rng): LandFeature => {
+    if (passableLandFeatures.includes("Plain")) return "Plain"
+    if (passableLandFeatures.length === 0) return "Plain"
+    return passableLandFeatures.length === 1 ? passableLandFeatures[0] : passableLandFeatures[randInt(r, passableLandFeatures.length)]
+  }
   const terrain: Terrain[] = new Array<Terrain>(count)
   const features: LandFeature[] = new Array<LandFeature>(count)
   const unexplored = new Set<TileId>()
@@ -402,6 +411,8 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     let tr: Terrain
     if (enemy !== undefined) {
       tr = canSea(q) && !canSea(p) && blocked.has(t) ? "Sea" : canSea(q) && nextFloat(rng) < 0.1 ? "Sea" : "Land"
+      // M14-A1-M4: 公開ルール上、立てる陸の特徴が1つもなければ、敵が航海できるときは海に置く。
+      if (passableLandFeatures.length === 0 && canSea(q)) tr = "Sea"
     } else if (blocked.has(t)) {
       tr = canSea(p) ? "Mountain" : nextFloat(rng) < 0.5 ? "Mountain" : "Sea"
     } else {
@@ -412,8 +423,9 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     const sampled = tr === "Land" ? sampleLandFeature(rng) : "Plain"
     // M14-A1-M4: 目撃済みの生存敵部隊が立つ未探索マスだけは、通行可能な特徴（資源なら通行可能なスロットが公開 Ruleset にある
     // もの）に制約する。敵の存在が見えていない未探索の陸には、公開ルール上ありうる passable: false の特徴も振る（乱数の消費は変えない）。
-    const enemyCanStand = featurePassable(sampled) && (sampled !== "Resource" || ruleset === undefined || passableSlotIds.length > 0)
-    features[t] = enemy !== undefined && !enemyCanStand ? "Plain" : sampled
+    // Plain が通行不能な規則では、Plain 固定ではなく公開 Ruleset 上の通行可能な陸特徴から選ぶ（Plain が通行可能な従来の規則・
+    // 現行4島では従来どおり Plain で、乱数の消費も変えない）。
+    features[t] = enemy !== undefined && tr === "Land" && !enemyCanStandOn(sampled) ? standableFeatureFor(rng) : sampled
   }
 
   // 未探索の資源マスにだけ、既知の資源にバリエーションがある規則のときバリエーションを振る。

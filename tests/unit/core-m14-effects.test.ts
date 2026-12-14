@@ -712,3 +712,47 @@ describe("仮想世界（sampleDeterminizedState）の passable: false 整合", 
     expect(hiddenPlaced).toBeGreaterThan(0)
   })
 })
+
+// M14-A1-M4（Sol 第2回再監査）: Plain が passable: false の規則でも、目撃済みの敵が立つ未探索の陸マスには通行可能な特徴を振る。
+describe("仮想世界（sampleDeterminizedState）: 目撃済みの敵が立つ未探索マスの通行可能特徴フォールバック", () => {
+  const base = makeIslandRuleset()
+  const ruleset = makeIslandRuleset({
+    tileSpecs: {
+      ...base.tileSpecs,
+      "feature:Plain": { id: "feature:Plain", passable: false, effects: [] },
+      "feature:Forest": { ...base.tileSpecs["feature:Forest"], passable: false },
+    },
+  })
+  const civs = { civA: "none", civB: "none" }
+  /** 全陸マスが Hill（通行可）、B1 をマス7に初期配置した盤面（Plain・Forest は通行不能）。 */
+  const hillBoard = (): EngineState => {
+    const sc0 = makeIslandScenario()
+    const graph = sc0.graph as Extract<typeof sc0.graph, { kind: "hex" }>
+    const scenario = makeIslandScenario({
+      graph: { ...graph, landFeatures: (graph.landFeatures ?? []).map((f, t) => (graph.terrain[t] === "Land" ? ("Hill" as const) : f)) },
+      initialUnits: { A0: 4, A1: 5, B0: 11, B1: 7 },
+      resourceSlots: {},
+    })
+    return createInitialStateFromIsland(makeIslandManifest({ ruleset, scenario }), civs)
+  }
+
+  it("Sol 再現: A から部隊だけ見える未探索マス7の B1 に、seed 1〜30（6・17・27 を含む）のどれも通行不能な Plain を割り当てない", () => {
+    const s = hillBoard()
+    expect(Object.values(s.tiles).filter((t) => t.terrain === "Land").every((t) => t.feature === "Hill")).toBe(true)
+    expect(canEnterTile(s, s.units.B1, 7)).toBe(true)
+    const c = buildAiDecisionContext(s, "A")
+    expect(c.observation.tiles[7].visibility).toBe("Unexplored")
+    expect(c.observation.unitSightTiles).toContain(7)
+    expect(c.observation.units.B1).toMatchObject({ owner: "B", pos: 7 })
+    for (let seed = 1; seed <= 30; seed++) {
+      const d = sampleDeterminizedState(c, seed)
+      expect(d.consistent, `seed ${seed}`).toBe(true)
+      const tile = d.state.tiles[7]
+      expect(tile.terrain === "Land" ? tile.feature : tile.terrain, `seed ${seed}`).not.toBe("Plain")
+      expect(tile.terrain === "Land" && ["Plain", "Forest"].includes(tile.feature as string), `seed ${seed}: ${tile.feature}`).toBe(false)
+      expect(canEnterTile(d.state, d.state.units.B1, 7), `seed ${seed}`).toBe(true)
+      expect(() => assertObservationConsistency(c, d.state, d.config), `seed ${seed}`).not.toThrow()
+    }
+  })
+})
+

@@ -208,8 +208,8 @@ describe("島3（spore_veins）: 未探索マス23の森・平地と、その秘
     expect(shown.every((e) => !("sourceKind" in e))).toBe(true)
     expect(projectObservation(forest.after, "B").tiles[23].visibility).toBe("Unexplored")
     // 1件ずつの API（UI の観測ログ）でも同じ結論になる。
-    const perEvent = (x: typeof forest) =>
-      projectEventBatchForViewer(x.events, "B", x.before, x.after).filter((e) => e !== null)
+    const perEvent = (x: typeof forest) => projectEventBatchForViewer(x.events, "B", x.before, x.after)
+    expect(perEvent(forest)).toHaveLength(perEvent(plain).length)
     expect(perEvent(forest)).toEqual(perEvent(plain))
     // 自軍 A と God には段階が見える。
     expect(projectEventsForPlayer(forest.events, "A", forest.before, forest.after).some((e) => e.kind === "UnitAutoHealed" && e.sourceKind === "terrain_regenerate")).toBe(true)
@@ -273,7 +273,15 @@ describe("島3（spore_veins）: 未探索マス23の森・平地と、その秘
     expect(observedB(forest)[0]).toMatchObject({ unitId: "A1", amount: 3, newHp: 4 })
     expect(observedB(forest)).toEqual(observedB(plain))
     expect(JSON.stringify(observedB(forest))).toBe(JSON.stringify(observedB(plain)))
-    const batch = (x: typeof forest) => projectEventBatchForViewer(x.events, "B", x.before, x.after).filter((e) => e !== null)
+    // M14-A1-M1: バッチは可視イベントだけのコンパクトな列（null 埋め・元の添字・生の件数を含まない）で、配列全体が一致する。
+    const batch = (x: typeof forest) => projectEventBatchForViewer(x.events, "B", x.before, x.after)
+    expect(batch(forest)).toHaveLength(3)
+    expect(batch(plain)).toHaveLength(3)
+    expect(batch(forest)).not.toContain(null)
+    expect(batch(forest).map((e) => e.seq)).toEqual([0, 1, 2])
+    expect(batch(forest)).toEqual(batch(plain))
+    expect(batch(forest)).toEqual(observedB(forest))
+    for (const i of [0, 1, 2]) expect(JSON.stringify(batch(forest)[i])).toBe(JSON.stringify(batch(plain)[i]))
     expect(JSON.stringify(batch(forest))).toBe(JSON.stringify(batch(plain)))
     // 入力の生イベントは書き換えない。
     expect(forest.events.map((e) => e.seq)).toEqual(forest.events.map((_, i) => forest.events[0].seq + i))
@@ -292,6 +300,16 @@ describe("島3（spore_veins）: 未探索マス23の森・平地と、その秘
     expect(visibleRecentEvents(fa)).toEqual(visibleRecentEvents(pa))
     expect(JSON.stringify(visibleRecentEvents(fa))).toBe(JSON.stringify(visibleRecentEvents(pa)))
     expect(visibleRecentEvents(fa)).toEqual(observedB(forest))
+    // observeEvents は勢力ごとのカーソルで可視列を順に割り当てる: B に見える各記録の閲覧者向けイベントは同じ種別・同じ部隊で、
+    // 件数は可視列と一致する（null 埋め・元の添字に依らない対応づけ。M14-A1-M1）。
+    for (const x of [fa, pa]) {
+      const forB = x.lastObservedEvents.filter((o) => o.visibleTo.includes("B"))
+      expect(forB).toHaveLength(3)
+      for (const o of forB) {
+        expect(o.eventByViewer.B?.kind).toBe(o.event.kind)
+        if (o.event.kind === "UnitAutoHealed") expect(o.eventByViewer.B).toMatchObject({ unitId: o.event.unitId, newHp: o.event.newHp })
+      }
+    }
     expect(visibleLog(fa)).toEqual(visibleLog(pa))
     expect(JSON.stringify(visibleLog(fa))).toBe(JSON.stringify(visibleLog(pa)))
     expect(visibleLog(fa)).toHaveLength(3)

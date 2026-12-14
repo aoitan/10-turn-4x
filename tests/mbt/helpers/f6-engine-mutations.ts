@@ -7,7 +7,7 @@
 // - イベントフィルタを壊すもの: projectEventsForPlayer の結果に伏せるべきイベントを戻す（evidence は「イベントフィルタ」）。
 import type { CommandResult, EngineState } from "../../../src/core/engine.ts"
 import type { GameEvent } from "../../../src/core/events.ts"
-import { isFogMaskedView, projectEventBatchForViewer, projectObservation, renumberVisibleSeq, snapshotOfTile } from "../../../src/core/observation.ts"
+import { isEventObservableBy, isFogMaskedView, projectEventBatchForViewer, projectObservation, renumberVisibleSeq, snapshotOfTile } from "../../../src/core/observation.ts"
 import type { FogPlayerMemory, FogState, ObservationViewer, ObservedTile, ObservedUnit, PlayerObservation, TileSnapshot } from "../../../src/core/observation.ts"
 import { createRuleConfig } from "../../../src/core/ruleset.ts"
 import { PLAYER_IDS, otherPlayer } from "../../../src/core/types.ts"
@@ -203,14 +203,14 @@ const hideEconomy = (obs: PlayerObservation, p: PlayerId): PlayerObservation => 
 const eventMutant = (leakKinds: readonly string[]): F6EngineAdapter => ({
   ...E,
   projectEventsForPlayer: (events, viewer, before, after) => {
-    // 正しい閲覧者向けイベントは projectEventBatchForViewer の同じ添字にある（seq は可視イベントだけの連番に付け直されるので
-    // seq では対応づけない。M14-A1-M1）。伏せるべき種別の元イベントを同じ位置へ戻し、霧ありの進行中は実装と同じく
-    // 可視イベントだけから 0 始まりの seq を付け直す（seq の形では見分けられず、内容の漏れだけで検出されること）。
-    const batch = projectEventBatchForViewer(events, viewer, before, after)
-    const leaked = events.flatMap((e, i) => {
-      const shown = batch[i]
-      return shown !== null ? [shown] : leakKinds.includes(e.kind) ? [e] : []
-    })
+    // 正しい閲覧者向けイベントは projectEventBatchForViewer の可視イベント列（コンパクト）にあり、isEventObservableBy が true の
+    // 要素へ先頭から順に対応する（seq は可視イベントだけの連番に付け直されるので seq では対応づけない。M14-A1-M1）。
+    // 伏せるべき種別の元イベントを同じ位置へ戻し、霧ありの進行中は実装と同じく可視イベントだけから 0 始まりの seq を付け直す
+    // （seq の形では見分けられず、内容の漏れだけで検出されること）。
+    const shown = projectEventBatchForViewer(events, viewer, before, after)
+    let k = 0
+    const leaked = events.flatMap((e) =>
+      isEventObservableBy(e, viewer, before, after) ? [shown[k++]] : leakKinds.includes(e.kind) ? [e] : [])
     return isFogMaskedView(viewer, before, after) ? renumberVisibleSeq(leaked) : leaked
   },
 })
@@ -220,9 +220,12 @@ const eventMutant = (leakKinds: readonly string[]): F6EngineAdapter => ({
  */
 const rawSeqEventMutant: F6EngineAdapter = {
   ...E,
-  projectEventsForPlayer: (events, viewer, before, after) =>
-    projectEventBatchForViewer(events, viewer, before, after).flatMap((shown, i) =>
-      shown === null ? [] : [Object.freeze({ ...shown, seq: events[i].seq }) as GameEvent]),
+  projectEventsForPlayer: (events, viewer, before, after) => {
+    const shown = projectEventBatchForViewer(events, viewer, before, after)
+    let k = 0
+    return events.flatMap((e) =>
+      isEventObservableBy(e, viewer, before, after) ? [Object.freeze({ ...shown[k++], seq: e.seq }) as GameEvent] : [])
+  },
 }
 
 export const F6_ENGINE_MUTATIONS: readonly F6EngineMutation[] = [
