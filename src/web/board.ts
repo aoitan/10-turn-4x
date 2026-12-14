@@ -180,14 +180,16 @@ export function buildBoardView(app: AppState): BoardView {
 export function predictFirstStrikeDamage(game: EngineState, attackerId: UnitId, targetTile: TileId, viewer: ObservationViewer = "God"): number | null {
   const obs = projectObservation(game, viewer)
   if (obs.tiles[targetTile]?.visibility !== "Visible") return null
-  return buildCombatPrediction(game, obs, "melee", attackerId, targetTile)?.firstStrike ?? null
+  const predicted = buildCombatPrediction(game, obs, "melee", attackerId, targetTile)
+  return predicted === null || predicted.firstStrikeUncertain ? null : predicted.firstStrike
 }
 
-/** 長距離攻撃の予測先制ダメージ（会心なし）。観測射影＋公開 Ruleset のみから予測し、標的が Visible でなければ null。viewer 省略は全公開（God）。 */
+/** 長距離攻撃の予測先制ダメージ（会心なし）。観測射影＋公開 Ruleset のみから予測し、標的が Visible でないか先制不確定なら null。viewer 省略は全公開（God）。 */
 export function predictRangedDamage(game: EngineState, attackerId: UnitId, targetTile: TileId, viewer: ObservationViewer = "God"): number | null {
   const obs = projectObservation(game, viewer)
   if (obs.tiles[targetTile]?.visibility !== "Visible") return null
-  return buildCombatPrediction(game, obs, "ranged", attackerId, targetTile)?.firstStrike ?? null
+  const predicted = buildCombatPrediction(game, obs, "ranged", attackerId, targetTile)
+  return predicted === null || predicted.firstStrikeUncertain ? null : predicted.firstStrike
 }
 
 const fmt = (n: number): string => (Math.round(n * 10) / 10).toString()
@@ -568,9 +570,11 @@ function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags): MarkR
   const known = flags.predictable && selectedId !== null
   const melee = flags.canAttack && known ? buildCombatPrediction(game, obs, "melee", selectedId, id) : null
   const ranged = flags.canRanged && known ? buildCombatPrediction(game, obs, "ranged", selectedId, id) : null
+  const meleeFirstUncertain = melee?.firstStrikeUncertain === true
+  const rangedFirstUncertain = ranged?.firstStrikeUncertain === true
   const uncertain = (melee?.hasHiddenUncertainty ?? false) || (ranged?.hasHiddenUncertainty ?? false)
   if (flags.canAttack) {
-    const label = melee === null ? "攻(?)" : melee.defenderKilled ? "撃破!" : `攻(${melee.firstStrike})`
+    const label = melee === null || meleeFirstUncertain ? "攻(?)" : melee.defenderKilled ? "撃破!" : `攻(${melee.firstStrike})`
     parts.push(
       ring(shape, 5, COLOR.attack, 6),
       // 橙の交差剣
@@ -581,7 +585,7 @@ function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags): MarkR
   }
   // 長距離は紫の二重の破線枠・照準・「射(n)」。近接の「攻(n)」と同じ位置に置く（同じマスには両立しない）。
   if (flags.canRanged) {
-    const label = ranged === null ? "射(?)" : ranged.defenderKilled ? "撃破!" : `射(${ranged.firstStrike})`
+    const label = ranged === null || rangedFirstUncertain ? "射(?)" : ranged.defenderKilled ? "撃破!" : `射(${ranged.firstStrike})`
     parts.push(
       ring(shape, 8, COLOR.ranged, 4, "10 4"),
       ring(shape, 15, COLOR.ranged, 2, "4 3"),
@@ -609,7 +613,14 @@ function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags): MarkR
       `<polygon points="${fmt(cx - 70)},${fmt(cy - 6)} ${fmt(cx - 60)},${fmt(cy)} ${fmt(cx - 70)},${fmt(cy + 6)}" fill="${COLOR.cursor}"/>`,
     )
   }
-  return { parts, predicted: melee?.firstStrike ?? null, predictedRanged: ranged?.firstStrike ?? null, meleeKill: melee?.defenderKilled ?? false, rangedKill: ranged?.defenderKilled ?? false, uncertain }
+  return {
+    parts,
+    predicted: meleeFirstUncertain ? null : (melee?.firstStrike ?? null),
+    predictedRanged: rangedFirstUncertain ? null : (ranged?.firstStrike ?? null),
+    meleeKill: meleeFirstUncertain ? false : (melee?.defenderKilled ?? false),
+    rangedKill: rangedFirstUncertain ? false : (ranged?.defenderKilled ?? false),
+    uncertain,
+  }
 }
 
 const escapeXml = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -1214,14 +1225,22 @@ function breakdownHtml(title: string, entries: readonly BreakdownEntry[], island
 
 function predictionHtml(prediction: CombatPredictionView, islandId: string | null): string {
   const kind = prediction.kind === "melee" ? "近接" : "長距離"
+  if (prediction.firstStrikeUncertain) {
+    return (
+      `<div class="prediction" data-kind="${prediction.kind}" data-uncertain="true">` +
+      `<p><strong>${kind}</strong> 予測先制ダメージ ? / 反撃 ?</p>` +
+      `<p class="uncertain">？ 観測できない効果で結果が変わる可能性があるため、確定値を表示しません。</p>` +
+      `</div>`
+    )
+  }
   const first = prediction.defenderKilled ? "撃破できる見込み" : `先制ダメージ ${prediction.firstStrike}`
-  const counter = prediction.counter === null ? "反撃なし" : `反撃 ${prediction.counter}`
-  const hidden = prediction.hasHiddenUncertainty ? `<p class="uncertain">？ 観測できない効果で結果が変わる可能性があります。</p>` : ""
+  const counter = prediction.counterUncertain ? "反撃 ?" : prediction.counter === null ? "反撃なし" : `反撃 ${prediction.counter}`
+  const hidden = prediction.hasHiddenUncertainty ? `<p class="uncertain">？ 観測できない効果で反撃結果が変わる可能性があります。</p>` : ""
   return (
     `<div class="prediction" data-kind="${prediction.kind}" data-uncertain="${prediction.hasHiddenUncertainty}">` +
     `<p><strong>${kind}</strong> ${first} / ${counter}</p>${hidden}` +
     breakdownHtml("先制の内訳", prediction.breakdown, islandId) +
-    (prediction.counterBreakdown === undefined ? "" : breakdownHtml("反撃の内訳", prediction.counterBreakdown, islandId)) +
+    (prediction.counterUncertain || prediction.counterBreakdown === undefined ? "" : breakdownHtml("反撃の内訳", prediction.counterBreakdown, islandId)) +
     `</div>`
   )
 }

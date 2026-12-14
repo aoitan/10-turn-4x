@@ -341,10 +341,13 @@ export function formatEventMessage(event: GameEvent): string {
     case "RecruitMisfired":
       return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
     case "RuinsExplored": {
-      const rewardLabel =
+      const rewardName =
         event.rewardId === undefined
-          ? ""
-          : `・報酬${event.rewardId}${Object.hasOwn(RUINS_REWARD_LABELS, event.rewardId) ? `（${RUINS_REWARD_LABELS[event.rewardId]}）` : ""}`
+          ? undefined
+          : (Object.hasOwn(RUINS_REWARD_LABELS, event.rewardId)
+              ? RUINS_REWARD_LABELS[event.rewardId]
+              : resolveRuinsFlavor(event.rewardId)?.tribeTitle) ?? event.rewardId
+      const rewardLabel = rewardName === undefined ? "" : `・報酬:${rewardName}`
       return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${rewardLabel}）`
     }
     case "RuinsRewardOffered":

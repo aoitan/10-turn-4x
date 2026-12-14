@@ -187,7 +187,8 @@ describe("formatEventMessage（8種のイベント）", () => {
     expect(legacy).not.toContain("報酬")
     const chosen = formatEventMessage({ ...EVENTS.RuinsExplored, rewardId: "classic_ruins_cache" } as GameEvent)
     expect(chosen).toContain("遺跡探索")
-    expect(chosen).toContain("報酬classic_ruins_cache")
+    expect(chosen).toContain("報酬:古代の遺物")
+    expect(chosen).not.toContain("classic_ruins_cache")
     expect(formatRejectionReason("InvalidRuinsChoice")).toBe("選べない遺跡報酬の候補")
   })
 

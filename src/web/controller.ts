@@ -33,7 +33,7 @@ import {
 } from "../core/engine.ts"
 import type { AiCommand, AiDecision, AiProfile, CivilizationId, CommandResult, EngineState, ResourceVariant } from "../core/engine.ts"
 import { publicRulesetOf } from "../core/ai-runner.ts"
-import type { BreakdownEntry, EffectSource } from "../core/effects.ts"
+import type { BreakdownEntry, EffectSource, EffectSpec } from "../core/effects.ts"
 import type { GameEvent } from "../core/events.ts"
 import { computeDefinitionRevision, projectPublicRuleset } from "../core/extension-types.ts"
 import type { PublicRulesetView, ReplayRecord } from "../core/extension-types.ts"
@@ -281,6 +281,10 @@ export interface CombatPredictionView {
   /** 反撃ダメージ。撃破予測・反撃なしなら null。 */
   readonly counter: number | null
   readonly defenderKilled: boolean
+  /** 先制ダメージが不確定か（未探索防御効果・敵先制防御紋章など）。 */
+  readonly firstStrikeUncertain: boolean
+  /** 反撃ダメージが不確定か。 */
+  readonly counterUncertain: boolean
   /** 観測に含まれない効果で結果が変わり得る（「?」や範囲表記の根拠）。 */
   readonly hasHiddenUncertainty: boolean
   readonly breakdown: readonly BreakdownEntry[]
@@ -311,7 +315,100 @@ function observedFactionSources(game: EngineState, obs: PlayerObservation, playe
   return observedFactionSourcesOf(game, obs, player)
 }
 
-/** 観測 obs と公開 Ruleset だけから、攻撃部隊 attackerId の targetTile への戦闘を予測する。見えない標的・自軍でない攻撃部隊は null。 */
+export interface OwnCombatInfo {
+  readonly attackerStationedAtTurnStart: TileId
+  readonly civilizationIds: Readonly<Record<PlayerId, string>>
+}
+
+function hiddenSideCombatEffects(obs: PlayerObservation, ruleset: PublicRulesetView, owner: PlayerId): EffectSpec[] {
+  const hidden: EffectSpec[] = []
+  if (!obs.economy[owner].shown) {
+    for (const spec of Object.values(ruleset.tileSpecs)) {
+      for (const e of spec.effects) {
+        if ("scope" in e && e.scope === "connectedEmpire") hidden.push(e)
+      }
+    }
+  }
+  const own = obs.viewer === "God" ? owner === "A" : owner === obs.viewer
+  const emblems = own ? obs.ownEmblems : obs.opponentEmblems
+  if (emblems === null) {
+    for (const opt of ruleset.ruinsPool) {
+      for (const e of opt.effects) {
+        if (e.kind === "GrantFactionEmblem") hidden.push(e.effect)
+      }
+    }
+  }
+  return hidden
+}
+
+function hiddenAtkAffectsStrike(e: EffectSpec, strike: "melee_first" | "ranged_first" | "melee_counter" | "ranged_counter"): boolean {
+  if (e.kind === "CombatAtkMod") {
+    if (strike === "melee_first") return e.appliesTo === "melee_first" || e.appliesTo === "melee_all" || e.appliesTo === "all_first"
+    if (strike === "ranged_first") return e.appliesTo === "ranged_first" || e.appliesTo === "all_first"
+    return strike === "melee_counter" && e.appliesTo === "melee_all"
+  }
+  if (e.kind === "CounterAtkMod") return strike === "melee_counter" || strike === "ranged_counter"
+  return e.kind === "IgnoreTerrainDefense"
+}
+
+function hiddenDefAffectsStrike(e: EffectSpec, strike: "melee_first" | "ranged_first" | "melee_counter" | "ranged_counter"): boolean {
+  if (e.kind !== "CombatDefMod") return false
+  return (e.appliesTo ?? "all") === "all" || strike === "melee_first" || strike === "ranged_first" || strike === "ranged_counter"
+}
+
+/**
+ * 観測 obs・公開 Ruleset・公開自軍戦闘情報だけから戦闘を予測する共有入口（B-04）。
+ * 対象マスが Visible でない、攻撃部隊が obs.units にない、または自分以外の部隊のときは null。
+ */
+export function predictCombatFromObservation(
+  obs: PlayerObservation,
+  ruleset: PublicRulesetView,
+  kind: "melee" | "ranged",
+  attackerId: UnitId,
+  targetTile: TileId,
+  ownCombatInfo: OwnCombatInfo,
+): CombatPredictionView | null {
+  if (obs.tiles[targetTile]?.visibility !== "Visible") return null
+  if (!Object.hasOwn(obs.units, attackerId)) return null
+  if (obs.viewer !== "God" && obs.units[attackerId].owner !== obs.viewer) return null
+  const attackerObs = obs.units[attackerId]
+  const defenderObs = Object.values(obs.units).find((u) => u.pos === targetTile && u.hp > 0)
+  if (defenderObs === undefined || defenderObs.owner === attackerObs.owner) return null
+  const options = {
+    attackerStationedAtTurnStart: attackerObs.pos === ownCombatInfo.attackerStationedAtTurnStart,
+    civilizationIds: ownCombatInfo.civilizationIds,
+  }
+  const predicted =
+    kind === "melee"
+      ? predictObservedMeleeCombat(obs, ruleset, attackerId, targetTile, options)
+      : predictObservedRangedCombat(obs, ruleset, attackerId, targetTile, options)
+  if (predicted === null) return null
+  const firstKind = kind === "melee" ? "melee_first" : "ranged_first"
+  const counterKind = kind === "melee" ? "melee_counter" : "ranged_counter"
+  const attackerTileHidden = obs.tiles[attackerObs.pos]?.visibility !== "Visible"
+  const hiddenAtk = hiddenSideCombatEffects(obs, ruleset, attackerObs.owner)
+  const hiddenDef = hiddenSideCombatEffects(obs, ruleset, defenderObs.owner)
+  const firstStrikeUncertain =
+    attackerTileHidden || hiddenAtk.some((e) => hiddenAtkAffectsStrike(e, firstKind)) || hiddenDef.some((e) => hiddenDefAffectsStrike(e, firstKind))
+  const counterUncertain =
+    firstStrikeUncertain ||
+    (predicted.counter !== null &&
+      (attackerTileHidden || hiddenDef.some((e) => hiddenAtkAffectsStrike(e, counterKind)) || hiddenAtk.some((e) => hiddenDefAffectsStrike(e, counterKind))))
+  const hasHiddenUncertainty = firstStrikeUncertain || counterUncertain
+  return {
+    kind,
+    firstStrike: predicted.firstStrike.value,
+    counter: predicted.counter === null ? null : predicted.counter.value,
+    defenderKilled: predicted.defenderKilled,
+    firstStrikeUncertain,
+    counterUncertain,
+    hasHiddenUncertainty,
+    breakdown: predicted.firstStrike.breakdown,
+    ...(predicted.counter === null ? {} : { counterBreakdown: predicted.counter.breakdown }),
+  }
+}
+
+/** 観測 obs と公開 Ruleset だけから、攻撃部隊 attackerId の targetTile への戦闘を予測する。非 Visible・非公開標的・自軍外は null。 */
 export function buildCombatPrediction(
   game: EngineState,
   obs: PlayerObservation,
@@ -319,29 +416,20 @@ export function buildCombatPrediction(
   attackerId: UnitId,
   targetTile: TileId,
 ): CombatPredictionView | null {
+  if (obs.tiles[targetTile]?.visibility !== "Visible") return null
   if (!Object.hasOwn(obs.units, attackerId)) return null
+  if (obs.viewer !== "God" && obs.units[attackerId].owner !== obs.viewer) return null
   const attacker = game.units[attackerId]
-  const options = { attackerStationedAtTurnStart: attacker.pos === attacker.stationedAtTurnStart, civilizationIds: publicCivilizationIds(game) }
-  const ruleset = publicRulesetForGame(game)
-  const predicted =
-    kind === "melee"
-      ? predictObservedMeleeCombat(obs, ruleset, attackerId, targetTile, options)
-      : predictObservedRangedCombat(obs, ruleset, attackerId, targetTile, options)
-  if (predicted === null) return null
-  return {
-    kind,
-    firstStrike: predicted.firstStrike.value,
-    counter: predicted.counter === null ? null : predicted.counter.value,
-    defenderKilled: predicted.defenderKilled,
-    hasHiddenUncertainty: predicted.hasHiddenUncertainty,
-    breakdown: predicted.firstStrike.breakdown,
-    ...(predicted.counter === null ? {} : { counterBreakdown: predicted.counter.breakdown }),
-  }
+  return predictCombatFromObservation(obs, publicRulesetForGame(game), kind, attackerId, targetTile, {
+    attackerStationedAtTurnStart: attacker.stationedAtTurnStart,
+    civilizationIds: publicCivilizationIds(game),
+  })
 }
 
-/** 表示用: 長距離の予測先制ダメージ。予測できなければ "?"。 */
+/** 表示用: 長距離の予測先制ダメージ。予測不能または先制ダメージが不確定なら "?"。 */
 function predictRangedFirstStrike(game: EngineState, obs: PlayerObservation, attackerId: UnitId, targetTile: TileId): number | "?" {
-  return buildCombatPrediction(game, obs, "ranged", attackerId, targetTile)?.firstStrike ?? "?"
+  const predicted = buildCombatPrediction(game, obs, "ranged", attackerId, targetTile)
+  return predicted === null || predicted.firstStrikeUncertain ? "?" : predicted.firstStrike
 }
 
 function predictSelection(app: AppState, targetTile: TileId, kind: "melee" | "ranged" | "auto"): CombatPredictionView | null {
@@ -375,6 +463,7 @@ export function predictSelectionCombat(app: AppState, targetTile: TileId): Comba
  */
 export function exportReplayRecord(app: AppState): ReplayRecord | null {
   if (app.islandId === null) return null
+  if (app.game.status !== "Finished" && app.viewMode !== "God") return null
   const { ruleset, scenario } = getCoreIslandManifest(app.islandId)
   return {
     schemaVersion: 1,
@@ -455,12 +544,14 @@ export function availableActions(state: AppState): AvailableActions {
     ]),
   ) as Record<FacilityType, boolean>
   const recruitCandidates = playing ? getAvailableRecruitTiles(game) : []
-  const recruitCost = getEffectiveRecruitCost(game, game.activePlayer)
-  const affordable = playing && game.remainingSlots >= 1 && game.treasury[game.activePlayer] >= recruitCost
   const player = game.activePlayer
-  const sources = observedFactionSources(game, observeApp(state), player)
+  const obs = observeApp(state)
+  const economyShown = obs.economy[player].shown
+  const recruitCost = economyShown ? getEffectiveRecruitCost(game, player) : game.config.recruitCost
+  const affordable = playing && game.remainingSlots >= 1 && game.treasury[player] >= recruitCost
+  const sources = observedFactionSources(game, obs, player)
   const facilityCosts = Object.fromEntries(
-    FACILITY_TYPES.map((facility) => [facility, isReadOnlyView(state) ? getFacilityCost(game.config, facility) : getEffectiveFacilityCost(game, player, facility)]),
+    FACILITY_TYPES.map((facility) => [facility, economyShown ? getEffectiveFacilityCost(game, player, facility) : getFacilityCost(game.config, facility)]),
   ) as Record<FacilityType, number>
   const techs = Object.fromEntries(
     TECH_IDS.map((tech): [TechId, TechStatus] => {

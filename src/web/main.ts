@@ -73,7 +73,7 @@ import {
   visibleRuinsChoice,
 } from "./controller.ts"
 import type { AppState, BoardZoom } from "./controller.ts"
-import { AI_PROFILES, getEffectiveFacilityCost, projectObservation } from "../core/engine.ts"
+import { AI_PROFILES, projectObservation } from "../core/engine.ts"
 import { ALL_ISLAND_IDS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import type { FlavorIslandId } from "./flavors/index.ts"
 import {
@@ -108,7 +108,15 @@ import {
   formatTechName,
 } from "./messages.ts"
 import type { WorkMemo } from "./messages.ts"
-import { describeIslandSetupHead, renderArchiveCardsHtml, renderCivCardsHtml, renderIslandCardsHtml, renderMatchModePillsHtml } from "./screens.ts"
+import {
+  describeIslandSetupHead,
+  renderArchiveCardsHtml,
+  renderCivCardsHtml,
+  renderIslandCardsHtml,
+  renderMatchModePillsHtml,
+  resolveToastTransition,
+} from "./screens.ts"
+import type { ToastTransitionSnapshot } from "./screens.ts"
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id)
@@ -252,6 +260,7 @@ let dockPinned = false
 let appliedThemeKey = ""
 let civOptionsFor = ""
 let lastLogLength = 0
+let lastToastState: ToastTransitionSnapshot = { viewer: null, count: 0, lastSignature: "" }
 let lastRuinsPendingKey = ""
 
 // AI 自動進行のタイマーは常にこの1つのハンドルだけで持つ。予約の前に必ず clearAiTimer で古いものを止める。
@@ -501,6 +510,29 @@ function setApp(next: AppState, restoreFocus = true): void {
 }
 
 // ---- トースト（1行・自動フェード）と戦況ログドロワー ----
+function clearToastUi(): void {
+  for (const id of [toastFadeTimerId, toastHideTimerId]) if (id !== null) window.clearTimeout(id)
+  toastFadeTimerId = null
+  toastHideTimerId = null
+  toastEl.textContent = ""
+  toastEl.hidden = true
+  toastEl.classList.remove("fade")
+  if (bannerTimerId !== null) {
+    window.clearTimeout(bannerTimerId)
+    bannerTimerId = null
+  }
+  turnBannerEl.textContent = ""
+  turnBannerEl.classList.remove("show")
+  fxLayerEl.replaceChildren()
+}
+
+function clearToastAndFx(): void {
+  clearToastUi()
+  lastToastState = { viewer: null, count: 0, lastSignature: "" }
+  lastLogLength = 0
+  lastPlayedBatchSeq = app.lastEventBatchSeq
+}
+
 function showToast(text: string): void {
   for (const id of [toastFadeTimerId, toastHideTimerId]) if (id !== null) window.clearTimeout(id)
   toastEl.textContent = text
@@ -519,6 +551,7 @@ function showToast(text: string): void {
 
 function renderLog(): void {
   const entries = visibleLog(app)
+  const viewer = effectiveViewer(app)
   const wasAtBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 8
   logEl.replaceChildren()
   for (const entry of entries) {
@@ -531,12 +564,18 @@ function renderLog(): void {
     logEl.append(item)
   }
   if (wasAtBottom) logEl.scrollTop = logEl.scrollHeight
-  // 新しいログだけを1行トーストへ流す（霧で見えない手番のログは visibleLog が既に除いている）。
-  if (entries.length < lastLogLength) lastLogLength = 0
+  // 視点切替・同数文言変化では旧視点のトーストと演出を破棄し、増加時だけ新トーストを出す（Sol #5）。
   const latest = entries[entries.length - 1]
-  if (entries.length > lastLogLength && latest !== undefined && app.screen === "playing") {
-    showToast(`${formatLogLabel(latest.turn, latest.player)} ${latest.text}`)
-  }
+  const lastSignature = latest === undefined ? "" : `${latest.turn}|${latest.player ?? ""}|${latest.text}`
+  const transition = resolveToastTransition(lastToastState, {
+    viewer,
+    count: entries.length,
+    lastSignature,
+    playing: app.screen === "playing",
+  })
+  if (transition === "clear") clearToastUi()
+  else if (transition === "show" && latest !== undefined) showToast(`${formatLogLabel(latest.turn, latest.player)} ${latest.text}`)
+  lastToastState = { viewer, count: entries.length, lastSignature }
   lastLogLength = entries.length
 }
 
@@ -750,7 +789,7 @@ function renderGame(): void {
   endTurnButton.classList.toggle("attention", actions.endTurn && activeRow.remainingSlots === 0)
   for (const facility of FACILITY_TYPES) {
     const button = buildButtons[facility]
-    button.textContent = formatBuildButtonLabel(facility, getEffectiveFacilityCost(app.game, app.game.activePlayer, facility))
+    button.textContent = formatBuildButtonLabel(facility, actions.facilityCosts[facility])
     button.title = `${flavor.facilityLabels[facility].title}: ${flavor.facilityLabels[facility].tacticalNote}`
     button.disabled = !actions.canBuild[facility]
   }
@@ -1191,7 +1230,7 @@ setupAiProfileEl.addEventListener("change", () => {
 islandStartButton.addEventListener("click", () => {
   resultModalShownForCurrentFinish = false
   dockPinned = false
-  lastLogLength = 0
+  clearToastAndFx()
   setApp(startIslandMatch(app), false)
   focusAndRevealTile(app.cursorTile)
 })
@@ -1219,12 +1258,14 @@ for (const [player, select] of [
 restartButton.addEventListener("click", () => {
   resultModalShownForCurrentFinish = false
   dockPinned = false
+  clearToastAndFx()
   closeSettingsMenu()
   setApp(restartGame(app))
 })
 backToArchipelagoButton.addEventListener("click", () => {
   closeSettingsMenu()
   dockPinned = false
+  clearToastAndFx()
   for (const modal of MODALS) modal.hidden = true
   setApp(backToArchipelago(app), false)
   focusIslandCard(app.islandId)
@@ -1388,7 +1429,10 @@ seaPassableEl.addEventListener("change", () => setApp(toggleSeaPassable(app), fa
 fogEnabledEl.addEventListener("change", () => setApp(toggleFogEnabled(app), false))
 viewModeEl.addEventListener("change", () => {
   const mode = VIEW_MODES.find((m) => m === viewModeEl.value)
-  if (mode !== undefined) setApp(setViewMode(app, mode), false)
+  if (mode !== undefined) {
+    clearToastAndFx()
+    setApp(setViewMode(app, mode), false)
+  }
 })
 matchModeEl.addEventListener("change", () => {
   const mode = MATCH_MODES.find((m) => m === matchModeEl.value)

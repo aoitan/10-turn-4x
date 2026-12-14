@@ -25,8 +25,8 @@ vi.mock("../../src/web/asset-pack.ts", async (importOriginal) => {
 })
 
 const { ASSET_PACKS, LOGICAL_ASSET_IDS, renderIslandPreviewSvg, resolveAssetSlot } = await import("../../src/web/asset-pack.ts")
-const { buildBoardView, renderBoardSvg, renderContextDockHtml, renderEconomyHudHtml, renderEmblemsHtml, renderGoalStripHtml, renderRuinsChoiceOptionsHtml } = await import("../../src/web/board.ts")
-const { formatEventMessage } = await import("../../src/web/messages.ts")
+const { buildBoardView, describeSelection, predictFirstStrikeDamage, predictRangedDamage, renderBoardSvg, renderContextDockHtml, renderEconomyHudHtml, renderEmblemsHtml, renderGoalStripHtml, renderRuinsChoiceOptionsHtml } = await import("../../src/web/board.ts")
+const { formatBuildButtonLabel, formatEventMessage, formatRecruitButtonLabel } = await import("../../src/web/messages.ts")
 const controller = await import("../../src/web/controller.ts")
 const { ALL_ISLAND_IDS, ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, ISLAND_FLAVORS, getIslandFlavor } = await import("../../src/web/flavors/index.ts")
 const { BOARD_TERRAIN_KEYS } = await import("../../src/web/flavors/types.ts")
@@ -37,17 +37,22 @@ type AppState = import("../../src/web/controller.ts").AppState
 const {
   ISLAND_NONE_CIVILIZATION,
   advanceAiTurn,
+  availableActions,
   backToArchipelago,
+  buildCombatPrediction,
   buildEconomyHud,
   clickOrActivateTile,
   createAppState,
+  describeTileDetail,
   exportReplayRecord,
+  observeApp,
   openIslandSetup,
   predictSelectionCombat,
   returnToIslandSetup,
   setAiProfile,
   setCivilization,
   setMatchMode,
+  setViewMode,
   startIslandMatch,
 } = controller
 
@@ -591,6 +596,7 @@ describe("実ブラウザ検証フォローアップ: 遺跡ローカライズ�
       rewardId: "spore_pulse",
     })
     expect(exploredLog).toContain("速脈共生株")
+    expect(exploredLog).not.toContain("spore_pulse")
   })
 
   it("spore_veins の暗色タイル上で明色テキスト＋輪郭ハローが出力され、classic_mediterranean の明色タイル配色を保つ", () => {
@@ -616,5 +622,157 @@ describe("実ブラウザ検証フォローアップ: 遺跡ローカライズ�
     expect(html).toContain('[data-dock-open="true"]')
     expect(main).toContain("gameScreenEl.dataset.dockOpen = String(visible)")
     expect(main).toContain('element<HTMLButtonElement>("dev-close")')
+  })
+})
+
+describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相手コスト非漏洩・リプレイ境界・トースト消去）", () => {
+  const craft = (s: EngineState, patch: Partial<EngineState>): EngineState => freezeState({ ...s, ...patch })
+
+  it("Sol #1: 非 Visible（1歩外・Unexplored）の近接/長距離標的は共有予測入口も ContextDock も null/不明を返す", () => {
+    const base = startIslandMatch(openIslandSetup(createAppState({ screen: "archipelago", islandId: "spore_veins" }), "spore_veins"))
+    const obs0 = observeApp(base)
+    const a0Pos = base.game.units.A0.pos
+    // 1歩目は視界外（Unexplored）で、A0 から距離2 または 未探索1歩先となる敵位置を作る。
+    const dist2Enemy = base.game.board.graph
+      .neighbors(a0Pos)
+      .flatMap((n) => base.game.board.graph.neighbors(n))
+      .find((t) => obs0.tiles[t]?.visibility === "Unexplored" && base.game.board.graph.getTerrain(t) === "Land")!
+    expect(dist2Enemy).toBeTypeOf("number")
+    // 近接確認用に「Unexplored 隣接タイル」を直接テストするため A0 を別未探索マスの隣に置いた観測も検証する。
+    const gameRanged = craft(base.game, {
+      techs: { ...base.game.techs, A: ["Combat"] },
+      units: { ...base.game.units, B1: { ...base.game.units.B1, pos: dist2Enemy, stationedAtTurnStart: dist2Enemy, hp: 3 } },
+    })
+    const appRanged = { ...clickOrActivateTile({ ...base, game: gameRanged }, a0Pos), cursorTile: dist2Enemy }
+    const obsRanged = observeApp(appRanged)
+    expect(obsRanged.tiles[dist2Enemy]?.visibility).toBe("Unexplored")
+    expect(Object.values(obsRanged.units).some((u) => u.id === "B1")).toBe(true)
+    expect(buildCombatPrediction(gameRanged, obsRanged, "ranged", "A0", dist2Enemy)).toBeNull()
+    expect(predictSelectionCombat(appRanged, dist2Enemy)).toBeNull()
+    const dockRanged = renderContextDockHtml(appRanged)
+    expect(dockRanged).toContain("視界外のため予測は不明")
+    expect(dockRanged).not.toContain("先制ダメージ ")
+
+    // 近接でも対象タイルが Unexplored なら obs.tiles[t].visibility 検査で必ず null になる（人工観測で確認）。
+    const adj = base.game.board.graph.neighbors(a0Pos).find((t) => base.game.board.graph.getTerrain(t) === "Land")!
+    const fakeUnexploredObs = {
+      ...obsRanged,
+      tiles: { ...obsRanged.tiles, [adj]: { ...obsRanged.tiles[adj], visibility: "Unexplored" as const, snapshot: null } },
+    }
+    expect(buildCombatPrediction(gameRanged, fakeUnexploredObs, "melee", "A0", adj)).toBeNull()
+  })
+
+  it("Sol #2: hasHiddenUncertainty === true の可視標的では SVG・属性・ARIA・選択文言・詳細欄・ContextDock のすべてが確定値/撃破を出さず '?' 表記にする", () => {
+    const base = createAppState({ islandId: "spore_veins", screen: "playing", viewMode: "A" })
+    const a0Pos = base.game.units.A0.pos
+    const target = base.game.board.graph.neighbors(a0Pos).find((t) => base.game.board.graph.getTerrain(t) === "Land" && !Object.values(base.game.units).some((u) => u.pos === t))!
+    const dist2Target = base.game.board.graph
+      .neighbors(a0Pos)
+      .flatMap((n) => base.game.board.graph.neighbors(n))
+      .find((t) => t !== a0Pos && !base.game.board.graph.neighbors(a0Pos).includes(t) && base.game.board.graph.getTerrain(t) === "Land")!
+    const game = craft(base.game, {
+      techs: { ...base.game.techs, A: ["Combat"] },
+      units: {
+        ...base.game.units,
+        B0: { ...base.game.units.B0, pos: dist2Target, stationedAtTurnStart: dist2Target, hp: 1 },
+        B1: { ...base.game.units.B1, pos: target, stationedAtTurnStart: target, hp: 1 },
+      },
+    })
+    const app = { ...clickOrActivateTile({ ...base, game, cursorTile: target }, a0Pos), cursorTile: target }
+    const pred = predictSelectionCombat(app, target)
+    expect(pred?.hasHiddenUncertainty).toBe(true)
+
+    const svg = renderBoardSvg(buildBoardView(app))
+    const targetSvg = tileGroup(svg, target)
+    expect(targetSvg).toContain("攻(?)")
+    expect(targetSvg).toContain('data-predicted-uncertain="true"')
+    expect(targetSvg).not.toContain("撃破")
+    expect(targetSvg).not.toContain("data-predicted-damage=")
+    expect(targetSvg).toContain("予測先制ダメージ?")
+
+    const dock = renderContextDockHtml(app)
+    expect(dock).toContain('data-uncertain="true"')
+    expect(dock).toContain("予測先制ダメージ ? / 反撃 ?")
+    expect(dock).not.toContain("撃破できる見込み")
+    expect(dock).not.toMatch(/反撃 \d/)
+
+    const sel = describeSelection(game, "A0", "A")
+    expect(sel).toContain(`#${target}=?`)
+    expect(sel).not.toMatch(new RegExp(`#${target}=\\d`))
+    expect(predictFirstStrikeDamage(game, "A0", target, "A")).toBeNull()
+
+    // dist2Target が視界内でも不確定なら describeTileDetail / predictRangedDamage も "?"/null。
+    const obsD2 = observeApp(app)
+    if (obsD2.tiles[dist2Target]?.visibility === "Visible") {
+      expect(predictRangedDamage(game, "A0", dist2Target, "A")).toBeNull()
+      const detail = describeTileDetail(game, dist2Target, "A0", "A")
+      const rangedRow = detail.rows.find((r) => r.label === "長距離攻撃")?.value ?? ""
+      expect(rangedRow).toContain("予測先制ダメージ?")
+      expect(tileGroup(svg, dist2Target)).toContain("射(?)")
+      expect(tileGroup(svg, dist2Target)).not.toContain("data-predicted-ranged-damage=")
+    }
+  })
+
+  it("Sol #3: 相手経済が非公開（霧下の相手手番）なら、未探索資源で実効費用が変わっても availableActions のコストとボタン文言が変化しない", () => {
+    const base = createAppState({ boardId: "grid6x6_hex", fogEnabled: true, viewMode: "A" })
+    // A から未探索のタイル 34（B 側の奥）だけ資源効果を変えた 2 状態を作り、B の手番にする。
+    const bTurn = craft(base.game, { activePlayer: "B" })
+    expect(observeApp({ ...base, game: bTurn }).tiles[34]?.visibility).toBe("Unexplored")
+    expect(observeApp({ ...base, game: bTurn }).economy.B.shown).toBe(false)
+
+    const s1Game = craft(bTurn, {
+      tiles: { ...bTurn.tiles, 34: { ...bTurn.tiles[34], owner: "B", resourceSlotId: "iron_fac_0t" } },
+    })
+    const s2Game = craft(bTurn, {
+      tiles: { ...bTurn.tiles, 34: { ...bTurn.tiles[34], owner: "B", resourceSlotId: "iron_recruit_0t" } },
+    })
+    const a1 = availableActions({ ...base, game: s1Game })
+    const a2 = availableActions({ ...base, game: s2Game })
+    expect(a1.facilityCosts).toEqual(a2.facilityCosts)
+    expect(a1.recruitCost).toBe(a2.recruitCost)
+    expect(formatBuildButtonLabel("Economic", a1.facilityCosts.Economic)).toBe(formatBuildButtonLabel("Economic", a2.facilityCosts.Economic))
+    expect(formatRecruitButtonLabel(a1.recruitCost, a1.recruitCandidates, a1.recruitMisfireReady)).toBe(
+      formatRecruitButtonLabel(a2.recruitCost, a2.recruitCandidates, a2.recruitMisfireReady),
+    )
+    expect(read("src/web/main.ts")).not.toContain("getEffectiveFacilityCost")
+  })
+
+  it("Sol #4: exportReplayRecord は進行中の霧視点（active / A / B）では null を返し、God または Finished のみレコードを返す", () => {
+    const playing = startIslandMatch(openIslandSetup(createAppState({ screen: "archipelago", islandId: "spore_veins" }), "spore_veins"))
+    expect(playing.game.status).toBe("Playing")
+    expect(exportReplayRecord({ ...playing, viewMode: "active" })).toBeNull()
+    expect(exportReplayRecord({ ...playing, viewMode: "A" })).toBeNull()
+    expect(exportReplayRecord({ ...playing, viewMode: "B" })).toBeNull()
+    expect(exportReplayRecord(setViewMode(playing, "God"))).not.toBeNull()
+  })
+
+  it("Sol #5: resolveToastTransition が視点切替や同数ログの文言変化で clear を返し、main.ts に消去配線がある", () => {
+    expect(
+      screens.resolveToastTransition(
+        { viewer: "God", count: 3, lastSignature: "1|A|全公開" },
+        { viewer: "A", count: 3, lastSignature: "1|A|視界内", playing: true },
+      ),
+    ).toBe("clear")
+    expect(
+      screens.resolveToastTransition(
+        { viewer: "A", count: 3, lastSignature: "1|A|旧" },
+        { viewer: "A", count: 3, lastSignature: "1|A|新", playing: true },
+      ),
+    ).toBe("clear")
+    expect(
+      screens.resolveToastTransition(
+        { viewer: "A", count: 2, lastSignature: "1|A|前" },
+        { viewer: "A", count: 3, lastSignature: "1|A|次", playing: true },
+      ),
+    ).toBe("show")
+    expect(
+      screens.resolveToastTransition(
+        { viewer: "A", count: 3, lastSignature: "1|A|同じ" },
+        { viewer: "A", count: 3, lastSignature: "1|A|同じ", playing: true },
+      ),
+    ).toBe("keep")
+    const main = read("src/web/main.ts")
+    expect(main).toContain("clearToastAndFx()")
+    expect(main).toContain("resolveToastTransition")
   })
 })

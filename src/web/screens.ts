@@ -79,3 +79,24 @@ export function describeIslandSetupHead(islandId: FlavorIslandId): { readonly ti
   const f = getIslandFlavor(islandId)
   return { title: `${f.badge} ${f.title}`, sub: `${f.englishTitle} ／ ${f.tagline} ／ ${f.ruleSummary}` }
 }
+
+export interface ToastTransitionSnapshot {
+  readonly viewer: string | null
+  readonly count: number
+  readonly lastSignature: string
+}
+
+/**
+ * 視点切替・画面切替・表示ログ変化に応じて1行トーストを更新・消去・維持する純粋判定（Sol #5）。
+ * 視点変更や、ログ件数が同じで末尾文言だけが変わる場合は旧視点トーストを消去する。
+ */
+export function resolveToastTransition(
+  prev: ToastTransitionSnapshot,
+  next: { readonly viewer: string; readonly count: number; readonly lastSignature: string; readonly playing: boolean },
+): "clear" | "show" | "keep" {
+  if (prev.viewer !== null && prev.viewer !== next.viewer) return "clear"
+  if (!next.playing || next.count === 0) return "clear"
+  if (next.count < prev.count) return "clear"
+  if (next.count === prev.count) return next.lastSignature !== prev.lastSignature ? "clear" : "keep"
+  return "show"
+}
