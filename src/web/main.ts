@@ -174,6 +174,7 @@ const openSettingsButton = element<HTMLButtonElement>("open-settings")
 const settingsMenuEl = element("settings-menu")
 const openDevButton = element<HTMLButtonElement>("open-dev")
 const devDrawerEl = element<HTMLDetailsElement>("dev-drawer")
+const devCloseButton = element<HTMLButtonElement>("dev-close")
 const restartButton = element<HTMLButtonElement>("restart")
 const backToArchipelagoButton = element<HTMLButtonElement>("back-to-archipelago")
 const boardSelect = element<HTMLSelectElement>("board-select")
@@ -726,9 +727,15 @@ function renderGame(): void {
   renderEmblems()
   hintEl.textContent = feedback.hint === null ? "" : formatInputHint(feedback.hint)
   rejectionEl.textContent = feedback.rejection ?? ""
+  const lockedByIsland = app.islandId !== null
+  const lockTitle = lockedByIsland ? "選択した島のルールで固定されています" : ""
   uncheckedEl.checked = app.uncheckedMode
   seaPassableEl.checked = app.seaPassable
+  seaPassableEl.disabled = lockedByIsland
+  seaPassableEl.title = lockTitle
   fogEnabledEl.checked = app.fogEnabled
+  fogEnabledEl.disabled = lockedByIsland
+  fogEnabledEl.title = lockTitle
   viewModeEl.value = app.viewMode
   matchModeEl.value = app.matchMode
   aiProfileEl.value = app.aiProfile
@@ -840,7 +847,7 @@ function renderRuinsChoicePanel(): void {
   const choice = visibleRuinsChoice(app)
   ruinsChoicePanelEl.hidden = choice === null
   ruinsChoicePromptEl.textContent = choice === null ? "" : choice.prompt
-  ruinsChoiceOptionsEl.innerHTML = choice === null ? "" : renderRuinsChoiceOptionsHtml(choice.pending)
+  ruinsChoiceOptionsEl.innerHTML = choice === null ? "" : renderRuinsChoiceOptionsHtml(choice.pending, currentIslandId())
   const emblemsHtml = renderEmblemsHtml(app)
   ruinsEmblemsEl.innerHTML = choice === null ? "" : `所持紋章: ${emblemsHtml === "" ? "なし" : emblemsHtml}`
   const key = choice === null ? "" : `${choice.pending.unitId}:${choice.pending.tileId}`
@@ -899,6 +906,7 @@ function renderTileDetail(viewer: ReturnType<typeof effectiveViewer>): void {
 function renderContextDock(actions: ReturnType<typeof availableActions>, viewer: ReturnType<typeof effectiveViewer>, finished: boolean): void {
   const visible = !finished && (app.selectedUnitId !== null || dockPinned)
   contextDockEl.hidden = !visible
+  gameScreenEl.dataset.dockOpen = String(visible)
   deselectButton.disabled = !(actions.deselect || dockPinned)
   if (!visible) return
   selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
@@ -1083,6 +1091,12 @@ export function handleKeyDown(event: KeyboardEvent): void {
     openSettingsButton.focus()
     return
   }
+  if (event.key === "Escape" && !devDrawerEl.hidden) {
+    event.preventDefault()
+    setDevDrawerVisible(false)
+    openSettingsButton.focus()
+    return
+  }
   if (app.screen === "archipelago") {
     const cards = [...document.querySelectorAll<HTMLButtonElement>("button.island-card")]
     const index = cards.indexOf(document.activeElement as HTMLButtonElement)
@@ -1221,8 +1235,19 @@ openSettingsButton.addEventListener("click", () => {
   openSettingsButton.setAttribute("aria-expanded", String(open))
 })
 openDevButton.addEventListener("click", () => {
-  setDevDrawerVisible(devDrawerEl.hasAttribute("hidden"))
-  closeSettingsMenu()
+  const nextVisible = devDrawerEl.hasAttribute("hidden")
+  setDevDrawerVisible(nextVisible)
+  if (nextVisible) closeSettingsMenu()
+  else closeSettingsMenu()
+})
+devCloseButton.addEventListener("click", (event) => {
+  event.preventDefault()
+  event.stopPropagation()
+  setDevDrawerVisible(false)
+  openSettingsButton.focus()
+})
+devDrawerEl.addEventListener("toggle", () => {
+  if (!devDrawerEl.open && !devDrawerEl.hidden) setDevDrawerVisible(false)
 })
 // メニューの外をタップしたら閉じる。
 document.addEventListener("click", (event) => {

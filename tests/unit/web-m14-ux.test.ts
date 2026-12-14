@@ -25,7 +25,8 @@ vi.mock("../../src/web/asset-pack.ts", async (importOriginal) => {
 })
 
 const { ASSET_PACKS, LOGICAL_ASSET_IDS, renderIslandPreviewSvg, resolveAssetSlot } = await import("../../src/web/asset-pack.ts")
-const { buildBoardView, renderBoardSvg, renderContextDockHtml, renderEconomyHudHtml, renderEmblemsHtml, renderGoalStripHtml } = await import("../../src/web/board.ts")
+const { buildBoardView, renderBoardSvg, renderContextDockHtml, renderEconomyHudHtml, renderEmblemsHtml, renderGoalStripHtml, renderRuinsChoiceOptionsHtml } = await import("../../src/web/board.ts")
+const { formatEventMessage } = await import("../../src/web/messages.ts")
 const controller = await import("../../src/web/controller.ts")
 const { ALL_ISLAND_IDS, ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, ISLAND_FLAVORS, getIslandFlavor } = await import("../../src/web/flavors/index.ts")
 const { BOARD_TERRAIN_KEYS } = await import("../../src/web/flavors/types.ts")
@@ -526,5 +527,94 @@ describe("下端バー・ドック・モーダルの DOM 契約と、FOCUS_ORDER
       expect(s.status).toBe("Playing")
     }
     expect(backToArchipelago).toBeTypeOf("function")
+  })
+})
+
+describe("実ブラウザ検証フォローアップ: 遺跡ローカライズ・暗色タイル輝度分岐・ドック/閉じる契約", () => {
+  it("spore_veins / ferro_cogs の遺跡候補HTMLとログで .ruins. 生キーを出さず日本語名称＋物語を出す（1引数・2引数両対応）", () => {
+    const sporePending = {
+      unitId: "A0" as const,
+      tileId: 6,
+      candidates: [
+        { id: "spore_pulse", label: "spore.ruins.pulse", effects: { treasury: 4 }, tags: [], tier: 1 as const },
+        { id: "spore_fang", label: "spore.ruins.fang", effects: { heal: 2 }, tags: [], tier: 1 as const },
+        { id: "spore_crystal", label: "spore.ruins.crystal", effects: { science: 3 }, tags: [], tier: 1 as const },
+      ],
+    }
+    const ferroPending = {
+      unitId: "A0" as const,
+      tileId: 10,
+      candidates: [
+        { id: "ferro_old_vault", label: "ferro.ruins.old_vault", effects: { treasury: 8 }, tags: [], tier: 1 as const },
+        { id: "ferro_blueprint", label: "ferro.ruins.blueprint", effects: { science: 8 }, tags: [], tier: 1 as const },
+        { id: "ferro_guild_aid", label: "ferro.ruins.guild_aid", effects: { treasury: 4, science: 4 }, tags: [], tier: 1 as const },
+      ],
+    }
+    for (const html of [
+      renderRuinsChoiceOptionsHtml(sporePending),
+      renderRuinsChoiceOptionsHtml(sporePending, "spore_veins"),
+    ]) {
+      expect(html).not.toMatch(/\.ruins\./)
+      expect(html).toContain("速脈共生株")
+      expect(html).toContain("棘牙変異株")
+      expect(html).toContain("結晶胞子株")
+      expect(html).toContain("資金 +4")
+    }
+    const ferroHtml = renderRuinsChoiceOptionsHtml(ferroPending, "ferro_cogs")
+    expect(ferroHtml).not.toMatch(/\.ruins\./)
+    expect(ferroHtml).toContain("旧式金庫の配当")
+    expect(ferroHtml).toContain("設計図の回収")
+    expect(ferroHtml).toContain("合同組合の支援")
+
+    const offerLog = formatEventMessage({
+      seq: 1,
+      turn: 2,
+      kind: "RuinsRewardOffered",
+      player: "A",
+      unitId: "A0",
+      tileId: 6,
+      candidates: sporePending.candidates,
+    })
+    expect(offerLog).not.toMatch(/\.ruins\./)
+    expect(offerLog).toContain("速脈共生株")
+    const exploredLog = formatEventMessage({
+      seq: 2,
+      turn: 2,
+      kind: "RuinsExplored",
+      player: "A",
+      unitId: "A0",
+      tileId: 6,
+      treasuryBonus: 4,
+      scienceBonus: 0,
+      newTreasury: 14,
+      newScience: 2,
+      rewardId: "spore_pulse",
+    })
+    expect(exploredLog).toContain("速脈共生株")
+  })
+
+  it("spore_veins の暗色タイル上で明色テキスト＋輪郭ハローが出力され、classic_mediterranean の明色タイル配色を保つ", () => {
+    const sporeApp = startIslandMatch(openIslandSetup(createAppState({ screen: "archipelago", islandId: "spore_veins" }), "spore_veins"))
+    const sporeSvg = renderBoardSvg(buildBoardView(sporeApp))
+    expect(sporeSvg).toContain('fill="#f3f4f6"')
+    expect(sporeSvg).toContain('fill="#93c5fd"')
+    expect(sporeSvg).toContain('paint-order="stroke"')
+
+    const classicApp = createAppState("grid6x6_hex")
+    const classicSvg = renderBoardSvg(buildBoardView(classicApp))
+    expect(classicSvg).toContain('fill="#1c1917"')
+    expect(classicSvg).toContain('fill="#1d4ed8"')
+    expect(classicSvg).not.toContain('fill="#93c5fd"')
+  })
+
+  it("index.html と main.ts に --primary-fg、:not(.primary-btn)、#dev-close、data-dock-open の契約が存在する", () => {
+    const html = read("index.html")
+    const main = read("src/web/main.ts")
+    expect(html).toContain("--primary-fg:")
+    expect(html).toContain("#bottom-action-bar button:not(.primary-btn)")
+    expect(html).toContain('id="dev-close"')
+    expect(html).toContain('[data-dock-open="true"]')
+    expect(main).toContain("gameScreenEl.dataset.dockOpen = String(visible)")
+    expect(main).toContain('element<HTMLButtonElement>("dev-close")')
   })
 })

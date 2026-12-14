@@ -10,25 +10,25 @@
       :root,
       [data-island="astral_sanctuary"] {
         --bg: #10243b; --bg-deep: #0a1626; --card: #1b3554; --card-2: #24456b; --card-3: #2c5280;
-        --accent: #d4a64a; --accent-bright: #f0c96b; --border: #3a5d86; --text: #f4efe4; --muted: #a9b7c9;
+        --accent: #d4a64a; --accent-bright: #f0c96b; --primary-fg: #12100a; --border: #3a5d86; --text: #f4efe4; --muted: #a9b7c9;
         --sea-frame: #274a73; --danger: #e25b5b; --line: rgba(255, 255, 255, 0.14); --line-strong: rgba(255, 255, 255, 0.3);
         color-scheme: dark;
       }
       [data-island="ferro_cogs"] {
         --bg: #1c2026; --bg-deep: #12151a; --card: #262b33; --card-2: #323944; --card-3: #3d4552;
-        --accent: #c99a3e; --accent-bright: #e6b85c; --border: #4a4f58; --text: #ece8dd; --muted: #9a968c;
+        --accent: #c99a3e; --accent-bright: #e6b85c; --primary-fg: #12100a; --border: #4a4f58; --text: #ece8dd; --muted: #9a968c;
         --sea-frame: #3a2a22; --danger: #d4603f; --line: rgba(255, 255, 255, 0.14); --line-strong: rgba(255, 255, 255, 0.3);
         color-scheme: dark;
       }
       [data-island="spore_veins"] {
         --bg: #0c1821; --bg-deep: #07111a; --card: #132a27; --card-2: #1b3a36; --card-3: #234a45;
-        --accent: #2dd4bf; --accent-bright: #e879f9; --border: #1f5a52; --text: #d7f5ef; --muted: #7fb5ac;
+        --accent: #2dd4bf; --accent-bright: #e879f9; --primary-fg: #061b18; --border: #1f5a52; --text: #d7f5ef; --muted: #7fb5ac;
         --sea-frame: #0f3a3a; --danger: #f43f5e; --line: rgba(255, 255, 255, 0.14); --line-strong: rgba(255, 255, 255, 0.3);
         color-scheme: dark;
       }
       [data-island="classic_mediterranean"] {
         --bg: #f4efe3; --bg-deep: #e6dfcd; --card: #fffaf0; --card-2: #f3ead6; --card-3: #e9dcc0;
-        --accent: #8a5a1b; --accent-bright: #b7791f; --border: #cdbf9f; --text: #1c1917; --muted: #6b6252;
+        --accent: #8a5a1b; --accent-bright: #b7791f; --primary-fg: #ffffff; --border: #cdbf9f; --text: #1c1917; --muted: #6b6252;
         --sea-frame: #bae6fd; --danger: #b91c1c; --line: rgba(0, 0, 0, 0.14); --line-strong: rgba(0, 0, 0, 0.3);
         color-scheme: light;
       }
@@ -71,8 +71,9 @@
       button:active:not(:disabled) { transform: translateY(1px); }
       button:disabled { opacity: 0.38; cursor: not-allowed; }
       button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-bright); font-weight: bold; box-shadow: inset 0 0 0 1px var(--accent); }
-      button.primary-btn { background: linear-gradient(180deg, var(--accent-bright) 0%, var(--accent) 100%); color: #1a1408; border-color: var(--accent-bright); font-weight: bold; letter-spacing: 0.05em; }
-      button.primary-btn:hover:not(:disabled) { filter: brightness(1.08); color: #1a1408; }
+      button.primary-btn { background: linear-gradient(180deg, var(--accent-bright) 0%, var(--accent) 100%); color: var(--primary-fg, #12100a); border-color: var(--accent-bright); font-weight: bold; letter-spacing: 0.05em; }
+      button.primary-btn:hover:not(:disabled) { filter: brightness(1.08); color: var(--primary-fg, #12100a); }
+      [data-island="classic_mediterranean"] button.primary-btn { text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); }
       select { font: inherit; background: var(--card-3); color: var(--text); border: 1px solid var(--line-strong); border-radius: 7px; padding: 4px 8px; min-height: 34px; }
       input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
       textarea { width: 100%; min-height: 4.5em; font: inherit; background: var(--bg-deep); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px; }
@@ -82,16 +83,16 @@
 
       /* ===== 画面（Step 1 / Step 2 / 本編）。本編以外は内部スクロール、ページ自体は縦スクロールしない ===== */
       .screen { height: 100vh; height: 100dvh; width: 100%; }
-      #archipelago-screen, #island-setup-screen { overflow-x: hidden; overflow-y: auto; padding: 20px 20px 28px; }
+      #archipelago-screen, #island-setup-screen { overflow-x: hidden; overflow-y: auto; padding: 14px 20px 18px; }
       .screen-inner { max-width: 1180px; margin: 0 auto; }
-      .screen-title { font-size: 26px; letter-spacing: 0.08em; color: var(--accent-bright); }
-      .screen-sub { margin: 6px 0 18px; font-size: 13px; color: var(--muted); }
+      .screen-title { font-size: 25px; letter-spacing: 0.08em; color: var(--accent-bright); }
+      .screen-sub { margin: 4px 0 12px; font-size: 13px; color: var(--muted); }
 
       /* ----- Step 1: 群島セレクト ----- */
-      .island-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+      .island-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
       .island-card {
         --ic-bg: var(--card); --ic-bg2: var(--card-2); --ic-accent: var(--accent); --ic-text: var(--text); --ic-muted: var(--muted); --ic-border: var(--border);
-        display: flex; flex-direction: column; align-items: stretch; gap: 8px; text-align: left; padding: 12px;
+        display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; padding: 10px;
         border-radius: 16px; border: 2px solid var(--ic-border); color: var(--ic-text);
         background: linear-gradient(180deg, var(--ic-bg2) 0%, var(--ic-bg) 100%);
         min-height: 44px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
@@ -99,15 +100,15 @@
       .island-card:hover:not(:disabled), .island-card:focus-visible { border-color: var(--ic-accent); transform: translateY(-2px); }
       .island-visual { display: block; border-radius: 10px; overflow: hidden; border: 1px solid var(--ic-border); }
       .island-visual svg { display: block; width: 100%; height: auto; }
-      .island-name { font-family: var(--serif); font-size: 19px; font-weight: bold; color: var(--ic-accent); }
+      .island-name { font-family: var(--serif); font-size: 18px; font-weight: bold; color: var(--ic-accent); }
       .island-en { font-size: 11px; letter-spacing: 0.1em; color: var(--ic-muted); }
-      .island-tagline { font-size: 13px; line-height: 1.5; }
+      .island-tagline { font-size: 12.5px; line-height: 1.45; }
       .island-tags { display: flex; flex-wrap: wrap; gap: 6px; }
       .island-tag { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--ic-accent); color: var(--ic-accent); }
       .island-diff { font-size: 12px; color: var(--ic-muted); }
       .island-time { font-size: 12px; font-weight: bold; color: var(--ic-text); }
       .island-cta { margin-top: auto; font-weight: bold; color: var(--ic-accent); }
-      .archive-section { margin-top: 22px; padding-top: 14px; border-top: 1px dashed var(--line-strong); }
+      .archive-section { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
       .archive-section h2 { font-size: 13px; letter-spacing: 0.16em; color: var(--muted); margin-bottom: 8px; }
       .island-card.archive { flex-direction: row; align-items: center; gap: 14px; }
       .island-card.archive .island-visual { flex: 0 0 120px; }
@@ -127,7 +128,7 @@
       .civ-card-title { font-family: var(--serif); font-weight: bold; font-size: 14px; line-height: 1.3; }
       .civ-card-sub { font-size: 11px; color: var(--accent); font-weight: bold; line-height: 1.35; }
       .civ-card-desc { font-size: 11px; color: var(--muted); line-height: 1.4; font-weight: normal; }
-      .setup-footer { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 12px 0 4px; margin-top: 18px; background: linear-gradient(180deg, transparent, var(--bg-deep) 40%); }
+      .setup-footer { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 12px 12px 10px; margin-top: 18px; background: var(--bg-deep); border-top: 1px solid var(--line); z-index: 4; }
       .setup-footer .primary-btn { padding: 10px 28px; font-size: 16px; min-height: 48px; }
 
       /* ----- 本編: 100dvh 1画面完結 ----- */
@@ -214,7 +215,7 @@
       @media (prefers-reduced-motion: reduce) {
         .fx-ripple, .fx-clash, .fx-defeat, .fx-float, .fx-line { animation-duration: 0.01ms !important; }
         .fx-blink, .fx-pulse, .unit-halo, .plan-ring, .heal-seg, button.fx-pulse { animation: none !important; }
-        .turn-banner, button { transition: none !important; }
+        .turn-banner, button, #board > svg { transition: none !important; }
       }
 
       /* 盤面上のフローティング要素 */
@@ -240,8 +241,9 @@
       .bar-zoom { left: 12px; bottom: 12px; }
       .bar-panels { right: 12px; top: 10px; }
       .bar-turn { right: 12px; bottom: 12px; }
-      #bottom-action-bar button { min-height: 44px; min-width: 44px; background: var(--card); }
-      #bottom-action-bar button[aria-pressed="true"] { background: var(--card-2); }
+      #bottom-action-bar button { min-height: 44px; min-width: 44px; }
+      #bottom-action-bar button:not(.primary-btn) { background: var(--card); }
+      #bottom-action-bar button:not(.primary-btn)[aria-pressed="true"] { background: var(--card-2); }
       #zoom-status { font-size: 11px; color: var(--muted); padding: 2px 8px; border-radius: 999px; background: var(--card); max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #end-turn { min-width: 120px; font-size: 15px; }
       #end-turn.attention, #end-turn.fx-pulse { animation: btnPulse 1.4s ease-in-out infinite; }
@@ -277,7 +279,8 @@
 
       /* 開発者ドロワー（⚙ → 開発者ツール） */
       #dev-drawer { position: fixed; z-index: 32; right: 8px; top: calc(var(--top-bar-h) + 6px); width: min(380px, calc(100vw - 16px)); max-height: calc(100dvh - 120px); overflow-y: auto; padding: 8px 12px; background: var(--card-2); border: 1px dashed var(--line-strong); border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5); }
-      #dev-drawer > summary { cursor: pointer; font-weight: 600; font-size: 13px; min-height: 36px; display: flex; align-items: center; }
+      #dev-drawer > summary { cursor: pointer; font-weight: 600; font-size: 13px; min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .dev-close-btn { min-height: 36px; padding: 2px 10px; font-size: 12px; flex: none; }
       .dev-grid { display: grid; gap: 8px; margin-top: 8px; }
       .dev-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; }
       .dev-grid label { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
@@ -333,8 +336,20 @@
       ::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.35); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 
       /* ===== レスポンシブ ===== */
-      @media (min-width: 901px) and (max-width: 1100px) {
+      @media (min-width: 1100px) {
+        #stage-top { max-width: 168px; }
+        #ai-status { white-space: normal; line-height: 1.3; }
+        .bar-zoom { position: relative; }
+        #zoom-status { position: absolute; left: 0; bottom: calc(100% + 4px); max-width: 190px; pointer-events: none; }
+        #context-dock { left: auto; right: 12px; top: 64px; bottom: auto; margin: 0; width: 248px; max-height: calc(100% - 134px); grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; align-items: start; padding: 10px 12px; gap: 10px; }
+        .dock-info { max-height: calc(100dvh - 290px); overflow-y: auto; }
+        .dock-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+        #game-screen[data-dock-open="true"] #board[data-zoom="fit"] > svg { transform: translateX(-52px); transition: transform 0.14s ease; }
+      }
+      @media (min-width: 901px) and (max-width: 1099px) {
         #goal-strip { grid-area: 2 / 1; justify-self: stretch; margin-right: 0; height: var(--goal-strip-h); padding: 0 10px; justify-content: center; }
+        #context-dock { bottom: 64px; width: min(640px, calc(100% - 24px)); max-height: 120px; }
+        .dock-info { max-height: 76px; }
       }
       @media (max-width: 900px) {
         button, select { min-height: 44px; }
@@ -345,7 +360,7 @@
         .overlay-card { padding: 16px 14px; }
         .overlay-title { font-size: 20px; }
         .dev-grid label, .audio-popover label { min-height: 44px; }
-        #settings-menu button, .audio-menu summary, #dev-drawer summary, #dev-drawer .actions button { min-height: 44px; }
+        #settings-menu button, .audio-menu summary, #dev-drawer summary, #dev-drawer .actions button, .dev-close-btn { min-height: 44px; min-width: 44px; }
         #settings-menu input[type="checkbox"], #dev-drawer input[type="checkbox"] { width: 44px; height: 44px; flex: none; margin: 0; }
         #settings-menu input[type="range"] { height: 44px; }
         #top-bar { gap: 6px; padding: 0 2px 0 8px; }
@@ -358,7 +373,7 @@
         #goal-strip { grid-area: 2 / 1; justify-self: stretch; margin-right: 0; height: var(--goal-strip-h); padding: 0 8px; }
         #goal-strip .goal-strip { width: 100%; gap: 8px; }
         .goal-item { flex: 1 1 0; min-width: 0; font-size: 11px; gap: 4px; padding-bottom: 5px; }
-        .goal-label { overflow: hidden; text-overflow: ellipsis; max-width: 5.2em; }
+        .goal-label { overflow: hidden; text-overflow: ellipsis; max-width: 7.5em; }
         .goal-meter { position: absolute; left: 0; right: 0; bottom: 1px; width: auto; height: 3px; }
         #bottom-action-bar { position: static; flex: none; order: 3; height: var(--bar-h); display: flex; align-items: center; justify-content: space-between; gap: 1px; padding: 0 2px; background: var(--card); border-top: 1px solid var(--line-strong); pointer-events: auto; }
         #bottom-action-bar > * { position: static; gap: 1px; }
@@ -371,11 +386,12 @@
         #board-stage { order: 2; }
         #hud { order: 1; }
         #stage-top { top: 8px; left: 8px; right: 8px; max-width: none; }
-        #toast-log { left: 8px; right: 8px; bottom: auto; top: 112px; max-width: none; }
+        .turn-banner { top: 44px; }
+        #toast-log { left: 8px; right: 8px; bottom: auto; top: 90px; max-width: none; }
         #recruit-note { right: 8px; bottom: 8px; max-width: 70%; }
         #context-dock { left: 0; right: 0; width: auto; margin: 0; bottom: var(--bar-h); max-height: 124px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; border-radius: 12px 12px 0 0; padding: 4px 8px 6px; }
         #game-screen > #context-dock { position: absolute; }
-        .dock-info { max-height: 66px; }
+        .dock-info { max-height: 70px; }
         .dock-buttons { justify-content: space-between; }
         .dock-buttons button { flex: 1 1 0; }
         #dev-drawer { left: 8px; right: 8px; width: auto; top: 76px; max-height: calc(100dvh - 140px); }
@@ -633,7 +649,7 @@
 
       <!-- 折りたたみ開発者メニュー（⚙ → 開発者ツールを開く） -->
       <details id="dev-drawer" open hidden>
-        <summary>詳細設定・開発者検証ツール</summary>
+        <summary><span>詳細設定・開発者検証ツール</span><button id="dev-close" type="button" class="dev-close-btn">閉じる</button></summary>
         <div class="dev-grid">
           <div class="dev-controls">
             <label>盤面

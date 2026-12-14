@@ -8,15 +8,39 @@ import { factionSources } from "../core/effect-sources.ts"
 import type { BreakdownEntry, EffectSource, EffectSpec, FactionEmblem } from "../core/effects.ts"
 import { projectObservation } from "../core/observation.ts"
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
-import { getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
+import { ISLAND_FLAVORS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
+import { RUINS_FLAVOR } from "./flavor.ts"
+import type { RuinsFlavor } from "./flavor.ts"
 import { CLASSIC_RUINS_OPTION_ID, getRuinsRewardPool } from "../core/ruins.ts"
 import type { CommandRejectionReason, FacilityType, PendingRuinsChoice, PlayerId, RuinsRewardOption, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
 import { PLAYER_IDS } from "../core/types.ts"
 
-const RUINS_REWARD_LABELS: Readonly<Record<string, string>> = Object.fromEntries([
-  [CLASSIC_RUINS_OPTION_ID, "古代の遺物"],
+/** 遺跡報酬IDの日本語名称。全島のフレーバー（tribeTitle）と旧プール（tribe_*）を網羅する。 */
+export const RUINS_REWARD_LABELS: Readonly<Record<string, string>> = Object.fromEntries([
+  ...Object.values(ISLAND_FLAVORS).flatMap((island) => Object.entries(island.ruins).map(([id, f]) => [id, f.tribeTitle] as const)),
+  ...Object.entries(RUINS_FLAVOR).map(([id, f]) => [id, f.tribeTitle] as const),
   ...getRuinsRewardPool({ ruinsExploreTreasury: 0, ruinsExploreScience: 0, ruinsTribePoolEnabled: true }).map((o) => [o.id, o.label] as const),
+  [CLASSIC_RUINS_OPTION_ID, "古代の遺物"],
 ])
+
+/** 遺跡報酬IDのフレーバー（島指定を優先 → 全島 → 旧辞書）。 */
+export function resolveRuinsFlavor(rewardId: string, islandId?: string | null): RuinsFlavor | undefined {
+  if (isFlavorIslandId(islandId) && Object.hasOwn(getIslandFlavor(islandId).ruins, rewardId)) return getIslandFlavor(islandId).ruins[rewardId]
+  for (const island of Object.values(ISLAND_FLAVORS)) {
+    if (Object.hasOwn(island.ruins, rewardId)) return island.ruins[rewardId]
+  }
+  return Object.hasOwn(RUINS_FLAVOR, rewardId) ? RUINS_FLAVOR[rewardId] : undefined
+}
+
+/** 遺跡候補の表示名。labelKey（`xxx.ruins.yyy`）の生キーは返さない。 */
+export function formatRuinsOptionLabel(option: { readonly id: string; readonly label: string }, islandId?: string | null): string {
+  if (option.label !== "" && !option.label.includes(".")) return option.label
+  return (
+    resolveRuinsFlavor(option.id, islandId)?.tribeTitle ??
+    (Object.hasOwn(RUINS_REWARD_LABELS, option.id) ? RUINS_REWARD_LABELS[option.id] : undefined) ??
+    option.id
+  )
+}
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
@@ -324,7 +348,7 @@ export function formatEventMessage(event: GameEvent): string {
       return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${rewardLabel}）`
     }
     case "RuinsRewardOffered":
-      return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${c.label} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
+      return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${formatRuinsOptionLabel(c)} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
     case "RangedCombatResolved": {
       const mods = [
         ...(event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),

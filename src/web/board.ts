@@ -27,11 +27,13 @@ import {
   formatResourceVariantName,
   formatResourceVariantSvgLabel,
   formatRuinsOptionEffects,
+  formatRuinsOptionLabel,
   formatTechName,
   formatVpBreakdown,
   formatVpBreakdownFull,
+  resolveRuinsFlavor,
 } from "./messages.ts"
-import { CIVILIZATION_FLAVOR, RUINS_FLAVOR, RULE_GUIDE_SECTIONS } from "./flavor.ts"
+import { CIVILIZATION_FLAVOR, RULE_GUIDE_SECTIONS } from "./flavor.ts"
 
 /** 隣り合うマスの中心間距離（SVG 座標）。 */
 const CELL = 160
@@ -211,11 +213,25 @@ const orderedFacilities = (facilities: readonly FacilityType[]): FacilityType[] 
 interface TextStyle {
   readonly bold?: boolean
   readonly fill?: string
+  readonly halo?: boolean
+}
+
+function isDarkHexColor(hex: string): boolean {
+  const raw = hex.trim().replace(/^#/, "")
+  const full = raw.length === 3 ? raw.replace(/./g, (c) => c + c) : raw
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return false
+  const channel = (offset: number): number => {
+    const s = parseInt(full.slice(offset, offset + 2), 16) / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
+  return luminance < 0.28
 }
 
 function text(x: number, y: number, size: number, content: string, style: TextStyle = {}): string {
   const weight = style.bold === true ? ' font-weight="bold"' : ""
-  return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${size}" text-anchor="middle" fill="${style.fill ?? COLOR.text}"${weight}>${content}</text>`
+  const halo = style.halo === true ? ' paint-order="stroke" stroke="#090f12" stroke-width="3" stroke-linejoin="round"' : ""
+  return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${size}" text-anchor="middle" fill="${style.fill ?? COLOR.text}"${weight}${halo}>${content}</text>`
 }
 
 function ring(shape: TileShape, inset: number, stroke: string, width: number, dash = ""): string {
@@ -446,7 +462,7 @@ function renderTerrainArt(
 }
 
 /** 第4層: 部隊（陣営台座＋駒＋HPセグメント＋未行動ハロー＋最小ラベル）。移動力・行動済みは自軍（または God）の部隊だけ。 */
-function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: number, playing: boolean, seen: boolean, heal: number): string[] {
+function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: number, playing: boolean, seen: boolean, heal: number, darkBg = false): string[] {
   const { game, obs } = view
   const parts: string[] = []
   const isA = unit.owner === "A"
@@ -504,12 +520,14 @@ function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: n
       `<line${healing ? ' class="heal-seg fx-blink"' : ""} x1="${fmt(x0)}" y1="${fmt(barY)}" x2="${fmt(x0 + segW)}" y2="${fmt(barY)}" stroke="${filled ? hpColor : healing ? "#22c55e" : "#d6d3d1"}" stroke-width="4.5"${healing ? ' stroke-dasharray="2 1.5"' : ""}/>`,
     )
   }
-  if (heal > 0) parts.push(text(ux + 22, barY + 14, 11, `+${heal}`, { bold: true, fill: COLOR.move }))
+  const unitTextColor = darkBg ? (isA ? "#93c5fd" : "#fca5a5") : color
+  const healColor = darkBg ? "#86efac" : COLOR.move
+  if (heal > 0) parts.push(text(ux + 22, barY + 14, 11, `+${heal}`, { bold: true, fill: healColor, halo: darkBg }))
 
   const label = detail === undefined ? `${mark}${unit.id} HP:${unit.hp}` : `${mark}${unit.id} HP:${unit.hp} 移:${detail.mp}`
-  parts.push(text(cx + 14, uy + 4, 12, label, { bold: true, fill: color }))
+  parts.push(text(cx + 14, uy + 4, 12, label, { bold: true, fill: unitTextColor, halo: darkBg }))
   // 視界外の敵の徴兵直後フラグは観測射影で null（M5a-T04-fix1 S01）。真のときだけ出す。
-  if (unit.newlyRecruited === true) parts.push(text(cx + 20, uy + 22, 12, "新・行動済", { bold: true, fill: color }))
+  if (unit.newlyRecruited === true) parts.push(text(cx + 20, uy + 22, 12, "新・行動済", { bold: true, fill: unitTextColor, halo: darkBg }))
   return parts
 }
 
@@ -683,6 +701,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const fillKind: FillKind = isLand ? (feature === "Ruins" && ruinsExplored ? "RuinsExplored" : feature === "Resource" ? resourceFillKind : feature) : tileTerrain === "Sea" ? "Sea" : "Mountain"
   const palette = flavor.boardPalette
   const fill = memory ? palette.memoryFill[fillKind] : palette.terrain[fillKind]
+  const darkBg = isDarkHexColor(fill)
   const stroke = owner === "A" ? COLOR.A : owner === "B" ? COLOR.B : COLOR.neutralStroke
   const strokeWidth = owner === null ? 1.5 : supply === "enclave" ? 3 : memory ? 3 : supply === null ? 4 : 5
   const dash = owner === "B" ? ' stroke-dasharray="9 5"' : ""
@@ -743,8 +762,8 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
         : `${featureLabel.emblem}${featureLabel.shortLabel}`
   const terrainLabel = flavor.terrainLabels[tileTerrain]
   const terrainName = capital !== undefined ? `★首都${capital}` : tileTerrain === "Mountain" ? `▲${terrainLabel.shortLabel}` : isLand ? featureShort : terrainLabel.shortLabel
-  const labelFill = memory ? COLOR.memoryText : COLOR.text
-  parts.push(text(cx, cy - 54, 11, `#${id} ${terrainName}`, { bold: true, fill: labelFill }))
+  const labelFill = darkBg ? (memory ? "#d1d5db" : "#f3f4f6") : (memory ? COLOR.memoryText : COLOR.text)
+  parts.push(text(cx, cy - 54, 11, `#${id} ${terrainName}`, { bold: true, fill: labelFill, halo: darkBg }))
   if (tileTerrain === "Sea") {
     // 2行目（cy-19）に海の記号、3行目（cy-1）は「記憶」、4行目（cy+17）は航路（M5b-T02-fix1 S01）。
     parts.push(text(cx, cy - 19, 18, "〜", { fill: labelFill }))
@@ -754,7 +773,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     // 記憶の小印（陸・海・山とも cy-1 に置き、海の記号・航路と縦に重ねない）。
     parts.push(`<path d="${pillPath(cx, cy - 5, 20, 9)}" fill="#ffffff" fill-opacity="0.72" stroke="${COLOR.memoryText}" stroke-width="1"/>`, text(cx, cy - 1, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
   }
-  if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, seen, healAmount))
+  if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, seen, healAmount, darkBg))
 
   const unknownPreview = "視界外のためダメージは不明"
   const rangedCounter = visible && canRanged && snapshot?.facilities.includes("Defense") === true
@@ -1076,11 +1095,17 @@ export function renderEconomyHudHtml(hud: EconomyHud): string {
  * 遺跡報酬の候補ボタン（M5c-T04）。観測射影の pendingRuinsChoice だけを入力にする。
  * 候補ごとに「報酬名・効果（資金 +N・科学 +N・回復 +N）・選択」を持つ button（data-choice-index）を出す。
  */
-export function renderRuinsChoiceOptionsHtml(pending: PendingRuinsChoice): string {
+export function renderRuinsChoiceOptionsHtml(pending: PendingRuinsChoice, islandId?: string | null): string {
   return pending.candidates
     .map((option, index) => {
-      const flavor = RUINS_FLAVOR[option.id]
-      const head = flavor === undefined ? option.label : `${flavor.emblem} ${flavor.tribeTitle}（${option.label}）`
+      const flavor = resolveRuinsFlavor(option.id, islandId)
+      const label = formatRuinsOptionLabel(option, islandId)
+      const head =
+        flavor === undefined
+          ? label
+          : option.label.includes(".") || option.label === flavor.tribeTitle
+            ? `${flavor.emblem} ${flavor.tribeTitle}`
+            : `${flavor.emblem} ${flavor.tribeTitle}（${label}）`
       const storyHtml = flavor === undefined ? "" : `<span class="ruins-story">${escapeHtml(flavor.story)}</span>`
       return `<button type="button" class="ruins-card" data-choice-index="${index}" data-reward-id="${escapeHtml(option.id)}"><span class="ruins-head">選択: ${escapeHtml(head)}（${escapeHtml(formatRuinsOptionEffects(option))}）</span>${storyHtml}</button>`
     })
