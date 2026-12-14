@@ -725,10 +725,68 @@ describe("M14-A2: hasExtendedScoringEffects と M10 互換島の採点一致", (
     const defense = facilitySpecId("Defense")
     const forestDef = base.tileSpecs[forest].effects[0]
 
+    const withStackKeysRenamed = (id: string): PublicRulesetView =>
+      withTileSpec(id, { ...base.tileSpecs[id], effects: base.tileSpecs[id].effects.map((e, i) => ({ ...e, stackKey: `renamed_${i}` }) as EffectSpec) })
+    const withEffectPatched = (kind: EffectSpec["kind"], patch: Record<string, unknown>): PublicRulesetView => {
+      const id = Object.keys(base.tileSpecs).find((k) => base.tileSpecs[k].effects.some((e) => e.kind === kind)) as string
+      expect(id, kind).toBeDefined()
+      return withTileSpec(id, { ...base.tileSpecs[id], effects: base.tileSpecs[id].effects.map((e) => (e.kind === kind ? ({ ...e, ...patch } as EffectSpec) : e)) })
+    }
+
     it("基準（島1そのもの）と、stackKey だけを変えた森・資源の M10 標準効果は false", () => {
       expect(hasExtendedScoringEffects(base, cfg, obs)).toBe(false)
       expect(hasExtendedScoringEffects(withTileSpec(forest, { effects: [{ ...forestDef, stackKey: "renamed" } as EffectSpec] }), cfg, obs)).toBe(false)
-      expect(hasExtendedScoringEffects(withTileSpec("extra_slot", { effects: [{ kind: "AutoHealMod", delta: 1, scope: "connectedEmpire", stackKey: "x" }] }), cfg, obs)).toBe(false)
+      // M14-A2 再監査: タイル種表は全キー完全一致で比べるため、既存スロットの stackKey 改名だけが許容される（余剰スロットは下の true 側）。
+      for (const id of Object.keys(base.tileSpecs).filter((k) => base.tileSpecs[k].effects.length > 0)) {
+        expect(hasExtendedScoringEffects(withStackKeysRenamed(id), cfg, obs), id).toBe(false)
+      }
+      expect(hasExtendedScoringEffects(withTileSpec("extra_slot", { effects: [{ kind: "AutoHealMod", delta: 1, scope: "connectedEmpire", stackKey: "x" }] }), cfg, obs)).toBe(true)
+    })
+
+    it("再監査 Sol Major-1: 基礎産出だけを変えた資源（ore_front の初到達科学 2 → 20）は true で、科学プロファイルの該当資源マスへの移動スコアが上がる", () => {
+      expect(base.tileSpecs.ore_front?.firstArrivalYield?.science).toBe(2)
+      const boosted = withTileSpec("ore_front", { ...base.tileSpecs.ore_front, firstArrivalYield: { ...base.tileSpecs.ore_front.firstArrivalYield, science: 20 } })
+      expect(hasExtendedScoringEffects(boosted, cfg, obs)).toBe(true)
+      const oreMoveScore = (ctx: AiDecisionContext): number | null => {
+        const scores = rankAiCandidates(ctx, "science")
+          .filter((d) => d.command.kind === "StepMove" && ctx.observation.tiles[d.command.toTile]?.resourceSlotId === "ore_front")
+          .map((d) => d.score)
+        return scores.length > 0 ? Math.max(...scores) : null
+      }
+      let s = islandState(astral, "astral_none", "astral_none", 5)
+      let raised = 0
+      for (let i = 0; i < 300 && s.status === "Playing"; i++) {
+        const ctx = buildAiDecisionContext(s, s.activePlayer)
+        const plain = oreMoveScore(ctx)
+        const boostedScore = oreMoveScore({ ...ctx, ruleset: boosted })
+        if (plain !== null && boostedScore !== null) {
+          expect(boostedScore).toBeGreaterThanOrEqual(plain)
+          if (boostedScore > plain) raised++
+        }
+        const out = stepAiPlayer(s, { profile: "science" })
+        if (!out.advanced) break
+        s = out.state
+      }
+      expect(raised).toBeGreaterThan(0)
+    })
+
+    it("再監査 Luna Medium-1: ConnectedCostDiscount の discount（2 → 3）・AutoHealMod の delta（1 → 2）の変更はそれぞれ true", () => {
+      expect(hasExtendedScoringEffects(withEffectPatched("ConnectedCostDiscount", { discount: 3 }), cfg, obs)).toBe(true)
+      expect(hasExtendedScoringEffects(withEffectPatched("AutoHealMod", { delta: 2 }), cfg, obs)).toBe(true)
+    })
+
+    it("再監査: 森・丘・防衛施設のいずれかのタイル種を削除（欠落）すると true", () => {
+      for (const id of [forest, hill, defense]) {
+        const rest = Object.fromEntries(Object.entries(base.tileSpecs).filter(([k]) => k !== id))
+        expect(hasExtendedScoringEffects({ ...base, tileSpecs: rest }, cfg, obs), id).toBe(true)
+      }
+    })
+
+    it("再監査: config.forestDefenseReduction と森の CombatDefMod.delta を同時に 1 → 3 へ変えても true", () => {
+      expect(cfg.forestDefenseReduction).toBe(1)
+      expect((forestDef as { delta: number }).delta).toBe(1)
+      const both = withTileSpec(forest, { ...base.tileSpecs[forest], effects: [{ ...forestDef, delta: 3 } as EffectSpec] })
+      expect(hasExtendedScoringEffects(both, { ...cfg, forestDefenseReduction: 3 }, obs)).toBe(true)
     })
 
     it("資源の CombatDefMod・passable: false・森/丘/防衛施設の値変更・アーキタイプ効果・紋章・文明の拡張効果は true", () => {

@@ -146,16 +146,82 @@ describe("M14-A2 Minor 1: 強制終了局の集計分離", () => {
     expect(allPass(checks)).toBe(false)
   })
 
-  it("5分類（VpVictory・Draw を含む）だけなら合算 === N で PASS し、Draw は理由に関わらず Draw に数える", () => {
+  it("5分類（VpVictory・Draw を含む）だけなら合算 === N で PASS し、勝者 Draw・理由 Draw の局を Draw に数える", () => {
     const games = balancedMirror(100)
     games[0] = { ...games[0], reason: "VpVictory" }
-    games[1] = { ...games[1], winner: "Draw", xScore: 0.5, reason: "VpVictory" }
+    games[1] = { ...games[1], winner: "Draw", xScore: 0.5, reason: "Draw" }
     const st = stats(games)
     expect(Object.keys(st.reasons).every((r) => (OFFICIAL_OUTCOMES as readonly string[]).includes(r))).toBe(true)
     expect(st.reasons.Draw).toBe(1)
     const checks = checksFor("ferro_cogs", cellDef(1, 200), st, games)
     expect(byName(checks, "5分類").pass).toBe(true)
     expect(byName(checks, "決着理由が5分類のみ").pass).toBe(true)
+  })
+})
+
+describe("M14-A2 再監査: Draw の勝者・理由の整合（正規化前検査）", () => {
+  const cases: [string, Partial<IslandGame>, string][] = [
+    ["勝者 Draw・理由 None", { winner: "Draw", xScore: 0.5, reason: "None" }, "InvalidDraw(None)"],
+    ["勝者 Draw・理由 VpVictory", { winner: "Draw", xScore: 0.5, reason: "VpVictory" }, "InvalidDraw(VpVictory)"],
+    ["勝者 A・理由 Draw", { winner: "A", reason: "Draw" }, "InvalidWin(A:Draw)"],
+  ]
+  for (const [label, patch, bucket] of cases) {
+    it(`${label} はセル1の5分類合算・5分類のみチェックの両方で FAIL`, () => {
+      const games = balancedMirror(100)
+      games[1] = { ...games[1], ...patch }
+      const st = stats(games)
+      expect(st.reasons[bucket]).toBe(1)
+      expect(st.reasons.Draw ?? 0).toBe(0)
+      const checks = checksFor("ferro_cogs", cellDef(1, 200), st, games)
+      expect(byName(checks, "5分類").value).toBe("199/200")
+      expect(byName(checks, "5分類").pass).toBe(false)
+      expect(byName(checks, "決着理由が5分類のみ").pass).toBe(false)
+      expect(allPass(checks)).toBe(false)
+    })
+  }
+})
+
+describe("M14-A2 再監査: 実局 seed の重複・席対の一致", () => {
+  it("基準: 均衡したミラーセルは seed 重複なし・席対一致で PASS（非対セルは seed 数 === n で PASS）", () => {
+    const games = balancedMirror(100)
+    const check = byName(checksFor("ferro_cogs", cellDef(1, 200), stats(games), games), "実局 seed")
+    expect(check.name).toBe("実局 seed 重複なし・席対一致（100 seed）")
+    expect(check.pass).toBe(true)
+    const solo = Array.from({ length: 50 }, (_, i) => game(7000 + i, "A", "A", "CapitalFall", 7))
+    const unpairedDef = { ...cellDef(4, 50), paired: false }
+    const soloCheck = byName(checksFor("ferro_cogs", unpairedDef, stats(solo), solo), "実局 seed")
+    expect(soloCheck.name).toBe("実局 seed 重複なし（50 seed）")
+    expect(soloCheck.pass).toBe(true)
+    const dupSolo = solo.map((g, i) => (i === 1 ? { ...g, seed: solo[0].seed } : g))
+    expect(byName(checksFor("ferro_cogs", unpairedDef, stats(dupSolo), dupSolo), "実局 seed").pass).toBe(false)
+  })
+
+  it("同じ seed を A 席で 2 回使い、総数・席数だけ合わせたデータは FAIL", () => {
+    const games = balancedMirror(100)
+    // seed 1001 の x=A 局を seed 1000 に差し替える（x=A 100 局・x=B 100 局・合計 200 局のまま）。
+    const idx = games.findIndex((g) => g.seed === 1001 && g.xSeat === "A")
+    games[idx] = { ...games[idx], seed: 1000 }
+    const st = stats(games)
+    expect(st.xSeatCounts).toEqual({ A: 100, B: 100 })
+    const checks = checksFor("ferro_cogs", cellDef(1, 200), st, games)
+    expect(byName(checks, "席交換").pass).toBe(true)
+    expect(byName(checks, "通常決着 N").pass).toBe(true)
+    expect(byName(checks, "実局 seed").pass).toBe(false)
+    expect(allPass(checks)).toBe(false)
+  })
+
+  it("A 席と B 席で seed 集合が異なる（seed 数は揃う）データは FAIL", () => {
+    // x=A は 1000〜1099、x=B は 1001〜1100（各 100 seed・合計 200 局）。
+    const games: IslandGame[] = []
+    for (let i = 0; i < 100; i++) {
+      games.push(game(1000 + i, "A", i % 2 === 0 ? "A" : "B", REASONS[i % 3], 7))
+      games.push(game(1001 + i, "B", i % 2 === 0 ? "B" : "A", REASONS[i % 3], 8))
+    }
+    const st = stats(games)
+    expect(st.xSeatCounts).toEqual({ A: 100, B: 100 })
+    const check = byName(checksFor("ferro_cogs", cellDef(2, 200), st, games), "実局 seed")
+    expect(check.value).toBe("101（A 100 / B 100）")
+    expect(check.pass).toBe(false)
   })
 })
 

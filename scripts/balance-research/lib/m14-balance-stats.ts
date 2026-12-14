@@ -59,8 +59,16 @@ export interface CellStats {
   readonly totalGames: number
 }
 
-/** 決着分類（Draw は理由に関わらず Draw）。 */
-export const outcomeOf = (g: IslandGame): string => (g.winner === "Draw" ? "Draw" : g.reason)
+/**
+ * 決着分類。M14-A2 再監査: 勝者と理由の整合を正規化前に検査する。勝者 Draw は理由 Draw のときだけ Draw とし、
+ * それ以外（理由 None・VpVictory 等）は InvalidDraw(理由)、勝者 A/B で理由 Draw は InvalidWin(勝者:Draw) として分類外に落とす
+ * （5分類合算・5分類のみの両チェックで FAIL になる）。
+ */
+export function outcomeOf(g: IslandGame): string {
+  if (g.winner === "Draw") return g.reason === "Draw" ? "Draw" : `InvalidDraw(${g.reason})`
+  if (g.reason === "Draw") return `InvalidWin(${g.winner}:Draw)`
+  return g.reason
+}
 
 const seatAScoreOf = (g: IslandGame): number => (g.winner === "A" ? 1 : g.winner === "Draw" ? 0.5 : 0)
 
@@ -140,6 +148,17 @@ export function checksFor(island: IslandId, def: CellDef, st: CellStats, games: 
   checks.push({ name: "InfoRegime・fogEnabled=true が全局で期待どおり", value: `${def.expectedInfoRegime.x} / ${def.expectedInfoRegime.y}`, pass: regimeOk })
   checks.push({ name: "forcedCloseCount === 0", value: String(st.forcedCloseCount), pass: st.forcedCloseCount === 0 })
   checks.push({ name: `通常決着 N === ${def.n}`, value: `${st.n}/${def.n}`, pass: st.n === def.n })
+  // M14-A2 再監査: 実局 seed の重複がなく、席交換の対（x=A / x=B）が同じ seed 集合で揃っているか。
+  const expectedSeeds = def.paired ? def.n / 2 : def.n
+  if (def.paired) {
+    const seedsA = new Set(games.filter((g) => g.xSeat === "A").map((g) => g.seed))
+    const seedsB = new Set(games.filter((g) => g.xSeat === "B").map((g) => g.seed))
+    const pairOk =
+      st.seeds.count === expectedSeeds && seedsA.size === expectedSeeds && seedsB.size === expectedSeeds && [...seedsA].every((s) => seedsB.has(s))
+    checks.push({ name: `実局 seed 重複なし・席対一致（${expectedSeeds} seed）`, value: `${st.seeds.count}（A ${seedsA.size} / B ${seedsB.size}）`, pass: pairOk })
+  } else {
+    checks.push({ name: `実局 seed 重複なし（${expectedSeeds} seed）`, value: `${st.seeds.count}/${expectedSeeds}`, pass: st.seeds.count === expectedSeeds })
+  }
   const xs = st.xSeatCounts
   checks.push({
     name: `席交換 x=A 局数 === x=B 局数、合計 === ${def.n}`,

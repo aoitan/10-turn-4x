@@ -15,6 +15,7 @@ import {
   resourceSpecOf,
   scopeOf,
   tileEffectSources,
+  tileSpecsOf,
 } from "./effect-sources.ts"
 import type { EffectContext, EffectTile } from "./effect-sources.ts"
 import {
@@ -26,11 +27,11 @@ import {
   resolveRecruitCostBreakdown,
 } from "./effects.ts"
 import type { BaseInput, EffectSource, EffectSpec, FactionEmblem, InstantEffectSpec, NonEmblemInstantEffectSpec } from "./effects.ts"
-import { facilitySpecId, featureSpecId, resolveDefaultArchetype } from "./extension-types.ts"
+import { resolveDefaultArchetype } from "./extension-types.ts"
 import type { PublicRuleConfig, PublicRulesetView } from "./extension-types.ts"
 import { predictObservedMeleeCombat, predictObservedRangedCombat } from "./observation.ts"
 import type { ObservedCombatOptions, ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
-import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
+import { M10_RULE_CONFIG, getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { BoardId, FacilityType, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
 
@@ -495,51 +496,74 @@ function computeEconomicSnapshot(
 /** 公開 Ruleset の文明効果のうち、M10 の評価式がそのまま扱える種類（勢力別設定に写像済みの効果）。 */
 const STANDARD_CIVILIZATION_EFFECT_KINDS: ReadonlySet<EffectSpec["kind"]> = new Set<EffectSpec["kind"]>(["InitialTech", "VictoryThresholdMod", "FirstStepScout"])
 
-/** 効果が 1 件だけで、その実質定義（stackKey 以外）が期待値と一致するか。 */
-function isSingleStandardEffect(effects: readonly EffectSpec[], matches: (e: EffectSpec) => boolean): boolean {
-  return effects.length === 1 && matches(effects[0])
+/** M10 互換の基準タイル種表（M10_RULE_CONFIG 由来。毎回同じなので module-scope でキャッシュする）。 */
+let m10TileSpecsCache: ReturnType<typeof tileSpecsOf> | null = null
+function m10TileSpecs(): ReturnType<typeof tileSpecsOf> {
+  if (m10TileSpecsCache === null) m10TileSpecsCache = tileSpecsOf({ config: M10_RULE_CONFIG })
+  return m10TileSpecsCache
 }
 
-/** 特徴・施設以外のタイル種（資源スロット等）で M10 の評価式が扱える効果か（接続領の費用割引・自動回復・近接攻撃補正）。 */
-const isStandardSlotEffect = (e: EffectSpec): boolean =>
-  e.kind === "ConnectedCostDiscount" ||
-  e.kind === "AutoHealMod" ||
-  (e.kind === "CombatAtkMod" && e.appliesTo === "melee_all" && (e.scope ?? "tile") === "connectedEmpire")
+function sameFieldValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** 2 つの効果が stackKey の違いを除いて実質同一か（kind・scope ?? "tile"・その他全キーの同値比較）。 */
+function sameEffectIgnoringStackKey(actual: EffectSpec, expected: EffectSpec): boolean {
+  if (actual.kind !== expected.kind) return false
+  const scopeA = "scope" in actual ? actual.scope : undefined
+  const scopeE = "scope" in expected ? expected.scope : undefined
+  if ((scopeA ?? "tile") !== (scopeE ?? "tile")) return false
+  const a = actual as unknown as Record<string, unknown>
+  const e = expected as unknown as Record<string, unknown>
+  const keys = new Set([...Object.keys(a), ...Object.keys(e)])
+  for (const key of keys) {
+    if (key === "stackKey" || key === "scope") continue
+    if (!sameFieldValue(a[key], e[key])) return false
+  }
+  return true
+}
 
 /**
  * M14-A2: 公開 Ruleset・公開設定・観測の構造だけから、M10 互換の標準効果集合を超える拡張効果があるかを判定する純関数。
- * 島 ID・資源 ID・文明名の文字列は使わない。false なら M10 の評価式（従来経路）で候補を採点し、M10_RULE_CONFIG と同一の判断を返す。
+ * 島 ID・資源 ID・文明名の文字列は使わない。タイル種表は M10_RULE_CONFIG 由来の互換表と全キー・基礎産出・効果（stackKey 以外）で
+ * 完全一致するときだけ標準とみなす。false なら M10 の評価式（従来経路）で候補を採点し、M10_RULE_CONFIG と同一の判断を返す。
  */
 export function hasExtendedScoringEffects(ruleset: PublicRulesetView, config: PublicRuleConfig, obs: PlayerObservation): boolean {
   if (Object.values(ruleset.unitArchetypes).some((a) => a.effects.length > 0)) return true
   if (ruleset.ruinsPool.some((option) => option.effects.some((e) => e.kind === "GrantFactionEmblem"))) return true
   if ((obs.ownEmblems?.length ?? 0) > 0 || (obs.opponentEmblems?.length ?? 0) > 0) return true
   if (Object.values(ruleset.civilizations).some((civ) => civ.effects.some((e) => !STANDARD_CIVILIZATION_EFFECT_KINDS.has(e.kind)))) return true
-  const forestId = featureSpecId("Forest")
-  const hillId = featureSpecId("Hill")
-  const defenseId = facilitySpecId("Defense")
-  for (const [specId, spec] of Object.entries(ruleset.tileSpecs)) {
-    if (spec.passable === false) return true
-    if (specId === forestId || specId === defenseId) {
-      const delta = specId === forestId ? config.forestDefenseReduction : config.defenseFacilityReduction
-      const standard = isSingleStandardEffect(
-        spec.effects,
-        (e) => e.kind === "CombatDefMod" && (e.scope ?? "tile") === "tile" && e.appliesTo === "first_and_ranged_counter" && e.delta === delta,
-      )
-      if (!standard) return true
-    } else if (specId === hillId) {
-      const standard = isSingleStandardEffect(
-        spec.effects,
-        (e) =>
-          e.kind === "CombatAtkMod" &&
-          (e.scope ?? "tile") === "tile" &&
-          e.appliesTo === "all_first" &&
-          e.condition === "stationedHill" &&
-          e.delta === config.hillAttackBonus,
-      )
-      if (!standard) return true
-    } else if (!spec.effects.every(isStandardSlotEffect)) {
+  if (
+    config.forestDefenseReduction !== M10_RULE_CONFIG.forestDefenseReduction ||
+    config.hillAttackBonus !== M10_RULE_CONFIG.hillAttackBonus ||
+    config.defenseFacilityReduction !== M10_RULE_CONFIG.defenseFacilityReduction
+  ) {
+    return true
+  }
+  const expectedSpecs = m10TileSpecs()
+  if (Object.keys(ruleset.tileSpecs).length !== Object.keys(expectedSpecs).length) return true
+  for (const [specId, expected] of Object.entries(expectedSpecs)) {
+    const actual = ruleset.tileSpecs[specId]
+    if (!actual) return true
+    if ((actual.passable !== false) !== (expected.passable !== false)) return true
+    const fa = actual.firstArrivalYield
+    const fe = expected.firstArrivalYield
+    if ((fa?.treasury ?? 0) !== (fe?.treasury ?? 0) || (fa?.science ?? 0) !== (fe?.science ?? 0)) return true
+    const sa = actual.stableYield
+    const se = expected.stableYield
+    if (
+      (sa?.treasury ?? 0) !== (se?.treasury ?? 0) ||
+      (sa?.enclaveTreasury ?? 0) !== (se?.enclaveTreasury ?? 0) ||
+      (sa?.science ?? 0) !== (se?.science ?? 0) ||
+      (sa?.enclaveScience ?? 0) !== (se?.enclaveScience ?? 0)
+    ) {
       return true
+    }
+    if (actual.effects.length !== expected.effects.length) return true
+    for (let i = 0; i < expected.effects.length; i++) {
+      if (!sameEffectIgnoringStackKey(actual.effects[i], expected.effects[i])) return true
     }
   }
   return false
