@@ -1430,7 +1430,7 @@ fogEnabledEl.addEventListener("change", () => setApp(toggleFogEnabled(app), fals
 viewModeEl.addEventListener("change", () => {
   const mode = VIEW_MODES.find((m) => m === viewModeEl.value)
   if (mode !== undefined) {
-    clearToastAndFx()
+    clearToastUi()
     setApp(setViewMode(app, mode), false)
   }
 })

@@ -773,6 +773,7 @@ describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相
     ).toBe("keep")
     const main = read("src/web/main.ts")
     expect(main).toContain("clearToastAndFx()")
+    expect(main).toMatch(/viewModeEl\.addEventListener\("change"[\s\S]*?clearToastUi\(\)/)
     expect(main).toContain("resolveToastTransition")
   })
 })
