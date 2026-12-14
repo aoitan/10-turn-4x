@@ -1,4 +1,6 @@
 {
+  "gamesPath": "scripts/balance-research/results/m14-holdout-games.jsonl",
+  "gamesSha256": "9935866c04315702386c5894b16f921ee588b29fd31620871add401e5e846d56",
   "args": {
     "phase": "holdout",
     "islands": [
@@ -21,8 +23,9 @@
       "spore_veins": null
     },
     "patchPath": null,
-    "out": "docs/reports/M14-islands-balance-report.md",
+    "out": "/tmp/m14-v3-repro.md",
     "json": "scripts/balance-research/results/m14-holdout.json",
+    "gamesOut": "scripts/balance-research/results/m14-holdout-games.jsonl",
     "jobs": 8,
     "paritySeeds": 8,
     "seedOffset": 0
@@ -66,7 +69,7 @@
     "holdout": 67227883,
     "parity": 31249
   },
-  "elapsedSec": 2650.505,
+  "elapsedSec": 3488.7,
   "reports": [
     {
       "island": "ferro_cogs",
@@ -151,6 +154,11 @@
             {
               "name": "通常決着 N === 400",
               "value": "400/400",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（200 seed）",
+              "value": "200（A 200 / B 200）",
               "pass": true
             },
             {
@@ -307,6 +315,11 @@
               "pass": true
             },
             {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
               "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
               "value": "A 1000 / B 1000",
               "pass": true
@@ -410,6 +423,11 @@
               "pass": true
             },
             {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
               "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
               "value": "A 1000 / B 1000",
               "pass": true
@@ -505,6 +523,11 @@
             {
               "name": "通常決着 N === 2000",
               "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
               "pass": true
             },
             {
@@ -606,6 +629,11 @@
               "pass": true
             },
             {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
               "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
               "value": "A 1000 / B 1000",
               "pass": true
@@ -699,6 +727,11 @@
             {
               "name": "通常決着 N === 2000",
               "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
               "pass": true
             },
             {
@@ -796,6 +829,11 @@
             {
               "name": "通常決着 N === 60",
               "value": "60/60",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（30 seed）",
+              "value": "30（A 30 / B 30）",
               "pass": true
             },
             {
@@ -918,6 +956,11 @@
             {
               "name": "通常決着 N === 400",
               "value": "400/400",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（200 seed）",
+              "value": "200（A 200 / B 200）",
               "pass": true
             },
             {
@@ -1074,6 +1117,11 @@
               "pass": true
             },
             {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
               "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
               "value": "A 1000 / B 1000",
               "pass": true
@@ -1177,6 +1225,11 @@
               "pass": true
             },
             {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
               "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
               "value": "A 1000 / B 1000",
               "pass": true
@@ -1272,6 +1325,11 @@
             {
               "name": "通常決着 N === 2000",
               "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
               "pass": true
             },
             {
@@ -1373,6 +1431,11 @@
               "pass": true
             },
             {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
               "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
               "value": "A 1000 / B 1000",
               "pass": true
@@ -1466,6 +1529,11 @@
             {
               "name": "通常決着 N === 2000",
               "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
               "pass": true
             },
             {
@@ -1563,6 +1631,11 @@
             {
               "name": "通常決着 N === 60",
               "value": "60/60",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（30 seed）",
+              "value": "30（A 30 / B 30）",
               "pass": true
             },
             {

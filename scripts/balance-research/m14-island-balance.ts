@@ -19,6 +19,7 @@
 // 情報前提（InfoRegime）: セル1 は mcts-fullinfo 同士（full_info_ignores_fog: ルール上は fogEnabled=true だが探索は霧を無視）、
 // セル2・3 は noisy-heuristic 同士（observation_only_fog_on: fogEnabled=true の観測射影のみ）、
 // セル4 は ismcts（imperfect_info_fog_on）vs noisy-heuristic（observation_only_fog_on）。各局の席別 InfoRegime を実測で記録・検査する。
+import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { dirname } from "node:path"
@@ -82,6 +83,7 @@ interface Args {
   patchPath: string | null
   out: string | null
   json: string | null
+  gamesOut: string | null
   jobs: number
   paritySeeds: number
   /** 探索フェーズ専用: 探索範囲の先頭からのずらし（別スライスでの再確認用）。ホールドアウトでは 0 固定。 */
@@ -111,6 +113,7 @@ function parseArgs(argv: readonly string[]): Args {
     patchPath: null,
     out: null,
     json: null,
+    gamesOut: null,
     jobs: Number.isInteger(envJobs) && envJobs >= 1 ? envJobs : Math.max(1, availableParallelism() - 2),
     paritySeeds: 8,
     seedOffset: 0,
@@ -124,6 +127,10 @@ function parseArgs(argv: readonly string[]): Args {
     const flag = argv[i]
     const value = argv[++i]
     switch (flag) {
+      case "--games-out":
+        if (value === undefined) fail("--games-out にはパスが必要")
+        a.gamesOut = value
+        break
       case "--phase":
         if (value !== "search" && value !== "holdout" && value !== "parity") fail(`--phase は search|holdout|parity: ${String(value)}`)
         a.phase = value
@@ -676,6 +683,7 @@ async function main(): Promise<void> {
   const others = ALL_RANGES.filter((r) => r !== range)
   const salt = args.phase === "holdout" ? HOLDOUT_SALT_VALUE : SEARCH_SALT
   const reports: IslandReport[] = []
+  const gameLines: string[] = []
   for (const island of args.islands) {
     const defs = cellDefs(island, args)
     const tasks: IslandTask[] = []
@@ -692,6 +700,13 @@ async function main(): Promise<void> {
     const parts = await runTasks(tasks, args.jobs)
     const byCell: IslandGame[][] = defs.map(() => [])
     parts.forEach((games, i) => byCell[owner[i]].push(...games))
+    defs.forEach((def, i) => {
+      for (const g of byCell[i]) {
+        gameLines.push(
+          JSON.stringify({ island, cellKey: def.key, seed: g.seed, xSeat: g.xSeat, winner: g.winner, xScore: g.xScore, reason: g.reason, turns: g.turns, forced: g.forced, infoRegimeA: g.infoRegimeA, infoRegimeB: g.infoRegimeB, fogEnabled: g.fogEnabled }),
+        )
+      }
+    })
     const manifest = applyIslandPatch(getCoreIslandManifest(island), args.patch[island])
     const cells = defs.map((def, i) => {
       const st = stats(byCell[i])
@@ -716,12 +731,20 @@ async function main(): Promise<void> {
     writeFileSync(args.out, md, "utf8")
   }
   process.stdout.write(md)
+  let gamesSha256: string | null = null
+  if (args.gamesOut !== null) {
+    const jsonl = gameLines.map((l) => `${l}\n`).join("")
+    mkdirSync(dirname(args.gamesOut), { recursive: true })
+    writeFileSync(args.gamesOut, jsonl, "utf8")
+    gamesSha256 = createHash("sha256").update(jsonl, "utf8").digest("hex")
+  }
   if (args.json !== null) {
     mkdirSync(dirname(args.json), { recursive: true })
     writeFileSync(
       args.json,
       `${JSON.stringify(
         {
+          ...(args.gamesOut !== null ? { gamesPath: args.gamesOut, gamesSha256 } : {}),
           args: { ...args, patch: args.patch },
           seedRanges: { search: SEARCH_RANGE, retiredHoldoutV1: RETIRED_HOLDOUT_V1, retiredHoldoutV2: RETIRED_HOLDOUT_V2, holdout: HOLDOUT_RANGE, parity: PARITY_RANGE, m10Saved: M10_SAVED_RANGE },
           salts: { search: SEARCH_SALT, retiredHoldoutV1: RETIRED_HOLDOUT_V1_SALT, retiredHoldoutV2: RETIRED_HOLDOUT_V2_SALT, holdout: HOLDOUT_SALT_VALUE, parity: PARITY_SALT },
