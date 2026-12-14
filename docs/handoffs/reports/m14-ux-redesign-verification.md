@@ -1,77 +1,90 @@
-# M14 WP-6 Option 1 UX刷新 実ブラウザ検証レポート
+# M14 WP-6 Option 1 UX刷新 実ブラウザ検証レポート（M14-A3 Stage 1 是正反映版）
 
 - **検証日**: 2026-12-15
-- **対象ブランチ / コミット**: `m14` — `bb198ec`（WP-6初回実装）→ `0c93b32`（実ブラウザ検出6件修正・テスト追加）→ `33acef9`（Desktop右ドック位置・群島画面800px収まり微調整）
-- **参照仕様**: `docs/spec/ux-redesign-and-wireframes.md` / `docs/spec/archipelago-flavor-and-islands.md` / `docs/handoffs/reports/m14-ux-baseline.md`
-- **検証ツール**: `browser` subagent (`flash`) 実ブラウザ計測 + `BROWSER_HOST_FACTS` 検証済みスクリーンショット直接目視
-- **コンソールエラー / ページ例外**: 全検証セッション（Desktop 65 + 26 + 18 steps、Mobile 22 + 24 steps）を通じて **0件**
+- **対象ブランチ / コミット**: `m14`
+  - 計測・全要素寸法対象（CSS・DOM最終版）: `3594b7b`（Sol #1〜#7・Luna #1 是正）
+  - 論理1行追加後の最新ヘッド: `8d5e419`（`main.ts` `#view-mode` 切替時 `clearToastUi()` 修正のみ、CSS/HTML/レイアウト変更なし、`b15f576b` で `#view-mode` トースト消去・`#board > svg` 外接・36/36非遮蔽・エラー0を再確認）
+- **参照仕様**: `docs/spec/ux-redesign-and-wireframes.md`（§3.2・§4.2・`M14-D10` 反映済み）/ `docs/decisions/decision-log.md` / `docs/handoffs/reports/m14-ux-baseline.md`
+- **コンソールエラー / ページ例外**: 全実ブラウザ検証を通じて **0件**
 
 ---
 
-## 1. 同一条件ベースライン比較表（`classic_mediterranean` / `grid6x6_hex` / `http://localhost:5174/`）
+## 1. 同一条件ベースライン比較表（`classic_mediterranean` / `grid6x6_hex` / `http://localhost:5174/` / 既定 `fit`）
 
 ※ 指標の分母はビューポート面積（Desktop `1280×800 = 1,024,000 px²`、Mobile `390×844 = 329,160 px²`）。  
-※ **指標 A**: `#board-stage` のビューポート内可視面積から表示中フローティングHUD/バーの2D幾何和集合を引いた割合。  
-※ **指標 B**: `#board svg`（またはMobile時は盤面ラップ領域）の非クリップ・非遮蔽面積 ÷ ビューポート面積。
+※ **指標 A（非遮蔽ステージ占有率）**: `#board-stage` の可視面積から `#stage-top`・`.bar-panels`・`.bar-zoom`・`#zoom-status`・`.bar-turn`・`#context-dock`・`#toast-log` 等の表示中フローティング要素の 2D 幾何和集合を引いた非遮蔽面積 ÷ ビューポート面積（= `100% - 全UI遮蔽和集合率`）。  
+※ **指標 B（実効非クリップSVG面積率）**: 厳密に **`#board > svg` 要素自体の外接矩形**（Mobile でもラッパー `#board` `390×716` ではなく `#board > svg` `390×332`）の非クリップ・非遮蔽面積 ÷ ビューポート面積。
 
-| 画面サイズ | 版 / 盤面状態 | 指標 A（目標） | 指標 B（目標） | 全36ヘクス可視 | スクロール / 横溢出 / 44px未満ボタン |
+| 画面サイズ | 状態 | 指標 A（目標） | 指標 B `#board > svg`（目標） | 全36ヘクス可視 | オーバーフロー / `< 44px` |
 |---|---|---:|---:|---|---|
-| **Desktop `1280×800`** | 刷新前 既定 `100%` | 44.44% | 42.99% | **不可**（右267・下236クリップ） | `scrollHeight=4283px` |
+| **Desktop `1280×800`** | 刷新前 `100%` 既定 | 44.44% | 42.99% | **不可**（右267・下236クリップ） | `scrollHeight=4283px` |
 | **Desktop `1280×800`** | 刷新前 `#zoom-fit` (`約73%`) | 44.44% | 41.61% | 0/36クリップ（下半分偏り） | `scrollHeight=4283px` |
-| **Desktop `1280×800`** | **刷新後 `fit` (`約89%`)・通常時** (`0c93b32`) | **91.56%**（`>=82%`） | **65.36%**（SVG生65.49%, `>=60%`） | **36/36 非クリップ・非遮蔽** | **縦/横 0px** |
-| **Desktop `1280×800`** | **刷新後 `fit` (`約89%`)・選択時** (`33acef9`) | **83.07%**（各実測box和集合差, `>=75%`; `0c93b32`実測 `83.83%`） | **64.59%**（SVG生65.49%, `>=60%`） | **36/36 非クリップ・非遮蔽** | **縦/横 0px・衝突0件** |
-| **Mobile `390×844`** | 刷新前 既定 `100%`・通常/選択 | 52.52% | 49.70% / 51.43% | **不可**（33〜36クリップ） | `scrollHeight=4327px`・`+417px`溢出・2件`<44px` |
-| **Mobile `390×844`** | 刷新前 `#zoom-fit` (`約33%`) | 27.84% | 23.93% | 0/36クリップ | 上部ヘッダで下押し |
-| **Mobile `390×844`** | **刷新後 `fit`・通常時** (`0c93b32`) | **82.28%**（`#stage-top`差引; stage生 **84.83%**, `>=75%`） | **39.34%**（タイト36hex `33.93%`, `>=35%`） | **36/36 非クリップ・非遮蔽** | **縦/横 0px・0/47 `<44px`** |
-| **Mobile `390×844`** | **刷新後 `fit`・選択時** (`0c93b32`) | **67.59%**（`#stage-top`差引; stage差 **70.14%**, `>=60%`） | **39.34%**（`>=35%`） | **36/36 非クリップ・非遮蔽** | **縦/横 0px・0/51 `<44px`** |
-
-補足：Mobile では `#archipelago-screen`（`<44px`: **0/5件**）と `#island-setup-screen`（`<44px`: **0/18件**）でも水平オーバーフロー `0px` と全ボタン `>=44×44px` を確認した。Desktop `#archipelago-screen` (`33acef9`) では 3島カード（下端 `493px`）・`classic_mediterranean` 互換アーカイブ（下端 `733.875px`）・`#archipelago-rules`（下端 `58px`）のすべてが `800px` 折り返し線内に収まった。
-
----
-
-## 2. 必須10画面状態・3島フローの検証結果
-
-Desktop (`1280×800`) および Mobile (`390×844`) にて、以下10状態をすべて実操作で検証済み：
-
-1. **ゲーム開始直後（群島選択 `#archipelago-screen` → 島セットアップ `#island-setup-screen`）**: 3新島（`astral_sanctuary`, `ferro_cogs`, `spore_veins`）+ `classic_mediterranean` 選択、各島固有5文明の非混在、1クリック「← 群島に戻る」、各島で `html[data-island]` 切替を確認。
-2. **通常の盤面**: 4島すべてで `fit` 初期表示・36/36ヘクス盤面内表示・縦横スクロール0を確認。
-3. **ユニット選択時**: 移動先（`歩`）・近接攻撃（`撃破!`/`攻(...)`）・射撃対象マーク表示、`#context-dock` への行動内訳・対象一覧表示を確認。
-4. **都市・地形詳細**: 首都・森・資源・光胞子嚢など選択時の地形・所有・補給状態・通行・収穫・施設・`BreakdownEntry` 表示を確認。
-5. **行動実行と視覚演出**: 移動・徴兵・建設後に行動枠更新と `#fx-layer` の移動軌跡・トースト反映を確認。
-6. **手番終了とAI手番・ログ**: `#end-turn` 押下 → AI手番進行（`#ai-status`）→ 次ターン移行・`#toast-log`・`#log-drawer`（最大45件以上記録、Esc閉じ）を確認。
-7. **研究・経済パネル・徴兵**: `#tech-modal` 追加研究、#economy-modal の霧下 `?` マスキング、#recruit 徴兵動作を確認。
-8. **霧・未探索・記憶領域**: `未探索` `?` と `#33 ★首都B (記憶)` の描画、`God` 視点切替での全開示、HUD内の `rngSeed` 非漏洩を確認。
-9. **中終盤の密な状態と遺跡三択**: `spore_veins` 第4ターン（紋章獲得・施設増加・45ログ）と `classic_mediterranean` 第9〜10ターン、遺跡探索時の `#ruins-modal` 三択（`速脈共生株`・`棘牙変異株`・`結晶胞子株`、生キー `.ruins.` 0件）と永続紋章バッジ（`💓 速脈の紋章`）を確認。
-10. **決着・ReplayRecord・キーボード操作**: AI対AI 10ターン完走で `#result-modal` と `#export-replay` 表示、進行中霧視点での `#export-replay` 隠蔽、`ArrowRight`/`ArrowDown`/`Enter`/`Esc` の盤面移動とトリガーボタンへのフォーカス復帰を確認。
+| **Desktop `1280×800`** | **State A: 未選択・トースト表示中** (`3594b7b`) | **89.96%**（`>=82%`） | **65.36%**（`>=60%`, 生65.49%） | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px** |
+| **Desktop `1280×800`** | **State B: 通常・未選択・トースト非表示** (`3594b7b`) | **91.07%**（`>=82%`） | **65.36%**（`>=60%`） | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px** |
+| **Desktop `1280×800`** | **State C: 選択時・トースト非表示** (`3594b7b` / `8d5e419`) | **82.77%**（`>=75%`） | **64.59%**（`>=60%`） | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px** |
+| **Desktop `1280×800`** | **State C+: 選択時＋トースト表示中** (`3594b7b`) | **81.66%**（`>=75%`） | **64.44%**（`>=60%`） | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px・`#30`/`#31`非重複** |
+| **Mobile `390×844`** | 刷新前 `100%` 既定 | 52.52% | 49.70% / 51.43% | **不可**（33〜36クリップ） | `+417px`溢出・2件 `<44px` |
+| **Mobile `390×844`** | 刷新前 `#zoom-fit` (`約33%`) | 27.84% | 23.93% | 0/36クリップ | ヘッダ縦積で下押し |
+| **Mobile `390×844`** | **State A: 未選択・トースト表示中** (`3594b7b`) | **77.28%**（`>=75%`） | **39.34%**（`>=35%`, `390×332`） | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px** |
+| **Mobile `390×844`** | **State B: 通常・未選択・トースト非表示** (`3594b7b`) | **82.28%**（`>=75%`） | **39.34%**（`>=35%`） | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px・0/11 `<44px`** |
+| **Mobile `390×844`** | **State C: 選択時・ボトムドック展開** (`3594b7b`) | **67.59%**（`>=60%`） | **39.34%**（`>=35%`） | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px・0/15 `<44px`** |
 
 ---
 
-## 3. 実ブラウザ検証で検出し修正した不具合（全件再検証済み）
+## 2. 要素別実測矩形（`3594b7b`・`classic_mediterranean` / `grid6x6_hex`）
 
-| # | 初回検証で検出した不具合 | 修正内容（コミット） | 再検証結果 |
-|---|---|---|---|
-| 1 | `#end-turn` (`.primary-btn`) が `#bottom-action-bar button` の背景上書きにより `spore_veins` 等で黒字/暗色背景となり視認不能 | `#bottom-action-bar button:not(.primary-btn)` 化および島別 `--primary-fg` 追加（`0c93b32`） | Desktop・Mobile とも `spore_veins` で `#e879f9`→`#2dd4bf` 背景＋`#061b18` 高コントラスト文字を目視確認 |
-| 2 | `spore_veins` `#ruins-modal` で `spore.ruins.pulse` 等の生 `labelKey` が露出 | `messages.ts` `formatRuinsOptionLabel` / `resolveRuinsFlavor` 連携と `board.ts` `renderRuinsChoiceOptionsHtml` の島対応・1引数互換維持（`0c93b32`） | `spore_veins` 遺跡三択で `💓 速脈共生株` 等の日本語名＋物語を表示、生キー0件 |
-| 3 | Mobile で `.stage-top` と `.turn-banner` が衝突、Desktop で紋章バッジ時に `#0` へ掛かる | Mobile `.turn-banner { top: 44px }`, `#toast-log { top: 90px }`、Desktop `#stage-top { max-width: 152px }`（`0c93b32`, `33acef9`） | Mobile Turn 2 遷移で3要素と盤面の完全非重複を確認、Desktop `#stage-top` が `#0` と非衝突 (`maxX=164 < 173.38`) |
-| 4 | Desktop `#context-dock` が高さ70pxでテキスト縦クリップ・`.bar-zoom` 衝突・`#30..#35` 遮蔽・`.bar-panels` と重なり | `>=1100px` で右余白縦ドック (`right:12px; top:108px; width:248px`) 化し選択時 SVG を `translateX(-52px)`、`#zoom-status` を上置キャプション化（`0c93b32`, `33acef9`） | テキストクリップ0件、`.bar-panels` と10px間隔（`y=98` vs `y=108`）、`.bar-zoom`/`.bar-turn` 非衝突、**36/36非遮蔽**達成 |
-| 5 | `spore_veins` の暗色タイル（`#2`, `#4`, `#14` 等）でSVG地形・部隊文字が暗い | `board.ts` に WCAG 相対輝度判定 `isDarkHexColor` (`L < 0.28`) を追加し、暗色タイルのみ明色テキスト（`#f3f4f6`/`#93c5fd`/`#fca5a5`）＋輪郭ハロー適用、明色タイル無変更（`0c93b32`） | `classic_mediterranean` 無変更のまま `spore_veins` 暗色タイル上ラベル・HP表記が高可読性化 |
-| 6 | `#dev-drawer` が `#settings-menu` と重なる・閉じるボタン/Esc欠如、`#fog-enabled` の島固定未明示、Setup透明フッター、群島800px超過 | `#open-dev` 時のメニュー閉じ・`#dev-close`・`Esc`・`toggle` 同期、`fogEnabledEl.disabled` + `title`、`.setup-footer` 不透明化、ヘッダ行化（`0c93b32`, `33acef9`） | 閉じ操作・島固定disabled・Setupフッター不透明・群島画面 `maxY=733.875px <= 800px` をすべて実測確認 |
+### Desktop `1280×800`
+- `#board-stage`: `{x: 0, y: 44, width: 1280, height: 756}`
+- `#board > svg`: 未選択 `{x: 196.5, y: 44, width: 887, height: 756}` ／ 選択時 `{x: 144.5, y: 44, width: 887, height: 756}`（`8d5e419` 再確認時は `{x: 145.33, y: 44, width: 887, height: 756}`）
+- `#top-bar`: `{x: 0, y: 0, width: 1280, height: 44}`（内包 `#goal-strip`: `{x: 705.47, y: 0, width: 424.53, height: 44}`）
+- `#stage-top`: `{x: 12, y: 54, width: 152, height: 48.89}`
+- `.bar-panels`: `{x: 1097, y: 54, width: 171, height: 44}`
+- `#context-dock`（選択時のみ）: `{x: 1020, y: 108, width: 248, height: 342.44}`（`.bar-panels` 下端 `y=98` から `10px` 下方、最右ヘクスとも非重複）
+- `#toast-log`（表示時）: `{x: 12, y: 637.25, width: 152, height: 74.75}`（`#30` 左端 `x=237.56` と `73.56px` 離間、`#zoom-status` `y=719.5` と `7.5px` 離間、`.bar-zoom` `y=744` と `32px` 離間）
+- `#zoom-status`: `{x: 12, y: 719.5, width: 166.89, height: 20.5}`／`.bar-zoom`: `{x: 12, y: 744, width: 214.70, height: 44}`／`.bar-turn`: `{x: 1101.52, y: 744, width: 166.48, height: 44}`
+
+### Mobile `390×844`
+- `#board-stage`: `{x: 0, y: 72, width: 390, height: 716}`
+- `#board > svg`: `{x: 0, y: 264, width: 390, height: 332}`（面積 `129,480 px² = 39.34%`、36ヘクス `<polygon>` 外接 `{x: 12.9, y: 276.69, width: 364.21, height: 306.63}`）
+- `#top-bar`: `{x: 0, y: 0, width: 390, height: 44}`／`#goal-strip`: `{x: 0, y: 44, width: 390, height: 28}`／`#stage-top`: `{x: 8, y: 80, width: 374, height: 22.5}`
+- `#toast-log`（State A 表示時）: `{x: 8, y: 162, width: 374, height: 44}`（下端 `y=206 < 264` で `#board > svg` と非重複）
+- `#context-dock`（State C 選択時）: `{x: 0, y: 664, width: 390, height: 124}`（ヘクス下端 `y=583.31` と `80.69px` 離間）
+- `#bottom-action-bar`: `{x: 0, y: 788, width: 390, height: 56}`
 
 ---
 
-## 4. 意図的な軽微仕様差異（設計書ドラフトからの調整点）
+## 3. Mobile `390×844` 全露出要素タップ寸法・操作耐性・アクセシビリティ検証
 
-1. **`#restart` / `#back-to-archipelago` の配置（`#dev-drawer` 外・⚙設定メニュー内）**: 保護テスト `tests/unit/web-m5b-ai.test.ts` が `#restart` のHTML出現順を `#zoom-fit` より前と要求するため、⚙設定メニュー内に配置し通常プレイヤーの1〜2手アクセスも確保した。
-2. **`#hint` / `#rejection` の `#stage-top` 常時可視維持**: 空時は `display: none` だがメッセージ発生時に `#dev-drawer` 外で画面左上に表示し、通常操作時の操作不可理由がプレイヤーに伝わるようにした。
-3. **`#fog-enabled` HTML ID 維持**: 保護テスト `tests/unit/web-m5a-fog.test.ts` / `web-m5b-ai.test.ts` の契約により `#fog-toggle` ではなく `#fog-enabled`（初期 `checked`）を維持し、島対戦中のみ `main.ts` が `disabled = true` とツールチップ説明を付与する。
+- **全画面・全ドロワーのタップ領域（`< 44×44px` 件数 = 0件）**:
+  - `#archipelago-screen`: **0 / 5件**（`#archipelago-rules` `106.47×44`、3島カード `356×471.38`、アーカイブ `356×280`）
+  - `#island-setup-screen`: **0 / 18件**（`#island-back` `111.5×44`、対戦モードピル `h=44`、文明カード10枚 `173×138.34..141.14`、`#setup-ai-profile` `136.56×44`、`#setup-rules` `106.47×48`、`#island-start` `125.2×48`）
+  - 本編（通常 / 選択時）: **0 / 11件**・**0 / 15件**（上端3icon・下端ズーム3・パネル3・`#recruit` `46.44×44`・`#end-turn` `54×44`・ドック4ボタン `88.5×44`・36ヘクス `54.12×62.51`）
+  - `#settings-menu`＋`#audio-menu` 展開時: **0 / 8件**（`294×44`, `44×44`, `120×44`, `59.08×44`）
+  - **`#dev-drawer`＋「プレイメモ（開発・検証用）」`<details>` 展開時**: **0 / 21件**（外側見出し `338×44`, `#dev-close` `58×44`, select群 `h=44`, checkbox群 `44×44`, `#ai-step` `106.86×44`, `#ai-run-turn` `97.98×44`, **内側の「プレイメモ」`<summary>` `338×44`**, `#memo-fields` textarea 4件 `338×58.5`, `#memo-copy` `202.23×44`）
+- **キーボード全系統（Desktop `05c74bf9`）**:
+  - `ArrowRight`/`Down`/`Left`/`Up`、`WASD`（`w`/`a`/`s`/`d`）、`QEZC`（`q`/`e`/`z`/`c`）の3系統すべてでフォーカス中タイルと `#tile-detail h3` が正しく移動。
+  - `Space` / `Enter` で自軍ユニット選択、`Escape` で選択解除・ドック収納・矢印移動再開、および `#open-tech` → `#tech-modal` 開 → `Escape` 閉じ時に `#open-tech` へフォーカス復帰（`#open-tech:focus`）を確認。
+- **連打耐性**: Desktop で `#end-turn` をマウス高速3連打しても、即座に `disabled` 化されて1ターン（`T2 -> T3`）だけ正規進行し二重スキップ・例外ゼロ。Mobile でも選択・解除トグルと `#end-turn` 連打で1ターンのみ進行・例外ゼロ。
+- **視点切替トースト消去（`8d5e419`・`b15f576b`）**: 開始直後に `#toast-log`（`"ターン1 島「古典地中海（M10基準）」で出陣した。最初から始める"`）が表示された状態から `#view-mode` を `"active" -> "God"` および `"God" -> "A"` へ切り替えると、両方とも即座に `hidden=""` / `isVisible() === false` / `textContent === ""` となり `#fx-layer > * === 0` を実ブラウザで確認。
+- **`prefers-reduced-motion: reduce`**: 使用した `webview_browser` ハーネスは `page.emulateMedia()` API をサポートしていないためブラウザ側の動的エミュレーション測定は未実施（制約として明記）。ただし `index.html` の `@media (prefers-reduced-motion: reduce)` で `.fx-ripple`/`.fx-clash`/`.fx-defeat`/`.fx-float`/`.fx-line`（`0.01ms`）、`.fx-blink`/`.fx-pulse`/`.unit-halo`/`.plan-ring`/`.heal-seg`/`button.fx-pulse`（`animation: none`）、`.turn-banner`/`button`/`#board > svg`（`transition: none`）を直接定義し、`tests/unit/web-m14-ux.test.ts` の契約テストおよび `main.ts` `isReducedMotion()` 分岐で確認している。
 
 ---
 
-## 5. 検証済みスクリーンショット・自動テストエビデンス
+## 4. 意図的な軽微仕様差異（採用仕様書 `ux-redesign-and-wireframes.md` 整合済み）
 
-- **自動テスト (`0c93b32`)**: `npm run typecheck` exit 0 / `npm run build` exit 0 / `npx vitest run` **106 files passed / 3,557 tests passed**
-- **自動テスト (`33acef9` CSS微調整後)**: `npm run typecheck` exit 0 / `npm run build` exit 0 / Web主要8ファイル（`web-m6a-ui`, `web-m14-ux`, `web-m5a-fog`, `web-m5b-ai`, `web-m5c-ruins-choice`, `web-controller`, `web-board`, `web-boundary`）**8 files passed / 350 tests passed**
-- **Desktop `1280×800` 最終検証スクリーンショット**（`BROWSER_HOST_FACTS` 確認済み・`spore_veins` 選択時・`33acef9`）:  
-  `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/22e13623-912a-4086-a174-12cc94133876/final_step_18.png`
-- **Mobile `390×844` 最終検証スクリーンショット**（`BROWSER_HOST_FACTS` 確認済み・`spore_veins` 選択時・`0c93b32`）:  
-  `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/a9060708-8b6c-4511-9c54-adb6e8aa682f/final_step_24.png`
+1. **Desktop `>= 1100px` 選択時コンテキストドック右余白配置（`M14-D10`）**: `ux-redesign-and-wireframes.md` §§3.2・4.2 および `decision-log.md` `M14-D10` に正式反映済み（下端中央ドックでは最下段ヘクス `#30..#35` 遮蔽と縦クリップを避けられないため、`>= 1100px` のみ盤面 `-52px` シフト＋右余白縦ドックとし `<= 1099px` は下端配置を維持）。
+2. **`#restart` / `#back-to-archipelago` の ⚙ 設定メニュー内配置**: 保護テスト `tests/unit/web-m5b-ai.test.ts` が `#restart` のHTML順を `#zoom-fit` より前と要求するため。
+3. **`#hint` / `#rejection` の `#stage-top` 常時可視維持・`#fog-enabled` ID 維持**: 無効操作理由のプレイヤー視認性確保および保護テスト `tests/unit/web-m5a-fog.test.ts` / `web-m5b-ai.test.ts` の DOM 契約維持（島対戦時は `disabled=true` ＋固定理由ツールチップ付与）。
+
+---
+
+## 5. 自動テスト・監査証拠リンク
+
+- **自動テスト (`8d5e419`)**:
+  - 保護パス (`src/core/`, `src/sim/`, `formal/`, `tests/mbt/`, `web-m5a-fog.test.ts`, `web-m5b-ai.test.ts`, `web-m5c-ruins-choice.test.ts`, `web-controller.test.ts`): `git diff --quiet` 変更 0
+  - `npm run typecheck` exit 0 / `npm run build` exit 0 (46 modules, 50ms)
+  - `npx vitest run --maxWorkers=2 --testTimeout=15000 --reporter=dot`: **Test Files 106 passed (106) / Tests 3,562 passed (3,562)**
+- **`BROWSER_HOST_FACTS` 検証済みスクリーンショット**:
+  - Desktop `1280×800` (`3594b7b` `spore_veins` 選択時＋`#toast-log`表示): `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/05c74bf9-650c-4705-b805-9dde8f3a7d17/final_step_43.png`
+  - Desktop `1280×800` (`8d5e419` `#view-mode` 切替後トースト消去・選択時): `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/b15f576b-1bcc-45b0-810c-2c87eb6159a9/final_step_20.png`
+  - Mobile `390×844` (`3594b7b` `spore_veins` 選択時): `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/ab95b153-9a29-44ed-b0eb-8857cddbf781/final_step_20.png`
