@@ -1,0 +1,1271 @@
+{
+  "args": {
+    "phase": "holdout",
+    "islands": [
+      "ferro_cogs",
+      "spore_veins"
+    ],
+    "cells": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "n1": 400,
+    "n2": 1000,
+    "n3": 400,
+    "n4": 60,
+    "mctsIterations": 40,
+    "patch": {
+      "ferro_cogs": null,
+      "spore_veins": null
+    },
+    "patchPath": null,
+    "out": "docs/reports/M14-islands-balance-report.md",
+    "json": "scripts/balance-research/results/m14-holdout.json",
+    "jobs": 8,
+    "paritySeeds": 8,
+    "seedOffset": 0
+  },
+  "seedRanges": {
+    "search": {
+      "start": 20271500,
+      "span": 5000
+    },
+    "holdout": {
+      "start": 20291500,
+      "span": 5000
+    },
+    "paritySeedStart": 20311500
+  },
+  "elapsedSec": 2684.786,
+  "reports": [
+    {
+      "island": "ferro_cogs",
+      "rulesetRevision": "22ecad9b",
+      "scenarioRevision": "80501872",
+      "patch": null,
+      "cells": [
+        {
+          "def": {
+            "cell": 1,
+            "key": "cell1",
+            "label": "セル1 mcts-fullinfo ミラー（無印）",
+            "x": {
+              "policy": "mcts-fullinfo",
+              "civ": "ferro_none"
+            },
+            "y": {
+              "policy": "mcts-fullinfo",
+              "civ": "ferro_none"
+            },
+            "paired": false,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "full_info_ignores_fog",
+              "y": "full_info_ignores_fog"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.51,
+            "sd": 0.5005260390723666,
+            "ciLo": 0.4609484481709081,
+            "ciHi": 0.5590515518290919,
+            "seatAScore": 0.51,
+            "winsX": 204,
+            "winsY": 196,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "CapitalFall": 152,
+              "EconomicVictory": 140,
+              "ScienceVictory": 98,
+              "VpVictory": 10
+            },
+            "meanTurns": 6.995,
+            "meanTurnsByReason": {
+              "CapitalFall": 4.467105263157895,
+              "EconomicVictory": 8.621428571428572,
+              "ScienceVictory": 8.285714285714286,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=full_info_ignores_fog/B=full_info_ignores_fog/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291899,
+              "count": 400
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "full_info_ignores_fog / full_info_ignores_fog",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "S（A席スコア）45.0〜55.0%",
+              "value": "51.0%",
+              "pass": true
+            },
+            {
+              "name": "95%CI ⊂ [35%, 65%]",
+              "value": "[46.1%, 55.9%]",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 12%（全決着局分母）",
+              "value": "38.0%",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 15%（即時3種計分母）",
+              "value": "39.0%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 12%（全決着局分母）",
+              "value": "24.5%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 15%（即時3種計分母）",
+              "value": "25.1%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 12%（全決着局分母）",
+              "value": "35.0%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 15%（即時3種計分母）",
+              "value": "35.9%",
+              "pass": true
+            },
+            {
+              "name": "VpVictory + Draw <= 40%",
+              "value": "2.5%",
+              "pass": true
+            },
+            {
+              "name": "平均決着ターン 6.5〜9.5T",
+              "value": "7.00",
+              "pass": true
+            },
+            {
+              "name": "全決着局 = N（Draw 含む）",
+              "value": "400/400",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 2,
+            "key": "cell2",
+            "label": "セル2 noisy-heuristic ミラー（無印・霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": false,
+            "n": 1000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 1000,
+            "s": 0.489,
+            "sd": 0.5001291124591054,
+            "ciLo": 0.45800167645722634,
+            "ciHi": 0.5199983235427736,
+            "seatAScore": 0.489,
+            "winsX": 489,
+            "winsY": 511,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 367,
+              "ScienceVictory": 467,
+              "EconomicVictory": 76,
+              "CapitalFall": 90
+            },
+            "meanTurns": 9.283,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "ScienceVictory": 9.62526766595289,
+              "EconomicVictory": 9.894736842105264,
+              "CapitalFall": 4.066666666666666
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 1000
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20292499,
+              "count": 1000
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 500",
+              "value": "1000",
+              "pass": true
+            },
+            {
+              "name": "S（A席スコア）45.0〜55.0%",
+              "value": "48.9%",
+              "pass": true
+            },
+            {
+              "name": "95%CI ⊂ [35%, 65%]",
+              "value": "[45.8%, 52.0%]",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-military",
+            "label": "セル3 noisy-heuristic ferro_military vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_military"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.49125,
+            "sd": 0.49992323972189634,
+            "ciLo": 0.4422575225072542,
+            "ciHi": 0.5402424774927459,
+            "seatAScore": 0.48625,
+            "winsX": 196,
+            "winsY": 203,
+            "draws": 1,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "EconomicVictory": 26,
+              "VpVictory": 130,
+              "ScienceVictory": 220,
+              "CapitalFall": 23,
+              "Draw": 1
+            },
+            "meanTurns": 9.3925,
+            "meanTurnsByReason": {
+              "EconomicVictory": 9.846153846153847,
+              "VpVictory": 10,
+              "ScienceVictory": 9.554545454545455,
+              "CapitalFall": 3.869565217391304,
+              "Draw": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "49.1%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-economic",
+            "label": "セル3 noisy-heuristic ferro_economic vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_economic"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.5075,
+            "sd": 0.5005698507087669,
+            "ciLo": 0.4584441546305408,
+            "ciHi": 0.5565558453694591,
+            "seatAScore": 0.4375,
+            "winsX": 203,
+            "winsY": 197,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "EconomicVictory": 43,
+              "ScienceVictory": 199,
+              "VpVictory": 130,
+              "CapitalFall": 28
+            },
+            "meanTurns": 9.3975,
+            "meanTurnsByReason": {
+              "EconomicVictory": 9.813953488372093,
+              "ScienceVictory": 9.633165829145728,
+              "VpVictory": 10,
+              "CapitalFall": 4.285714285714286
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "50.7%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-science",
+            "label": "セル3 noisy-heuristic ferro_science vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_science"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.5125,
+            "sd": 0.5004697041900049,
+            "ciLo": 0.46345396898937946,
+            "ciHi": 0.5615460310106204,
+            "seatAScore": 0.4425,
+            "winsX": 205,
+            "winsY": 195,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 125,
+              "ScienceVictory": 215,
+              "EconomicVictory": 32,
+              "CapitalFall": 28
+            },
+            "meanTurns": 9.3775,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "ScienceVictory": 9.6,
+              "EconomicVictory": 9.90625,
+              "CapitalFall": 4.285714285714286
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "51.2%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-scout",
+            "label": "セル3 noisy-heuristic ferro_scout vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_scout"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.51,
+            "sd": 0.5005260390723666,
+            "ciLo": 0.4609484481709081,
+            "ciHi": 0.5590515518290919,
+            "seatAScore": 0.495,
+            "winsX": 204,
+            "winsY": 196,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 117,
+              "ScienceVictory": 219,
+              "CapitalFall": 47,
+              "EconomicVictory": 17
+            },
+            "meanTurns": 9.1175,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "ScienceVictory": 9.584474885844749,
+              "CapitalFall": 4.553191489361702,
+              "EconomicVictory": 9.647058823529411
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "51.0%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 4,
+            "key": "cell4",
+            "label": "セル4 ismcts vs noisy-heuristic（無印・霧ON）",
+            "x": {
+              "policy": "ismcts",
+              "civ": "ferro_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 60,
+            "expectedInfoRegime": {
+              "x": "imperfect_info_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 60,
+            "s": 0.6666666666666666,
+            "sd": 0.4753826885415282,
+            "ciLo": 0.5463782499279524,
+            "ciHi": 0.7869550834053809,
+            "seatAScore": 0.5333333333333333,
+            "winsX": 40,
+            "winsY": 20,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 25,
+              "CapitalFall": 18,
+              "EconomicVictory": 10,
+              "VpVictory": 7
+            },
+            "meanTurns": 8.266666666666667,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.04,
+              "CapitalFall": 5.944444444444445,
+              "EconomicVictory": 9.3,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=imperfect_info_fog_on/B=observation_only_fog_on/fog=true": 30,
+              "A=observation_only_fog_on/B=imperfect_info_fog_on/fog=true": 30
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291529,
+              "count": 30
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "imperfect_info_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 40",
+              "value": "60",
+              "pass": true
+            },
+            {
+              "name": "ismcts スコア >= 50.0%（点推定）",
+              "value": "66.7%",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "mech": {
+        "games": 3060,
+        "decisive": 3059,
+        "winsWithBridgeStep": 1813,
+        "winsWithBridgeConnected": 1304,
+        "bridgeStepsPerGame": 2.5758169934640525,
+        "gamesWithCaptureHeal": 0,
+        "gamesWithTerrainRegen": 0,
+        "winsWithCaptureHeal": 0,
+        "winsWithTerrainRegen": 0,
+        "emblemsGranted": 0,
+        "emblemFallbacks": 0,
+        "gamesWithEmblem3": 0,
+        "winsWithEmblem3": 0,
+        "example": {
+          "bridgeWin": "cell1 seed 20291500（x=A席）: 勝者 A CapitalFall 2T"
+        }
+      }
+    },
+    {
+      "island": "spore_veins",
+      "rulesetRevision": "0d43cae7",
+      "scenarioRevision": "ef7e9c24",
+      "patch": null,
+      "cells": [
+        {
+          "def": {
+            "cell": 1,
+            "key": "cell1",
+            "label": "セル1 mcts-fullinfo ミラー（無印）",
+            "x": {
+              "policy": "mcts-fullinfo",
+              "civ": "spore_none"
+            },
+            "y": {
+              "policy": "mcts-fullinfo",
+              "civ": "spore_none"
+            },
+            "paired": false,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "full_info_ignores_fog",
+              "y": "full_info_ignores_fog"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.4725,
+            "sd": 0.49986840373505476,
+            "ciLo": 0.4235128964339646,
+            "ciHi": 0.5214871035660353,
+            "seatAScore": 0.4725,
+            "winsX": 189,
+            "winsY": 211,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "EconomicVictory": 181,
+              "ScienceVictory": 115,
+              "CapitalFall": 104
+            },
+            "meanTurns": 6.8825,
+            "meanTurnsByReason": {
+              "EconomicVictory": 7.337016574585635,
+              "ScienceVictory": 7.521739130434782,
+              "CapitalFall": 5.384615384615385
+            },
+            "infoRegimes": {
+              "A=full_info_ignores_fog/B=full_info_ignores_fog/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291899,
+              "count": 400
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "full_info_ignores_fog / full_info_ignores_fog",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "S（A席スコア）45.0〜55.0%",
+              "value": "47.3%",
+              "pass": true
+            },
+            {
+              "name": "95%CI ⊂ [35%, 65%]",
+              "value": "[42.4%, 52.1%]",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 12%（全決着局分母）",
+              "value": "26.0%",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 15%（即時3種計分母）",
+              "value": "26.0%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 12%（全決着局分母）",
+              "value": "28.7%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 15%（即時3種計分母）",
+              "value": "28.7%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 12%（全決着局分母）",
+              "value": "45.3%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 15%（即時3種計分母）",
+              "value": "45.3%",
+              "pass": true
+            },
+            {
+              "name": "VpVictory + Draw <= 40%",
+              "value": "0.0%",
+              "pass": true
+            },
+            {
+              "name": "平均決着ターン 6〜9T",
+              "value": "6.88",
+              "pass": true
+            },
+            {
+              "name": "全決着局 = N（Draw 含む）",
+              "value": "400/400",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 2,
+            "key": "cell2",
+            "label": "セル2 noisy-heuristic ミラー（無印・霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": false,
+            "n": 1000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 1000,
+            "s": 0.493,
+            "sd": 0.5002011607355611,
+            "ciLo": 0.4619972108587866,
+            "ciHi": 0.5240027891412135,
+            "seatAScore": 0.493,
+            "winsX": 493,
+            "winsY": 507,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 437,
+              "CapitalFall": 129,
+              "EconomicVictory": 295,
+              "VpVictory": 139
+            },
+            "meanTurns": 8.764,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.482837528604119,
+              "CapitalFall": 4.8604651162790695,
+              "EconomicVictory": 8.823728813559322,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 1000
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20292499,
+              "count": 1000
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 500",
+              "value": "1000",
+              "pass": true
+            },
+            {
+              "name": "S（A席スコア）45.0〜55.0%",
+              "value": "49.3%",
+              "pass": true
+            },
+            {
+              "name": "95%CI ⊂ [35%, 65%]",
+              "value": "[46.2%, 52.4%]",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-military",
+            "label": "セル3 noisy-heuristic spore_military vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_military"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.4975,
+            "sd": 0.5006199164554681,
+            "ciLo": 0.44843924818736414,
+            "ciHi": 0.5465607518126359,
+            "seatAScore": 0.5325,
+            "winsX": 199,
+            "winsY": 201,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 183,
+              "CapitalFall": 45,
+              "EconomicVictory": 115,
+              "VpVictory": 57
+            },
+            "meanTurns": 8.875,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.469945355191257,
+              "CapitalFall": 4.911111111111111,
+              "EconomicVictory": 8.921739130434782,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "49.8%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-economic",
+            "label": "セル3 noisy-heuristic spore_economic vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_economic"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.5025,
+            "sd": 0.500619916455468,
+            "ciLo": 0.4534392481873641,
+            "ciHi": 0.5515607518126358,
+            "seatAScore": 0.5325,
+            "winsX": 201,
+            "winsY": 199,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 176,
+              "CapitalFall": 48,
+              "EconomicVictory": 119,
+              "VpVictory": 57
+            },
+            "meanTurns": 8.815,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.448863636363637,
+              "CapitalFall": 5.083333333333333,
+              "EconomicVictory": 8.815126050420169,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "50.2%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-science",
+            "label": "セル3 noisy-heuristic spore_science vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_science"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.5225,
+            "sd": 0.5001190334500861,
+            "ciLo": 0.4734883347218915,
+            "ciHi": 0.5715116652781084,
+            "seatAScore": 0.5125,
+            "winsX": 209,
+            "winsY": 191,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 205,
+              "CapitalFall": 48,
+              "EconomicVictory": 95,
+              "VpVictory": 52
+            },
+            "meanTurns": 8.8025,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.360975609756098,
+              "CapitalFall": 5.083333333333333,
+              "EconomicVictory": 8.821052631578947,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "52.3%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-scout",
+            "label": "セル3 noisy-heuristic spore_scout vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_scout"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.5225,
+            "sd": 0.500119033450086,
+            "ciLo": 0.47348833472189156,
+            "ciHi": 0.5715116652781084,
+            "seatAScore": 0.5175,
+            "winsX": 209,
+            "winsY": 191,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 163,
+              "EconomicVictory": 129,
+              "VpVictory": 54,
+              "CapitalFall": 54
+            },
+            "meanTurns": 8.7075,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.466257668711657,
+              "EconomicVictory": 8.806201550387597,
+              "VpVictory": 10,
+              "CapitalFall": 4.888888888888889
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 400
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291699,
+              "count": 200
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "52.3%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 4,
+            "key": "cell4",
+            "label": "セル4 ismcts vs noisy-heuristic（無印・霧ON）",
+            "x": {
+              "policy": "ismcts",
+              "civ": "spore_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 60,
+            "expectedInfoRegime": {
+              "x": "imperfect_info_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 60,
+            "s": 0.65,
+            "sd": 0.4809947319913076,
+            "ciLo": 0.5282915403410988,
+            "ciHi": 0.7717084596589012,
+            "seatAScore": 0.48333333333333334,
+            "winsX": 39,
+            "winsY": 21,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "EconomicVictory": 18,
+              "ScienceVictory": 29,
+              "CapitalFall": 13
+            },
+            "meanTurns": 7.35,
+            "meanTurnsByReason": {
+              "EconomicVictory": 8.166666666666666,
+              "ScienceVictory": 7.931034482758621,
+              "CapitalFall": 4.923076923076923
+            },
+            "infoRegimes": {
+              "A=imperfect_info_fog_on/B=observation_only_fog_on/fog=true": 30,
+              "A=observation_only_fog_on/B=imperfect_info_fog_on/fog=true": 30
+            },
+            "seeds": {
+              "min": 20291500,
+              "max": 20291529,
+              "count": 30
+            }
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "imperfect_info_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "N >= 40",
+              "value": "60",
+              "pass": true
+            },
+            {
+              "name": "ismcts スコア >= 50.0%（点推定）",
+              "value": "65.0%",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "mech": {
+        "games": 3060,
+        "decisive": 3060,
+        "winsWithBridgeStep": 0,
+        "winsWithBridgeConnected": 0,
+        "bridgeStepsPerGame": 0,
+        "gamesWithCaptureHeal": 2617,
+        "gamesWithTerrainRegen": 1130,
+        "winsWithCaptureHeal": 2375,
+        "winsWithTerrainRegen": 685,
+        "emblemsGranted": 6969,
+        "emblemFallbacks": 1407,
+        "gamesWithEmblem3": 27,
+        "winsWithEmblem3": 12,
+        "example": {
+          "regenWin": "cell1 seed 20291531（x=A席）: 勝者 A CapitalFall 8T",
+          "emblem3": "cell1 seed 20291500（x=A席）: 勝者 B EconomicVictory 7T"
+        }
+      }
+    }
+  ]
+}

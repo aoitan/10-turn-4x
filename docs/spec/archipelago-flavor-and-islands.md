@@ -5,7 +5,7 @@
 > 本書は 2026-12-13 の設計合意（[`decision-log.md`](../decisions/decision-log.md) §24 `M14-D01`・`M14-D02`）に基づく **採択済み次期設計仕様（未実装）** です。
 > - **採択済み現行仕様（実装済み）**：[`game-design-v0.3-draft.md`](game-design-v0.3-draft.md)＋[`decision-log.md`](../decisions/decision-log.md) §§6–23（`M10_RULE_CONFIG`＋M11–M13 Stage 0）。
 > - **採択済み次期設計（本書）**：群島・浮島の正式フレーバー定義、不変コアと可変領域、5層＋`IslandManifest`、2ステップ導入、新規3島の設計仕様。
-> - **試作・実験待ちパラメータ（【仮・要シム検証】）**：島2・島3の数値パラメータおよび勝利閾値候補。本実装前に `src/sim/` で二段階バランス検証を行い確定する（[`open-questions.md`](../decisions/open-questions.md) §6 `M14-Q01`, `M14-Q02`）。
+> - **WP-5 で確定したパラメータ**：島2・島3の数値パラメータおよび勝利閾値は、`src/sim/` の二段階バランス検証（探索 → 未接触ホールドアウト）で確定した（[`open-questions.md`](../decisions/open-questions.md) §6 `M14-Q01`, `M14-Q02` クローズ、[`decision-log.md`](../decisions/decision-log.md) §25）。
 > - **未採択構想（スコープ外）**：島間移動、群島全体の戦略マップ、島を跨ぐ連戦・引き継ぎ、別島の文明・ユニットの混在対戦。
 
 ---
@@ -129,19 +129,19 @@ UX刷新仕様（[`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md
 
 > **検証役割（拡張方式②）**：**盤面・地形・ユニット基本性能・パラメータ・三択ボーナスの変更**（新規効果プリミティブは追加しない）。  
 > 定義済み効果の新しい能力を足さず、数値パラメータとマップ構造と三択プールを変えるだけで「全く違う戦略ゲーム感」が作れることを検証する。  
-> ※ 本節の具体的な数値は **【仮・要シム検証】** であり、実装フェーズのバランス検証（[`m14-extension-roadmap.md`](../m14-extension-roadmap.md) WP-5）で調整確定する。
+> ※ 本節の数値は WP-5 の二段階バランス検証（探索 seed `20271500〜` で調整 → 未接触ホールドアウト seed `20291500〜` で1回だけ検証）で**確定**した（`M14-Q01` / `M14-Q02`、根拠は [`M14-islands-balance-report.md`](../reports/M14-islands-balance-report.md)）。当初の仮値からの変更点は各項に併記する。
 
 ### 5.1 世界設定と文明
 - **世界設定**：巨大な蒸気機関と歯車が島の中枢で唸りを上げ、黒い鉄橋が深い峡谷を跨ぐ工業要塞の浮島。限られた鉄橋のチョークポイントを重装部隊が押し合い、工場と路線網の整備速度が覇権を決する。
 - **文明（5種）**：
 
-| 論理ID | 名称 | 象徴 | 世界観上の役割 | メカニズム（数値＋既定効果のみ）【仮】 |
+| 論理ID | 名称 | 象徴 | 世界観上の役割 | メカニズム（数値＋既定効果のみ・WP-5 確定） |
 |---|---|---|---|---|
 | `none` | 連合工区 | ⚙ | 均衡型の標準工業都市 | 補正なし |
 | `military` | 重砲工廠 | 💣 | 最初から砲撃戦術と要塞術を持つ軍需都市 | `InitialTech("Combat")` |
-| `economic` | 鉄路商会 | 🚂 | 資金目標が軽く路線網から財を築く商業ギルド | `VictoryThresholdMod({ target: "econTreasury", delta: -8, stackKey: "civ_econ_threshold" })` 【仮】 |
-| `science` | 蒸気研究院 | 🔬 | 最終機関技術「大機関時代」への飛躍が早い | `VictoryThresholdMod({ target: "finalTechCost", delta: -4, stackKey: "civ_sci_threshold" })` 【仮】 |
-| `scout` | 信号塔守備隊 | 🗼 | 偵察信号により各手番の初動視界を広げる | `FirstStepScout("first_step_once")` |
+| `economic` | 鉄路商会 | 🚂 | 資金目標が軽く路線網から財を築く商業ギルド | `VictoryThresholdMod({ target: "econTreasury", delta: -8, stackKey: "civ_econ_threshold" })` |
+| `science` | 蒸気研究院 | 🔬 | 最終機関技術「大機関時代」への飛躍が早い | `VictoryThresholdMod({ target: "finalTechCost", delta: -2, stackKey: "civ_sci_threshold" })`（WP-5：仮値 -4 は霧遵守 AI vs 無印 55.0% で上限際のため -2） |
+| `scout` | 信号塔守備隊 | 🗼 | 偵察信号により各手番の初動視界を広げ、信号網で研究成果を伝える | `FirstStepScout("first_step_once")` ＋ `VictoryThresholdMod({ target: "finalTechCost", delta: -4, stackKey: "civ_scout_signal" })`（WP-5：視界効果だけでは視界モードを問わず vs 無印 45〜47% のため 2 個目を追加。Mod 上限 2 以内） |
 
 ### 5.2 アートディレクションと視覚モチーフ
 - **画風・色彩**：トップビュー銅版画＆工業設計図風。黒鉛スレート（`#1c2026`）、真鍮金（`#c99a3e`）、赤錆銅（`#a84b31`）、蒸気白、製図シアン。
@@ -152,15 +152,17 @@ UX刷新仕様（[`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md
   - 遺跡：放棄された旧世代工房（`Ruins`）→ 工業系三択5種（旧式金庫の配当／設計図の回収／野戦整備班／合同組合の支援／緊急貨物便）。
   - 首都・ユニット：歯車時計塔（首都）／蒸気駆動の重装歩兵（`unit.default`）。
 
-### 5.3 変更する盤面・パラメータ・戦略体験【仮・要シム検証】
+### 5.3 変更する盤面・パラメータ・戦略体験（WP-5 確定）
 - **盤面（`Scenario`）**：6×6点対称。中央の蒸気峡谷（進入不可の `Sea` タイル群）を挟む構造は維持しつつ、**中央の橋梁候補2マス（点対称ペア）は海ではなく、峡谷の間に架けられた2本の狭隘な鉄橋陸路（`terrain: "Land"`）とし、`ScenarioDefinition.initialRoads` で初期道路（`traffic: 1, hasRoad: true`）を敷設したチョークポイント**として定義する（M-01）。`roadThreshold: 1` と整合させて衝突を早める。
   - 現行エンジンは初期 `traffic: 0` / `hasRoad: false` 固定で進入時に閾値から道路状態を再計算するため、「あと1回で道路化」ではなく「初期から道路」を採る。`validateScenario` は `initialRoads` が `Land` のみ（非陸は拒否）かつ `traffic >= roadThreshold` であることを検査する。
   - **移動・補給BFS との整合**：橋梁2マスは `Land` なので、`Navigation` を取得していなくても陸の鉄橋のみ渡河でき（共通の移動ルールをそのまま適用）、道路として補給BFSにも含まれる。橋梁の左右の蒸気峡谷 `Sea` は従来どおり `Navigation` 取得後にのみ航路化し、取得前は進入不可。海マスに橋を載せる特例は設けないため、共通バリデータ規則・移動ルール・補給BFS のいずれとも矛盾しない。開通前（`initialRoads` 空）の比較シナリオも別の仮シナリオとして用意し、補給開通前後のテスト（ロードマップ §4.2）に用いる。
 - **ユニット＆基本パラメータ（島1との差別化）**：
-  - **重装・低機動**（【仮】）：`initialHp: 6`（通常4）、`attackPower: 4`（通常3）、`moveLimit: 2`（通常3）、`rangedAttackPower: 3`（通常2）、`rangedCounterPower: 2`。1撃で落ちにくく、移動2歩のため前線の位置取りと砲撃支援が重い。
-  - **高速インフラ・低コスト建設**（【仮】）：`roadThreshold: 1`（1回通るだけで即鉄路化＝補給線がつながりやすい）、施設コスト `4 / 5 / 4`（通常 `6/6/6`）、`economicFacilityIncome: 2`、`scienceFacilityOutput: 2`、`recruitCost: 10`（重装のため高め、鉄接続で `-2`）。
-  - **勝利条件数値パラメータの調整候補**（【仮】）：`economicVictoryTiles: 7`（重装低機動に合わせて接続7）、`economicVictoryTreasury: 96`（施設が安いため収入増加に合わせて引き上げ）、`medievalTechCost: 34`（名称は「大機関時代」）。
-- **工業三択5種の仮効果束（各カード2効果以内、`ruinsPool` の宣言順）**【仮・要シム検証】：
+  - **重装**（確定）：`initialHp: 7`（通常4）、`attackPower: 4`（通常3）、`moveLimit: 3`（通常3）、`rangedAttackPower: 3`（通常2）、`rangedCounterPower: 2`。1撃で落ちにくく（2撃必要）、砲撃支援が重い。
+    - **仮値からの変更**：`moveLimit: 2` は、全情報 MCTS 無印ミラー（セル1）で 7 構成とも A席 32〜39% の後手有利かつ首都陥落 `< 12%` となり合格できなかったため 3 とした。`initialHp` は 6→7（HP8 以上では霧遵守 noisy-heuristic ミラー（セル2）が A席 57〜60% に偏った）。
+  - **高速インフラ・低コスト建設**（確定）：`roadThreshold: 1`（1回通るだけで即鉄路化＝補給線がつながりやすい）、施設コスト `5 / 6 / 3`（通常 `6/6/6`）、`economicFacilityIncome: 1`、`scienceFacilityOutput: 1`、`recruitCost: 6`（鉄接続で `-2`）。
+    - **仮値からの変更**：`recruitCost` 10→6。移動3では首都を空けた隙に別経路の部隊が入る序盤の首都陥落（平均 4T 前後）が試合を短くしており、徴兵を安くして守備兵を置きやすくすると首都陥落の比率が下がった。産出 `2/2`→`1/1` は、科学産出2で霧遵守 AI の科学勝利が 70% 超に偏り、セル2が A席 56〜57% になったため。
+  - **勝利条件数値パラメータ**（確定・`M14-Q02`）：`economicVictoryTiles: 7`、`economicVictoryTreasury: 136`、`medievalTechCost: 38`（名称は「大機関時代」）。序盤の首都陥落以外の決着（経済・科学）を 8T 台へ遅らせ、平均決着ターン `6.5〜9.5T` を満たすため、仮値 96 / 34 から引き上げた。
+- **工業三択5種の効果束（各カード2効果以内、`ruinsPool` の宣言順。WP-5 で変更なし）**：
 
   | # | カード | 即時効果束 |
   |---|---|---|
@@ -172,7 +174,7 @@ UX刷新仕様（[`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md
 
   島2は紋章を持たないため `emblemOverflowFallback` は `[GrantTreasury(4), GrantScience(4)]`（実際には発動しない）。
 - **使用する拡張タッチポイント**：`Scenario`（地形・初期道路・資源配置）、`Ruleset` 数値パラメータ（ユニット基本値・道路閾値・コスト・勝利閾値）、三択プール差し替え、`Flavor`、`AssetPack`。
-- **得られる戦略体験**：1歩が重い重装ユニット同士が、鉄橋（道路）と安価な装甲トーチカ・蒸気施設を巡って前線を押し合う**「陣地戦・消耗戦・補給線遮断」中心の4X**。
+- **得られる戦略体験**：打たれ強い重装ユニット同士が、鉄橋（道路）と安価な装甲トーチカ・蒸気施設を巡って前線を押し合う**「陣地戦・消耗戦・補給線遮断」中心の4X**。首都を空けると鉄橋・側道経由の急襲で陥落する（全情報 MCTS ミラーで首都陥落が決着の約 4 割）ため、守備兵の配置と前進の釣り合いが問われる。
 
 ---
 
@@ -180,18 +182,18 @@ UX刷新仕様（[`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md
 
 > **検証役割（拡張方式③）**：**定義済みキーワード能力・常在型能力の組み合わせ ＋ 永続紋章を伴う変異三択**。  
 > エンジンに追加した閉じた効果語彙（[`extension-architecture-and-effects.md`](extension-architecture-and-effects.md) §4）が、複合適用・`stackKey` 非累積/合算・4レイヤー解決・霧秘匿・AI理解のもとで意図どおり機能することを検証する。  
-> ※ 数値パラメータは **【仮・要シム検証】** とする。
+> ※ 勝利条件の数値と軍事文明の効果は WP-5 の二段階バランス検証で**確定**した（`M14-Q01` / `M14-Q02`、根拠は [`M14-islands-balance-report.md`](../reports/M14-islands-balance-report.md)）。ユニット共通キーワード・タイル効果・変異三択の数値は本節の値で確定（WP-5 で変更なし）。
 
 ### 6.1 世界設定と文明
 - **世界設定**：深闇の空に淡く光る巨大菌糸が脈打つ生体浮島。森は胞子で傷を癒やし、踏み固められた菌床は一夜で脈管（道路）となり、古の菌核（遺跡）に触れた者は勢力そのものを変質させる「共生紋章」を得る。
 - **文明（5種）**：
 
-| 論理ID | 名称 | 象徴 | 世界観上の役割 | メカニズム（キーワード＋常在効果 最大2個）【仮】 |
+| 論理ID | 名称 | 象徴 | 世界観上の役割 | メカニズム（キーワード＋常在効果 最大2個・WP-5 確定） |
 |---|---|---|---|---|
 | `none` | 原生胞子群 | 🍄 | 基礎的な共生特性のみを持つ標準生態系 | 補正なし（ただし島のユニット共通キーワードは保有） |
-| `military` | 毒胞子氏族 | ☠ | 胞子砲撃と防御障壁を最初から操る戦闘菌群 | `InitialTech("Combat")`, `IgnoreTerrainDefense({ amount: 1, stackKey: "civ_venom_ignore_terrain" })`（地形・特徴由来の `CombatDefMod` のみ最大1相殺。施設・資源・紋章の防御は残る）【仮】 |
-| `economic` | 養分脈氏族 | 💠 | 菌糸網からの富（養分）集積が早い | `VictoryThresholdMod({ target: "econTreasury", delta: -6, stackKey: "civ_econ_threshold" })` 【仮】 |
-| `science` | 発光菌床氏族 | 💡 | 集合知「大開花時代」への進化が早い | `VictoryThresholdMod({ target: "finalTechCost", delta: -4, stackKey: "civ_sci_threshold" })` 【仮】 |
+| `military` | 毒胞子氏族 | ☠ | 毒胞子で森や丘の守りを溶かして攻め込む戦闘菌群 | `IgnoreTerrainDefense({ amount: 1, stackKey: "civ_venom_ignore_terrain" })`（地形・特徴由来の `CombatDefMod` のみ最大1相殺。施設・資源・紋章の防御は残る）（WP-5：仮案の `InitialTech("Combat")` 併用は霧遵守 AI vs 無印 44.5〜47.9% と下限際で、初期 Combat が約 -5pt に働いたため外した。`amount` は地形防御 1 で頭打ちのため 2 でも不変） |
+| `economic` | 養分脈氏族 | 💠 | 菌糸網からの富（養分）集積が早い | `VictoryThresholdMod({ target: "econTreasury", delta: -6, stackKey: "civ_econ_threshold" })` |
+| `science` | 発光菌床氏族 | 💡 | 集合知「大開花時代」への進化が早い | `VictoryThresholdMod({ target: "finalTechCost", delta: -4, stackKey: "civ_sci_threshold" })` |
 | `scout` | 胞子跳躍氏族 | 👁 | 初手移動時に周囲の胞子霧を晴らす探索菌群 | `FirstStepScout("first_step_once")` |
 
 ### 6.2 アートディレクションと視覚モチーフ
@@ -203,11 +205,12 @@ UX刷新仕様（[`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md
   - 遺跡：脈動する古菌核（`Ruins`）→ 変異・共生株三択5種（下記）。
   - 首都・ユニット：母菌株の玉座（首都）／発光甲殻を持つ共生兵（`unit.default`）。
 
-### 6.3 定義済み効果の組み合わせと戦略体験【仮・要シム検証】
+### 6.3 定義済み効果の組み合わせと戦略体験（WP-5 確定）
+- **勝利条件の数値パラメータ**（確定・`M14-Q02`）：`economicVictoryTiles: 9`、`economicVictoryTreasury: 100`（その他は `M10_RULE_CONFIG` と同値）。胞子森の1回道路化で接続が速く、M10 の接続8・資金90 では全情報 MCTS 無印ミラーの経済勝利が後手 B に偏る（探索スライスで A席 39〜49%）。接続9・資金100 は同一 seed の対比較で A席 +2〜3pt。
 - **ユニット＆タイルの定義済み効果（mod上限2以内で設計）**：
-  - **ユニット共通キーワード**：`TerrainRegenerate("Forest", 1)`（手番末に森タイル上で生存していれば補給接続の有無を問わずHP+1）、`CaptureHeal(1)`（手番末 ① 領有確定段階で、当該ターンにその部隊が新たに自軍領へ変えた陸マス（中立・敵領奪取を問わず）につきHP+1。1手番1部隊1回。遺跡選択保留時は中断し、選択完了後に ②〜⑤ を再開。**例外**：手番末の ③ 首都陥落で即決着した場合は、⑤ 段階の `TerrainRegenerate` を含む回復・生産（④・⑤）は一切走らない。順序は [`extension-architecture-and-effects.md`](extension-architecture-and-effects.md) §4.3）【仮】。
+  - **ユニット共通キーワード**：`TerrainRegenerate("Forest", 1)`（手番末に森タイル上で生存していれば補給接続の有無を問わずHP+1）、`CaptureHeal(1)`（手番末 ① 領有確定段階で、当該ターンにその部隊が新たに自軍領へ変えた陸マス（中立・敵領奪取を問わず）につきHP+1。1手番1部隊1回。遺跡選択保留時は中断し、選択完了後に ②〜⑤ を再開。**例外**：手番末の ③ 首都陥落で即決着した場合は、⑤ 段階の `TerrainRegenerate` を含む回復・生産（④・⑤）は一切走らない。順序は [`extension-architecture-and-effects.md`](extension-architecture-and-effects.md) §4.3）。
   - **タイル・資源の常在効果**：
-    - 胞子森（`Forest`）は従来の防御軽減（`CombatDefMod({ delta: 1, appliesTo: "first_and_ranged_counter", stackKey: "spore_forest_def" })`）に加え、島3では移動の要となるため `RoadThresholdOverride({ threshold: 1, stackKey: "spore_forest_road" })`（1回通るだけで菌糸脈＝道路化）を持つ【仮】。
+    - 胞子森（`Forest`）は従来の防御軽減（`CombatDefMod({ delta: 1, appliesTo: "first_and_ranged_counter", stackKey: "spore_forest_def" })`）に加え、島3では移動の要となるため `RoadThresholdOverride({ threshold: 1, stackKey: "spore_forest_road" })`（1回通るだけで菌糸脈＝道路化）を持つ。
     - 資源「蜜露茸」（`slot_1`、資金＋回復強化系）：`YieldMod({ currency: "treasury", connected: 2, enclave: 1, scope: "tile", stackKey: "nectar_yield" })` ＋ `AutoHealMod({ delta: 1, scope: "connectedEmpire", stackKey: "nectar_heal" })`（資源タイルが接続している間、接続領上の自軍部隊の手番末回復+1。初着回復は持たない）。
     - 資源「光胞子嚢」（`slot_3`）：`FirstArrivalYieldMod({ currency: "science", amount: 2, scope: "tile", stackKey: "spore_sac_first" })` ＋ `YieldMod({ currency: "science", connected: 1, enclave: 0, scope: "tile", stackKey: "spore_sac_sci" })`。
     - 資源「甲殻菌床」（`slot_2`）：`ConnectedCostDiscount({ target: "recruit", discount: 2, stackKey: "spore_chitin_recruit" })` ＋ `CombatDefMod({ delta: 1, scope: "connectedEmpire", stackKey: "spore_chitin_def" })`（**資源タイルが自軍首都へ補給接続している間**、自軍の全防御部隊へ適用。防御を受ける部隊が接続領上にいる必要はない。上限2個）。

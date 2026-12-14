@@ -1,5 +1,6 @@
 // M14-WP4: 島3『胞子回廊の菌糸島』(`spore_veins`)。docs/spec/archipelago-flavor-and-islands.md §6。
-// 検証役割: 定義済みキーワード・常在効果の組み合わせと、永続紋章を伴う変異三択。数値は【仮・要シム検証】。
+// 検証役割: 定義済みキーワード・常在効果の組み合わせと、永続紋章を伴う変異三択。
+// 勝利条件の数値と軍事文明の効果は WP-5 の二段階バランス検証で確定（M14-Q01 / M14-Q02。docs/reports/M14-islands-balance-report.md）。
 import type {
   CivilizationDefinition,
   CoreIslandManifest,
@@ -25,7 +26,14 @@ export const SPORE_VEINS_ISLAND_ID = "spore_veins"
 export const SPORE_VEINS_RULESET_ID = "spore_veins_v1"
 export const SPORE_VEINS_SCENARIO_ID = "spore_veins_6x6"
 
-const baseConfig = createRuleConfig({ ...M10_RULE_CONFIG, useBoardDefaultResourceVariants: false })
+const baseConfig = createRuleConfig({
+  ...M10_RULE_CONFIG,
+  // M14-Q02（WP-5）: 森の1回道路化で接続が速く、M10 の 8 接続・資金 90 では全情報 MCTS ミラーの経済勝利が後手 B に偏る。
+  // 接続 9・資金 100 で同一 seed の対比較で A 席 +2〜3pt（探索 2 スライス）。
+  economicVictoryTiles: 9,
+  economicVictoryTreasury: 100,
+  useBoardDefaultResourceVariants: false,
+})
 
 const legacyTiles = buildLegacyTileSpecs(baseConfig)
 
@@ -95,7 +103,10 @@ export const SPORE_CIVILIZATIONS: Readonly<Record<string, CivilizationDefinition
   spore_military: {
     id: "spore_military",
     labelKey: "spore.civ.military",
-    effects: [{ kind: "InitialTech", tech: "Combat" }, { kind: "IgnoreTerrainDefense", amount: 1, stackKey: "civ_venom_ignore_terrain" }],
+    // WP-5: InitialTech("Combat") ＋ IgnoreTerrainDefense(1) では霧あり noisy-heuristic vs 無印が 44.5〜47.9%（探索 3 スライス）。
+    // IgnoreTerrainDefense の amount は地形防御 1 で頭打ちのため 2 にしても不変、初期 Combat 技術は霧遵守 AI では
+    // 約 -5pt に働いた。地形防御の相殺（毒胞子）だけを残すと 51.2〜52.3% に収まる。
+    effects: [{ kind: "IgnoreTerrainDefense", amount: 1, stackKey: "civ_venom_ignore_terrain" }],
   },
   spore_economic: {
     id: "spore_economic",

@@ -1,6 +1,7 @@
 // M14-WP4: 島2『黒煙の歯車要塞島』(`ferro_cogs`)。docs/spec/archipelago-flavor-and-islands.md §5。
 // 検証役割: 盤面・地形・ユニット基本性能・パラメータ・三択ボーナスの変更だけで別の戦略ゲームを作る（新規効果プリミティブなし）。
-// 数値は【仮・要シム検証】（WP-5 で調整確定）。
+// 数値は WP-5 の二段階バランス検証（探索 20271500〜 → 未接触ホールドアウト 20291500〜）で確定（M14-Q01 / M14-Q02）。
+// 根拠と探索経過は docs/reports/M14-islands-balance-report.md。
 import type {
   CivilizationDefinition,
   CoreIslandManifest,
@@ -30,26 +31,33 @@ export const FERRO_COGS_SCENARIO_ID = "ferro_cogs_6x6"
 /** 中央の蒸気峡谷に架かる 2 本の鉄橋（点対称ペア 15 ↔ 20）。海ではなく陸（Land）で、初期道路を敷く（M-01）。 */
 export const FERRO_BRIDGE_TILES: readonly [number, number] = Object.freeze([15, 20] as const)
 
-const baseConfig = createRuleConfig({
-  ...M10_RULE_CONFIG,
-  // 重装・低機動（アーキタイプと同値。createInitialStateFromIsland は既定アーキタイプを RuleConfig へ写す）
-  initialHp: 6,
+/** 重装ユニットの基本値（baseConfig と既定アーキタイプで同値に保つ）。 */
+const UNIT = Object.freeze({
+  // 重装（島1の HP4 / ATK3 / 射撃2 に対し 7 / 4 / 3）。移動は WP-5 で 2 → 3（移動2では全情報 MCTS ミラーで後手 B が
+  // 構造的に有利（A 席 32〜39%）かつ首都陥落 < 12% となり、セル1 を満たせなかった）。
+  initialHp: 7,
   attackPower: 4,
-  moveLimit: 2,
+  moveLimit: 3,
   rangedAttackPower: 3,
   rangedCounterPower: 2,
-  recruitCost: 10,
-  // 高速インフラ・低コスト建設
+  // 安価な徴兵（鉄接続でさらに -2）。首都の空き巣による序盤陥落を抑え、試合を陣地戦へ寄せる。
+  recruitCost: 6,
+})
+
+const baseConfig = createRuleConfig({
+  ...M10_RULE_CONFIG,
+  ...UNIT,
+  // 高速インフラ・低コスト建設（通常 6/6/6・産出 2/2）
   roadThreshold: 1,
-  economicFacilityCost: 4,
-  scienceFacilityCost: 5,
-  defenseFacilityCost: 4,
-  economicFacilityIncome: 2,
-  scienceFacilityOutput: 2,
-  // 勝利条件の数値（仮）
+  economicFacilityCost: 5,
+  scienceFacilityCost: 6,
+  defenseFacilityCost: 3,
+  economicFacilityIncome: 1,
+  scienceFacilityOutput: 1,
+  // 勝利条件の数値（M14-Q02）
   economicVictoryTiles: 7,
-  economicVictoryTreasury: 96,
-  medievalTechCost: 34,
+  economicVictoryTreasury: 136,
+  medievalTechCost: 38,
   // 資源配置は Scenario の資源スロットで表す
   useBoardDefaultResourceVariants: false,
 })
@@ -91,12 +99,12 @@ const tileSpecs: Readonly<Record<string, TileSpecDefinition>> = Object.freeze({
 const unitArchetypes: Readonly<Record<string, UnitArchetypeDefinition>> = Object.freeze({
   [DEFAULT_UNIT_ARCHETYPE_ID]: {
     id: DEFAULT_UNIT_ARCHETYPE_ID,
-    maxHp: 6,
-    attackPower: 4,
-    moveLimit: 2,
-    rangedAttackPower: 3,
-    rangedCounterPower: 2,
-    recruitCost: 10,
+    maxHp: UNIT.initialHp,
+    attackPower: UNIT.attackPower,
+    moveLimit: UNIT.moveLimit,
+    rangedAttackPower: UNIT.rangedAttackPower,
+    rangedCounterPower: UNIT.rangedCounterPower,
+    recruitCost: UNIT.recruitCost,
     effects: [],
   },
 })
@@ -113,9 +121,19 @@ export const FERRO_CIVILIZATIONS: Readonly<Record<string, CivilizationDefinition
   ferro_science: {
     id: "ferro_science",
     labelKey: "ferro.civ.science",
-    effects: [{ kind: "VictoryThresholdMod", target: "finalTechCost", delta: -4, stackKey: "civ_sci_threshold" }],
+    // WP-5: -4 では霧あり noisy-heuristic vs 無印が 55.0%（探索 2 スライスとも）のため -2。
+    effects: [{ kind: "VictoryThresholdMod", target: "finalTechCost", delta: -2, stackKey: "civ_sci_threshold" }],
   },
-  ferro_scout: { id: "ferro_scout", labelKey: "ferro.civ.scout", effects: [{ kind: "FirstStepScout", mode: "first_step_once" }] },
+  ferro_scout: {
+    id: "ferro_scout",
+    labelKey: "ferro.civ.scout",
+    // WP-5: 視界効果だけでは視界モードを問わず vs 無印 45〜47% にとどまるため、信号網による研究伝達（終端技術 -4、
+    // 科学文明とは別 stackKey）を 2 個目の効果として持つ（Mod 上限 2）。
+    effects: [
+      { kind: "FirstStepScout", mode: "first_step_once" },
+      { kind: "VictoryThresholdMod", target: "finalTechCost", delta: -4, stackKey: "civ_scout_signal" },
+    ],
+  },
 })
 
 /** 工業三択 5 種（宣言順。§5.3 の表）。 */

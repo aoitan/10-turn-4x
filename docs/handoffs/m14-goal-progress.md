@@ -35,8 +35,8 @@
 | **完了** | WP-3: COM AI & M13 SIM 効果自己記述対応 | Opus | WP-1, WP-4 | `ai.ts`/`ai-runner.ts`（`PublicRulesetView` 境界・全18効果メタ評価・`science` 割引・戦闘予測）・`src/sim/`（霧下スロット/紋章サンプリング・`--island` 対応）・`spore_sac_sci` 同期完了。M10 20試合指紋完全一致・霧非干渉確認。`typecheck`/`build`/103ファイル 3383テスト通過、`F0`〜`F8` 20本不変 |
 | **完了** | WP-2: `F9` Quintモデル・TLC・MBT・変異テスト | Opus | WP-1 | `f9_extension_effects.qnt`・`f9_witnesses.qnt`・TLC 11件全探索 (`queued=0`) + Witness 18件 (`29/29 PASS`, `SANY*`新規0)・MBT (`33`件/fresh `176`本)・変異 **16/16 検出**・基準10/10・104ファイル `3416` テスト通過・凍結24本不変 |
 | **完了 (APPROVE)** | 監査ゲート `M14-A1`（第4回再監査 `APPROVE`） | Opus / Sonnet → Sol | WP-1..WP-4 | `M14-A1-reaudit4-report.md` で **Blocker 0 / Major 0 / Minor 0** `Verdict: APPROVE` 取得（`64a9a9c`）。M1〜M5・m1〜m3 全解消、F6 144トレース＋28変異、104ファイル `3460` テスト、`quint:verify:f9` 29/29、`mbt:f9:fresh` 37/37、`formal:mutation:f9` 18/18 通過 |
-| **進行中** | WP-5: 島2・島3 二段階バランス検証 & 数値確定 | Opus | WP-3, WP-4, `M14-A1` | 4対戦セル表準拠・分離ホールドアウト検証（`scripts/balance-research/m14-island-balance.ts` 実装中） |
-| **待機中** | 監査ゲート `M14-A2` | Sol | WP-5 | バランス・シード分離監査 |
+| **完了** | WP-5: 島2・島3 二段階バランス検証 & 数値確定 | Opus | WP-3, WP-4, `M14-A1` | 探索（`20271500+`）とホールドアウト（`20291500+`）を厳密分離し 1 回実行で全4セル PASS（全セル `forced=0`、`ferro_cogs`: セル1 `51.0%`/`7.00T`・セル2 `48.9%`・セル3 `49.1〜51.2%`・セル4 `66.7%`、`spore_veins`: セル1 `47.3%`/`6.88T`・セル2 `49.3%`・セル3 `49.8〜52.3%`・セル4 `65.0%`）。島1パリティ 225/225（MCTS 25＋再生 200）PASS、`decision-log.md` §25・`open-questions.md` Q01/Q02 確定 |
+| **監査中** | 監査ゲート `M14-A2` | Sol | WP-5 | `M14-A2-audit-brief.md` 準拠でバランス・シード分離・InfoRegime・決定ログ更新を Codex Sol が独立監査中 |
 | **待機中** | WP-6: 盤面主役UX(案1)・2ステップ導入・ボドゲ記号化 | Sonnet | WP-0, WP-1, WP-4, WP-5(確定値再確認) | SVG先行でUX開発可、確定値反映後に最終再確認 |
 | **待機中** | `M14-A3` Stage 1（SVG先行UX・テスト移行監査） | Sol + Luna | WP-6 | SVGフォールバック状態でのUX・指標A/B・霧非漏洩・境界移行承認 |
 | **完了** | WP-8（前段：原本制作）: 3島 `art/` 原本アセット生成 | Gemini | 独立先行（現行 `oblique_35` API 範囲。`WP-7` 外部制約注記付き） | **39/39 必須スロット（3島×13種）の原本・manifest・request.json を `art/<packId>/` へ保存＆目視確認完了**（`src/`・`public/` 非接触） |
@@ -44,9 +44,9 @@
 | **待機中** | `M14-A3` Stage 2（PNG統合・配布衛生追加監査） | Sol + Luna | WP-8 | `public/` 全体配布衛生・ライセンス来歴・3島比較画面承認 |
 | **待機中** | Phase 6 & 7: 3島E2E・拡張プローブ・開発者ガイド・最終監査 | Sonnet / Sol | M14-A1, A2, A3 | 最終受け入れ確認 |
 
-- **次に着手可能なタスク**: `WP-5`（`M14-WP5-balance.md` に基づく島2・島3二段階バランス検証＆数値確定）を Claude Opus へ委譲 → 全検証後 Codex Sol へ `M14-A2` 監査依頼。
+- **次に着手可能なタスク**: Codex Sol による `M14-A2` 監査（`docs/handoffs/audits/M14-A2-audit-report.md`）で `APPROVE` 取得後、`WP-6`（盤面主役 UX 刷新）へ進む。
 - **未解決の設計判断**:
-  - `M14-Q01` / `M14-Q02`: 島2・島3の仮パラメータおよび勝利条件数値（WP-5 で確定）
+  - `M14-Q01` / `M14-Q02`: **解決済み（`M14-D07`〜`D09`、`WP-5` で確定）**
   - `M14-Q03`: 外部アセットファクトリーの `style`/`camera` 拡張（外部ブロッカー。現行API範囲内で3島実アセットを制作し、制約と再生成手順を記録）
   - `M14-Q04`: M13 ISMCTS Web昇格判断（本Goalでは既存方針に従い別判断・互換維持）
   - `M14-Q05`: 手元未コミット試作の整理統合（WP-0 で `art/classic_mediterranean` へ整理統合）

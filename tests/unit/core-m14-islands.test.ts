@@ -209,19 +209,31 @@ describe("M14-WP4 ①: 4 マニフェストの静的検証と点対称", () => {
     ])
     const state = createInitialStateFromIsland(CORE_ISLAND_MANIFESTS.ferro_cogs, { civA: "ferro_none", civB: "ferro_none" })
     expect([state.tiles[15].hasRoad, state.tiles[15].traffic, state.tiles[20].hasRoad, state.tiles[20].traffic]).toEqual([true, 1, true, 1])
-    expect(ruleset.unitArchetypes.default).toMatchObject({ maxHp: 6, attackPower: 4, moveLimit: 2, rangedAttackPower: 3, rangedCounterPower: 2, recruitCost: 10 })
+    // WP-5 確定値（M14-Q01 / M14-Q02）。baseConfig と既定アーキタイプは同値。
+    const unit = { maxHp: 7, attackPower: 4, moveLimit: 3, rangedAttackPower: 3, rangedCounterPower: 2, recruitCost: 6 }
+    expect(ruleset.unitArchetypes.default).toMatchObject(unit)
     expect(ruleset.baseConfig).toMatchObject({
+      initialHp: unit.maxHp,
+      attackPower: unit.attackPower,
+      moveLimit: unit.moveLimit,
+      rangedAttackPower: unit.rangedAttackPower,
+      rangedCounterPower: unit.rangedCounterPower,
+      recruitCost: unit.recruitCost,
       roadThreshold: 1,
-      economicFacilityCost: 4,
-      scienceFacilityCost: 5,
-      defenseFacilityCost: 4,
-      economicFacilityIncome: 2,
-      scienceFacilityOutput: 2,
+      economicFacilityCost: 5,
+      scienceFacilityCost: 6,
+      defenseFacilityCost: 3,
+      economicFacilityIncome: 1,
+      scienceFacilityOutput: 1,
       economicVictoryTiles: 7,
-      economicVictoryTreasury: 96,
-      medievalTechCost: 34,
+      economicVictoryTreasury: 136,
+      medievalTechCost: 38,
     })
-    expect(ruleset.techOverrides.costs.Medieval).toBe(34)
+    expect(ruleset.techOverrides.costs.Medieval).toBe(38)
+    expect(ruleset.civilizations.ferro_scout.effects).toEqual([
+      { kind: "FirstStepScout", mode: "first_step_once" },
+      { kind: "VictoryThresholdMod", target: "finalTechCost", delta: -4, stackKey: "civ_scout_signal" },
+    ])
     expect(ruleset.ruinsPool.map((o) => o.effects)).toEqual([
       [{ kind: "GrantTreasury", amount: 8 }],
       [{ kind: "GrantScience", amount: 8 }],
@@ -240,7 +252,8 @@ describe("M14-WP4 ①: 4 マニフェストの静的検証と点対称", () => {
     }
     const civ = ruleset.civilizations
     expect(civ.ferro_economic.effects).toEqual([{ kind: "VictoryThresholdMod", target: "econTreasury", delta: -8, stackKey: "civ_econ_threshold" }])
-    expect(civ.ferro_science.effects).toEqual([{ kind: "VictoryThresholdMod", target: "finalTechCost", delta: -4, stackKey: "civ_sci_threshold" }])
+    expect(civ.ferro_science.effects).toEqual([{ kind: "VictoryThresholdMod", target: "finalTechCost", delta: -2, stackKey: "civ_sci_threshold" }])
+    for (const c of Object.values(civ)) expect(c.effects.length).toBeLessThanOrEqual(2)
   })
 
   it("島3: ユニット共通キーワード・胞子森・資源3種・変異紋章5種・5文明が仕様どおり", () => {
@@ -269,10 +282,9 @@ describe("M14-WP4 ①: 4 マニフェストの静的検証と点対称", () => {
     expect(ruleset.ruinsPool.map((o) => o.id)).toEqual(["spore_shell", "spore_pulse", "spore_crystal", "spore_root", "spore_fang"])
     expect(ruleset.emblemOverflowFallback).toEqual([{ kind: "GrantTreasury", amount: 4 }, { kind: "GrantScience", amount: 4 }])
     expect(Object.keys(ruleset.civilizations)).toEqual(["spore_none", "spore_military", "spore_economic", "spore_science", "spore_scout"])
-    expect(ruleset.civilizations.spore_military.effects).toEqual([
-      { kind: "InitialTech", tech: "Combat" },
-      { kind: "IgnoreTerrainDefense", amount: 1, stackKey: "civ_venom_ignore_terrain" },
-    ])
+    // WP-5 確定値（M14-Q01 / M14-Q02）
+    expect(ruleset.civilizations.spore_military.effects).toEqual([{ kind: "IgnoreTerrainDefense", amount: 1, stackKey: "civ_venom_ignore_terrain" }])
+    expect(ruleset.baseConfig).toMatchObject({ economicVictoryTiles: 9, economicVictoryTreasury: 100 })
   })
 })
 
