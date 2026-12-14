@@ -6,7 +6,8 @@
 // - 観測射影を壊すもの: projectObservation の結果を書き換える（evidence は observation の差分か、射影エラー・拡張検査の理由）。
 // - イベントフィルタを壊すもの: projectEventsForPlayer の結果に伏せるべきイベントを戻す（evidence は「イベントフィルタ」）。
 import type { CommandResult, EngineState } from "../../../src/core/engine.ts"
-import { projectEventsForPlayer, projectObservation, snapshotOfTile } from "../../../src/core/observation.ts"
+import type { GameEvent } from "../../../src/core/events.ts"
+import { isFogMaskedView, projectEventBatchForViewer, projectObservation, renumberVisibleSeq, snapshotOfTile } from "../../../src/core/observation.ts"
 import type { FogPlayerMemory, FogState, ObservationViewer, ObservedTile, ObservedUnit, PlayerObservation, TileSnapshot } from "../../../src/core/observation.ts"
 import { createRuleConfig } from "../../../src/core/ruleset.ts"
 import { PLAYER_IDS, otherPlayer } from "../../../src/core/types.ts"
@@ -202,14 +203,27 @@ const hideEconomy = (obs: PlayerObservation, p: PlayerId): PlayerObservation => 
 const eventMutant = (leakKinds: readonly string[]): F6EngineAdapter => ({
   ...E,
   projectEventsForPlayer: (events, viewer, before, after) => {
-    // 閲覧者向けに補正内訳を伏せた戦闘イベントは別オブジェクトになるので、通し番号 seq で対応づける（M5a-T04-fix1 S03）。
-    const kept = new Map(projectEventsForPlayer(events, viewer, before, after).map((e) => [e.seq, e]))
-    return events.flatMap((e) => {
-      const shown = kept.get(e.seq)
-      return shown !== undefined ? [shown] : leakKinds.includes(e.kind) ? [e] : []
+    // 正しい閲覧者向けイベントは projectEventBatchForViewer の同じ添字にある（seq は可視イベントだけの連番に付け直されるので
+    // seq では対応づけない。M14-A1-M1）。伏せるべき種別の元イベントを同じ位置へ戻し、霧ありの進行中は実装と同じく
+    // 可視イベントだけから 0 始まりの seq を付け直す（seq の形では見分けられず、内容の漏れだけで検出されること）。
+    const batch = projectEventBatchForViewer(events, viewer, before, after)
+    const leaked = events.flatMap((e, i) => {
+      const shown = batch[i]
+      return shown !== null ? [shown] : leakKinds.includes(e.kind) ? [e] : []
     })
+    return isFogMaskedView(viewer, before, after) ? renumberVisibleSeq(leaked) : leaked
   },
 })
+
+/**
+ * 可視イベントの選別・内容は正しいまま、霧ありの進行中も生の seq（伏せたイベントの件数で段差ができる）を残すフィルタ（M14-A1-M1）。
+ */
+const rawSeqEventMutant: F6EngineAdapter = {
+  ...E,
+  projectEventsForPlayer: (events, viewer, before, after) =>
+    projectEventBatchForViewer(events, viewer, before, after).flatMap((shown, i) =>
+      shown === null ? [] : [Object.freeze({ ...shown, seq: events[i].seq }) as GameEvent]),
+}
 
 export const F6_ENGINE_MUTATIONS: readonly F6EngineMutation[] = [
   // ---- 視界の規則（M5a-03）: 霧の記憶 state.fog ----
@@ -430,5 +444,11 @@ export const F6_ENGINE_MUTATIONS: readonly F6EngineMutation[] = [
     label: "projectEventsForPlayer が相手の解禁・追加研究（科学・資金の数値）を残してしまう",
     engine: eventMutant(["TechUnlocked", "AdditionalResearchCompleted"]),
     evidence: "イベントフィルタ",
+  },
+  {
+    id: "eventsKeepRawSeq",
+    label: "霧ありの進行中、projectEventsForPlayer が可視イベントに生の seq を残し、伏せたイベントの件数を seq の段差で漏らす（M14-A1-M1）",
+    engine: rawSeqEventMutant,
+    evidence: "公開 seq",
   },
 ]

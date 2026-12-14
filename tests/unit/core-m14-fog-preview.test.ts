@@ -18,6 +18,8 @@ import {
 import { freezeState } from "../../src/core/resolver.ts"
 import { M10_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
+import { advanceAiTurn, createAppState, endCurrentTurn, setViewMode, visibleLog, visibleRecentEvents } from "../../src/web/controller.ts"
+import type { AppState } from "../../src/web/controller.ts"
 import { makeIslandManifest, makeIslandRuleset, makeIslandScenario } from "./helpers/m14-island-fixtures.ts"
 
 const shell: FactionEmblem = {
@@ -229,5 +231,82 @@ describe("島3（spore_veins）: 未探索マス23の森・平地と、その秘
     expect(shown).toHaveLength(1)
     expect(shown[0]).toMatchObject({ unitId: "A1", amount: 3, newHp: 4 })
     expect("sourceKind" in shown[0]).toBe(false)
+  })
+
+  // M14-A1-M2（Sol 再監査 M14-A1-M1）: 森は接続回復（基本1＋蜜露茸1）＋地形再生1の2段階、平地は接続回復（基本1＋蜜露茸1＋
+  // 霧で見えない A の紋章 emblem_pulse 1）の1段階。どちらも A1 は HP 1 → 4（+3）。生の seq は段階数だけずれるが、B の公開
+  // イベント列（seq を含む）・UI の直近イベント・ログは配列全体で一致しなければならない。
+  const pulse: FactionEmblem = {
+    emblemId: "emblem_pulse",
+    labelKey: "spore.emblem.pulse",
+    effect: { kind: "AutoHealMod", delta: 1, scope: "faction", stackKey: "emblem_pulse" },
+  }
+  const stagePair = (feature: "Forest" | "Plain"): EngineState => {
+    const base = setup(feature)
+    const tiles = { ...base.tiles }
+    for (const t of [3, 4, 10, 17, 23]) tiles[t] = { ...tiles[t], owner: "A" }
+    const s = withUnit(craft(base, { tiles }), "A1", { hp: 1 })
+    return feature === "Plain" ? craft(s, { factionEmblems: { A: [pulse], B: [] } }) : s
+  }
+
+  it("回復段階数が違う（森2段階・平地1段階）ペアで、B の公開 seq・projectEventsForPlayer・visibleRecentEvents・visibleLog が配列全体で一致する", () => {
+    const run = (f: "Forest" | "Plain") => {
+      const before = stagePair(f)
+      const r = endPlayerTurn(before)
+      if (!r.ok) throw new Error(r.reason)
+      return { before, after: r.state, events: r.events }
+    }
+    const forest = run("Forest")
+    const plain = run("Plain")
+    const stages = (events: readonly GameEvent[]) =>
+      events.flatMap((e) => (e.kind === "UnitAutoHealed" && e.unitId === "A1" ? [[e.sourceKind, e.amount, e.newHp]] : []))
+    expect(stages(forest.events)).toEqual([["connected_heal", 2, 3], ["terrain_regenerate", 1, 4]])
+    expect(stages(plain.events)).toEqual([["connected_heal", 3, 4]])
+    // 前提: 操作の前後とも B の観測は完全一致し、生のイベントは件数と seq の段差が違う。
+    expect(projectObservation(forest.before, "B")).toEqual(projectObservation(plain.before, "B"))
+    expect(projectObservation(forest.after, "B")).toEqual(projectObservation(plain.after, "B"))
+    expect(forest.events.length).toBe(plain.events.length + 1)
+
+    const observedB = (x: typeof forest) => projectEventsForPlayer(x.events, "B", x.before, x.after)
+    expect(observedB(forest).map((e) => e.seq)).toEqual([0, 1, 2])
+    expect(observedB(forest).map((e) => e.kind)).toEqual(["UnitAutoHealed", "PlayerTurnEnded", "TurnAdvanced"])
+    expect(observedB(forest)[0]).toMatchObject({ unitId: "A1", amount: 3, newHp: 4 })
+    expect(observedB(forest)).toEqual(observedB(plain))
+    expect(JSON.stringify(observedB(forest))).toBe(JSON.stringify(observedB(plain)))
+    const batch = (x: typeof forest) => projectEventBatchForViewer(x.events, "B", x.before, x.after).filter((e) => e !== null)
+    expect(JSON.stringify(batch(forest))).toBe(JSON.stringify(batch(plain)))
+    // 入力の生イベントは書き換えない。
+    expect(forest.events.map((e) => e.seq)).toEqual(forest.events.map((_, i) => forest.events[0].seq + i))
+
+    // UI（controller）: 人間 vs 人間で A が手番終了し、視点は B（手番の勢力）に移る。
+    const app = (f: "Forest" | "Plain"): AppState => {
+      const start = createAppState({ fogEnabled: true })
+      expect(start.lastObservedEvents).toEqual([])
+      return endCurrentTurn({ ...start, game: stagePair(f), log: [] })
+    }
+    const fa = app("Forest")
+    const pa = app("Plain")
+    expect(fa.game.activePlayer).toBe("B")
+    expect(fa.lastObservedEvents.length).toBe(pa.lastObservedEvents.length + 1)
+    expect(visibleRecentEvents(fa).map((e) => e.seq)).toEqual([0, 1, 2])
+    expect(visibleRecentEvents(fa)).toEqual(visibleRecentEvents(pa))
+    expect(JSON.stringify(visibleRecentEvents(fa))).toBe(JSON.stringify(visibleRecentEvents(pa)))
+    expect(visibleRecentEvents(fa)).toEqual(observedB(forest))
+    expect(visibleLog(fa)).toEqual(visibleLog(pa))
+    expect(JSON.stringify(visibleLog(fa))).toBe(JSON.stringify(visibleLog(pa)))
+    expect(visibleLog(fa)).toHaveLength(3)
+  })
+
+  it("AI の複数手を結合した直近イベントも、霧ありの進行中は可視イベント列の先頭から 0, 1, 2, ... に付け直す（God は生の seq）", () => {
+    const start = createAppState({ fogEnabled: true, matchMode: "ai-vs-human", aiAutoPlay: false })
+    const app = advanceAiTurn({ ...start, game: stagePair("Forest"), log: [] })
+    expect(app.game.activePlayer).toBe("B")
+    const raw = app.lastObservedEvents.map((e) => e.event.seq)
+    const shown = visibleRecentEvents(app)
+    expect(shown.length).toBeGreaterThan(0)
+    expect(shown.length).toBeLessThan(raw.length)
+    expect(shown.map((e) => e.seq)).toEqual(shown.map((_, i) => i))
+    expect(shown.some((e) => e.kind === "UnitAutoHealed" && "sourceKind" in e)).toBe(false)
+    expect(visibleRecentEvents(setViewMode(app, "God")).map((e) => e.seq)).toEqual(raw)
   })
 })

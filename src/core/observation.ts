@@ -561,19 +561,37 @@ export function projectEventBatchForViewer(
   const out = events.map((event) =>
     isEventObservableBy(event, viewer, beforeState, afterState) ? projectEventForViewer(event, viewer, beforeState, afterState) : null,
   )
-  if (viewer === "God" || afterState.status === "Finished") return out
-  if (!beforeState.config.fogEnabled && !afterState.config.fogEnabled) return out
+  if (!isFogMaskedView(viewer, beforeState, afterState)) return out
   const slots: number[] = []
   for (let i = 0; i < out.length; i++) {
     const e = out[i]
     if (e !== null && e.kind === "UnitAutoHealed" && e.owner !== viewer) slots.push(i)
   }
-  if (slots.length <= 1) return out
-  const heals = slots.map((i) => out[i] as Extract<GameEvent, { kind: "UnitAutoHealed" }>)
-  const order = sortedUnitIds(Object.fromEntries(heals.map((e) => [e.unitId, afterState.units[e.unitId]])) as Record<UnitId, TurnUnit>)
-  heals.sort((a, b) => order.indexOf(a.unitId) - order.indexOf(b.unitId))
-  slots.forEach((slot, k) => (out[slot] = heals[k]))
-  return out
+  if (slots.length > 1) {
+    const heals = slots.map((i) => out[i] as Extract<GameEvent, { kind: "UnitAutoHealed" }>)
+    const order = sortedUnitIds(Object.fromEntries(heals.map((e) => [e.unitId, afterState.units[e.unitId]])) as Record<UnitId, TurnUnit>)
+    heals.sort((a, b) => order.indexOf(a.unitId) - order.indexOf(b.unitId))
+    slots.forEach((slot, k) => (out[slot] = heals[k]))
+  }
+  // M14-A1-M1: 生の seq は不可視イベント（回復の段階など）の件数を数えられるので、可視イベントだけから 0 始まりで付け直す。
+  return renumberVisibleSeq(out)
+}
+
+/**
+ * 霧ありの進行中に勢力の視点で見ているか（M14-A1-M1）。このときだけ閲覧者向けイベントの補正マスク・回復集約・
+ * 可視イベントのみからの seq 付け直しを行う。God・決着後・霧なしは全イベントを元の seq のまま見せる。
+ */
+export function isFogMaskedView(viewer: ObservationViewer, beforeState: EngineState, afterState: EngineState): boolean {
+  return viewer !== "God" && afterState.status !== "Finished" && (beforeState.config.fogEnabled || afterState.config.fogEnabled)
+}
+
+/**
+ * 可視イベント（null 以外）に、並び順どおり 0, 1, 2, ... の seq を付けた凍結コピーを返す（入力は書き換えない。M14-A1-M1）。
+ * 霧ありの進行中の閲覧者向けイベント列の公開連番の正準。複数の操作分を結合した列にも使う。
+ */
+export function renumberVisibleSeq<E extends GameEvent | null>(events: readonly E[]): E[] {
+  let next = 0
+  return events.map((e) => (e === null ? e : (Object.freeze({ ...e, seq: next++ }) as unknown as E)))
 }
 
 /** events のうち viewer が知ってよいものだけを、projectEventBatchForViewer で閲覧者向けにして返す。 */

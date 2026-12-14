@@ -323,34 +323,63 @@ export function validateScenario(scenario: ScenarioDefinition, ruleset: RulesetD
   if (landCount < ruleset.baseConfig.economicVictoryTiles) {
     fail(`陸マス数 ${landCount} が経済勝利の必要接続数 ${ruleset.baseConfig.economicVictoryTiles} に届かない`)
   }
-  // M14-A1-M3・M4: 通行可能な陸マス（陸で、特徴・資源スロットのタイル種が passable: false でない）だけの連結性。
-  // 両首都・初期部隊は通行可能で、両首都は同じ連結成分にあり、その成分が経済勝利の必要接続数以上でなければならない。
-  const specCtx = { config, rulesetDef: ruleset }
-  const traversable = (t: TileId): boolean => isLand(t) && isTileSpecPassable(scenarioEffectTile(scenario, t), specCtx)
-  for (const p of PLAYER_IDS) {
-    if (!traversable(scenario.capitals[p])) fail(`${p} の首都 ${scenario.capitals[p]} が通行不能（passable: false）`)
-  }
-  for (const [id, pos] of Object.entries(scenario.initialUnits)) {
-    if (!traversable(pos)) fail(`初期部隊 ${id} の位置 ${pos} が通行不能（passable: false）`)
-  }
+  // M14-A1-M3: 連結性は次の3項目を個別に検証する。
+  //   ① グラフ全体の連結性（全タイルが隣接で1つにつながる。孤立タイル・非連結の島を拒否）。
+  //   ② 移動規則に沿う到達性（通行可能な陸＝陸かつタイル種が passable: false でない、海は seaPassable のときだけ進める）で、
+  //      首都 A から首都 B・全初期部隊・全初期領有に届く。両首都・初期部隊・初期領有は通行可能な陸でなければならない。
+  //   ③ 首都ごとに、移動規則で届く通行可能な陸マスが経済勝利の必要接続数以上（山などで隔てた到達不能な陸を合算しない）。
   const neighbors = scenarioNeighbors(scenario)
-  const component = new Set<TileId>([scenario.capitals.A])
-  const queue: TileId[] = [scenario.capitals.A]
-  for (let head = 0; head < queue.length; head++) {
-    for (const n of neighbors(queue[head])) {
-      if (component.has(n) || !traversable(n)) continue
-      component.add(n)
-      queue.push(n)
+  const reach = (from: TileId, canEnter: (t: TileId) => boolean): Set<TileId> => {
+    const seen = new Set<TileId>([from])
+    const queue: TileId[] = [from]
+    for (let head = 0; head < queue.length; head++) {
+      for (const n of neighbors(queue[head])) {
+        if (seen.has(n) || !inRange(n) || !canEnter(n)) continue
+        seen.add(n)
+        queue.push(n)
+      }
+    }
+    return seen
+  }
+  // ① グラフ全体の連結性。
+  if (count > 0) {
+    const all = reach(0, () => true)
+    if (all.size !== count) {
+      const isolated = Array.from({ length: count }, (_, t) => t).filter((t) => !all.has(t))
+      fail(`盤面グラフ全体が連結していない（タイル 0 から届かないタイル: ${isolated.join(", ")}）`)
     }
   }
-  if (!component.has(scenario.capitals.B)) {
-    fail(`両首都 ${scenario.capitals.A}・${scenario.capitals.B} が通行可能な陸マスで連結していない（分断グラフ）`)
+  // ② 移動規則に沿う首都間・初期配置の到達性。
+  const specCtx = { config, rulesetDef: ruleset }
+  const isPassableLand = (t: TileId): boolean => isLand(t) && isTileSpecPassable(scenarioEffectTile(scenario, t), specCtx)
+  const canMove = (t: TileId): boolean => isPassableLand(t) || (inRange(t) && graph.terrain[t] === "Sea" && config.seaPassable)
+  for (const p of PLAYER_IDS) {
+    if (!isPassableLand(scenario.capitals[p])) fail(`${p} の首都 ${scenario.capitals[p]} が通行不能（passable: false）`)
   }
   for (const [id, pos] of Object.entries(scenario.initialUnits)) {
-    if (!component.has(pos)) fail(`初期部隊 ${id} の位置 ${pos} が首都の連結成分にない（分断グラフ）`)
+    if (!isPassableLand(pos)) fail(`初期部隊 ${id} の位置 ${pos} が通行不能（passable: false）`)
   }
-  if (component.size < config.economicVictoryTiles) {
-    fail(`首都を含む通行可能な陸の連結成分 ${component.size} マスが経済勝利の必要接続数 ${config.economicVictoryTiles} に届かない`)
+  for (const p of PLAYER_IDS) {
+    for (const t of scenario.initialOwners?.[p] ?? []) if (!isPassableLand(t)) fail(`${p} の初期領有 ${t} が通行不能（passable: false）`)
+  }
+  const fromA = reach(scenario.capitals.A, canMove)
+  if (!fromA.has(scenario.capitals.B)) {
+    fail(`両首都 ${scenario.capitals.A}・${scenario.capitals.B} が移動規則（通行可能な陸・seaPassable の海）で連結していない（分断グラフ）`)
+  }
+  for (const [id, pos] of Object.entries(scenario.initialUnits)) {
+    if (!fromA.has(pos)) fail(`初期部隊 ${id} の位置 ${pos} に首都から移動規則で到達できない（分断グラフ）`)
+  }
+  for (const p of PLAYER_IDS) {
+    for (const t of scenario.initialOwners?.[p] ?? []) {
+      if (!fromA.has(t)) fail(`${p} の初期領有 ${t} に首都から移動規則で到達できない（分断グラフ）`)
+    }
+  }
+  // ③ 首都ごとの経済勝利に必要な陸の接続数。
+  for (const p of PLAYER_IDS) {
+    const landReached = [...reach(scenario.capitals[p], canMove)].filter(isPassableLand).length
+    if (landReached < config.economicVictoryTiles) {
+      fail(`${p} の首都 ${scenario.capitals[p]} から移動規則で届く通行可能な陸 ${landReached} マスが経済勝利の必要接続数 ${config.economicVictoryTiles} に届かない`)
+    }
   }
   if (scenario.revision !== computeDefinitionRevision(scenario)) fail(`Scenario.revision ${scenario.revision} が内容ハッシュと一致しない`)
 }

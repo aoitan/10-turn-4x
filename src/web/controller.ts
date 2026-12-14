@@ -32,7 +32,7 @@ import {
 import type { AiDecision, AiProfile, CivilizationId, CommandResult, EngineState } from "../core/engine.ts"
 import type { GameEvent } from "../core/events.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
-import { projectEventBatchForViewer, projectObservation } from "../core/observation.ts"
+import { projectEventBatchForViewer, projectObservation, renumberVisibleSeq } from "../core/observation.ts"
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasury, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
@@ -650,13 +650,18 @@ function eventEntries(observed: readonly ObservedGameEvent[]): LogEntry[] {
   })
 }
 
-/** 現在の視点から見て演出・SEの対象にしてよい直近イベント列を返す（霧外は除外・射影済み）。 */
+/**
+ * 現在の視点から見て演出・SEの対象にしてよい直近イベント列を返す（霧外は除外・射影済み）。
+ * 霧ありの進行中の勢力視点では、AI の複数手分を結合した列でも、最終的な可視イベント列の先頭から 0, 1, 2, ... の seq を
+ * 付け直す（生イベントの件数・seq の段差から伏せた回復段階などを数えさせない。M14-A1-M1）。
+ */
 export function visibleRecentEvents(app: AppState): readonly GameEvent[] {
   const viewer = effectiveViewer(app)
   if (viewer === "God" || app.game.status === "Finished") {
     return app.lastObservedEvents.map((e) => e.event)
   }
-  return app.lastObservedEvents.filter((e) => e.visibleTo.includes(viewer)).map((e) => e.eventByViewer[viewer] ?? e.event)
+  const shown = app.lastObservedEvents.filter((e) => e.visibleTo.includes(viewer)).map((e) => e.eventByViewer[viewer] ?? e.event)
+  return app.game.config.fogEnabled ? renumberVisibleSeq(shown) : shown
 }
 
 /** ログ項目の表示文言。進行中の A・B 視点は勢力別の文言（なければ完全文言）、決着後・God は完全文言（M5a-T04-fix1 S03・S04）。 */
@@ -673,8 +678,11 @@ export function visibleLog(app: AppState): readonly LogEntry[] {
   const viewer = effectiveViewer(app)
   const { status } = app.game
   const entries = viewer === "God" || status === "Finished" ? app.log : app.log.filter((entry) => entry.visibleTo.includes(viewer))
+  // M14-A1-M1: 霧ありの進行中は、相手向けの文言（伏せた回復段階の回復量など）を textByViewer に残さず、この視点の文言だけにする。
+  const masked = viewer !== "God" && status !== "Finished" && app.game.config.fogEnabled
   return entries.map((entry) => {
     const text = logEntryTextForViewer(entry, viewer, status)
+    if (masked && entry.textByViewer !== undefined) return { ...entry, text, textByViewer: { [viewer]: text } }
     return text === entry.text ? entry : { ...entry, text }
   })
 }

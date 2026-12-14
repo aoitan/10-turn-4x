@@ -279,4 +279,32 @@ describe("イベントフィルタの漏れ検査（projectEventsForPlayer）", 
     expect(f6EventLeaks(unlocked.events, unlocked.events, "A", before, after2, exp(before), exp(after2)).join("\n")).toMatch(/TechUnlocked/)
     expect(f6EventLeaks(unlocked.events, [], "B", before, after2, exp(before), exp(after2)).join("\n")).toMatch(/自軍/)
   })
+
+  it("f6PublicSeqContractTest: 霧ありの進行中は可視イベントだけの 0 始まりの seq を必須とし、生の seq・内容の書き換え・順序の入れ替えを検出する（M14-A1-M1）", () => {
+    let s = ok(unlockTech(init(), "Combat"))
+    s = ok(endPlayerTurn(s))
+    const before = s
+    const ended = CORE_F6_ENGINE.endPlayerTurn(before)
+    expect(ended.ok).toBe(true)
+    const after = (ended as { state: EngineState }).state
+    const exp = (st: EngineState) => projectF6EngineState(st)
+    expect(ended.events[0].seq).toBeGreaterThan(0)
+    for (const p of ["A", "B"] as const) {
+      const kept = projectEventsForPlayer(ended.events, p, before, after)
+      expect(kept.length).toBeGreaterThan(1)
+      expect(kept.map((e) => e.seq)).toEqual(kept.map((_, i) => i))
+      expect(f6EventLeaks(ended.events, kept, p, before, after, exp(before), exp(after))).toEqual([])
+      // 選別・内容は正しくても生の seq を残せば漏れ。
+      const raw = kept.map((e) => ended.events.find((o) => o.kind === e.kind && JSON.stringify({ ...o, seq: 0 }) === JSON.stringify({ ...e, seq: 0 })) ?? e)
+      expect(f6EventLeaks(ended.events, raw, p, before, after, exp(before), exp(after)).join("\n")).toMatch(/公開 seq/)
+      // 連番は正しくても順序を入れ替えれば検出する。
+      const swapped = [kept[1], kept[0], ...kept.slice(2)].map((e, i) => ({ ...e, seq: i }))
+      expect(f6EventLeaks(ended.events, swapped, p, before, after, exp(before), exp(after)).join("\n")).toMatch(/順序/)
+      // 連番は正しくても内容（ターン）を書き換えれば検出する。
+      const edited = kept.map((e, i) => (i === 0 ? { ...e, turn: e.turn + 1 } : e))
+      expect(f6EventLeaks(ended.events, edited, p, before, after, exp(before), exp(after)).join("\n")).toMatch(/書き換えた/)
+    }
+    // God・霧なし・決着後は元の seq のまま。
+    expect(projectEventsForPlayer(ended.events, "God", before, after)).toEqual(ended.events)
+  })
 })

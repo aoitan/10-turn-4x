@@ -293,6 +293,13 @@ describe("M5a-T02a: 経済の秘匿と決着時の全公開（M5a-05 / W6-04・W
   })
 })
 
+// 霧ありの進行中の勢力視点の公開イベント列（可視イベントだけから 0 始まりの seq。M14-A1-M1）。
+const publicSeq = (events: readonly GameEvent[]): GameEvent[] => events.map((e, i) => ({ ...e, seq: i }))
+const withoutSeq = (e: GameEvent): Omit<GameEvent, "seq"> => {
+  const { seq: _seq, ...rest } = e
+  return rest
+}
+
 describe("M5a-T02a: イベントフィルタ（M5a-05）", () => {
   const ev = <E extends GameEvent>(e: E): E => e
 
@@ -301,7 +308,9 @@ describe("M5a-T02a: イベントフィルタ（M5a-05）", () => {
     const r = ok(stepUnit(before, "B1", 43))
     expect(before.activePlayer).toBe("B")
     expect(projectEventsForPlayer(r.events, "A", before, r.state)).toEqual([])
-    expect(projectEventsForPlayer(r.events, "B", before, r.state)).toEqual(r.events)
+    // M14-A1-M1: 霧ありの進行中の勢力視点は、可視イベントだけから 0 始まりの seq を付け直す。God は元の seq のまま。
+    expect(r.events[0].seq).toBeGreaterThan(0)
+    expect(projectEventsForPlayer(r.events, "B", before, r.state)).toEqual(publicSeq(r.events))
     expect(projectEventsForPlayer(r.events, "God", before, r.state)).toEqual(r.events)
   })
 
@@ -310,7 +319,9 @@ describe("M5a-T02a: イベントフィルタ（M5a-05）", () => {
     const r = ok(stepUnit(synced(before), "B1", 17))
     const stepped = r.events.filter((e) => e.kind === "UnitStepped")
     expect(stepped).toHaveLength(1)
-    expect(projectEventsForPlayer(r.events, "A", synced(before), r.state)).toContainEqual(stepped[0])
+    const forA = projectEventsForPlayer(r.events, "A", synced(before), r.state)
+    expect(forA.map((e) => e.seq)).toEqual(forA.map((_, i) => i))
+    expect(forA.map(withoutSeq)).toContainEqual(withoutSeq(stepped[0]))
   })
 
   it("economyEventsHiddenTest: 相手の経済収支・追加研究・不発・建設・徴兵・遺跡探索は相手視点で false、公開イベントは true", () => {
@@ -491,8 +502,9 @@ describe("M5a-T04-fix1: 視界外との戦闘イベントの補正内訳の秘�
       defenderDied: truth.defenderDied,
       hillBonus: truth.hillBonus,
     })
-    const fromList = combatOf(projectEventsForPlayer(r.events, "A", before, r.state))
-    expect(fromList).toEqual(masked)
+    const list = projectEventsForPlayer(r.events, "A", before, r.state)
+    const fromList = combatOf(list)
+    expect(fromList).toEqual({ ...masked, seq: list.indexOf(fromList) })
     // 入力のイベントは書き換えない。
     expect(truth.forestReduction + truth.defenseReduction).toBeGreaterThan(0)
   })
@@ -525,7 +537,11 @@ describe("M5a-T04-fix1: 視界外との戦闘イベントの補正内訳の秘�
     expect(truth.defenderDied).toBe(false)
     const masked = projectEventForViewer(truth, "A", before, result.state)
     expect(masked).toMatchObject({ forestReduction: 0, defenseReduction: 0, attackerDamageDealt: truth.attackerDamageDealt, defenderCounterDamage: truth.defenderCounterDamage })
-    expect(combatOf(projectEventsForPlayer(result.events, "A", before, result.state))).toEqual(masked)
+    // 一覧 API は霧ありの進行中、可視イベントだけから 0 始まりの seq を付け直す（M14-A1-M1）。
+    const list = projectEventsForPlayer(result.events, "A", before, result.state)
+    const fromList = combatOf(list)
+    expect(list.map((e) => e.seq)).toEqual(list.map((_, i) => i))
+    expect(fromList).toEqual({ ...masked, seq: list.indexOf(fromList) })
   })
 
   it("combatModifiersRevealedForGodAndFinishedTest: God・決着後・霧なしは真の補正値を返す", () => {
@@ -543,6 +559,6 @@ describe("M5a-T04-fix1: 視界外との戦闘イベントの補正内訳の秘�
     const before = init()
     const r = ok(stepUnit(before, "A1", 8))
     for (const e of r.events) expect(projectEventForViewer(e, "A", before, r.state)).toBe(e)
-    expect(projectEventsForPlayer(r.events, "A", before, r.state)).toEqual(r.events.filter((e) => isEventObservableBy(e, "A", before, r.state)))
+    expect(projectEventsForPlayer(r.events, "A", before, r.state)).toEqual(publicSeq(r.events.filter((e) => isEventObservableBy(e, "A", before, r.state))))
   })
 })

@@ -150,10 +150,12 @@ export {
   computeVisibleTiles,
   createInitialFogState,
   isEventObservableBy,
+  isFogMaskedView,
   projectEventBatchForViewer,
   projectEventForViewer,
   projectEventsForPlayer,
   projectObservation,
+  renumberVisibleSeq,
   snapshotOfTile,
   syncFogState,
 } from "./observation.ts"

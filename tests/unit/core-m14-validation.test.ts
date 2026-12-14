@@ -203,6 +203,8 @@ describe("validateScenario", () => {
     const custom = (adjacency: Record<number, number[]>) =>
       makeIslandScenario({
         graph: { kind: "custom", terrain, landFeatures: makeIslandScenario().graph.landFeatures, adjacency },
+        // 環では海 3・山 12 に挟まれた 13〜2 へ首都から移動規則で届かないので、初期領有は届くマスだけにする（M14-A1-M3）。
+        initialOwners: { A: [4], B: [11] },
       })
     const ring: Record<number, number[]> = {}
     for (let i = 0; i < 16; i++) ring[i] = [(i + 15) % 16, (i + 1) % 16].sort((a, b) => a - b)
@@ -315,6 +317,96 @@ describe("M14-A1-M3: 分断グラフ（首都の連結成分が勝利に届か�
   })
 })
 
+describe("M14-A1-M3（再監査）: グラフ全体の連結性・移動規則の到達性・首都ごとの経済勝利の陸を個別に検証する", () => {
+  // 4×4 odd-r の6近傍（フィクスチャの hex と同じ）を隣接リストにする。
+  const hexAdjacency = (): Record<number, number[]> => {
+    const adj: Record<number, number[]> = {}
+    for (let t = 0; t < 16; t++) {
+      const r = Math.floor(t / 4)
+      const c = t % 4
+      const deltas = r % 2 === 1
+        ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+        : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]]
+      adj[t] = deltas
+        .map(([dr, dc]) => [r + dr, c + dc])
+        .filter(([nr, nc]) => nr >= 0 && nr < 4 && nc >= 0 && nc < 4)
+        .map(([nr, nc]) => nr * 4 + nc)
+        .sort((x, y) => x - y)
+    }
+    return adj
+  }
+  const withEdges = (adj: Record<number, number[]>, t: number, next: readonly number[]): Record<number, number[]> => {
+    const out: Record<number, number[]> = {}
+    for (const [k, list] of Object.entries(adj)) out[Number(k)] = list.filter((n) => n !== t)
+    out[t] = [...next].sort((x, y) => x - y)
+    for (const n of next) out[n] = [...out[n], t].sort((x, y) => x - y)
+    return out
+  }
+  const ring16 = (): Record<number, number[]> => {
+    const ring: Record<number, number[]> = {}
+    for (let i = 0; i < 16; i++) ring[i] = [(i + 15) % 16, (i + 1) % 16].sort((a, b) => a - b)
+    return ring
+  }
+  const base = makeIslandScenario()
+  const featuresFor = (terrain: readonly ("Land" | "Sea" | "Mountain")[]) => (base.graph.landFeatures ?? []).map((f, t) => (terrain[t] === "Land" ? f : "Plain"))
+  const civs = { civA: "none", civB: "none" }
+
+  it("16マス盤で B の初期領有地 15 をグラフから孤立させると RangeError（検証・初期化とも）", () => {
+    const hexAsCustom = makeIslandScenario({ graph: { kind: "custom", terrain: base.graph.terrain, landFeatures: base.graph.landFeatures, adjacency: hexAdjacency() } })
+    expect(() => validateScenario(hexAsCustom, makeIslandRuleset())).not.toThrow()
+    // 15 の辺をすべて外す（首都・初期部隊はすべて主成分にある）。
+    const isolated = makeIslandScenario({ graph: { kind: "custom", terrain: base.graph.terrain, landFeatures: base.graph.landFeatures, adjacency: withEdges(hexAdjacency(), 15, []) } })
+    expect(isolated.initialOwners?.B).toContain(15)
+    expect(() => validateScenario(isolated, makeIslandRuleset())).toThrow(/盤面グラフ全体が連結していない/)
+    expect(() => validateCoreIslandManifest(makeIslandManifest({ scenario: isolated }))).toThrow(RangeError)
+    expect(() => createInitialStateFromIsland(makeIslandManifest({ scenario: isolated }), civs)).toThrow(RangeError)
+    // グラフは連結でも、15 が山 12 にしか接しなければ首都から移動規則で届かないので RangeError。
+    const behindMountain = makeIslandScenario({ graph: { kind: "custom", terrain: base.graph.terrain, landFeatures: base.graph.landFeatures, adjacency: withEdges(hexAdjacency(), 15, [12]) } })
+    expect(() => validateScenario(behindMountain, makeIslandRuleset())).toThrow(/初期領有 15 に首都から移動規則で到達できない/)
+  })
+
+  // 環 0..15: A 側の陸 0..6（首都 4）、海 7・8・15、B 側の陸 9..14（首都 11）。両首都は海路でだけつながる。
+  const seaTerrain = Array.from({ length: 16 }, (_, t) => ([7, 8, 15].includes(t) ? ("Sea" as const) : ("Land" as const)))
+  const seaRoute = makeIslandScenario({
+    graph: { kind: "custom", terrain: seaTerrain, landFeatures: featuresFor(seaTerrain), adjacency: ring16() },
+    initialOwners: { A: [4], B: [11] },
+    initialRoads: [],
+    resourceSlots: {},
+  })
+  const sea = (seaPassable: boolean) => makeIslandRuleset({ baseConfig: createRuleConfig({ ...ISLAND_BASE_CONFIG, seaPassable }) })
+
+  it("両首都を海路で結び各首都側に経済勝利の必要陸マス数を確保した seaPassable: true の盤面は検証・初期化を通過する", () => {
+    expect(ISLAND_BASE_CONFIG.economicVictoryTiles).toBe(8)
+    expect(() => validateScenario(seaRoute, sea(true))).not.toThrow()
+    expect(() => validateCoreIslandManifest(makeIslandManifest({ ruleset: sea(true), scenario: seaRoute }))).not.toThrow()
+    const s = createInitialStateFromIsland(makeIslandManifest({ ruleset: sea(true), scenario: seaRoute }), civs)
+    expect(s.board.capitals).toEqual({ A: 4, B: 11 })
+    expect(s.config.seaPassable).toBe(true)
+    // 同じ盤でも海へ進めなければ、首都間が移動規則で連結しないので RangeError。
+    expect(() => validateScenario(seaRoute, sea(false))).toThrow(/連結していない/)
+  })
+
+  it("seaPassable: true でも山で隔てられ、首都から届く通行可能な陸が economicVictoryTiles 未満なら RangeError", () => {
+    // 環 0..15: 首都側の陸 4・5・6・10・11（5マス）と海 3・7・8・9、山 2・12 の向こうの陸 13・14・15・0・1（5マス、到達不能）。
+    const terrain = Array.from({ length: 16 }, (_, t) =>
+      [3, 7, 8, 9].includes(t) ? ("Sea" as const) : [2, 12].includes(t) ? ("Mountain" as const) : ("Land" as const))
+    expect(terrain.filter((t) => t === "Land")).toHaveLength(10)
+    const split = makeIslandScenario({
+      graph: { kind: "custom", terrain, landFeatures: featuresFor(terrain), adjacency: ring16() },
+      initialOwners: { A: [4], B: [11] },
+      initialRoads: [],
+      resourceSlots: {},
+    })
+    expect(() => validateScenario(split, sea(true))).toThrow(/移動規則で届く通行可能な陸 5 マスが経済勝利の必要接続数 8 に届かない/)
+    expect(() => createInitialStateFromIsland(makeIslandManifest({ ruleset: sea(true), scenario: split }), civs)).toThrow(RangeError)
+    // 必要数を 5 に下げれば通過する（陸マスの総数 10 を合算していない）。
+    const low = makeIslandRuleset({ baseConfig: createRuleConfig({ ...ISLAND_BASE_CONFIG, seaPassable: true, economicVictoryTiles: 5 }) })
+    expect(() => validateScenario(split, low)).not.toThrow()
+    const six = makeIslandRuleset({ baseConfig: createRuleConfig({ ...ISLAND_BASE_CONFIG, seaPassable: true, economicVictoryTiles: 6 }) })
+    expect(() => validateScenario(split, six)).toThrow(RangeError)
+  })
+})
+
 describe("M14-A1-M4: tileSpecs の passable: false を連結性・初期配置の検証に含める", () => {
   const blocking = (ids: readonly string[]) =>
     makeIslandRuleset({
@@ -326,7 +418,9 @@ describe("M14-A1-M4: tileSpecs の passable: false を連結性・初期配置�
     expect(() =>
       validateScenario(makeIslandScenario({ initialUnits: { A0: 4, A1: 14, B0: 11, B1: 10 } }), blocking(["feature:Forest"])),
     ).toThrow(/通行不能/)
-    expect(() => validateScenario(makeIslandScenario(), blocking(["feature:Forest"]))).not.toThrow()
+    // 初期領有も通行可能な陸でなければならない（森 0 を A の初期領有から外せば通過。M14-A1-M3）。
+    expect(() => validateScenario(makeIslandScenario(), blocking(["feature:Forest"]))).toThrow(/初期領有 0 が通行不能/)
+    expect(() => validateScenario(makeIslandScenario({ initialOwners: { A: [4], B: [11, 15] } }), blocking(["feature:Forest"]))).not.toThrow()
   })
 
   it("passable: false の帯が両首都を分断するなら RangeError（同じ盤で通行可なら通過）", () => {

@@ -93,17 +93,17 @@
 
 ## 意図的変異テスト（`npm run formal:mutation:f9`）
 
-- 実行: 2026-12-13T23:30:05.548Z
+- 実行: 2026-12-14T00:07:20.129Z
 - 結果: **変異 18/18 件を検出**（形式 11 件・TS 7 件）、変異前の基準 11/11 件が成立、一時ディレクトリの残り 0 件
 
 ### 形式側（formal/f9_extension_effects.qnt の一時コピーを1件ずつ書き換え、狙った不変条件を TLC 全探索）
 
 | ID | 変異 | インスタンス | 不変条件 | 変更行 | 判定 | 生成状態 | 深さ | 補足 |
 |---|---|---|---|---|---|---|---|---|
-| FM1-stackkey-double-count | stackKey 二重加算（同一キーの全発生元を applied にする） | f9_compose_combat | invL3AtMostOnePerKey | 1 | 検出 | 155 | 4 | — |
-| FM2-fourth-emblem | 紋章4個目を許可（上限判定 >= 3 を >= 4 にする） | f9_emblem | invEmblemCap | 1 | 検出 | 314 | 6 | — |
+| FM1-stackkey-double-count | stackKey 二重加算（同一キーの全発生元を applied にする） | f9_compose_combat | invL3AtMostOnePerKey | 1 | 検出 | 162 | 3 | — |
+| FM2-fourth-emblem | 紋章4個目を許可（上限判定 >= 3 を >= 4 にする） | f9_emblem | invEmblemCap | 1 | 検出 | 321 | 6 | — |
 | FM3-fog-leak | 霧漏洩（予測の先制ダメージに真状態の実ダメージを使う） | f9_fog | invFogNonInterference | 1 | 検出 | 141 | 2 | — |
-| FM4-missing-l4-clamp | L4 クランプ欠落（戦闘ダメージ >= 1 の丸めをしない） | f9_compose_combat | invL4Clamp | 1 | 検出 | 160 | 4 | — |
+| FM4-missing-l4-clamp | L4 クランプ欠落（戦闘ダメージ >= 1 の丸めをしない） | f9_compose_combat | invL4Clamp | 1 | 検出 | 209 | 4 | — |
 | FM5-recovery-order-inversion | ⑤ 段階順序の逆転（TerrainRegenerate → 接続回復）。終端 HP ではなく段階別イベント列で検出 | f9_turnend | invStageOrder | 15 | 検出 | 13576 | 2 | — |
 | FM6-no-capital-fall-check | ③ 首都陥落判定の欠落（B 首都を奪っても決着しない） | f9_turnend | invCapitalFallDecides | 1 | 検出 | 13640 | 2 | — |
 | FM7-no-halt-after-capital-fall | ③ 決着後も ④ 生産・⑤ 回復を実行する（即時リターンの欠落） | f9_turnend | invHaltAfterCapitalFall | 1 | 検出 | 13640 | 2 | — |
@@ -145,7 +145,7 @@
 
 ## MBT トレース
 
-- `artifacts/m14-f9-traces/`: freshシード（baseSeed=994678）、22 実行・176 本（生成 2026-12-13T23:03:46.299Z）。再生は `tests/mbt/f9-conformance.test.ts`。
+- `artifacts/m14-f9-traces/`: freshシード（baseSeed=555699）、22 実行・176 本（生成 2026-12-14T00:03:06.002Z）。再生は `tests/mbt/f9-conformance.test.ts`。
 
 ## 保証境界（§5.1.1）
 

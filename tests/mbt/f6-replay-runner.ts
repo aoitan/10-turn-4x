@@ -322,6 +322,57 @@ function actorOf(event: GameEvent, before: EngineState, after: EngineState): Pla
   }
 }
 
+/** 霧ありの進行中に、視界外のマスのものだけ 0 に伏せてよい戦闘補正の内訳（M5a-T04-fix1 S03）。 */
+const MASKABLE_COMBAT_FIELDS: ReadonlySet<string> = new Set([
+  "forestReduction",
+  "defenseReduction",
+  "hillBonus",
+  "attackerForestReduction",
+  "attackerDefenseReduction",
+])
+
+/** キーの順序に依らない構造的な等価。 */
+function f6DeepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined)
+  const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined)
+  if (ka.length !== kb.length) return false
+  return ka.every((k) => f6DeepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
+/**
+ * 閲覧者 p に見せたイベント shown が、元のイベント original の閲覧者向けの姿として許されるか（seq を除く内容の一致）。
+ * 全公開（霧なし・決着後）は seq を含めて完全一致。霧ありの進行中は、戦闘補正の内訳を 0 に伏せることと、相手の回復を
+ * 部隊ごとの合計（段階 sourceKind なし、回復量は操作前の HP から最終 HP までの差）にすることだけを許す。
+ */
+function f6ShownMatches(shown: GameEvent, original: GameEvent, p: PlayerId, before: EngineState, fullyPublic: boolean): boolean {
+  if (shown.kind !== original.kind) return false
+  if (fullyPublic) return f6DeepEqual(shown, original)
+  const { seq: _s, ...body } = shown as GameEvent & Record<string, unknown>
+  const { seq: _o, ...orig } = original as GameEvent & Record<string, unknown>
+  if (shown.kind === "MeleeCombatResolved" || shown.kind === "RangedCombatResolved") {
+    const keys = new Set([...Object.keys(body), ...Object.keys(orig)])
+    for (const k of keys) {
+      const sv = (body as Record<string, unknown>)[k]
+      const ov = (orig as Record<string, unknown>)[k]
+      if (MASKABLE_COMBAT_FIELDS.has(k)) {
+        if (!f6DeepEqual(sv, ov) && (sv ?? 0) !== 0) return false
+      } else if (!f6DeepEqual(sv, ov)) return false
+    }
+    return true
+  }
+  if (shown.kind === "UnitAutoHealed" && original.kind === "UnitAutoHealed" && original.owner !== p) {
+    const { amount: sa, sourceKind: _ss, ...sRest } = body as Record<string, unknown>
+    const { amount: oa, sourceKind: _os, ...oRest } = orig as Record<string, unknown>
+    if (!f6DeepEqual(sRest, oRest)) return false
+    const beforeHp = before.units[original.unitId]?.hp
+    return sa === oa || (beforeHp !== undefined && sa === original.newHp - beforeHp)
+  }
+  return f6DeepEqual(body, orig)
+}
+
 /**
  * 勢力 p に残したイベント kept が、視界外の変化・相手の秘匿数値を漏らしていないか、自軍と公開のイベントを伏せていないかを確かめ、
  * 問題の説明を返す（なければ空）。視界・1歩外はモデルの観測射影（遷移の前 expBefore・後 expAfter）から取る。
@@ -336,25 +387,48 @@ export function f6EventLeaks(
   expAfter: F6State,
 ): string[] {
   const problems: string[] = []
-  // 閲覧者向けに補正内訳を伏せた戦闘イベントは別オブジェクトになるので、通し番号 seq で元のイベントと対応づける（M5a-T04-fix1 S03）。
-  const keptBySeq = new Map(kept.map((e) => [e.seq, e]))
-  const keptSet = { has: (e: GameEvent): boolean => keptBySeq.has(e.seq) }
-  const originalSeqs = new Set(events.map((e) => e.seq))
-  const stray = kept.filter((e) => !originalSeqs.has(e.seq))
-  if (stray.length > 0) problems.push(`${p}: 元のイベントにないイベントを返した`)
-  for (const shown of kept) {
-    const original = events.find((e) => e.seq === shown.seq)
-    if (original === undefined || original.kind !== shown.kind) continue
-    if (shown.kind !== "MeleeCombatResolved" && shown.kind !== "RangedCombatResolved") {
-      if (shown !== original) problems.push(`${p}: 戦闘以外の ${shown.kind}#${shown.seq} を書き換えた`)
-      continue
-    }
-    const o = original as typeof shown
-    if (shown.attackerDamageDealt !== o.attackerDamageDealt || shown.defenderCounterDamage !== o.defenderCounterDamage ||
-      shown.attackerDied !== o.attackerDied || shown.defenderDied !== o.defenderDied) {
-      problems.push(`${p}: ${shown.kind}#${shown.seq} の戦闘結果（与ダメ・反撃・撃破）を書き換えた`)
+  const fullyPublic = !after.config.fogEnabled || after.status === "Finished"
+  // M14-A1-M1: 霧ありの進行中は、閲覧者向けイベントの seq を可視イベントだけから 0 始まりで付け直す（生の seq は伏せたイベントの
+  // 件数を数えられる）。元のイベントとの対応は seq ではなく内容（種別・本体。戦闘補正マスクと相手の集約回復だけは許容差）で一対一に取る。
+  if (!fullyPublic) {
+    const seqs = kept.map((e) => e.seq)
+    const expected = kept.map((_, i) => i)
+    if (seqs.some((v, i) => v !== expected[i])) {
+      problems.push(`${p}: 霧ありの進行中なのに公開 seq が可視イベントだけの 0 始まりの連番でない（${JSON.stringify(seqs)}）`)
     }
   }
+  const matchedOf = new Map<GameEvent, GameEvent>()
+  const originalIndexOf = new Map<GameEvent, number>()
+  const used = new Set<GameEvent>()
+  for (const shown of kept) {
+    const original = events.find((e) => !used.has(e) && f6ShownMatches(shown, e, p, before, fullyPublic))
+    if (original === undefined) {
+      const sameKind = events.some((e) => e.kind === shown.kind)
+      problems.push(
+        sameKind
+          ? `${p}: ${shown.kind}#${shown.seq} を書き換えた（元のイベントと内容が一致しない。許容は戦闘補正マスクと相手の集約回復だけ）`
+          : `${p}: 元のイベントにないイベントを返した（${shown.kind}#${shown.seq}）`,
+      )
+      continue
+    }
+    used.add(original)
+    matchedOf.set(shown, original)
+    originalIndexOf.set(original, events.indexOf(original))
+    if (!fullyPublic && shown.kind === "UnitAutoHealed" && shown.owner !== p && "sourceKind" in shown) {
+      problems.push(`${p} に ${shown.kind}#${shown.seq} が漏れた（相手の回復の段階 sourceKind）`)
+    }
+  }
+  // 順序: 相手の集約回復（部隊 ID 順に並べ替えてよい）以外は、元のイベントの順序を保つ。
+  let last = -1
+  for (const shown of kept) {
+    const original = matchedOf.get(shown)
+    if (original === undefined) continue
+    if (!fullyPublic && original.kind === "UnitAutoHealed" && original.owner !== p) continue
+    const i = originalIndexOf.get(original) as number
+    if (i <= last) problems.push(`${p}: ${shown.kind}#${shown.seq} の順序が元のイベントと違う`)
+    last = Math.max(last, i)
+  }
+  const keptSet = { has: (e: GameEvent): boolean => used.has(e) }
   const describe = (e: GameEvent): string => `${e.kind}#${e.seq}`
   if (!after.config.fogEnabled || after.status === "Finished") {
     for (const e of events) if (!keptSet.has(e)) problems.push(`${p}: 全公開（霧なしか決着）なのに ${describe(e)} を伏せた`)

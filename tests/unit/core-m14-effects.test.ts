@@ -42,7 +42,9 @@ import type { CoreIslandManifest } from "../../src/core/extension-types.ts"
 import { sealRuleset, sealScenario } from "../../src/core/islands/classic-mediterranean.ts"
 import { SPORE_VEINS_MANIFEST } from "../../src/core/islands/spore-veins.ts"
 import type { TileId } from "../../src/core/types.ts"
-import { getAvailableMoves } from "../../src/core/validation.ts"
+import { canEnterTile, getAvailableMoves } from "../../src/core/validation.ts"
+import { snapshotOfTile } from "../../src/core/observation.ts"
+import { assertObservationConsistency, sampleDeterminizedState } from "../../src/sim/determinize.ts"
 import { decideImperfectMctsCommand, enumerateObservationLegalCommands } from "../../src/sim/ismcts.ts"
 
 const src = (sourceKind: EffectSource["sourceKind"], sourceId: string, effects: EffectSource["effects"]): EffectSource => ({
@@ -618,5 +620,95 @@ describe("passable: false の隠れた資源スロットは霧の外へ漏れな
     expect(c1.observation).toEqual(c2.observation)
     expect(enumerateObservationLegalCommands(c2)).toEqual(enumerateObservationLegalCommands(c1))
     for (const profile of AI_PROFILES) expect(rankAiCandidates(c2, profile), profile).toEqual(rankAiCandidates(c1, profile))
+  })
+})
+
+// M14-A1-M4（Sol 再監査）: ISMCTS の仮想世界生成で、タイル種の passable: false をコアと同じ進入判定で扱う。
+describe("仮想世界（sampleDeterminizedState）の passable: false 整合", () => {
+  const base = makeIslandRuleset()
+  const ruleset = makeIslandRuleset({ tileSpecs: { ...base.tileSpecs, chitin: { ...base.tileSpecs.chitin, passable: false } } })
+  const civs = { civA: "none", civB: "none" }
+  const advance = (s0: EngineState, n: number): EngineState => {
+    let s = s0
+    for (let i = 0; i < n; i++) {
+      const r = endPlayerTurn(s)
+      if (!r.ok) throw new Error(r.reason)
+      s = r.state
+    }
+    return s
+  }
+  const impassableAlive = (state: EngineState): string[] =>
+    Object.values(state.units).filter((u) => u.hp > 0 && !canEnterTile(state, u, u.pos)).map((u) => `${u.id}@${u.pos}`)
+
+  /** A が手番3で、マス15（通行不能な資源 chitin）を Explored（部隊視認範囲外）に記憶し、他の全マスを視認している状態。 */
+  const exploredChitin15 = (): EngineState => {
+    const sc0 = makeIslandScenario()
+    const landFeatures = (sc0.graph.landFeatures ?? []).map((f, t) => (t === 15 ? ("Resource" as const) : f))
+    const scenario = makeIslandScenario({
+      graph: { ...(sc0.graph as Extract<typeof sc0.graph, { kind: "hex" }>), landFeatures },
+      initialOwners: { A: [0, 4], B: [11] },
+      resourceSlots: { 2: "nectar", 13: "nectar", 15: "chitin" },
+    })
+    const s = advance(createInitialStateFromIsland(makeIslandManifest({ ruleset, scenario }), civs), 4)
+    const fog = s.fog as NonNullable<EngineState["fog"]>
+    const explored = [...new Set([...fog.A.exploredTiles, 15])].sort((a, b) => a - b)
+    return freezeState({ ...s, fog: { ...fog, A: { exploredTiles: explored, snapshots: { ...fog.A.snapshots, 15: snapshotOfTile(s.tiles[15]) } } } })
+  }
+
+  it("Sol 再現: Explored で視認範囲外のマス15が chitin（通行不能）なら、seed 1〜30 のどれも B2 などの生存部隊を通行不能マスに置かない", () => {
+    const s = exploredChitin15()
+    const c = buildAiDecisionContext(s, "A")
+    expect(c.observation.tiles[15]).toMatchObject({ visibility: "Explored", feature: "Resource", resourceSlotId: "chitin" })
+    expect(c.observation.unitSightTiles).not.toContain(15)
+    let hypothesizedB2 = 0
+    for (let seed = 1; seed <= 30; seed++) {
+      const d = sampleDeterminizedState(c, seed)
+      expect(d.state.tiles[15].resourceSlotId, String(seed)).toBe("chitin")
+      expect(impassableAlive(d.state), String(seed)).toEqual([])
+      const b2 = d.state.units.B2
+      if (b2 !== undefined) hypothesizedB2++
+      expect(b2 === undefined || b2.hp <= 0 || b2.pos !== 15, `seed ${seed}: B2 が 15 にいる`).toBe(true)
+      if (d.consistent) {
+        for (const u of Object.values(d.state.units)) if (u.hp > 0) expect(canEnterTile(d.state, u, u.pos), `${seed}:${u.id}`).toBe(true)
+      }
+    }
+    // 見えない徴兵（B2）の仮説自体は立つ（置ける通行可能なマスがないので生存させない）。
+    expect(hypothesizedB2).toBeGreaterThan(0)
+    expect(sampleDeterminizedState(c, 1).consistent).toBe(true)
+  })
+
+  it("整合検査は、生存部隊が通行不能マス（passable: false の資源）に立つ仮想世界を consistent にしない", () => {
+    const s = exploredChitin15()
+    const c = buildAiDecisionContext(s, "A")
+    const d = sampleDeterminizedState(c, 1)
+    expect(() => assertObservationConsistency(c, d.state, d.config)).not.toThrow()
+    const b1 = d.state.units.B1
+    const forged = freezeState({ ...d.state, units: { ...d.state.units, B2: { ...b1, id: "B2", pos: 15, newlyRecruited: false } } })
+    expect(() => assertObservationConsistency(c, forged, d.config)).toThrow(/units\.B2 が通行不能なマス 15/)
+  })
+
+  it("未探索マスには公開 Ruleset の passable: false な資源スロット（chitin）も実際に抽選され、そのマスに敵部隊は置かれない", () => {
+    const s = advance(createInitialStateFromIsland(makeIslandManifest({ ruleset }), civs), 4)
+    const c = buildAiDecisionContext(s, "A")
+    const unexplored = Object.values(c.observation.tiles).filter((t) => t.visibility === "Unexplored").map((t) => t.id)
+    expect(unexplored).toContain(15)
+    let chitinSamples = 0
+    let chitinOnCandidate = 0
+    let hiddenPlaced = 0
+    for (let seed = 1; seed <= 200; seed++) {
+      const d = sampleDeterminizedState(c, seed)
+      const chitinTiles = unexplored.filter((t) => d.state.tiles[t].resourceSlotId === "chitin")
+      if (chitinTiles.length > 0) chitinSamples++
+      if (chitinTiles.includes(15)) chitinOnCandidate++
+      if ((d.state.units.B2?.hp ?? 0) > 0) hiddenPlaced++
+      for (const u of Object.values(d.state.units)) {
+        if (u.hp > 0 && u.owner === "B") expect(chitinTiles, `seed ${seed}: ${u.id}@${u.pos}`).not.toContain(u.pos)
+      }
+      expect(impassableAlive(d.state), String(seed)).toEqual([])
+    }
+    expect(chitinSamples).toBeGreaterThan(0)
+    // 視認範囲外の唯一の候補 15 が chitin の世界もあり、そこでは B2 を置かない（他の世界では置ける）。
+    expect(chitinOnCandidate).toBeGreaterThan(0)
+    expect(hiddenPlaced).toBeGreaterThan(0)
   })
 })

@@ -23,6 +23,8 @@
 import type { AiBoardTopology, AiDecisionContext, AiOwnUnitDetail } from "../core/ai.ts"
 import type { FactionEmblem, GrantFactionEmblemSpec } from "../core/effects.ts"
 import { MAX_FACTION_EMBLEMS } from "../core/effects.ts"
+import { isTileSpecPassable } from "../core/effect-sources.ts"
+import { canEnterTile } from "../core/validation.ts"
 import { featureSpecId, resolveDefaultArchetype } from "../core/extension-types.ts"
 import type { PublicRulesetView, RulesetDefinition } from "../core/extension-types.ts"
 import type { EngineState } from "../core/engine.ts"
@@ -118,10 +120,10 @@ const VALID_VARIANTS: ReadonlySet<string> = new Set(RESOURCE_VARIANTS)
 
 /** 公開 Ruleset の資源スロット種 ID（地形・特徴・施設の規約キーを除く、UTF-16 コード単位順）。 */
 function resourceSlotIdsOf(ruleset: PublicRulesetView): readonly string[] {
-  // M14-A1-M4: passable: false の資源スロットは未探索マスへ振らない（未探索マスは進入しうるとみなす合法手と整合させる）。
+  // M14-A1-M4: 公開 Ruleset が定義するすべての資源スロット種（passable: false を含む）を抽選対象にする。目撃済みの敵が立つ
+  // 未探索マスだけは、呼び出し側で通行可能なスロットに絞る。
   return Object.keys(ruleset.tileSpecs)
     .filter((k) => !k.startsWith("terrain:") && !k.startsWith("feature:") && !k.startsWith("facility:"))
-    .filter((k) => ruleset.tileSpecs[k].passable !== false)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
@@ -381,6 +383,10 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
   const knownEnemyAt = new Map<TileId, (typeof knownEnemies)[number]>(knownEnemies.map((u) => [u.pos, u]))
 
   // 1. 地形・特徴（既知は観測値、未探索は事前分布。ブロック記憶は通行不能、目撃済みの敵の位置はその敵が入れる地形）。
+  const ruleset = s.ruleset
+  const slotIds = ruleset === undefined ? [] : resourceSlotIdsOf(ruleset)
+  const passableSlotIds = slotIds.filter((k) => ruleset?.tileSpecs[k].passable !== false)
+  const featurePassable = (f: LandFeature): boolean => ruleset?.tileSpecs[featureSpecId(f)]?.passable !== false
   const terrain: Terrain[] = new Array<Terrain>(count)
   const features: LandFeature[] = new Array<LandFeature>(count)
   const unexplored = new Set<TileId>()
@@ -404,9 +410,10 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     }
     terrain[t] = tr
     const sampled = tr === "Land" ? sampleLandFeature(rng) : "Plain"
-    // M14-A1-M4: 未探索マスは観測側の合法手で「進入しうる」とみなすので、公開 Ruleset で passable: false の特徴は振らない
-    // （乱数の消費は変えない。通行不能を確かめたマスはブロック記憶から山・海になる）。
-    features[t] = s.ruleset?.tileSpecs[featureSpecId(sampled)]?.passable === false ? "Plain" : sampled
+    // M14-A1-M4: 目撃済みの生存敵部隊が立つ未探索マスだけは、通行可能な特徴（資源なら通行可能なスロットが公開 Ruleset にある
+    // もの）に制約する。敵の存在が見えていない未探索の陸には、公開ルール上ありうる passable: false の特徴も振る（乱数の消費は変えない）。
+    const enemyCanStand = featurePassable(sampled) && (sampled !== "Resource" || ruleset === undefined || passableSlotIds.length > 0)
+    features[t] = enemy !== undefined && !enemyCanStand ? "Plain" : sampled
   }
 
   // 未探索の資源マスにだけ、既知の資源にバリエーションがある規則のときバリエーションを振る。
@@ -417,16 +424,24 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
       if (features[t] === "Resource") sampledVariants[t] = RESOURCE_VARIANTS[randInt(rng, RESOURCE_VARIANTS.length)]
     }
   }
-  // 島: 既知マスは観測の資源スロット、未探索の Resource マスは公開 Ruleset の資源スロット種から一様に振る。
-  const ruleset = s.ruleset
+  // 島: 既知マスは観測の資源スロット、未探索の Resource マスは公開 Ruleset の資源スロット種（passable: false を含む）から一様に振る。
+  // 目撃済みの敵が立つ未探索マスだけは通行可能なスロットから振る（M14-A1-M4）。
   const resourceSlots: Record<TileId, string | null> = {}
   if (ruleset !== undefined) {
-    const slotIds = resourceSlotIdsOf(ruleset)
     for (const t of tileIds) {
       const knownSlot = s.knownResourceSlots?.[t]
+      const pool = knownEnemyAt.has(t) ? passableSlotIds : slotIds
       if (!unexplored.has(t)) resourceSlots[t] = terrain[t] === "Land" ? (knownSlot ?? null) : null
-      else resourceSlots[t] = terrain[t] === "Land" && features[t] === "Resource" && slotIds.length > 0 ? slotIds[randInt(rng, slotIds.length)] : null
+      else resourceSlots[t] = terrain[t] === "Land" && features[t] === "Resource" && pool.length > 0 ? pool[randInt(rng, pool.length)] : null
     }
+  }
+  // サンプル済みの盤面に対するコアと同じ進入判定（海は航海・seaPassable、陸はタイル種の passable。M14-A1-M4）。
+  const specCtx = ruleset === undefined ? undefined : { config: s.config, rulesetDef: ruleset }
+  const canOccupy = (t: TileId, who: PlayerId): boolean => {
+    if (terrain[t] === "Sea") return canSea(who)
+    if (terrain[t] !== "Land") return false
+    return specCtx === undefined ||
+      isTileSpecPassable({ id: t, terrain: terrain[t], feature: features[t], resourceSlotId: resourceSlots[t] ?? null }, specCtx)
   }
   const sampledSeed = nextU32(rng)
   const config = buildDeterminizedConfig(s, sampledVariants, sampledSeed)
@@ -534,6 +549,8 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     const occ = occupied()
     for (const t of tileIds) {
       if (visible.has(t) || protectedReach.has(t) || occ.has(t) || terrain[t] !== "Land" || tiles[t].owner !== null) continue
+      // 通行不能なマスは部隊が入れず領有されないので、相手領と推測しない（M14-A1-M4）。
+      if (!canOccupy(t, q)) continue
       const d = distFromCapital[q].get(t) ?? 99
       const prob = unexplored.has(t) ? (d <= 1 ? 0.6 : d <= 2 ? 0.35 : 0.08) : 0.12
       if (nextFloat(rng) < prob) tiles[t] = capturedBy(tiles[t], q)
@@ -558,7 +575,7 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
       return true
     }
     const candidates = tileIds.filter(
-      (t) => !sight.has(t) && !occ.has(t) && (terrain[t] === "Land" || (terrain[t] === "Sea" && canSea(q))) && keepsExpected(t),
+      (t) => !sight.has(t) && !occ.has(t) && canOccupy(t, q) && keepsExpected(t),
     )
     const extraReach = (t: TileId): boolean => enforceSupply && protectedReach.has(t) && !expectedConnected.has(t)
     const weightOf = (t: TileId): number =>
@@ -989,6 +1006,15 @@ function collectObservationMismatches(
     if (graph.getLandFeature(t) !== tile.feature) out.push(`tiles[${t}].feature=${tile.feature} と盤面 ${graph.getLandFeature(t)} が不一致`)
   }
   if (out.length > 0) return out
+  // M14-A1-M4: 生存部隊はコアと同じ進入判定（山は不可、海は航海・seaPassable、陸はタイル種の passable）で入れるマスにだけ立てる。
+  for (const id of sortIds(Object.keys(state.units))) {
+    const u = state.units[id]
+    if (u.hp <= 0 || !graph.hasTile(u.pos)) continue
+    if (!canEnterTile(state, u, u.pos)) {
+      const tile = state.tiles[u.pos]
+      out.push(`units.${id} が通行不能なマス ${u.pos}（${tile.terrain}・${tile.feature}・${String(tile.resourceSlotId ?? null)}）に立っている`)
+    }
+  }
 
   const projected = projectObservation(state, p)
   // PlayerObservation 全般。
