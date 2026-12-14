@@ -616,10 +616,20 @@ function fitAvailableWidth(): number {
   return rightDockActive ? Math.max(320, cw - 372) : cw
 }
 
+function fitAvailableHeight(): number {
+  const ch = boardEl.clientHeight
+  const midBottomDockActive =
+    gameScreenEl.dataset.dockOpen === "true" &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(min-width: 901px) and (max-width: 1259px)").matches
+  return midBottomDockActive ? Math.max(160, ch - 192) : ch
+}
+
 /** fit 時に SVG が実際に使える幅（コンテナ幅と、高さから逆算した幅の小さい方）。 */
 function fitRenderedWidth(): number {
   const layout = computeBoardLayout(app.game.board.graph)
-  return Math.min(fitAvailableWidth(), (boardEl.clientHeight * layout.width) / layout.height)
+  return Math.min(fitAvailableWidth(), (fitAvailableHeight() * layout.width) / layout.height)
 }
 
 /** 全体フィット時の実効倍率（%）。計測できなければ undefined。 */
@@ -633,7 +643,7 @@ function applyFitSize(): void {
   const layout = computeBoardLayout(app.game.board.graph)
   boardEl.style.setProperty("--board-aspect", `${layout.width} / ${layout.height}`)
   const cw = fitAvailableWidth()
-  const ch = boardEl.clientHeight
+  const ch = fitAvailableHeight()
   if (app.boardZoom !== "fit" || !(cw > 0) || !(ch > 0)) {
     boardEl.style.removeProperty("--fit-w")
     boardEl.style.removeProperty("--fit-h")

@@ -1,8 +1,8 @@
-# M14 WP-6 Option 1 UX刷新 実ブラウザ検証レポート（最終版・`0de2f1d`）
+# M14 WP-6 Option 1 UX刷新 実ブラウザ検証レポート（最終版・Sol 第2回再監査是正後）
 
 - **検証日**: 2026-12-15
-- **対象ブランチ / コミット**: `m14` — `0de2f1d`（Sol #1〜#7・Luna #1・第1回再監査4件是正をすべて含む最新コード）
-  - 補足：Mobile 基本3状態計測・Desktop `State A/B`・Desktop 3系統キーボード/連打は CSS・レイアウト確定版 `3594b7b`（`1280×800`・`390×844`）で実測し、`0de2f1d` にて変更が入った Desktop 右ドック適用下限（`1260×800` / `1100×800` / `1280×800`）と Mobile 全6モーダル/ドロワーのタップ寸法を `e1f830f8`・`7fa568ec` で追加実測して同一コミット上の整合を完結した。
+- **対象ブランチ / コミット**: `m14` — `0de2f1d` ＋ 中間幅下端ドック高さ予約是正（対象テスト `106 files / 3,563 tests` ＋ 実ブラウザ `73696976` 実測後コミット）
+  - 補足：Mobile 基本3状態・Desktop `State A/B`・3系統キーボード/連打は `3594b7b`（`1280×800`・`390×844`）、Desktop `>= 1260px` 右ドック下限・Mobile 全6モーダルは `0de2f1d`（`e1f830f8`・`7fa568ec`）、中間幅 `901–1259px` 下端ドック高さ予約・2段HUD非重なり・`1260×800` 境界回帰は最新コード（`73696976`）で実測した。
 - **参照仕様**: `docs/spec/ux-redesign-and-wireframes.md`（§3.1・§3.2・§4.2・§4.3 `B-04`・`M14-D10`・`M14-D11` 反映済み）/ `docs/decisions/decision-log.md` / `docs/handoffs/reports/m14-ux-baseline.md`
 - **コンソール / ページ / ネットワークエラー**: 全実ブラウザ検証を通じて **0件**
 
@@ -29,7 +29,7 @@
 | **Mobile `390×844`** | **State B: 通常・未選択・トースト非表示** (`3594b7b`) | **82.28%**（`>=75%`） | **39.34%**（`390×332`, `>=35%`） | **39.34%** | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px・0/11 `<44px`** |
 | **Mobile `390×844`** | **State C: 選択時・ボトムドック展開** (`3594b7b`) | **67.59%**（`>=60%`） | **39.34%**（`390×332`, `>=35%`） | **39.34%** | **36/36 非クリップ・36/36 非遮蔽** | **縦/横 0px・0/15 `<44px`** |
 
-補足：中間幅下限 **`1100×800`**（`0de2f1d` ユニット選択時）では `#context-dock` が下端中央（`{x: 230, y: 650, w: 640, h: 86}`）へ自動フォールバックし、右端ヘクス `#11`/`#23` や `.bar-zoom`/`.bar-turn`（`8px` 離間）との衝突ゼロ・水平オーバーフロー `0px` を実測確認した。
+補足：中間幅 `901–1259px`（`1100×800` / `1259×800`）では、`data-dock-open="true"` 時に `fitAvailableHeight()` が `ch - 192px`・`padding-bottom: 192px` を予約して全36ヘクスを上側へ逃がす（下端ドック展開時は **`36/36` 非クリップ・`36/36` 非遮蔽**）。詳細矩形は §2 を参照。
 
 ---
 
@@ -41,10 +41,18 @@
   - `#stage-top`: `{x: 12, y: 54, w: 148, h: 48.89}` ／ `#toast-log`: `{x: 12, y: 637.25, w: 148, h: 74.75}`（最左ヘクス `#0/#12/#24` `minX=175.38` と **`+15.38px` 離間**）
   - `#context-dock`: `{x: 1020, y: 108, w: 248, h: 342.44}`（`.bar-panels` `maxY=98` から `10px` 下方、最右ヘクス `#11/#23/#35` `maxX=1004.62` と **`+15.38px` 離間**）
   - `#zoom-status`: `{x: 12, y: 719.5, w: 166.89, h: 20.5}` ／ `.bar-zoom`: `{x: 12, y: 744, w: 214.70, h: 44}` ／ `.bar-turn`: `{x: 1101.52, y: 744, w: 166.48, h: 44}`
-- **`1260×800`（右ドック適用下限）**:
-  - `#board-stage`: `{x: 0, y: 44, w: 1260, h: 756}` ／ `#board > svg`: `{x: 136.56, y: 44, w: 887, h: 756}`
+- **`1260×800`（右ドック適用下限、`e1f830f8` & 回帰 `73696976`）**:
+  - `#board-stage`: `{x: 0, y: 44, w: 1260, h: 756}` ／ `#board > svg`: `{x: 136.56, y: 44, w: 887, h: 756}`（`73696976`: `{136.5, 44, 887, 756}`、`.bar-panels` `{1077, 54}` と `#goal-strip` `{640.92, 0..44}` は `+10px` 離間）
   - `#stage-top` / `#toast-log`: `maxX=160`（最左ヘクス `minX=165.38` と **`+5.38px` 離間**）
-  - `#context-dock`: `{x: 1000, y: 108, w: 248, h: 342.44}`（最右ヘクス `#11/#23/#35` `maxX=994.62` と **`+5.38px` 離間**）
+  - `#context-dock`: `{x: 1000, y: 108, w: 248, h: 342.44}`（最右ヘクス `#11/#23/#35` `maxX=994.62` と **`+5.38px` 離間**、`36/36` 非クリップ・`36/36` 非遮蔽）
+
+### 中間幅 `901–1259px` 下端ドック高さ予約（`73696976`・`spore_veins` / `grid6x6_hex`）
+- **`1100×800`（2段HUD＋下端ドック下限側）**:
+  - **State B（未選択・`約86%`）**: `#hud` `{0, 0, 1100, 72}`、`#goal-strip` `{0, 44, 1100, 28}`、`.bar-panels` `{917, 82, 171, 44}`（`#goal-strip` 下端 `72` と **`+10px` 離間**）、`#board > svg` `{123, 72, 854, 728}`、`36/36` 非クリップ、`0px` オーバーフロー。
+  - **State C（A0選択・#8移動＋`#toast-log` 表示中・`約63%`）**: `#board > svg` `{236, 72, 628, 536}`（面積率 指標 A `91.00%` / ドック除き正味 `84.75%`、指標 B `#board > svg` `38.25%`）、`#context-dock` `{230, 650, 640, 86}`、最下段 `#30..#35`（`#33` `{574.54, 486.38..587.14}`）と **`+62.86px` 垂直離間**（`dock.top - svg.bottom = +42px`）、`#stage-top` `{12, 82, 210, 22.5}`・`#toast-log` `{12, 688, 210, 44}`（`maxX=222` で `#context-dock` 左端 `230`・`.bar-zoom` 上端 `744` と非重なり）、**`36/36` 非クリップ・`36/36` 非遮蔽**（移動先 `#3`/`#7` 含む）、縦横オーバーフロー `0px`。
+- **`1259×800`（下端ドック上側境界）**:
+  - **State B（未選択・`約89%`）**: `#board > svg` `{186, 44, 887, 756}`、`.bar-panels` `{1076, 54, 171, 44}`（`+10px` 下方）、`36/36` 非クリップ、`0px` オーバーフロー。
+  - **State C（選択時・`約66%`）**: `#board > svg` `{299, 44, 661, 564}`、`#context-dock` `{309.5, 650, 640, 86}`、最下段 `#33`（`480.07..586.13`）と **`+63.87px` 垂直離間**（`dock.top - svg.bottom = +42px`）、**`36/36` 非クリップ・`36/36` 非遮蔽**、縦横オーバーフロー `0px`。
 
 ### Mobile `390×844`
 - `#board-stage`: `{x: 0, y: 72, w: 390, h: 716}` ／ `#board > svg`: `{x: 0, y: 264, w: 390, h: 332}`（36ヘクス `<polygon>` 外接 `{x: 12.9, y: 276.69, w: 364.21, h: 306.63}`）
@@ -86,11 +94,12 @@
 
 ## 5. 自動テスト・監査証拠リンク
 
-- **自動テスト (`0de2f1d`)**:
+- **自動テスト（Sol 第2回再監査是正後最新）**:
   - 保護パス (`src/core/`, `src/sim/`, `formal/`, `tests/mbt/`, `web-m5a-fog.test.ts`, `web-m5b-ai.test.ts`, `web-m5c-ruins-choice.test.ts`, `web-controller.test.ts`, `public/`): `git diff --quiet` 変更 0
-  - `npm run typecheck` exit 0 / `npm run build` exit 0 (46 modules, 52ms)
-  - `npx vitest run --maxWorkers=2 --testTimeout=15000 --reporter=dot`: **Test Files 106 passed (106) / Tests 3,562 passed (3,562)**
+  - `npm run typecheck` exit 0 / `npm run build` exit 0 (46 modules, 50ms)
+  - `npx vitest run --maxWorkers=2 --testTimeout=15000 --reporter=dot`: **Test Files 106 passed (106) / Tests 3,563 passed (3,563)**
 - **`BROWSER_HOST_FACTS` 検証済みスクリーンショット**:
+  - 中間幅 `1100×800`（State C 下端ドック＋`#toast-log`・`spore_veins`、`73696976`）: `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/73696976-6e2e-4394-b2e3-64b0dcdb69ae/final_step_20.png`
   - Desktop `1280×800` (`0de2f1d` State C+ `#toast-log`＋右ドック・`classic_mediterranean`): `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/e1f830f8-c152-4bfc-a7f3-8bd93d5a70c2/final_step_22.png`
   - Desktop `1280×800` (`3594b7b` State C+ `#toast-log`＋右ドック・`spore_veins`): `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/05c74bf9-650c-4705-b805-9dde8f3a7d17/final_step_43.png`
   - Desktop `1280×800` (`8d5e419` `#view-mode` 切替後トースト消去): `/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/b15f576b-1bcc-45b0-810c-2c87eb6159a9/final_step_20.png`

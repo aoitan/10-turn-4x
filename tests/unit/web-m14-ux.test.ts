@@ -865,4 +865,16 @@ describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相
     expect(main).toMatch(/viewModeEl\.addEventListener\("change"[\s\S]*?clearToastUi\(\)/)
     expect(main).toContain("resolveToastTransition")
   })
+
+  it("Sol Reaudit3: 中間幅 901–1259px の下端ドック展開時にフィット高さ予約と2段HUD非重なりが設定されている", () => {
+    const html = read("index.html")
+    const main = read("src/web/main.ts")
+    expect(html).toContain("@media (min-width: 901px) and (max-width: 1259px)")
+    expect(html).toContain('#game-screen[data-dock-open="true"] #board[data-zoom="fit"] { padding-bottom: 192px; }')
+    expect(html).toMatch(/@media \(min-width: 901px\) and \(max-width: 1100px\)[\s\S]*?#bottom-action-bar \{ top: calc\(var\(--top-bar-h\) \+ var\(--goal-strip-h\)\); \}/)
+    expect(main).toContain("function fitAvailableHeight(): number")
+    expect(main).toContain('"(min-width: 901px) and (max-width: 1259px)"')
+    expect(main).toContain("Math.max(160, ch - 192)")
+    expect(main).toMatch(/const ch = fitAvailableHeight\(\)/)
+  })
 })

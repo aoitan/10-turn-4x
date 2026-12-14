@@ -356,11 +356,15 @@
         #game-screen[data-dock-open="true"] #board[data-zoom="fit"] > svg { transform: translateX(-50px); transition: transform 0.14s ease; }
       }
       @media (min-width: 901px) and (max-width: 1259px) {
+        #stage-top { max-width: 210px; }
+        #toast-log { max-width: 210px; }
         #context-dock { bottom: 64px; width: min(640px, calc(100% - 24px)); max-height: 120px; }
         .dock-info { max-height: 76px; }
+        #game-screen[data-dock-open="true"] #board[data-zoom="fit"] { padding-bottom: 192px; }
       }
       @media (min-width: 901px) and (max-width: 1100px) {
         #goal-strip { grid-area: 2 / 1; justify-self: stretch; margin-right: 0; height: var(--goal-strip-h); padding: 0 10px; justify-content: center; }
+        #bottom-action-bar { top: calc(var(--top-bar-h) + var(--goal-strip-h)); }
       }
       @media (max-width: 900px) {
         button, select { min-height: 44px; }
