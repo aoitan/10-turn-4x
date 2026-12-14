@@ -7,7 +7,7 @@ import { createInitialStateFromIsland, replayRecord } from "../../src/core/engin
 import type { EngineState } from "../../src/core/engine.ts"
 import { getCoreIslandManifest } from "../../src/core/islands/index.ts"
 import { freezeState } from "../../src/core/resolver.ts"
-import { createRuleConfig } from "../../src/core/ruleset.ts"
+import { M5C_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { AssetSlotEntry } from "../../src/web/asset-pack.ts"
 
 // AssetPackManifest の差し替え: 未生成スロット（既定）では実体の resolveAssetSlot をそのまま使い、テストが override.slots を埋めたときだけ上書きする。
@@ -47,7 +47,9 @@ const {
   exportReplayRecord,
   observeApp,
   openIslandSetup,
+  predictCombatFromObservation,
   predictSelectionCombat,
+  publicRulesetForGame,
   returnToIslandSetup,
   setAiProfile,
   setCivilization,
@@ -597,6 +599,44 @@ describe("実ブラウザ検証フォローアップ: 遺跡ローカライズ�
     })
     expect(exploredLog).toContain("速脈共生株")
     expect(exploredLog).not.toContain("spore_pulse")
+
+    // Luna Reaudit #1: 未知の rewardId / 生ラベルでも生IDを一切出力しない。
+    const unknownPending = {
+      unitId: "A0" as const,
+      tileId: 6,
+      candidates: [{ id: "unknown_relic_x", label: "unknown.ruins.x", effects: { treasury: 2 }, tags: [], tier: 1 as const }],
+    }
+    const unknownHtml = renderRuinsChoiceOptionsHtml(unknownPending, "spore_veins")
+    const unknownText = unknownHtml.replace(/<[^>]+>/g, "")
+    expect(unknownText).not.toContain("unknown_relic_x")
+    expect(unknownText).not.toContain("unknown.ruins.x")
+    expect(unknownText).toContain("遺跡の恵み")
+    const unknownOffer = formatEventMessage({
+      seq: 3,
+      turn: 2,
+      kind: "RuinsRewardOffered",
+      player: "A",
+      unitId: "A0",
+      tileId: 6,
+      candidates: unknownPending.candidates,
+    })
+    expect(unknownOffer).not.toContain("unknown_relic_x")
+    expect(unknownOffer).toContain("遺跡の恵み")
+    const unknownExplored = formatEventMessage({
+      seq: 4,
+      turn: 2,
+      kind: "RuinsExplored",
+      player: "A",
+      unitId: "A0",
+      tileId: 6,
+      treasuryBonus: 4,
+      scienceBonus: 0,
+      newTreasury: 14,
+      newScience: 2,
+      rewardId: "unknown_relic_x",
+    })
+    expect(unknownExplored).not.toContain("unknown_relic_x")
+    expect(unknownExplored).not.toContain("・報酬:")
   })
 
   it("spore_veins の暗色タイル上で明色テキスト＋輪郭ハローが出力され、classic_mediterranean の明色タイル配色を保つ", () => {
@@ -632,13 +672,12 @@ describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相
     const base = startIslandMatch(openIslandSetup(createAppState({ screen: "archipelago", islandId: "spore_veins" }), "spore_veins"))
     const obs0 = observeApp(base)
     const a0Pos = base.game.units.A0.pos
-    // 1歩目は視界外（Unexplored）で、A0 から距離2 または 未探索1歩先となる敵位置を作る。
+    // 長距離: 1歩目は視界外（Unexplored）で、A0 から距離2となる敵位置を作る。
     const dist2Enemy = base.game.board.graph
       .neighbors(a0Pos)
       .flatMap((n) => base.game.board.graph.neighbors(n))
       .find((t) => obs0.tiles[t]?.visibility === "Unexplored" && base.game.board.graph.getTerrain(t) === "Land")!
     expect(dist2Enemy).toBeTypeOf("number")
-    // 近接確認用に「Unexplored 隣接タイル」を直接テストするため A0 を別未探索マスの隣に置いた観測も検証する。
     const gameRanged = craft(base.game, {
       techs: { ...base.game.techs, A: ["Combat"] },
       units: { ...base.game.units, B1: { ...base.game.units.B1, pos: dist2Enemy, stationedAtTurnStart: dist2Enemy, hp: 3 } },
@@ -647,29 +686,57 @@ describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相
     const obsRanged = observeApp(appRanged)
     expect(obsRanged.tiles[dist2Enemy]?.visibility).toBe("Unexplored")
     expect(Object.values(obsRanged.units).some((u) => u.id === "B1")).toBe(true)
+    expect(
+      predictCombatFromObservation(obsRanged, publicRulesetForGame(gameRanged), "ranged", "A0", dist2Enemy, {
+        attackerStationedAtTurnStart: gameRanged.units.A0.stationedAtTurnStart,
+        civilizationIds: { A: "spore_none", B: "spore_none" },
+      }),
+    ).toBeNull()
     expect(buildCombatPrediction(gameRanged, obsRanged, "ranged", "A0", dist2Enemy)).toBeNull()
     expect(predictSelectionCombat(appRanged, dist2Enemy)).toBeNull()
     const dockRanged = renderContextDockHtml(appRanged)
     expect(dockRanged).toContain("視界外のため予測は不明")
     expect(dockRanged).not.toContain("先制ダメージ ")
 
-    // 近接でも対象タイルが Unexplored なら obs.tiles[t].visibility 検査で必ず null になる（人工観測で確認）。
-    const adj = base.game.board.graph.neighbors(a0Pos).find((t) => base.game.board.graph.getTerrain(t) === "Land")!
-    const fakeUnexploredObs = {
-      ...obsRanged,
-      tiles: { ...obsRanged.tiles, [adj]: { ...obsRanged.tiles[adj], visibility: "Unexplored" as const, snapshot: null } },
-    }
-    expect(buildCombatPrediction(gameRanged, fakeUnexploredObs, "melee", "A0", adj)).toBeNull()
+    // 近接: grid4x5_hex (M5C_RULE_CONFIG) で A1 を 10→11 へ選択・移動させると、隣接12が Unexplored のまま B1 だけ視認でき、共有入口もドックも不明になる。
+    const moved = clickOrActivateTile(clickOrActivateTile(createAppState({ boardId: "grid4x5_hex", config: M5C_RULE_CONFIG }), 10), 11)
+    const meleeGame = craft(moved.game, {
+      units: { ...moved.game.units, B1: { ...moved.game.units.B1, pos: 12, stationedAtTurnStart: 12, hp: 4 } },
+    })
+    const meleeApp = { ...moved, game: meleeGame, cursorTile: 12 }
+    const meleeObs = observeApp(meleeApp)
+    expect(meleeObs.tiles[12]?.visibility).toBe("Unexplored")
+    expect(Object.values(meleeObs.units).some((u) => u.id === "B1" && u.pos === 12)).toBe(true)
+    expect(
+      predictCombatFromObservation(meleeObs, publicRulesetForGame(meleeGame), "melee", "A1", 12, {
+        attackerStationedAtTurnStart: meleeGame.units.A1.stationedAtTurnStart,
+        civilizationIds: { A: "none", B: "none" },
+      }),
+    ).toBeNull()
+    expect(buildCombatPrediction(meleeGame, meleeObs, "melee", "A1", 12)).toBeNull()
+    expect(predictSelectionCombat(meleeApp, 12)).toBeNull()
+    const meleeDock = renderContextDockHtml(meleeApp)
+    expect(meleeDock).toContain("視界外のため予測は不明")
+    expect(meleeDock).not.toContain("先制ダメージ ")
   })
 
-  it("Sol #2: hasHiddenUncertainty === true の可視標的では SVG・属性・ARIA・選択文言・詳細欄・ContextDock のすべてが確定値/撃破を出さず '?' 表記にする", () => {
+  it("Sol #2: hasHiddenUncertainty の打撃別契約（spore_veins 全不確定＋必須長距離アサート／古典地中海 反撃のみ不確定）", () => {
     const base = createAppState({ islandId: "spore_veins", screen: "playing", viewMode: "A" })
     const a0Pos = base.game.units.A0.pos
     const target = base.game.board.graph.neighbors(a0Pos).find((t) => base.game.board.graph.getTerrain(t) === "Land" && !Object.values(base.game.units).some((u) => u.pos === t))!
+    // 初期位置で確実に Visible な距離2の陸マス（A1 の隣など）を選ぶ。
+    const obs0 = observeApp(base)
     const dist2Target = base.game.board.graph
       .neighbors(a0Pos)
       .flatMap((n) => base.game.board.graph.neighbors(n))
-      .find((t) => t !== a0Pos && !base.game.board.graph.neighbors(a0Pos).includes(t) && base.game.board.graph.getTerrain(t) === "Land")!
+      .find(
+        (t) =>
+          t !== a0Pos &&
+          !base.game.board.graph.neighbors(a0Pos).includes(t) &&
+          base.game.board.graph.getTerrain(t) === "Land" &&
+          obs0.tiles[t]?.visibility === "Visible",
+      )!
+    expect(dist2Target).toBeTypeOf("number")
     const game = craft(base.game, {
       techs: { ...base.game.techs, A: ["Combat"] },
       units: {
@@ -680,6 +747,7 @@ describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相
     })
     const app = { ...clickOrActivateTile({ ...base, game, cursorTile: target }, a0Pos), cursorTile: target }
     const pred = predictSelectionCombat(app, target)
+    expect(pred?.firstStrikeUncertain).toBe(true)
     expect(pred?.hasHiddenUncertainty).toBe(true)
 
     const svg = renderBoardSvg(buildBoardView(app))
@@ -694,6 +762,8 @@ describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相
     expect(dock).toContain('data-uncertain="true"')
     expect(dock).toContain("予測先制ダメージ ? / 反撃 ?")
     expect(dock).not.toContain("撃破できる見込み")
+    expect(dock).not.toContain("先制の内訳")
+    expect(dock).not.toContain("反撃の内訳")
     expect(dock).not.toMatch(/反撃 \d/)
 
     const sel = describeSelection(game, "A0", "A")
@@ -701,16 +771,35 @@ describe("M14-A3 Stage 1 是正契約（非Visible予測・不確定表示・相
     expect(sel).not.toMatch(new RegExp(`#${target}=\\d`))
     expect(predictFirstStrikeDamage(game, "A0", target, "A")).toBeNull()
 
-    // dist2Target が視界内でも不確定なら describeTileDetail / predictRangedDamage も "?"/null。
+    // dist2Target が Visible であることを必須アサートし、長距離でも数値・内訳抑止を確認。
     const obsD2 = observeApp(app)
-    if (obsD2.tiles[dist2Target]?.visibility === "Visible") {
-      expect(predictRangedDamage(game, "A0", dist2Target, "A")).toBeNull()
-      const detail = describeTileDetail(game, dist2Target, "A0", "A")
-      const rangedRow = detail.rows.find((r) => r.label === "長距離攻撃")?.value ?? ""
-      expect(rangedRow).toContain("予測先制ダメージ?")
-      expect(tileGroup(svg, dist2Target)).toContain("射(?)")
-      expect(tileGroup(svg, dist2Target)).not.toContain("data-predicted-ranged-damage=")
-    }
+    expect(obsD2.tiles[dist2Target]?.visibility).toBe("Visible")
+    const rangedPred = predictSelectionCombat(app, dist2Target)
+    expect(rangedPred?.firstStrikeUncertain).toBe(true)
+    expect(predictRangedDamage(game, "A0", dist2Target, "A")).toBeNull()
+    const detail = describeTileDetail(game, dist2Target, "A0", "A")
+    expect(detail.rows.find((r) => r.label === "長距離攻撃")?.value ?? "").toContain("予測先制ダメージ?")
+    expect(tileGroup(svg, dist2Target)).toContain("射(?)")
+    expect(tileGroup(svg, dist2Target)).not.toContain("data-predicted-ranged-damage=")
+
+    // 古典地中海で近接生存（firstStrikeUncertain=false, counterUncertain=true）の打撃別表示契約（M14-D11）。
+    const classic = createAppState({ islandId: "classic_mediterranean", screen: "playing", viewMode: "A" })
+    const cPos = classic.game.units.A0.pos
+    const cTarget = classic.game.board.graph.neighbors(cPos).find((t) => classic.game.board.graph.getTerrain(t) === "Land" && !Object.values(classic.game.units).some((u) => u.pos === t))!
+    const cGame = craft(classic.game, {
+      units: { ...classic.game.units, B1: { ...classic.game.units.B1, pos: cTarget, stationedAtTurnStart: cTarget, hp: 5 } },
+    })
+    const cApp = { ...clickOrActivateTile({ ...classic, game: cGame, cursorTile: cTarget }, cPos), cursorTile: cTarget }
+    const cPred = predictSelectionCombat(cApp, cTarget)
+    expect(cPred?.firstStrikeUncertain).toBe(false)
+    expect(cPred?.counterUncertain).toBe(true)
+    expect(cPred?.hasHiddenUncertainty).toBe(true)
+    const cDock = renderContextDockHtml(cApp)
+    expect(cDock).toContain('data-uncertain="true"')
+    expect(cDock).toContain("先制ダメージ ")
+    expect(cDock).toContain("先制の内訳")
+    expect(cDock).toContain("反撃 ?")
+    expect(cDock).not.toContain("反撃の内訳")
   })
 
   it("Sol #3: 相手経済が非公開（霧下の相手手番）なら、未探索資源で実効費用が変わっても availableActions のコストとボタン文言が変化しない", () => {

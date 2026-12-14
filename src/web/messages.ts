@@ -32,13 +32,13 @@ export function resolveRuinsFlavor(rewardId: string, islandId?: string | null): 
   return Object.hasOwn(RUINS_FLAVOR, rewardId) ? RUINS_FLAVOR[rewardId] : undefined
 }
 
-/** 遺跡候補の表示名。labelKey（`xxx.ruins.yyy`）の生キーは返さない。 */
+/** 遺跡候補の表示名。labelKey（`xxx.ruins.yyy`）や生の rewardId は返さない。 */
 export function formatRuinsOptionLabel(option: { readonly id: string; readonly label: string }, islandId?: string | null): string {
   if (option.label !== "" && !option.label.includes(".")) return option.label
   return (
     resolveRuinsFlavor(option.id, islandId)?.tribeTitle ??
     (Object.hasOwn(RUINS_REWARD_LABELS, option.id) ? RUINS_REWARD_LABELS[option.id] : undefined) ??
-    option.id
+    "遺跡の恵み"
   )
 }
 
@@ -346,7 +346,7 @@ export function formatEventMessage(event: GameEvent): string {
           ? undefined
           : (Object.hasOwn(RUINS_REWARD_LABELS, event.rewardId)
               ? RUINS_REWARD_LABELS[event.rewardId]
-              : resolveRuinsFlavor(event.rewardId)?.tribeTitle) ?? event.rewardId
+              : resolveRuinsFlavor(event.rewardId)?.tribeTitle)
       const rewardLabel = rewardName === undefined ? "" : `・報酬:${rewardName}`
       return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${rewardLabel}）`
     }

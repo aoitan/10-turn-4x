@@ -609,10 +609,17 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
 }
 
 // ---- 盤面ズーム（fit 既定。fit では SVG をコンテナの幅・高さの両方に収まる最大サイズにする） ----
+function fitAvailableWidth(): number {
+  const cw = boardEl.clientWidth
+  const rightDockActive =
+    gameScreenEl.dataset.dockOpen === "true" && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1260px)").matches
+  return rightDockActive ? Math.max(320, cw - 372) : cw
+}
+
 /** fit 時に SVG が実際に使える幅（コンテナ幅と、高さから逆算した幅の小さい方）。 */
 function fitRenderedWidth(): number {
   const layout = computeBoardLayout(app.game.board.graph)
-  return Math.min(boardEl.clientWidth, (boardEl.clientHeight * layout.width) / layout.height)
+  return Math.min(fitAvailableWidth(), (boardEl.clientHeight * layout.width) / layout.height)
 }
 
 /** 全体フィット時の実効倍率（%）。計測できなければ undefined。 */
@@ -625,7 +632,7 @@ function applyFitSize(): void {
   if (app.screen !== "playing") return
   const layout = computeBoardLayout(app.game.board.graph)
   boardEl.style.setProperty("--board-aspect", `${layout.width} / ${layout.height}`)
-  const cw = boardEl.clientWidth
+  const cw = fitAvailableWidth()
   const ch = boardEl.clientHeight
   if (app.boardZoom !== "fit" || !(cw > 0) || !(ch > 0)) {
     boardEl.style.removeProperty("--fit-w")
@@ -944,8 +951,13 @@ function renderTileDetail(viewer: ReturnType<typeof effectiveViewer>): void {
 /** コンテキスト・ボトムドック。ユニット選択中、またはタイルを選んだ間だけ表示する。 */
 function renderContextDock(actions: ReturnType<typeof availableActions>, viewer: ReturnType<typeof effectiveViewer>, finished: boolean): void {
   const visible = !finished && (app.selectedUnitId !== null || dockPinned)
+  const dockChanged = gameScreenEl.dataset.dockOpen !== String(visible)
   contextDockEl.hidden = !visible
   gameScreenEl.dataset.dockOpen = String(visible)
+  if (dockChanged) {
+    applyFitSize()
+    syncZoomControls()
+  }
   deselectButton.disabled = !(actions.deselect || dockPinned)
   if (!visible) return
   selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
