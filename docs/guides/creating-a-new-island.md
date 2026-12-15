@@ -98,7 +98,9 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
      1. **原本再生成**：全対象パック（`PACKS` 登録全島）の `art/<packId>/<slot>/request.json` のパラメータ（プロンプト・シード・サイズ）をベースに `top_down` 原本を再生成する。
      2. **加工スクリプト更新・一括再生成**：`scripts/assets/process-pack.py` の `camera` 出力値（`entry["camera"]` と `pack.json` の `"camera"`）・`SLOT_BOUNDS`・必要ならリサイズ長辺とコンタクトシートの `camera` 表記を更新し、`node scripts/assets/process-pack.mjs` を実行して `PACKS` 全パックの配布物と `pack.json` を一括再生成する。
      3. **静的登録と検証スクリプトの同期更新**：`src/web/asset-pack.ts` 内の全対象パック・スロットの `camera` / `width` / `height` / `anchor`（必要なら `bounds`）を新しい実寸に合わせ、あわせて `scripts/assets/verify-packs.mjs` の `meta.camera` 検査を同期更新する。
-     4. **全体検証実行**：`node scripts/assets/verify-packs.mjs --all` を実行し、`pack.json` を持つ全パック（第4島以降を含む）の `camera`・`IHDR` 実寸・`asset-pack.ts` 登録が一致することを確認する（引数なしは既定3島のみ対象。1島だけのスポット確認には `--pack <packId>` を使う）。
+     4. **全体検証実行**：次の2系統で確認する。
+        - `node scripts/assets/verify-packs.mjs --all` が確認する項目：`pack.json` の `camera` 値（`meta.camera`）、全実 PNG の `IHDR` 寸法と `src/web/asset-pack.ts`（`ASSET_PACKS`）登録パス・寸法の一致、RGBA 透過・サイズ上限・ライセンス・`public/` 配布衛生（`pack.json` を持つ第4島以降を含む全パックが対象。引数なしは既定3島のみ、個別確認は `--pack <packId>`）。
+        - 別途確認が必要な項目：現行 CLI は `asset-pack.ts` 側の各スロットの `camera` フィールド値自体を照合しない。そのため `asset-pack.ts` 登録スロットの `camera` 一致は、手順 3 の変更差分と、`tests/unit/web-m14-assets.test.ts`（`entry.camera` の期待値を更新したうえでの実行）で確認する。
 
 ---
 
