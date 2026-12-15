@@ -10,5 +10,5 @@ import { fileURLToPath } from "node:url"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const pyScript = join(__dirname, "process-pack.py")
 
-const out = execFileSync("python3", [pyScript], { encoding: "utf8" })
+const out = execFileSync(process.env.PYTHON ?? "python3", [pyScript], { encoding: "utf8" })
 process.stdout.write(out)

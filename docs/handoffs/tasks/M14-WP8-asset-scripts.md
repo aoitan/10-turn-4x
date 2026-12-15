@@ -13,11 +13,12 @@
 
 ## スクリプト仕様
 1. **`scripts/assets/process-pack.mjs`**:
-   - 各スロットの `image.png`（約1000px RGBA）を、表示 `size_px` の **3〜4倍**（`unit`/`facility` は `144px` 前後、`terrain` は `320px` 前後、`icon` は `112px` 前後）へ高品質縮小 → `sprite.png`（5〜40KB程度）。
+   - 各スロットの `image.png`（約1000px RGBA）を、表示 `size_px` の **3〜4倍**（`unit`/`facility` は `144px` 前後、`terrain` は **長辺 `200px`**、`icon` は `112px` 前後）へ高品質縮小 → `sprite.png`。
+   - **terrain を `200px` とした実測理由**: 当初想定の `320px` / `288px` では RGBA PNG が `87〜145KB` となり `<= 80KB` 上限を超過した。`200px` なら SVG 表示 `110x98` に対し約 1.8 倍の解像度を保ちつつ、最大 `74.5KB`（`<= 80KB`）に収まったため採用した。
    - 記憶マス用 `memory.png` を決定論的に生成（彩度 30%、明度 68%）。
    - 暗色テーマ視認性向上のため、必要スロット（島2・島3ユニットや暗い資源）へ 1〜2px 半透明ライトアウトラインを任意付与可能。
    - `civ_color: true` スロット（`unit_default`, `capital`）について、`civ_mask.png` と赤色ピクセル判定を組み合わせた正確なマスクで `civ_a.png`（青 `[59, 130, 246]`）と `civ_b.png`（赤 `[217, 72, 72]`）を生成し、`v = max(r,g,b)/215; new = civ_rgb * v` で陰影を保持。
-   - 各島ごとに **実寸コンタクトシート＋グレースケール一覧画像** を `art/<packId>/contact-sheet.png` および `art/<packId>/contact-sheet-gray.png` へ出力（配布 `public/` には入れない！）。
+   - 各島ごとに **コンタクトシート（A: `bounds` 準拠の均一倍率ボード比例行 / B: モバイル最小縮尺 `0.38x` 帯と拡大 / C: 全バリアント詳細グリッド）＋グレースケール版** を `art/<packId>/contact-sheet.png` および `art/<packId>/contact-sheet-gray.png` へ出力（配布 `public/` には入れない！）。
 2. **`scripts/assets/verify-packs.mjs`**:
    - 全3島 × 13必須スロット（計39スロット）の `sprite.png`（および `civ_color` の `civ_a.png` / `civ_b.png`）の存在・RGBA 透過・ファイルサイズ（`<= 80KB`）・`art/<packId>/<slot>/manifest.json` 内の Apache-2.0 ライセンス存在を自動検証。
    - `public/` 配下全体を再帰走査し、`image.png`, `image_small.png`, `sheet.png`, `on_tile.png`, `civ_mask.png`, `manifest.json`, `request.json`, ダウンロードURL（`https://`）、トークン文字列が **0件** であることを強制検査（1件でもあれば exit 1）。

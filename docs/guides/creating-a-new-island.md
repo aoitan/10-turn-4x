@@ -50,13 +50,13 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
    - `ISLAND_IDS` と `ISLAND_MANIFESTS` へ追加し、`getCoreIslandManifest(id)` と `replayRecord(...)` から解決できるようにする。
 3. **Web フレーバー定義・登録 (`src/web/flavors/<id>.ts`, `src/web/flavors/index.ts`, `index.html`)**:
    - `ThemeTokens`（テキストコントラスト・`primaryFg` を含む）、`boardPalette`（`terrain` / `memoryFill`）、日本語ラベル、エピローグ雛形を定義する。
-   - `ARCHIPELAGO_ISLAND_IDS`（またはアーカイブ枠）へ登録し、`index.html` の `[data-island="<id>"]` 初期スタイルを同期する。
+   - `src/web/flavors/index.ts` で、`FlavorIslandId` 型ユニオン（`src/web/flavors/types.ts`）へ新 ID を追加し、`ISLAND_FLAVORS` マップへフレーバー定義を登録し、`ARCHIPELAGO_ISLAND_IDS`（またはアーカイブ枠）へ新 ID を加える（`ISLAND_FLAVORS` は `Record<FlavorIslandId, …>` のため、型ユニオンの追加漏れ・登録漏れは型エラーになる）。`index.html` の `[data-island="<id>"]` 初期スタイルを同期する。
 4. **アセット制作・加工・登録（§5 参照）**:
    - 原本 13 必須スロットを `art/<id>/` へ保管（`public/` へ直置き禁止）し、`scripts/assets/process-pack.mjs` で加工、`src/web/asset-pack.ts` に静的登録する（画像未登録でも SVG フォールバックで動作可能）。
 5. **AI 対局・二段階バランス検証**:
    - `npm run sim:balance -- --island <id> --noisy-games 40 --seed <未使用帯>` で 4 勝利軸・異常連鎖有無・完走を確認し、本番導入前に `scripts/balance-research/` 準拠の探索→未使用シード帯ホールドアウト（全セル席交換、`forcedCloseCount === 0`）を実施する。
 6. **統合テスト・衛生検査**:
-   - `node scripts/assets/verify-packs.mjs`
+   - `node scripts/assets/verify-packs.mjs`（第4島以降は個別に `node scripts/assets/verify-packs.mjs --pack <id>`。`--all` で `pack.json` を持つ全パック）
    - `npm run typecheck && npm run build && npx vitest run`
 
 ---
@@ -84,15 +84,16 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
    - 原本・`manifest.json`・`request.json`・`sheet.png`・`civ_mask.png` は `art/` 配下のみに置き、**`public/` や Git リポジトリへ直接入れない**（`public/` 衛生原則）。
    - `manifest.json` 内の全モデルライセンスが `Apache-2.0` であることを確認する。
 2. **決定論的加工とコンタクトシート確認**:
+   - **前提条件**: `process-pack.mjs` は内部で Python 3 + Pillow (`PIL`) を呼ぶため、これらが必要（`pip install Pillow`）。`python3` に Pillow が無い場合は `PYTHON=/path/to/python3 node scripts/assets/process-pack.mjs` で実行する Python を指定できる。一方 `verify-packs.mjs` は純 Node（`node:zlib` で PNG を直接解析）で、Python・画像ライブラリは不要。
    - `scripts/assets/process-pack.py` に `<packId>`（背景色・暗色ライトアウトライン有無）を登録し、以下を実行する：
      - `node scripts/assets/process-pack.mjs`
    - `art/<packId>/contact-sheet.png` および `contact-sheet-gray.png` を目視確認し、透過・明度・陣営A（青）/B（赤）分離・暗色テーマ視認性を検査する。
 3. **登録・衛生検査**:
    - 生成された `public/assets/packs/<packId>/pack.json` の実寸 (`width`, `height`) に合わせ、`src/web/asset-pack.ts` に静的登録する（`fetch(` 禁止、`anchor`/`bounds`/`camera` 設定）。
-   - `node scripts/assets/verify-packs.mjs` を実行し、全必須スロット・RGBA 透過・PNG 80KB 以下・Apache-2.0・`public/` 禁止ファイル/文字列 0 件を確認する。
+   - `node scripts/assets/verify-packs.mjs --pack <packId>` を実行し（引数なしは既定3島のみが対象）、`ASSET_PACKS` の実オブジェクトを動的 import して 13 必須スロットの登録・実ファイル・IHDR 寸法（`pack.json` と一致）を検証する。あわせて全必須スロット・RGBA 透過・PNG 80KB 以下・Apache-2.0・`public/` 禁止ファイル/文字列 0 件を確認する。
 4. **WP-7 外部ブロッカーと将来 `top_down` 再生成手順**:
    - 現行アセットファクトリーは `oblique_35` 固定出力であり、真上/高俯瞰 `top_down` と自由 `style` 拡張が未対応（`M14-Q03`）。このため現時点の全スロットは `camera: "oblique_35"` として登録している。
-   - ファクトリー側が `top_down` カメラに対応した際は、`art/<packId>/<slot>/request.json` のパラメータ（プロンプト・シード・サイズ）を用いて `top_down` 原本を再生成し、`process-pack.mjs` → `verify-packs.mjs` → `asset-pack.ts` の `camera: "top_down"` 更新のみで決定論的に差し替えできる。
+   - ファクトリー側が `top_down` カメラに対応した際は、`art/<packId>/<slot>/request.json` のパラメータ（プロンプト・シード・サイズ）を用いて `top_down` 原本を再生成し、`process-pack.mjs` → `verify-packs.mjs` → `asset-pack.ts` の `camera: "top_down"` 更新のみで決定論的に差し替えできる。その際は `scripts/assets/process-pack.py`（`SLOT_BOUNDS`・コンタクトシートの `camera` 表記・リサイズ長辺）、`scripts/assets/verify-packs.mjs`（`pack.json` の `camera` 検査）、`src/web/asset-pack.ts`（`camera` / `width` / `height` / `anchor`、必要なら `bounds`）を整合更新し、再生成後の寸法が `pack.json` と一致することを `verify-packs.mjs` で確認する。
 
 ---
 

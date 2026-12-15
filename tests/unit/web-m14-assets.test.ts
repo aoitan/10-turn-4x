@@ -111,6 +111,41 @@ describe("M14-WP8 Stage 2: 39必須アセット統合・配布衛生・霧非漏
     }
   })
 
+  it("3島すべてで、Unexplored かつ1歩隣接で見える敵ユニットは <image>/unit.default を出さず白抜き SVG シルエットだけを描く", () => {
+    for (const island of ISLANDS) {
+      const base = createAppState({ islandId: island, screen: "playing", viewMode: "A" })
+      const enemyId = Object.values(base.game.units).find((u) => u.owner === "B")?.id
+      expect(enemyId, `${island}: B の部隊`).toBeDefined()
+      if (enemyId === undefined) continue
+      const occupied = new Set(Object.values(base.game.units).map((u) => u.pos))
+      let found: number | null = null
+      let svg = ""
+      for (const key of Object.keys(base.game.tiles)) {
+        const tid = Number(key)
+        if (occupied.has(tid)) continue
+        const app = { ...base, game: { ...base.game, units: { ...base.game.units, [enemyId]: { ...base.game.units[enemyId], pos: tid } } } }
+        const view = buildBoardView(app)
+        const o = view.obs.tiles[tid]
+        if (o.visibility === "Unexplored" && Object.values(view.obs.units).some((u) => u.pos === tid)) {
+          found = tid
+          svg = renderBoardSvg(view)
+          break
+        }
+      }
+      expect(found, `${island}: 未探索かつ敵が見える盤面を構成できる`).not.toBeNull()
+      if (found === null) continue
+      const group = tileGroup(svg, found)
+      expect(group).toContain('data-visibility="Unexplored"')
+      expect(group).toContain('data-unit-seen="true"')
+      expect(group).not.toContain("<image")
+      expect(group).not.toContain("data-unit-art")
+      expect(group).toContain("<circle")
+      expect(group).toContain("<path")
+      // 対照: Visible な味方は従来どおり unit.default の <image> を描く。
+      expect(renderBoardSvg(buildBoardView(base))).toMatch(/<image [^>]*data-unit-art="A0"/)
+    }
+  })
+
   it("Step 1 群島セレクトカードに3島の icon.island_badge PNG が描画され、classic_mediterranean は絵文字＋従来互換を維持する", () => {
     const cardsHtml = renderIslandCardsHtml(null)
     for (const island of ISLANDS) {
@@ -138,6 +173,7 @@ describe("M14-WP8 Stage 2: 39必須アセット統合・配布衛生・霧非漏
     for (const file of walkFiles(PUBLIC_DIR)) {
       const name = file.split("/").pop() ?? ""
       expect(forbiddenNames.has(name), file).toBe(false)
+      expect([".png", ".json"], `許可されない拡張子: ${file}`).toContain(name.slice(name.lastIndexOf(".")).toLowerCase())
       if (file.endsWith(".json") || file.endsWith(".txt") || file.endsWith(".svg")) {
         const text = readFileSync(file, "utf8")
         for (const bad of forbiddenStrings) {

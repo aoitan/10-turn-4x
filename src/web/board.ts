@@ -465,7 +465,7 @@ function renderTerrainArt(
 }
 
 /** 第4層: 部隊（陣営台座＋駒＋HPセグメント＋未行動ハロー＋最小ラベル）。移動力・行動済みは自軍（または God）の部隊だけ。 */
-function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: number, playing: boolean, seen: boolean, heal: number, darkBg = false): string[] {
+function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: number, playing: boolean, seen: boolean, heal: number, darkBg = false, hideUnitArt = false): string[] {
   const { game, obs } = view
   const parts: string[] = []
   const isA = unit.owner === "A"
@@ -498,8 +498,9 @@ function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: n
       : `<polygon data-unit="${unit.id}"${seenAttr}${hpAttr}${readyAttr} points="${fmt(ux)},${fmt(uy - 15)} ${fmt(ux + 15)},${fmt(uy)} ${fmt(ux)},${fmt(uy + 15)} ${fmt(ux - 15)},${fmt(uy)}" fill="${color}" fill-opacity="0.9" stroke="#ffffff" stroke-width="2.2" stroke-dasharray="6 3"/>`,
   )
   // 駒: 画像スロット（unit.default、civ_color 対応）があれば <image>、なければ白抜きのシルエット。
-  const slot = resolveAssetSlot(view.islandId, "unit.default")
-  const href = resolveAssetSlotHref(view.islandId, "unit.default", { owner: unit.owner })
+  // 視界外（Visible 以外）では画像を出さず、従来の白抜きシルエットのみ（陣営の素性を画像で漏らさない）。
+  const slot = hideUnitArt ? null : resolveAssetSlot(view.islandId, "unit.default")
+  const href = hideUnitArt ? null : resolveAssetSlotHref(view.islandId, "unit.default", { owner: unit.owner })
   if (slot !== null && href !== null) parts.push(renderSlotImage(slot, href, ux, uy - 2, `data-unit-art="${unit.id}"`, false))
   else {
     parts.push(
@@ -659,7 +660,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
       text(cx, cy - 54, 11, `#${id} 未探索`, { bold: true, fill: COLOR.fogText }),
       text(cx, cy - 10, 26, "?", { bold: true, fill: COLOR.fogText }),
     ]
-    if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, true, 0))
+    if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, true, 0, false, true))
     const aria = [
       `マス${id}`,
       "未探索（視界外）",
@@ -807,7 +808,7 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     // 記憶の小印（陸・海・山とも cy-1 に置き、海の記号・航路と縦に重ねない）。
     parts.push(`<path d="${pillPath(cx, cy - 5, 20, 9)}" fill="#ffffff" fill-opacity="0.72" stroke="${COLOR.memoryText}" stroke-width="1"/>`, text(cx, cy - 1, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
   }
-  if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, seen, healAmount, darkBg))
+  if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, seen, healAmount, darkBg, !visible))
 
   const unknownPreview = "視界外のためダメージは不明"
   const rangedCounter = visible && canRanged && snapshot?.facilities.includes("Defense") === true

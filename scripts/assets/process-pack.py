@@ -137,24 +137,137 @@ def make_civ_variant(im: Image.Image, mask_gray: Image.Image | None, civ_rgb: tu
     return out
 
 
-def build_contact_sheet(pack_id: str, bg_color: tuple[int, int, int, int], entries: list[tuple[str, Path]]) -> None:
-    cols = 6
-    cell_w, cell_h = 156, 170
-    rows = (len(entries) + cols - 1) // cols
-    sheet = Image.new("RGBA", (cols * cell_w + 16, rows * cell_h + 40), bg_color)
+# src/web/asset-pack.ts の bounds（SVG 論理 px）と同一値。変更時は asset-pack.ts と併せて更新すること。
+SLOT_BOUNDS = {
+    "terrain_mountain": (110, 98),
+    "feature_forest": (72, 62),
+    "feature_hill": (72, 56),
+    "feature_ruins": (68, 58),
+    "resource_slot_1": (48, 48),
+    "resource_slot_2": (48, 48),
+    "resource_slot_3": (48, 48),
+    "facility_economic": (26, 26),
+    "facility_science": (26, 26),
+    "facility_defense": (26, 26),
+    "capital": (54, 54),
+    "unit_default": (42, 42),
+    "icon_island_badge": (32, 32),
+}
+
+SHEET_W = 960
+BOARD_ZOOM = 2.0  # ボード比例行は全スロット同一倍率（1 SVG 単位 = 2px）
+MOBILE_SCALE = 0.38  # 盤面最小縮尺
+
+
+def fit_to_bounds(spr: Image.Image, bounds: tuple[int, int], zoom: float) -> Image.Image:
+    """board.ts renderSlotImage と同じ min(bw/w, bh/h) 縮小に zoom を乗じた表示サイズへ縮小する。"""
+    scale = min(bounds[0] / spr.width, bounds[1] / spr.height) * zoom
+    nw, nh = max(1, int(round(spr.width * scale))), max(1, int(round(spr.height * scale)))
+    return spr.resize((nw, nh), Image.Resampling.LANCZOS if scale < 1 else Image.Resampling.NEAREST)
+
+
+def build_contact_sheet(pack_id: str, bg_color: tuple[int, int, int, int], dst_pack: Path, entries: list[tuple[str, Path]]) -> None:
+    fg = (240, 240, 235, 255)
+    dim = (190, 190, 185, 255)
+    frame = (255, 255, 255, 60)
+    pad = 10
+
+    # --- セクション計画（高さを先に確定して 1 枚のキャンバスへ描く） ---
+    board_items = []
+    for slot_dir, *_ in REQUIRED_SLOTS:
+        bounds = SLOT_BOUNDS[slot_dir]
+        board_items.append((slot_dir, fit_to_bounds(Image.open(dst_pack / f"{slot_dir}.png").convert("RGBA"), bounds, BOARD_ZOOM), bounds))
+
+    def flow(items, cell_w_fn, cell_h_fn):
+        """行ごとに高さを揃えて折り返す。戻り値: [(x, y, w, h)], 合計高さ。"""
+        rows, cur, x = [], [], pad
+        for it in items:
+            cw = cell_w_fn(it)
+            if cur and x + cw > SHEET_W - pad:
+                rows.append(cur)
+                cur, x = [], pad
+            cur.append((it, x, cw))
+            x += cw + 6
+        if cur:
+            rows.append(cur)
+        out, y = [], 0
+        for row in rows:
+            rh = max(cell_h_fn(it) for it, _, _ in row)
+            for it, rx, cw in row:
+                out.append((rx, y, cw, rh))
+            y += rh + 6
+        return out, y
+
+    board_pos, board_h = flow(
+        board_items,
+        lambda it: max(int(it[2][0] * BOARD_ZOOM) + 8, 100),
+        lambda it: int(it[2][1] * BOARD_ZOOM) + 38,
+    )
+
+    mobile_names = [
+        ("unit_default", "unit_default"), ("unit_default_civ_a", "unit_default"), ("unit_default_civ_b", "unit_default"),
+        ("capital_civ_a", "capital"), ("capital_civ_b", "capital"), ("terrain_mountain", "terrain_mountain"),
+        ("facility_economic", "facility_economic"), ("facility_science", "facility_science"), ("facility_defense", "facility_defense"),
+        ("resource_slot_1", "resource_slot_1"), ("resource_slot_2", "resource_slot_2"), ("resource_slot_3", "resource_slot_3"),
+    ]
+    mobile_items = []
+    for fname, bname in mobile_names:
+        spr = Image.open(dst_pack / f"{fname}.png").convert("RGBA")
+        mobile_items.append((fname, fit_to_bounds(spr, SLOT_BOUNDS[bname], MOBILE_SCALE)))
+    mag = 3  # 実寸の隣に NEAREST 拡大を並べ、潰れ・色識別を目視できるようにする
+    mobile_pos, mobile_h = flow(
+        mobile_items,
+        lambda it: max(it[1].width * mag, 24 + it[1].width) + 14 + 40,
+        lambda it: it[1].height * mag + 30,
+    )
+
+    cols, cell_w, cell_h = 6, 156, 170
+    grid_rows = (len(entries) + cols - 1) // cols
+    grid_h = grid_rows * cell_h
+
+    y_board = 30
+    y_mobile = y_board + 22 + board_h + 10
+    y_grid = y_mobile + 22 + mobile_h + 10
+    total_h = y_grid + 22 + grid_h + 10
+
+    sheet = Image.new("RGBA", (SHEET_W, total_h), bg_color)
     draw = ImageDraw.Draw(sheet)
-    draw.text((12, 10), f"{pack_id} (oblique_35)", fill=(245, 245, 240, 255))
+    draw.text((12, 8), f"{pack_id} (oblique_35)  contact sheet", fill=fg)
+
+    # --- A: ボード比例スケール行 ---
+    draw.text((12, y_board), f"A. board-proportional (bounds-fit, uniform {BOARD_ZOOM:g}x: 1 SVG unit = {BOARD_ZOOM:g}px; box = bounds)", fill=fg)
+    for (name, img, bounds), (x, y, cw, rh) in zip(board_items, board_pos):
+        y0 = y_board + 22 + y
+        draw.rectangle([x, y0, x + cw, y0 + rh], outline=frame)
+        bw, bh = int(bounds[0] * BOARD_ZOOM), int(bounds[1] * BOARD_ZOOM)
+        draw.rectangle([x + 4, y0 + 4, x + 4 + bw, y0 + 4 + bh], outline=(255, 255, 255, 40))
+        sheet.alpha_composite(img, (x + 4 + (bw - img.width) // 2, y0 + 4 + (bh - img.height) // 2))
+        draw.text((x + 5, y0 + rh - 30), name[:20], fill=fg)
+        draw.text((x + 5, y0 + rh - 17), f"{bounds[0]}x{bounds[1]}", fill=dim)
+
+    # --- B: モバイル最小縮尺 ---
+    draw.text((12, y_mobile), f"B. mobile min scale {MOBILE_SCALE}x: actual px (left) and {mag}x nearest enlargement (right)", fill=fg)
+    for (name, img), (x, y, cw, rh) in zip(mobile_items, mobile_pos):
+        y0 = y_mobile + 22 + y
+        draw.rectangle([x, y0, x + cw, y0 + rh], outline=frame)
+        sheet.alpha_composite(img, (x + 4, y0 + 4))
+        big = img.resize((img.width * mag, img.height * mag), Image.Resampling.NEAREST)
+        sheet.alpha_composite(big, (x + 14 + img.width + 6, y0 + 4))
+        draw.text((x + 5, y0 + rh - 14), name.replace("_default", "").replace("resource_", "res_").replace("facility_", "fac_")[:18], fill=fg)
+
+    # --- C: 詳細グリッド ---
+    draw.text((12, y_grid), "C. detail grid (normal / _mem / _A / _B variants)", fill=fg)
     for idx, (label, path) in enumerate(entries):
         r_idx, c_idx = divmod(idx, cols)
         x0 = 8 + c_idx * cell_w
-        y0 = 32 + r_idx * cell_h
-        draw.rectangle([x0 + 2, y0 + 2, x0 + cell_w - 6, y0 + cell_h - 6], outline=(255, 255, 255, 45))
+        y0 = y_grid + 22 + r_idx * cell_h
+        draw.rectangle([x0 + 2, y0 + 2, x0 + cell_w - 6, y0 + cell_h - 6], outline=frame)
         spr = Image.open(path).convert("RGBA")
         thumb = resize_max(spr, 112)
         px = x0 + (cell_w - thumb.width) // 2
         py = y0 + 8 + (120 - thumb.height) // 2
         sheet.alpha_composite(thumb, (px, py))
-        draw.text((x0 + 8, y0 + 136), label[:20], fill=(235, 235, 230, 255))
+        draw.text((x0 + 8, y0 + 136), label[:22], fill=fg)
     out_dir = ART_ROOT / pack_id
     sheet.convert("RGB").save(out_dir / "contact-sheet.png", optimize=True)
     ImageOps.grayscale(sheet.convert("RGB")).save(out_dir / "contact-sheet-gray.png", optimize=True)
@@ -227,7 +340,7 @@ def process_pack(pack_id: str, cfg: dict) -> dict:
         "slots": slots_meta,
     }
     (dst_pack / "pack.json").write_text(json.dumps(pack_json, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    build_contact_sheet(pack_id, cfg["bg"], sheet_entries)
+    build_contact_sheet(pack_id, cfg["bg"], dst_pack, sheet_entries)
     return pack_json
 
 
