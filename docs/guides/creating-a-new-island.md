@@ -93,7 +93,11 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
    - `node scripts/assets/verify-packs.mjs --pack <packId>` を実行し（引数なしは既定3島のみが対象）、`ASSET_PACKS` の実オブジェクトを動的 import して 13 必須スロットの登録・実ファイル・IHDR 寸法（`pack.json` と一致）を検証する。あわせて全必須スロット・RGBA 透過・PNG 80KB 以下・Apache-2.0・`public/` 禁止ファイル/文字列 0 件を確認する。
 4. **WP-7 外部ブロッカーと将来 `top_down` 再生成手順**:
    - 現行アセットファクトリーは `oblique_35` 固定出力であり、真上/高俯瞰 `top_down` と自由 `style` 拡張が未対応（`M14-Q03`）。このため現時点の全スロットは `camera: "oblique_35"` として登録している。
-   - ファクトリー側が `top_down` カメラに対応した際は、`art/<packId>/<slot>/request.json` のパラメータ（プロンプト・シード・サイズ）を用いて `top_down` 原本を再生成し、`process-pack.mjs` → `verify-packs.mjs` → `asset-pack.ts` の `camera: "top_down"` 更新のみで決定論的に差し替えできる。その際は `scripts/assets/process-pack.py`（`SLOT_BOUNDS`・コンタクトシートの `camera` 表記・リサイズ長辺）、`scripts/assets/verify-packs.mjs`（`pack.json` の `camera` 検査）、`src/web/asset-pack.ts`（`camera` / `width` / `height` / `anchor`、必要なら `bounds`）を整合更新し、再生成後の寸法が `pack.json` と一致することを `verify-packs.mjs` で確認する。
+   - ファクトリー側が `top_down` カメラに対応した際は、次の順序で決定論的に差し替える（途中で `verify-packs.mjs` を実行すると、更新前の `camera` や寸法との不一致で失敗するため、検証は最後に行う）：
+     1. **原本再生成**：`art/<packId>/<slot>/request.json` のパラメータ（プロンプト・シード・サイズ）をベースに `top_down` 原本を再生成する。
+     2. **加工スクリプト更新・実行**：`scripts/assets/process-pack.py` の `camera` 出力値（`entry["camera"]` と `pack.json` の `"camera"`）・`SLOT_BOUNDS`・必要ならリサイズ長辺とコンタクトシートの `camera` 表記を更新し、`node scripts/assets/process-pack.mjs` を実行して `public/assets/packs/<packId>/` と `pack.json` を再生成する。
+     3. **静的登録と検証スクリプトの同期更新**：`src/web/asset-pack.ts` の該当パック・スロットの `camera` / `width` / `height` / `anchor`（必要なら `bounds`）を新しい実寸に合わせ、あわせて `scripts/assets/verify-packs.mjs` の `meta.camera` 検査を同期更新する。
+     4. **検証実行**：`node scripts/assets/verify-packs.mjs --pack <packId>`（全体確認は引数なしまたは `--all`）を実行し、`IHDR` 実寸と `pack.json` / `asset-pack.ts` が一致し全検査が通ることを確認する。
 
 ---
 

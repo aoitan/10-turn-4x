@@ -233,11 +233,21 @@ const { ASSET_PACKS } = await import(pathToFileURL(join(ROOT, "src/web/asset-pac
 /** @param {string} spritePath */
 const toAbs = (spritePath) => join(PACKS_DIR, spritePath.replace(/^\.?\/?assets\/packs\//, ""))
 
-// 登録済み全パックの全スプライトパスの実在確認
+// 登録済み全パックの全スプライトパスの実在確認と IHDR 寸法一致
 for (const [packId, manifest] of Object.entries(ASSET_PACKS)) {
   for (const [logicalId, slot] of Object.entries(manifest.slots)) {
     const paths = [slot.spritePath, slot.memorySpritePath, slot.civVariants?.A, slot.civVariants?.B].filter((p) => typeof p === "string")
-    for (const p of paths) if (!existsSync(toAbs(p))) errors.push(`${packId}/${logicalId}: 未生成のパスを参照 ${p}`)
+    for (const p of paths) {
+      const abs = toAbs(p)
+      if (!existsSync(abs)) {
+        errors.push(`${packId}/${logicalId}: 未生成のパスを参照 ${p}`)
+        continue
+      }
+      const img = decodeFile(abs)
+      if (img !== null && (img.width !== slot.width || img.height !== slot.height)) {
+        errors.push(`${packId}/${logicalId}: ${p} の IHDR ${img.width}x${img.height} が ASSET_PACKS ${slot.width}x${slot.height} と不一致`)
+      }
+    }
   }
 }
 
