@@ -93,11 +93,12 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
    - `node scripts/assets/verify-packs.mjs --pack <packId>` を実行し（引数なしは既定3島のみが対象）、`ASSET_PACKS` の実オブジェクトを動的 import して 13 必須スロットの登録・実ファイル・IHDR 寸法（`pack.json` と一致）を検証する。あわせて全必須スロット・RGBA 透過・PNG 80KB 以下・Apache-2.0・`public/` 禁止ファイル/文字列 0 件を確認する。
 4. **WP-7 外部ブロッカーと将来 `top_down` 再生成手順**:
    - 現行アセットファクトリーは `oblique_35` 固定出力であり、真上/高俯瞰 `top_down` と自由 `style` 拡張が未対応（`M14-Q03`）。このため現時点の全スロットは `camera: "oblique_35"` として登録している。
-   - ファクトリー側が `top_down` カメラに対応した際は、次の順序で決定論的に差し替える（途中で `verify-packs.mjs` を実行すると、更新前の `camera` や寸法との不一致で失敗するため、検証は最後に行う）：
-     1. **原本再生成**：`art/<packId>/<slot>/request.json` のパラメータ（プロンプト・シード・サイズ）をベースに `top_down` 原本を再生成する。
-     2. **加工スクリプト更新・実行**：`scripts/assets/process-pack.py` の `camera` 出力値（`entry["camera"]` と `pack.json` の `"camera"`）・`SLOT_BOUNDS`・必要ならリサイズ長辺とコンタクトシートの `camera` 表記を更新し、`node scripts/assets/process-pack.mjs` を実行して `public/assets/packs/<packId>/` と `pack.json` を再生成する。
-     3. **静的登録と検証スクリプトの同期更新**：`src/web/asset-pack.ts` の該当パック・スロットの `camera` / `width` / `height` / `anchor`（必要なら `bounds`）を新しい実寸に合わせ、あわせて `scripts/assets/verify-packs.mjs` の `meta.camera` 検査を同期更新する。
-     4. **検証実行**：`node scripts/assets/verify-packs.mjs --pack <packId>`（全体確認は引数なしまたは `--all`）を実行し、`IHDR` 実寸と `pack.json` / `asset-pack.ts` が一致し全検査が通ることを確認する。
+   - **現行スクリプトは全対象パック一括移行が前提**：`scripts/assets/process-pack.py` は `PACKS` 内の全パックを一括処理して `pack.json` に共通の `camera` 値を書き出し、`scripts/assets/verify-packs.mjs` は引数なしで既定3島のみ、`--all` で `public/assets/packs/` 配下の `pack.json` を持つ全パックを契約検証する（`meta.camera === "oblique_35"` 検査を含む）。1島だけ段階移行する場合は、先に `process-pack.py` をパック別 `camera` 設定／単一パック処理に対応させ、`verify-packs.mjs` もパック別または複数許可カメラ集合の検証へ拡張する必要がある。
+   - ファクトリー側が `top_down` カメラに対応し、全対象パックを一括で移行する際は、次の順序で決定論的に差し替える（途中で `verify-packs.mjs` を実行すると、更新前の `camera` や寸法との不一致で失敗するため、検証は最後に行う）：
+     1. **原本再生成**：全対象パック（`PACKS` 登録全島）の `art/<packId>/<slot>/request.json` のパラメータ（プロンプト・シード・サイズ）をベースに `top_down` 原本を再生成する。
+     2. **加工スクリプト更新・一括再生成**：`scripts/assets/process-pack.py` の `camera` 出力値（`entry["camera"]` と `pack.json` の `"camera"`）・`SLOT_BOUNDS`・必要ならリサイズ長辺とコンタクトシートの `camera` 表記を更新し、`node scripts/assets/process-pack.mjs` を実行して `PACKS` 全パックの配布物と `pack.json` を一括再生成する。
+     3. **静的登録と検証スクリプトの同期更新**：`src/web/asset-pack.ts` 内の全対象パック・スロットの `camera` / `width` / `height` / `anchor`（必要なら `bounds`）を新しい実寸に合わせ、あわせて `scripts/assets/verify-packs.mjs` の `meta.camera` 検査を同期更新する。
+     4. **全体検証実行**：`node scripts/assets/verify-packs.mjs --all` を実行し、`pack.json` を持つ全パック（第4島以降を含む）の `camera`・`IHDR` 実寸・`asset-pack.ts` 登録が一致することを確認する（引数なしは既定3島のみ対象。1島だけのスポット確認には `--pack <packId>` を使う）。
 
 ---
 
