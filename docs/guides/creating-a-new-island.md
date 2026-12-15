@@ -99,8 +99,11 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
      2. **加工スクリプト更新・一括再生成**：`scripts/assets/process-pack.py` の `camera` 出力値（`entry["camera"]` と `pack.json` の `"camera"`）・`SLOT_BOUNDS`・必要ならリサイズ長辺とコンタクトシートの `camera` 表記を更新し、`node scripts/assets/process-pack.mjs` を実行して `PACKS` 全パックの配布物と `pack.json` を一括再生成する。
      3. **静的登録と検証スクリプトの同期更新**：`src/web/asset-pack.ts` 内の全対象パック・スロットの `camera` / `width` / `height` / `anchor`（必要なら `bounds`）を新しい実寸に合わせ、あわせて `scripts/assets/verify-packs.mjs` の `meta.camera` 検査を同期更新する。
      4. **全体検証実行**：次の2系統で確認する。
-        - `node scripts/assets/verify-packs.mjs --all` が確認する項目：`pack.json` の `camera` 値（`meta.camera`）、全実 PNG の `IHDR` 寸法と `src/web/asset-pack.ts`（`ASSET_PACKS`）登録パス・寸法の一致、RGBA 透過・サイズ上限・ライセンス・`public/` 配布衛生（`pack.json` を持つ第4島以降を含む全パックが対象。引数なしは既定3島のみ、個別確認は `--pack <packId>`）。
-        - 別途確認が必要な項目：現行 CLI は `asset-pack.ts` 側の各スロットの `camera` フィールド値自体を照合しない。そのため `asset-pack.ts` 登録スロットの `camera` 一致は、手順 3 の変更差分と、`tests/unit/web-m14-assets.test.ts`（`entry.camera` の期待値を更新したうえでの実行）で確認する。
+        - `node scripts/assets/verify-packs.mjs --all` が確認する項目（検査対象範囲ごと）：
+          - **`public/` 全体の衛生検査**（`public/` 配下全ファイルが対象）：拡張子ホワイトリスト（`.png`/`.json`）・禁止ファイル名・各 PNG の 80KB 以下・RGBA 透過（アルファ範囲）・補助テキストチャンク禁止文字列・JSON の禁止文字列。
+          - **`ASSET_PACKS` 全登録参照先の照合**（`src/web/asset-pack.ts` に登録された全パック・全スロットの `spritePath`/`memorySpritePath`/`civVariants.A`/`civVariants.B` が対象）：実ファイル存在と PNG の `IHDR` 寸法が登録 `width`/`height` と一致すること。
+          - **対象パックの必須契約検査**（`--all` で `pack.json` を持つ第4島以降を含む全パック、引数なしは既定3島のみ、個別確認は `--pack <packId>`）：`pack.json` の `license`/`camera`（`meta.camera`）・必須13スロットおよび対応バリアントの実在・`ASSET_PACKS`/`pack.json` との `IHDR` 寸法一致・`civ_a !== civ_b`・原本 `manifest.json` の `Apache-2.0`。
+        - 別途確認が必要な項目：現行 CLI は `asset-pack.ts` 各スロットの `camera` フィールド値自体、および衛生検査を通る未登録の余剰 PNG ファイルの有無までは照合しない。そのため `asset-pack.ts` 登録スロットの `camera` 一致は手順 3 の変更差分と `tests/unit/web-m14-assets.test.ts`（`entry.camera` の期待値を更新したうえでの実行）で確認し、未登録の余剰 PNG の有無は `git status` 等で別途確認する。
 
 ---
 
