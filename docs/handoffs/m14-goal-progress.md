@@ -9,10 +9,10 @@
 | 役割 | 指定モデル | CLI / オプション | 疎通結果 |
 |---|---|---|---|
 | オーケストレーター | Gemini 4 Neon (High) | メインセッション | 稼働中 |
-| 実装（設計・コア・F9・AI・バランス） | Claude Opus 5.5 | `claude -p --model opus` (`claude-opus-5-5`) | **一時停止中（5時間制限、05:10 JST 復旧予定）** (`2026-12-15 02:26 JST` 以降 `WP-6` 局所是正は §1/§5 に従い Gemini がフォールバック実装、Sol/Luna 独立監査は維持) |
-| 実装（島定義・UI・テスト・修正） | Claude Sonnet 5.5 | `claude -p --model sonnet` (`claude-sonnet-5-5`) | **一時停止中（5時間制限、05:10 JST 復旧予定）** (`2026-12-15 02:26 JST` 到達) |
-| 独立監査（本監査・形式・統合） | GPT-6.2 Sol | `codex exec -m gpt-6.2-sol` | **稼働中（2026-12-14 01:24 JST 復旧確認済み）** |
-| 独立監査（局所・再監査） | GPT-6 Luna | `codex exec -m gpt-6-luna` | **稼働確認済み（01:22 JST リセット後）** |
+| 実装（設計・コア・F9・AI・バランス） | Claude Opus 5.5 | `claude -p --model opus` (`claude-opus-5-5`) | **復旧済み（`2026-12-15 05:10 JST` リセット以降利用可）** |
+| 実装（島定義・UI・テスト・修正） | Claude Sonnet 5.5 | `claude -p --model sonnet` (`claude-sonnet-5-5`) | **稼働中（Stage 2・第4島ガイド是正を委譲・完遂）** |
+| 独立監査（本監査・形式・統合） | GPT-6.2 Sol | `codex exec -m gpt-6.2-sol` | **一時停止（Codex 使用上限到達: `2026-12-15 10:38 JST`、再開目安 `Dec 19th, 2026 2:26 PM`）** |
+| 独立監査（局所・再監査） | GPT-6 Luna | `codex exec -m gpt-6-luna` | **第2回再監査 `APPROVE` 済み（同一 Codex 枠のため上限到達）** |
 | ブラウザ検証 | Flash | `browser` subagent | 稼働中 |
 | アセットファクトリー | MCP `assets` | `asset_*` MCP tools | 稼働中 (`unfinished_jobs: 0`, 35°正面固定・単一画風) |
 
@@ -29,7 +29,7 @@
 | 状態区分 | WP / ゲート | 担当 | 依存先 | 備考 |
 |---|---|---|---|---|
 | **完了 (APPROVE)** | Phase 0: `M14-A0`（第9回再監査 `APPROVE`） | Sol | 完了 (`M14-A0-reaudit9-report.md`) | Blocker 0 / Major 0 承認済み。凍結20本 SHA-256・FNV-1a 4ベクトル・UX計測一致を確認 |
-| **完了** | WP-0: 手元試作整理と配布衛生確立 | Sonnet | なし（配布衛生先行・`4229864` 確定） | コミット `4229864`。`public/assets/resources/` → `art/` 退避、build/typecheck/3149テスト通過（A0 承認前の先行完了として記録） |
+| **完了** | WP-0: 手元試作整理と配布衛生確立 | Sonnet | なし（配布衛生先行・`4229864` 確定） | コミット `4229864`。`public/assets/resources/` → `art/` 退避、build/typecheck/3149テスト通過。のち Stage 2 (`08978c8`) にて `.gitignore` に `/art/` を追加し `art/classic_mediterranean` の Git 追跡のみ解除（ローカル原本・`public/assets/packs/classic_mediterranean/*.png` は無傷、`git ls-files art` = 0） |
 | **完了** | WP-1: Core 5層・18効果・4レイヤー解決・静的検証 | Opus | WP-0, `M14-A0` 承認 | `engine.ts` (`createInitialStateFromIsland`/`replayRecord`/`resolveEconomicVictoryTreasuryFor`)・UTF-16 順 `canonicalJson` 4ベクトル・M3/M10 互換・`f6-state-projection.ts` の可視/既探索資源マス限定 `resourceSlotId` 許容（`M14-A1` 監査対象）まで完了。`typecheck`/`build`/101ファイル 3256テスト通過、`F0`〜`F8` 20本不変 |
 | **完了** | WP-4: 3島 + `classic_mediterranean` Core データ定義 | Sonnet | WP-1 | 4島マニフェスト＋島1/互換枠 vs M10全25文明逐次一致（`engine.ts` `FirstStepScout` 写像補完含む）・旧5盤面回帰・4島リプレイ・島3専門フィクスチャ実装完了。`typecheck`/`build`/102ファイル 3353テスト通過、`F0`〜`F8` 20本不変 |
 | **完了** | WP-3: COM AI & M13 SIM 効果自己記述対応 | Opus | WP-1, WP-4 | `ai.ts`/`ai-runner.ts`（`PublicRulesetView` 境界・全18効果メタ評価・`science` 割引・戦闘予測）・`src/sim/`（霧下スロット/紋章サンプリング・`--island` 対応）・`spore_sac_sci` 同期完了。M10 20試合指紋完全一致・霧非干渉確認。`typecheck`/`build`/103ファイル 3383テスト通過、`F0`〜`F8` 20本不変 |
@@ -40,12 +40,14 @@
 | **完了** | WP-6: 盤面主役UX(案1)・2ステップ導入・ボドゲ記号化 | Sonnet / Gemini (フォールバック) | WP-0, WP-1, WP-4, `M14-A2` | 案1 `100dvh` ノーロールレイアウト・2ステップ導入・`>= 1260px` 右余白縦ドック・`901–1259px` 下端ドック高さ予約(`ch-192`/`padding-bottom:192px`)・Mobile `390×844` 全 `<44px` `0`・打撃別不確定契約(`M14-D11`)・`resolveToastTransition` 実装完了。`106 files / 3,563 tests` 通過、保護パス不変、`0` エラー (`86e9933` / `6fc7cc1`) |
 | **完了 (APPROVE)** | `M14-A3` Stage 1（SVG先行UX・テスト移行監査） | Gemini / Sonnet → Sol + Luna | WP-6 | Sol 第5回再監査 (`M14-A3-stage1-sol-reaudit5-report.md`)・Luna 第5回再監査 (`M14-A3-stage1-luna-reaudit5-report.md`) 双方で **`Verdict: APPROVE`** 取得（`86e9933`）。Desktop `1280×800` 指標A `81.71%〜91.07%` / 指標B `65.49%`、下限 `1260×800` 指標A `81.51%` / 指標B `66.53%`、中間幅 `901×800`〜`1259×800` State C 全 `36/36` 非遮蔽、Mobile `390×844` 指標A `67.59%〜82.28%` / 指標B `39.34%`・全6モーダル `0/<44px` 確認 |
 | **完了** | WP-8（前段：原本制作）: 3島 `art/` 原本アセット生成 | Gemini | 独立先行（現行 `oblique_35` API 範囲。`WP-7` 外部制約注記付き） | **39/39 必須スロット（3島×13種）の原本・manifest・request.json を `art/<packId>/` へ保存＆目視確認完了**（`src/`・`public/` 非接触） |
-| **次に着手** | WP-8（後段：統合・検証）: 決定論加工・登録・`public/assets/packs/` 配布・`src/web/` 統合 | Sonnet / Gemini (復旧前は計画協議) | WP-6, `M14-A3` Stage 1, WP-8（前段） | `M14-A3 Stage 1` 承認完了。`scripts/assets/{process-pack,verify-packs}.mjs`、`public/assets/packs/` 配布生成、`src/web/asset-pack.ts` 統合、3島比較撮影へ進む |
-| **待機中** | `M14-A3` Stage 2（PNG統合・配布衛生追加監査） | Sol + Luna | WP-8 | `public/` 全体配布衛生・ライセンス来歴・3島比較画面承認 |
-| **待機中** | Phase 6 & 7: 3島E2E・拡張プローブ・開発者ガイド・最終監査 | Sonnet / Sol | M14-A1, A2, A3 | 最終受け入れ確認 |
+| **完了** | WP-8（後段：統合・検証）: 決定論加工・登録・`public/assets/packs/` 配布・`src/web/` 統合 | Sonnet / Gemini | WP-6, `M14-A3` Stage 1, WP-8（前段） | 39必須＋探索済遺跡3 = 42スロット静的登録、84新設PNG/JSON＋互換3PNG = 87ファイル（最大 `74,447 bytes <= 80KB`、Apache-2.0 39/39）、純 Node `verify-packs.mjs`（`--pack`/`--all`対応）、`board.ts` 未探索敵 `<image>` 非漏洩修正、盤面比例2x＋`0.38x` モバイル帯コンタクトシート、実ブラウザ検証（3島 `1280×800` / 施設3種同時表示 `f588aee1` / モバイル `390×844` `53ba8027` 全 `36/36` 非クリップ・0エラー）完了 |
+| **完了** | Phase 6 & 7: 3島E2E・AI試遊・拡張プローブ・第4島開発者ガイド | Sonnet | `M14-A1`, `M14-A2`, WP-8 | `m14-phase6-islands-e2e.test.ts`（4件・100%決着＋決定論リプレイ）・120局AI試遊（全3島 `forcedCloseCount = 0 / 40`・`maxForcedClosingSteps = 0`）・`m14-phase7-extension-probes.test.ts`（3件・データ定義のみの第4島導入実証＋不正定義拒否）・`docs/guides/creating-a-new-island.md` 整備完了 |
+| **監査待ち (ブロッカー)** | `M14-A3` Stage 2 & Phase 6/7 最終統合監査 | Sol + Luna | WP-8, Phase 6 & 7 | Luna 第2回再監査 (`M14-A3-stage2-luna-reaudit2-report.md`): **`Verdict: APPROVE`（Major 0 / Minor 0）**。Sol 第4回再監査 (`M14-A3-stage2-sol-reaudit4-report.md`): 拡張基盤・UX・アセット・品質保証適合、Blocker 0 / Major 0 / Minor 1（`creating-a-new-island.md` §5.4 手順4の検査範囲明確化のみ）。該当1箇所を `4f8f44d` で是正後、Sol 第5回再監査 (`task-3527`) 途中で Codex 使用上限（`Dec 19th, 2026 2:26 PM` まで）に到達し停止。`4f8f44d` 上の `109 files / 3,576 passed`・`typecheck`・`build`・`verify-packs.mjs --all`・凍結20本 SHA-256 一致・保護パス差分0は確認済み |
 
-- **次に着手可能なタスク**: `WP-8`（後段：39必須アセットの決定論加工・品質検査スクリプト・`public/assets/packs/` 配布配置・`src/web/asset-pack.ts` 統合・3島同条件スクリーンショット比較・`M14-A3 Stage 2` 監査）。
-- **モデル制約メモ**: 2026-12-15 02:26 JST に Claude 5時間制限（05:10 JST リセット）へ到達したため、`M14-A3 Stage 1` の是正サイクルはオーケストレーターが直接実施し、独立監査（Sol / Luna）で完全分離検証した。05:10 JST 以降は Claude 委譲を再開する（05:10 JST 前の `WP-8` 進行方針はプランモードで再確認する）。
+- **残作業・ブロッカー対応方針**:
+  - 残りは **`4f8f44d`（差分 `2ca3681..4f8f44d`：`docs/guides/creating-a-new-island.md` §5.4 手順4の文言明確化のみ）に対する GPT-6.2 Sol 第5回再監査（最終 `APPROVE` 確認）** 1件のみ。
+  - Goal §1/§5/§6 に従い、勝手な別モデル置換および監査未了の完了扱いは行わず、ユーザー判断待ち（Codex クレジット補充／`2026-12-19 14:26` 以降リセット待機／別モデル代替承認／Minor 1件免除）として記録する。
+- **モデル制約メモ**: `2026-12-15 02:26 JST` の Claude 5時間制限は `05:10 JST` に解消済みで、`M14-A3 Stage 2` 是正は Claude Sonnet が完遂。一方 `2026-12-15 10:38 JST` に Codex (`gpt-6.2-sol`) 使用上限へ到達。
 - **未解決の設計判断**:
   - `M14-Q01` / `M14-Q02`: **解決済み（`M14-D07`〜`D09`、`WP-5` で確定）**
   - `M14-Q03`: 外部アセットファクトリーの `style`/`camera` 拡張（外部ブロッカー。現行API範囲内で3島実アセットを制作し、制約と再生成手順を記録）
@@ -77,7 +79,7 @@
 
 ## 5. 再開手順
 
-中断後に再開する場合は、以下を実行する：
-1. 本ファイルと `git status` を読み、現在の完了 WP と次の WP を確認する。
-2. `docs/handoffs/tasks/` と `docs/handoffs/audits/` の最新ファイルを確認する。
-3. 凍結 `F0`〜`F8` SHA-256 と `npm run typecheck && npx vitest run` で健全性を確認し、次の待機タスクへ進む。
+中断・Codex 上限解消後に再開する場合は、以下を実行する：
+1. 本ファイルと `git status`・`git diff 2ca3681..4f8f44d` を確認する（残りの是正差分は `docs/guides/creating-a-new-island.md` §5.4 手順4の 5 行のみ）。
+2. `codex exec -m gpt-6.2-sol --sandbox read-only -o docs/handoffs/audits/M14-A3-stage2-sol-reaudit5-report.md` を実行し、`M14-A3-stage2-sol-reaudit4-report.md` の Minor 1 件解消および Goal §7 最終適合（`Verdict: APPROVE`）を受領する（Vitest・`:5174` 非干渉維持）。
+3. `M14-A3-stage2-sol-reaudit5-report.md` 承認後、本台帳を全完了状態へ更新コミットし、Goal §8 最終報告を出力してクローズする。
