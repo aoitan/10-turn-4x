@@ -11,8 +11,8 @@
 | オーケストレーター | Gemini 4 Neon (High) | メインセッション | 稼働中 |
 | 実装（設計・コア・F9・AI・バランス） | Claude Opus 5.5 | `claude -p --model opus` (`claude-opus-5-5`) | **復旧済み（`2026-12-15 05:10 JST` リセット以降利用可）** |
 | 実装（島定義・UI・テスト・修正） | Claude Sonnet 5.5 | `claude -p --model sonnet` (`claude-sonnet-5-5`) | **稼働中（Stage 2・第4島ガイド是正を委譲・完遂）** |
-| 独立監査（本監査・形式・統合） | GPT-6.2 Sol | `codex exec -m gpt-6.2-sol` | **一時停止（Codex 使用上限到達: `2026-12-15 10:38 JST`、再開目安 `Dec 19th, 2026 2:26 PM`）** |
-| 独立監査（局所・再監査） | GPT-6 Luna | `codex exec -m gpt-6-luna` | **第2回再監査 `APPROVE` 済み（同一 Codex 枠のため上限到達）** |
+| 独立監査（本監査・形式・統合） | GPT-6.2 Sol | `codex exec -m gpt-6.2-sol` | **稼働中（`M14-A3` Stage 2 第5回再監査 `APPROVE` 完了）** |
+| 独立監査（局所・再監査） | GPT-6 Luna | `codex exec -m gpt-6-luna` | **稼働中（`M14-A3` Stage 2 第2回再監査 `APPROVE` 完了）** |
 | ブラウザ検証 | Flash | `browser` subagent | 稼働中 |
 | アセットファクトリー | MCP `assets` | `asset_*` MCP tools | 稼働中 (`unfinished_jobs: 0`, 35°正面固定・単一画風) |
 
@@ -42,12 +42,10 @@
 | **完了** | WP-8（前段：原本制作）: 3島 `art/` 原本アセット生成 | Gemini | 独立先行（現行 `oblique_35` API 範囲。`WP-7` 外部制約注記付き） | **39/39 必須スロット（3島×13種）の原本・manifest・request.json を `art/<packId>/` へ保存＆目視確認完了**（`src/`・`public/` 非接触） |
 | **完了** | WP-8（後段：統合・検証）: 決定論加工・登録・`public/assets/packs/` 配布・`src/web/` 統合 | Sonnet / Gemini | WP-6, `M14-A3` Stage 1, WP-8（前段） | 39必須＋探索済遺跡3 = 42スロット静的登録、84新設PNG/JSON＋互換3PNG = 87ファイル（最大 `74,447 bytes <= 80KB`、Apache-2.0 39/39）、純 Node `verify-packs.mjs`（`--pack`/`--all`対応）、`board.ts` 未探索敵 `<image>` 非漏洩修正、盤面比例2x＋`0.38x` モバイル帯コンタクトシート、実ブラウザ検証（3島 `1280×800` / 施設3種同時表示 `f588aee1` / モバイル `390×844` `53ba8027` 全 `36/36` 非クリップ・0エラー）完了 |
 | **完了** | Phase 6 & 7: 3島E2E・AI試遊・拡張プローブ・第4島開発者ガイド | Sonnet | `M14-A1`, `M14-A2`, WP-8 | `m14-phase6-islands-e2e.test.ts`（4件・100%決着＋決定論リプレイ）・120局AI試遊（全3島 `forcedCloseCount = 0 / 40`・`maxForcedClosingSteps = 0`）・`m14-phase7-extension-probes.test.ts`（3件・データ定義のみの第4島導入実証＋不正定義拒否）・`docs/guides/creating-a-new-island.md` 整備完了 |
-| **監査待ち (ブロッカー)** | `M14-A3` Stage 2 & Phase 6/7 最終統合監査 | Sol + Luna | WP-8, Phase 6 & 7 | Luna 第2回再監査 (`M14-A3-stage2-luna-reaudit2-report.md`): **`Verdict: APPROVE`（Major 0 / Minor 0）**。Sol 第4回再監査 (`M14-A3-stage2-sol-reaudit4-report.md`): 拡張基盤・UX・アセット・品質保証適合、Blocker 0 / Major 0 / Minor 1（`creating-a-new-island.md` §5.4 手順4の検査範囲明確化のみ）。該当1箇所を `4f8f44d` で是正後、Sol 第5回再監査 (`task-3527`) 途中で Codex 使用上限（`Dec 19th, 2026 2:26 PM` まで）に到達し停止。`4f8f44d` 上の `109 files / 3,576 passed`・`typecheck`・`build`・`verify-packs.mjs --all`・凍結20本 SHA-256 一致・保護パス差分0は確認済み |
+| **完了 (APPROVE)** | `M14-A3` Stage 2 & Phase 6/7 最終統合監査 | Sol + Luna | WP-8, Phase 6 & 7 | **Sol 第5回再監査 (`M14-A3-stage2-sol-reaudit5-report.md`: Blocker 0 / Major 0 / Minor 0) ・ Luna 第2回再監査 (`M14-A3-stage2-luna-reaudit2-report.md`: Major 0 / Minor 0) 双方で `Verdict: APPROVE` 取得**。Goal §7 全5項目適合（45/45スロット `oblique_35` 一致・余剰 PNG 0件・`public/` 87ファイル・`git ls-files art` 空・凍結20本 SHA-256 20/20 一致・保護パス差分0・`4f8f44d` 上で `109 files / 3,576 tests passed`・`npm run typecheck`・`npm run build`・`verify-packs.mjs --all` exit 0） |
 
-- **残作業・ブロッカー対応方針**:
-  - 残りは **`4f8f44d`（差分 `2ca3681..4f8f44d`：`docs/guides/creating-a-new-island.md` §5.4 手順4の文言明確化のみ）に対する GPT-6.2 Sol 第5回再監査（最終 `APPROVE` 確認）** 1件のみ。
-  - Goal §1/§5/§6 に従い、勝手な別モデル置換および監査未了の完了扱いは行わず、ユーザー判断待ち（Codex クレジット補充／`2026-12-19 14:26` 以降リセット待機／別モデル代替承認／Minor 1件免除）として記録する。
-- **モデル制約メモ**: `2026-12-15 02:26 JST` の Claude 5時間制限は `05:10 JST` に解消済みで、`M14-A3 Stage 2` 是正は Claude Sonnet が完遂。一方 `2026-12-15 10:38 JST` に Codex (`gpt-6.2-sol`) 使用上限へ到達。
+- **全ゲート達成状況**: `M14-A0` / `M14-A1` / `M14-A2` / `M14-A3 Stage 1` / `M14-A3 Stage 2` 全承認、Goal §7 受け入れ条件をすべて達成して完了。
+- **モデル制約メモ（履歴）**: `2026-12-15 02:26 JST` の Claude 制限は `05:10 JST` に解消、`2026-12-15 10:38 JST` の Codex 上限もリセット後に復旧し、未実施のまま残った監査は 0 件。
 - **未解決の設計判断**:
   - `M14-Q01` / `M14-Q02`: **解決済み（`M14-D07`〜`D09`、`WP-5` で確定）**
   - `M14-Q03`: 外部アセットファクトリーの `style`/`camera` 拡張（外部ブロッカー。現行API範囲内で3島実アセットを制作し、制約と再生成手順を記録）
@@ -79,7 +77,6 @@
 
 ## 5. 再開手順
 
-中断・Codex 上限解消後に再開する場合は、以下を実行する：
-1. 本ファイルと `git status`・`git diff 2ca3681..4f8f44d` を確認する（残りの是正差分は `docs/guides/creating-a-new-island.md` §5.4 手順4の 5 行のみ）。
-2. `codex exec -m gpt-6.2-sol --sandbox read-only -o docs/handoffs/audits/M14-A3-stage2-sol-reaudit5-report.md` を実行し、`M14-A3-stage2-sol-reaudit4-report.md` の Minor 1 件解消および Goal §7 最終適合（`Verdict: APPROVE`）を受領する（Vitest・`:5174` 非干渉維持）。
-3. `M14-A3-stage2-sol-reaudit5-report.md` 承認後、本台帳を全完了状態へ更新コミットし、Goal §8 最終報告を出力してクローズする。
+すべての M14 WP・監査ゲート（`M14-A0`, `M14-A1`, `M14-A2`, `M14-A3 Stage 1 & Stage 2`）・Phase 6・Phase 7 が完了しています。次フェーズ（継続開発バックログ `docs/guides/creating-a-new-island.md` §6）に着手する場合は以下を確認してください：
+1. 本ファイルと最新監査ログ（`docs/handoffs/audits/`）および第4島開発者ガイド（`docs/guides/creating-a-new-island.md`）を確認する。
+2. 凍結 `F0`〜`F8` SHA-256・`node scripts/assets/verify-packs.mjs --all`・`npm run typecheck`・`npx vitest run` でベースライン健全性を確認する。
