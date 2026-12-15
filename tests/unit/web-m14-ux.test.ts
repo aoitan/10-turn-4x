@@ -225,22 +225,29 @@ describe("AssetPackManifest: 未生成スロットは null でベクター SVG �
     for (const key of Object.keys(override.slots)) delete override.slots[key]
   }
 
-  it("3島の pack は Stage 1（SVG 先行）で slots が空。論理アセット ID は必須13＋任意3、未登録は resolveAssetSlot が null", () => {
+  it("3島の pack は WP-8 Stage 2 として必須13＋探索済遺跡を静的登録し、任意背景地形や未知島は resolveAssetSlot が null", () => {
     expect(LOGICAL_ASSET_IDS.length).toBe(16)
+    const expectedRegistered = LOGICAL_ASSET_IDS.filter((id) => id !== "terrain.plain" && id !== "terrain.sea")
     for (const id of ISLANDS) {
       expect(ASSET_PACKS[id].islandId).toBe(id)
-      expect(ASSET_PACKS[id].slots).toEqual({})
-      for (const logical of LOGICAL_ASSET_IDS) expect(resolveAssetSlot(id, logical), `${id}/${logical}`).toBeNull()
+      for (const logical of expectedRegistered) expect(resolveAssetSlot(id, logical), `${id}/${logical}`).not.toBeNull()
+      expect(resolveAssetSlot(id, "terrain.plain")).toBeNull()
+      expect(resolveAssetSlot(id, "terrain.sea")).toBeNull()
     }
     expect(resolveAssetSlot("unknown_island", "terrain.plain")).toBeNull()
     expect(resolveAssetSlot(null, "terrain.plain")).toBeNull()
   })
 
-  it("未生成スロットでは <image> を一切出さず、ベクター SVG（polygon / path / circle）で描き切る", () => {
+  it("未登録スロット（古典地中海の地形・首都・駒）ではベクター SVG（polygon / path / circle）へフォールバックし <rect> を出さない", () => {
     reset()
+    const classicSvg = renderBoardSvg(buildBoardView(createAppState({ islandId: "classic_mediterranean", screen: "playing", viewMode: "God" })))
+    expect(classicSvg).toContain("<polygon")
+    expect(classicSvg).toContain("data-terrain-art=")
+    expect(classicSvg).toContain('data-capital-art="A"')
+    expect(classicSvg).not.toContain("<rect")
     for (const id of ISLANDS) {
       const svg = renderBoardSvg(buildBoardView(playing(id)))
-      expect(svg).not.toContain("<image")
+      expect(svg).toContain("<image")
       expect(svg).toContain("<polygon")
       expect(svg).toContain("data-terrain-art=")
       expect(svg).not.toContain("<rect")

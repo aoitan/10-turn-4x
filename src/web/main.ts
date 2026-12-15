@@ -4,6 +4,7 @@
 import { getBoardPreset } from "../core/map-graph.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
+import { resolveAssetSlotHref } from "./asset-pack.ts"
 import {
   buildBoardView,
   computeBoardDisplayWidth,
@@ -835,7 +836,18 @@ function renderGame(): void {
 function renderTopBar(obs: ReturnType<typeof projectObservation>, hud: ReturnType<typeof buildEconomyHud>, flavor: ReturnType<typeof getIslandFlavor>): void {
   const badge = document.createElement("span")
   badge.className = "island-badge"
-  badge.textContent = flavor.badge
+  const badgeHref = resolveAssetSlotHref(flavor.islandId, "icon.island_badge")
+  if (badgeHref !== null) {
+    const img = document.createElement("img")
+    img.className = "island-badge-img"
+    img.src = badgeHref
+    img.alt = ""
+    img.width = 22
+    img.height = 22
+    badge.append(img)
+  } else {
+    badge.textContent = flavor.badge
+  }
   const name = document.createElement("span")
   name.className = "island-name-text"
   name.textContent = flavor.title

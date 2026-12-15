@@ -371,7 +371,8 @@ function terrainSlotImage(view: BoardView, fillKind: FillKind, cx: number, cy: n
   const slot = resolveAssetSlot(view.islandId, id)
   const href = resolveAssetSlotHref(view.islandId, id, { memory })
   if (slot === null || href === null) return null
-  return renderSlotImage(slot, href, cx, cy, `data-terrain-art="${fillKind}"`, memory && slot.memorySpritePath === undefined)
+  const [px, py] = fillKind === "Mountain" ? [cx, cy + 8] : [cx + 14, cy - 6]
+  return renderSlotImage(slot, href, px, py, `data-terrain-art="${fillKind}"`, memory && slot.memorySpritePath === undefined)
 }
 
 /** 視界内・記憶タイル用のカスタム SVG ベクター地形・特徴アート（矩形要素・fill-opacity 不使用、テスト互換のため内部グループ不使用）。 */
@@ -499,7 +500,7 @@ function renderUnitMarker(view: BoardView, unit: ObservedUnit, cx: number, cy: n
   // 駒: 画像スロット（unit.default、civ_color 対応）があれば <image>、なければ白抜きのシルエット。
   const slot = resolveAssetSlot(view.islandId, "unit.default")
   const href = resolveAssetSlotHref(view.islandId, "unit.default", { owner: unit.owner })
-  if (slot !== null && href !== null) parts.push(renderSlotImage(slot, href, ux, uy, `data-unit-art="${unit.id}"`, false))
+  if (slot !== null && href !== null) parts.push(renderSlotImage(slot, href, ux, uy - 2, `data-unit-art="${unit.id}"`, false))
   else {
     parts.push(
       `<circle cx="${fmt(ux)}" cy="${fmt(uy - 5)}" r="3.6" fill="#ffffff"/>`,
@@ -747,10 +748,32 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
         : renderResourceVector(logical, cx, cy, flavor.themeTokens, memory, resourceAttrs),
     )
   }
-  if (capital !== undefined) parts.push(renderCapitalVector(cx, cy, capital, memory))
+  if (capital !== undefined) {
+    const capSlot = resolveAssetSlot(view.islandId, "capital")
+    const capHref = resolveAssetSlotHref(view.islandId, "capital", { owner: capital, memory })
+    parts.push(
+      capSlot !== null && capHref !== null
+        ? renderSlotImage(capSlot, capHref, cx - 44, cy - 8, `data-capital-art="${capital}"`, memory)
+        : renderCapitalVector(cx, cy, capital, memory),
+    )
+  }
   const badgeY = cy + 66
   const badgeXs = facilities.length === 1 ? [0] : facilities.length === 2 ? [-13, 13] : [-26, 0, 26]
-  facilities.forEach((f, i) => parts.push(renderFacilityBadge(f, cx + (badgeXs[i] ?? 0), badgeY, memory)))
+  const facilityLogical: Readonly<Record<FacilityType, string>> = {
+    Economic: "facility.economic",
+    Science: "facility.science",
+    Defense: "facility.defense",
+  }
+  facilities.forEach((f, i) => {
+    const bx = cx + (badgeXs[i] ?? 0)
+    const facSlot = resolveAssetSlot(view.islandId, facilityLogical[f])
+    const facHref = resolveAssetSlotHref(view.islandId, facilityLogical[f], { memory })
+    parts.push(
+      facSlot !== null && facHref !== null
+        ? renderSlotImage(facSlot, facHref, bx, badgeY - 4, `data-facility-icon="${f}"`, memory && facSlot.memorySpritePath === undefined)
+        : renderFacilityBadge(f, bx, badgeY, memory),
+    )
+  })
 
   // 第5層: 手番終了時の領有予定（点滅リング＋小旗）
   if (planned) {

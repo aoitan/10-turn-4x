@@ -1,6 +1,6 @@
 // M14-WP6: 2ステップ導入（Step 1 群島セレクト・Step 2 島セットアップ）の HTML を作る純粋関数。DOM・時刻・乱数に依存しない。
 // 画面への差し込みとイベント配線は main.ts が行う。入力は島フレーバー定義（純粋データ）だけ。
-import { renderIslandPreviewSvg } from "./asset-pack.ts"
+import { renderIslandPreviewSvg, resolveAssetSlotHref } from "./asset-pack.ts"
 import { ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, getIslandFlavor } from "./flavors/index.ts"
 import type { FlavorIslandId, IslandFlavorDefinition } from "./flavors/index.ts"
 
@@ -26,8 +26,13 @@ export function renderIslandCardHtml(islandId: FlavorIslandId, options: { readon
   const f = getIslandFlavor(islandId)
   const tags = f.featureTags.map((tag) => `<span class="island-tag">${escapeHtml(tag)}</span>`).join("")
   const visual = `<span class="island-visual">${renderIslandPreviewSvg(islandId)}</span>`
+  const badgeHref = resolveAssetSlotHref(islandId, "icon.island_badge")
+  const badgeHtml =
+    badgeHref !== null
+      ? `<img class="island-badge-img" src="${escapeHtml(badgeHref)}" alt="" width="24" height="24"/>`
+      : escapeHtml(f.badge)
   const body =
-    `<span class="island-name">${escapeHtml(f.badge)} ${escapeHtml(f.title)}</span>` +
+    `<span class="island-name">${badgeHtml} ${escapeHtml(f.title)}</span>` +
     `<span class="island-en">${escapeHtml(f.englishTitle)}</span>` +
     `<span class="island-tagline">${escapeHtml(f.tagline)}</span>` +
     `<span class="island-tags">${tags}</span>` +

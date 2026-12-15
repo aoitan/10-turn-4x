@@ -1,0 +1,131 @@
+{
+  "packId": "astral_sanctuary",
+  "islandId": "astral_sanctuary",
+  "schemaVersion": 1,
+  "camera": "oblique_35",
+  "license": "Apache-2.0",
+  "slots": {
+    "terrain.mountain": {
+      "logicalId": "terrain.mountain",
+      "kind": "terrain",
+      "sprite": "terrain_mountain.png",
+      "width": 191,
+      "height": 200,
+      "camera": "oblique_35",
+      "memorySprite": "terrain_mountain_memory.png"
+    },
+    "feature.forest": {
+      "logicalId": "feature.forest",
+      "kind": "facility",
+      "sprite": "feature_forest.png",
+      "width": 144,
+      "height": 138,
+      "camera": "oblique_35",
+      "memorySprite": "feature_forest_memory.png"
+    },
+    "feature.hill": {
+      "logicalId": "feature.hill",
+      "kind": "facility",
+      "sprite": "feature_hill.png",
+      "width": 144,
+      "height": 107,
+      "camera": "oblique_35",
+      "memorySprite": "feature_hill_memory.png"
+    },
+    "feature.ruins": {
+      "logicalId": "feature.ruins",
+      "kind": "facility",
+      "sprite": "feature_ruins.png",
+      "width": 144,
+      "height": 144,
+      "camera": "oblique_35",
+      "memorySprite": "feature_ruins_memory.png"
+    },
+    "resource.slot_1": {
+      "logicalId": "resource.slot_1",
+      "kind": "facility",
+      "sprite": "resource_slot_1.png",
+      "width": 95,
+      "height": 144,
+      "camera": "oblique_35",
+      "memorySprite": "resource_slot_1_memory.png"
+    },
+    "resource.slot_2": {
+      "logicalId": "resource.slot_2",
+      "kind": "facility",
+      "sprite": "resource_slot_2.png",
+      "width": 144,
+      "height": 120,
+      "camera": "oblique_35",
+      "memorySprite": "resource_slot_2_memory.png"
+    },
+    "resource.slot_3": {
+      "logicalId": "resource.slot_3",
+      "kind": "facility",
+      "sprite": "resource_slot_3.png",
+      "width": 108,
+      "height": 144,
+      "camera": "oblique_35",
+      "memorySprite": "resource_slot_3_memory.png"
+    },
+    "facility.economic": {
+      "logicalId": "facility.economic",
+      "kind": "facility",
+      "sprite": "facility_economic.png",
+      "width": 120,
+      "height": 144,
+      "camera": "oblique_35",
+      "memorySprite": "facility_economic_memory.png"
+    },
+    "facility.science": {
+      "logicalId": "facility.science",
+      "kind": "facility",
+      "sprite": "facility_science.png",
+      "width": 113,
+      "height": 144,
+      "camera": "oblique_35",
+      "memorySprite": "facility_science_memory.png"
+    },
+    "facility.defense": {
+      "logicalId": "facility.defense",
+      "kind": "facility",
+      "sprite": "facility_defense.png",
+      "width": 61,
+      "height": 144,
+      "camera": "oblique_35",
+      "memorySprite": "facility_defense_memory.png"
+    },
+    "capital": {
+      "logicalId": "capital",
+      "kind": "facility",
+      "sprite": "capital.png",
+      "width": 102,
+      "height": 144,
+      "camera": "oblique_35",
+      "civVariants": {
+        "A": "capital_civ_a.png",
+        "B": "capital_civ_b.png"
+      }
+    },
+    "unit.default": {
+      "logicalId": "unit.default",
+      "kind": "unit",
+      "sprite": "unit_default.png",
+      "width": 117,
+      "height": 144,
+      "camera": "oblique_35",
+      "civVariants": {
+        "A": "unit_default_civ_a.png",
+        "B": "unit_default_civ_b.png"
+      }
+    },
+    "icon.island_badge": {
+      "logicalId": "icon.island_badge",
+      "kind": "icon",
+      "sprite": "icon_island_badge.png",
+      "width": 112,
+      "height": 101,
+      "camera": "oblique_35"
+    }
+  }
+}

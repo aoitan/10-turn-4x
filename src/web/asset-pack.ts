@@ -69,15 +69,107 @@ const CLASSIC_RESOURCE_SLOTS = Object.freeze({
   "resource.slot_3": classicResource("resource_ore.png", 126, 160),
 })
 
+interface RawPackSlotSpec {
+  readonly file: string
+  readonly width: number
+  readonly height: number
+  readonly bounds: { readonly w: number; readonly h: number }
+  readonly anchorYRatio?: number
+  readonly memory?: boolean
+  readonly civ?: boolean
+}
+
+const staticSlot = (packId: string, spec: RawPackSlotSpec): AssetSlotEntry => {
+  const stem = spec.file.replace(/\.png$/, "")
+  const anchorY = spec.height * (spec.anchorYRatio ?? 0.5)
+  return Object.freeze({
+    spritePath: `${PACK_ROOT}/${packId}/${spec.file}`,
+    ...(spec.memory === true ? { memorySpritePath: `${PACK_ROOT}/${packId}/${stem}_memory.png` } : {}),
+    ...(spec.civ === true
+      ? {
+          civVariants: Object.freeze({
+            A: `${PACK_ROOT}/${packId}/${stem}_civ_a.png`,
+            B: `${PACK_ROOT}/${packId}/${stem}_civ_b.png`,
+          }),
+        }
+      : {}),
+    width: spec.width,
+    height: spec.height,
+    anchor: Object.freeze([spec.width / 2, anchorY] as const),
+    bounds: Object.freeze({ w: spec.bounds.w, h: spec.bounds.h }),
+    camera: "oblique_35" as const,
+  })
+}
+
+const buildIslandPackSlots = (packId: string, specs: Readonly<Record<string, RawPackSlotSpec>>): Readonly<Record<string, AssetSlotEntry>> => {
+  const out: Record<string, AssetSlotEntry> = {}
+  for (const [logicalId, spec] of Object.entries(specs)) {
+    out[logicalId] = staticSlot(packId, spec)
+  }
+  return Object.freeze(out)
+}
+
+const ASTRAL_SLOTS = buildIslandPackSlots("astral_sanctuary", {
+  "terrain.mountain": { file: "terrain_mountain.png", width: 191, height: 200, bounds: { w: 110, h: 98 }, memory: true },
+  "feature.forest": { file: "feature_forest.png", width: 144, height: 138, bounds: { w: 72, h: 62 }, memory: true },
+  "feature.hill": { file: "feature_hill.png", width: 144, height: 107, bounds: { w: 72, h: 56 }, memory: true },
+  "feature.ruins": { file: "feature_ruins.png", width: 144, height: 144, bounds: { w: 68, h: 58 }, memory: true },
+  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 144, height: 144, bounds: { w: 68, h: 58 } },
+  "resource.slot_1": { file: "resource_slot_1.png", width: 95, height: 144, bounds: { w: 48, h: 48 }, memory: true },
+  "resource.slot_2": { file: "resource_slot_2.png", width: 144, height: 120, bounds: { w: 48, h: 48 }, memory: true },
+  "resource.slot_3": { file: "resource_slot_3.png", width: 108, height: 144, bounds: { w: 48, h: 48 }, memory: true },
+  "facility.economic": { file: "facility_economic.png", width: 120, height: 144, bounds: { w: 26, h: 26 }, memory: true },
+  "facility.science": { file: "facility_science.png", width: 113, height: 144, bounds: { w: 26, h: 26 }, memory: true },
+  "facility.defense": { file: "facility_defense.png", width: 61, height: 144, bounds: { w: 26, h: 26 }, memory: true },
+  capital: { file: "capital.png", width: 102, height: 144, bounds: { w: 54, h: 54 }, anchorYRatio: 0.62, civ: true },
+  "unit.default": { file: "unit_default.png", width: 117, height: 144, bounds: { w: 42, h: 42 }, anchorYRatio: 0.68, civ: true },
+  "icon.island_badge": { file: "icon_island_badge.png", width: 112, height: 101, bounds: { w: 32, h: 32 } },
+})
+
+const FERRO_SLOTS = buildIslandPackSlots("ferro_cogs", {
+  "terrain.mountain": { file: "terrain_mountain.png", width: 190, height: 200, bounds: { w: 110, h: 98 }, memory: true },
+  "feature.forest": { file: "feature_forest.png", width: 146, height: 146, bounds: { w: 72, h: 62 }, memory: true },
+  "feature.hill": { file: "feature_hill.png", width: 146, height: 103, bounds: { w: 72, h: 56 }, memory: true },
+  "feature.ruins": { file: "feature_ruins.png", width: 143, height: 146, bounds: { w: 68, h: 58 }, memory: true },
+  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 143, height: 146, bounds: { w: 68, h: 58 } },
+  "resource.slot_1": { file: "resource_slot_1.png", width: 130, height: 146, bounds: { w: 48, h: 48 }, memory: true },
+  "resource.slot_2": { file: "resource_slot_2.png", width: 90, height: 146, bounds: { w: 48, h: 48 }, memory: true },
+  "resource.slot_3": { file: "resource_slot_3.png", width: 128, height: 146, bounds: { w: 48, h: 48 }, memory: true },
+  "facility.economic": { file: "facility_economic.png", width: 146, height: 129, bounds: { w: 26, h: 26 }, memory: true },
+  "facility.science": { file: "facility_science.png", width: 99, height: 146, bounds: { w: 26, h: 26 }, memory: true },
+  "facility.defense": { file: "facility_defense.png", width: 143, height: 146, bounds: { w: 26, h: 26 }, memory: true },
+  capital: { file: "capital.png", width: 87, height: 146, bounds: { w: 54, h: 54 }, anchorYRatio: 0.62, civ: true },
+  "unit.default": { file: "unit_default.png", width: 145, height: 136, bounds: { w: 42, h: 42 }, anchorYRatio: 0.68, civ: true },
+  "icon.island_badge": { file: "icon_island_badge.png", width: 114, height: 113, bounds: { w: 32, h: 32 } },
+})
+
+const SPORE_SLOTS = buildIslandPackSlots("spore_veins", {
+  "terrain.mountain": { file: "terrain_mountain.png", width: 184, height: 200, bounds: { w: 110, h: 98 }, memory: true },
+  "feature.forest": { file: "feature_forest.png", width: 140, height: 146, bounds: { w: 72, h: 62 }, memory: true },
+  "feature.hill": { file: "feature_hill.png", width: 146, height: 128, bounds: { w: 72, h: 56 }, memory: true },
+  "feature.ruins": { file: "feature_ruins.png", width: 114, height: 145, bounds: { w: 68, h: 58 }, memory: true },
+  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 114, height: 145, bounds: { w: 68, h: 58 } },
+  "resource.slot_1": { file: "resource_slot_1.png", width: 114, height: 146, bounds: { w: 48, h: 48 }, memory: true },
+  "resource.slot_2": { file: "resource_slot_2.png", width: 146, height: 137, bounds: { w: 48, h: 48 }, memory: true },
+  "resource.slot_3": { file: "resource_slot_3.png", width: 115, height: 146, bounds: { w: 48, h: 48 }, memory: true },
+  "facility.economic": { file: "facility_economic.png", width: 138, height: 146, bounds: { w: 26, h: 26 }, memory: true },
+  "facility.science": { file: "facility_science.png", width: 84, height: 146, bounds: { w: 26, h: 26 }, memory: true },
+  "facility.defense": { file: "facility_defense.png", width: 135, height: 146, bounds: { w: 26, h: 26 }, memory: true },
+  capital: { file: "capital.png", width: 106, height: 146, bounds: { w: 54, h: 54 }, anchorYRatio: 0.62, civ: true },
+  "unit.default": { file: "unit_default.png", width: 103, height: 146, bounds: { w: 42, h: 42 }, anchorYRatio: 0.68, civ: true },
+  "icon.island_badge": { file: "icon_island_badge.png", width: 112, height: 114, bounds: { w: 32, h: 32 } },
+})
+
 /**
- * 静的な AssetPack 定義。classic_mediterranean は既存の資源 PNG を登録して現行の見た目を保つ。
- * 3島は Stage 1（SVG 先行）のため slots は空。WP-8 Stage 2 で 39 PNG スロットをここへ埋める。
+ * 静的な AssetPack 定義。classic_mediterranean は既存の資源 PNG を登録して現行の見た目を保ち、
+ * 3島（astral_sanctuary / ferro_cogs / spore_veins）は WP-8 Stage 2 の全13必須スロット＋探索済遺跡を静的登録する。
+ * 現行生成 API の制約により camera は全スロット oblique_35 とする（WP-7 外部ブロッカー記録）。
  */
 export const ASSET_PACKS: Readonly<Record<FlavorIslandId, AssetPackManifest>> = Object.freeze({
   classic_mediterranean: Object.freeze({ packId: "classic_mediterranean", islandId: "classic_mediterranean", schemaVersion: 1, slots: CLASSIC_RESOURCE_SLOTS }),
-  astral_sanctuary: Object.freeze({ packId: "astral_sanctuary", islandId: "astral_sanctuary", schemaVersion: 1, slots: Object.freeze({}) }),
-  ferro_cogs: Object.freeze({ packId: "ferro_cogs", islandId: "ferro_cogs", schemaVersion: 1, slots: Object.freeze({}) }),
-  spore_veins: Object.freeze({ packId: "spore_veins", islandId: "spore_veins", schemaVersion: 1, slots: Object.freeze({}) }),
+  astral_sanctuary: Object.freeze({ packId: "astral_sanctuary", islandId: "astral_sanctuary", schemaVersion: 1, slots: ASTRAL_SLOTS }),
+  ferro_cogs: Object.freeze({ packId: "ferro_cogs", islandId: "ferro_cogs", schemaVersion: 1, slots: FERRO_SLOTS }),
+  spore_veins: Object.freeze({ packId: "spore_veins", islandId: "spore_veins", schemaVersion: 1, slots: SPORE_SLOTS }),
 })
 
 /** 登録済みスロットを返す。島が未知・未登録のスロットは null（ベクター SVG フォールバックの合図）。 */
