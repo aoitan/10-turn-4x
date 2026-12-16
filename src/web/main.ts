@@ -144,6 +144,7 @@ const islandStartButton = element<HTMLButtonElement>("island-start")
 const statusEl = element("status")
 const islandNameEl = element("island-name")
 const turnLabelEl = element("turn-label")
+const turnPlatesEl = element("turn-plates")
 const turnCivLabelEl = element("turn-civ-label")
 const actionPipsEl = element("action-pips")
 const economyHudEl = element("economy-hud")
@@ -157,6 +158,7 @@ const rejectionEl = element("rejection")
 const toastEl = element<HTMLButtonElement>("toast-log")
 const recruitNoteEl = element("recruit-note")
 const contextDockEl = element("context-dock")
+const dockPortraitEl = element("dock-portrait")
 const selectionEl = element("selection")
 const tileDetailEl = element("tile-detail")
 const combatPreviewEl = element("combat-preview")
@@ -296,6 +298,8 @@ function applyIslandTheme(): void {
   const root = document.documentElement
   root.dataset.island = islandId
   document.body.dataset.island = islandId
+  // 案A ジオラマ（3島）は暗色ガラス HUD。古典地中海（互換アーカイブ）は従来のライトテーマ。
+  root.classList.toggle("theme-diorama", islandId !== "classic_mediterranean")
   const vars: readonly (readonly [string, string])[] = [
     ["--bg", t.bg],
     ["--bg-deep", t.bgDeep],
@@ -610,8 +614,20 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
 }
 
 // ---- 盤面ズーム（fit 既定。fit では SVG をコンテナの幅・高さの両方に収まる最大サイズにする） ----
+/** 案A（3島）の >=1260px で、選択ドックを左下へ浮かせる状態か。盤面は右の余白へ寄せ、上下にも HUD 用の余白を確保する。 */
+function leftDockActive(): boolean {
+  return (
+    gameScreenEl.dataset.dockOpen === "true" &&
+    document.documentElement.classList.contains("theme-diorama") &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(min-width: 1260px)").matches
+  )
+}
+
 function fitAvailableWidth(): number {
   const cw = boardEl.clientWidth
+  if (leftDockActive()) return Math.max(320, cw - 392)
   const rightDockActive =
     gameScreenEl.dataset.dockOpen === "true" && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1260px)").matches
   return rightDockActive ? Math.max(320, cw - 372) : cw
@@ -619,6 +635,7 @@ function fitAvailableWidth(): number {
 
 function fitAvailableHeight(): number {
   const ch = boardEl.clientHeight
+  if (leftDockActive()) return Math.max(160, ch - 124)
   const midBottomDockActive =
     gameScreenEl.dataset.dockOpen === "true" &&
     typeof window !== "undefined" &&
@@ -854,8 +871,34 @@ function renderTopBar(obs: ReturnType<typeof projectObservation>, hud: ReturnTyp
   islandNameEl.replaceChildren(badge, name)
   islandNameEl.title = `${flavor.title}（${flavor.englishTitle}）`
   const playing = obs.status === "Playing"
-  turnLabelEl.textContent = playing ? `T${obs.turn}/${app.game.config.maxTurns} ${obs.activePlayer === "A" ? "●A" : "◆B"}` : "決着済み"
+  const diorama = flavor.islandId !== "classic_mediterranean"
+  const maxTurns = app.game.config.maxTurns
+  const side = obs.activePlayer === "A" ? "●A" : "◆B"
+  if (!playing) turnLabelEl.textContent = "決着済み"
+  else if (diorama) {
+    // 「TURN n/10」。狭い画面（CSS）では語を「T」に略す。読み上げは aria-label に一本化する。
+    const long = document.createElement("span")
+    long.className = "tl-long"
+    long.textContent = "TURN "
+    const short = document.createElement("span")
+    short.className = "tl-short"
+    short.textContent = "T"
+    turnLabelEl.replaceChildren(long, short, document.createTextNode(`${obs.turn}/${maxTurns} ${side}`))
+  } else turnLabelEl.textContent = `T${obs.turn}/${maxTurns} ${side}`
   turnLabelEl.title = playing ? formatPlayerTurnLabel(obs.turn, obs.activePlayer) : "決着済み"
+  if (diorama && playing) turnLabelEl.setAttribute("aria-label", formatPlayerTurnLabel(obs.turn, obs.activePlayer))
+  else turnLabelEl.removeAttribute("aria-label")
+  // ターン札: 過去=勢力A色・現在=強調色（発光）・未来=淡色。
+  turnPlatesEl.replaceChildren()
+  turnPlatesEl.hidden = !diorama || !playing
+  if (diorama && playing) {
+    for (let t = 1; t <= maxTurns; t++) {
+      const plate = document.createElement("i")
+      plate.className = "turn-plate"
+      plate.dataset.state = t < obs.turn ? "past" : t === obs.turn ? "current" : "future"
+      turnPlatesEl.append(plate)
+    }
+  }
   const activeCiv = flavor.civilizations[app.civilizations[obs.activePlayer]]
   turnCivLabelEl.textContent = activeCiv === undefined ? "" : `${activeCiv.emblem} ${activeCiv.title}`
   // 行動枠ピップ（残り枠が非公開なら ?）。
@@ -875,8 +918,8 @@ function renderTopBar(obs: ReturnType<typeof projectObservation>, hud: ReturnTyp
     }
   }
   // 資金・科学（自軍。God は手番側）。霧で見えない値は ?。
-  const side = viewerSide(hud)
-  const own = hud.rows[side]
+  const ownSide = viewerSide(hud)
+  const own = hud.rows[ownSide]
   const item = (label: string, value: number | null): HTMLElement => {
     const el = document.createElement("span")
     el.className = "eco-item"
@@ -884,7 +927,7 @@ function renderTopBar(obs: ReturnType<typeof projectObservation>, hud: ReturnTyp
     return el
   }
   economyHudEl.replaceChildren(item("金", own.treasury), item("科", own.science))
-  economyHudEl.title = `勢力${side}の資金と科学（毎ターン収入は両国比較で確認）`
+  economyHudEl.title = `勢力${ownSide}の資金と科学（毎ターン収入は両国比較で確認）`
 }
 
 /** HUD に出す側。自軍視点ならその勢力、全公開・手番視点は手番側。 */
@@ -970,6 +1013,54 @@ function renderTileDetail(viewer: ReturnType<typeof effectiveViewer>): void {
   tileDetailEl.replaceChildren(title, list)
 }
 
+/** ドック上段の立ち絵カード（案A）。選択中の自軍部隊の立ち絵・所属文明・名前・HP/ATK/移動力。観測できる自軍部隊の情報だけを読む。 */
+function renderDockPortrait(viewer: ReturnType<typeof effectiveViewer>): void {
+  const flavor = getIslandFlavor(currentIslandId())
+  const selectedId = app.selectedUnitId
+  const observed = selectedId === null || isReadOnlyView(app) ? undefined : projectObservation(app.game, viewer).units[selectedId]
+  if (selectedId === null || observed === undefined || flavor.islandId === "classic_mediterranean") {
+    dockPortraitEl.hidden = true
+    dockPortraitEl.replaceChildren()
+    return
+  }
+  const unit = app.game.units[selectedId]
+  const href = resolveAssetSlotHref(flavor.islandId, "unit.default", { owner: unit.owner })
+  const meta = document.createElement("div")
+  meta.className = "dock-portrait-meta"
+  const civ = document.createElement("span")
+  civ.className = "dp-civ"
+  civ.textContent = `${unit.owner === "A" ? "●" : "◆"} 勢力${unit.owner}・${flavor.civilizations[app.civilizations[unit.owner]]?.title ?? ""}`
+  const name = document.createElement("span")
+  name.className = "dp-name"
+  name.textContent = selectedId
+  const stats = document.createElement("span")
+  stats.className = "dp-stats"
+  for (const [key, label, value] of [
+    ["hp", "HP", `${observed.hp}/${Math.max(1, app.game.config.initialHp)}`],
+    ["atk", "ATK", String(app.game.config.attackPower)],
+    ["mp", "移動", String(unit.mp)],
+  ] as const) {
+    const stat = document.createElement("span")
+    stat.className = "dp-stat"
+    stat.dataset.stat = key
+    stat.textContent = `${label} ${value}`
+    stats.append(stat)
+  }
+  meta.append(civ, name, stats)
+  const nodes: Node[] = []
+  if (href !== null) {
+    const img = document.createElement("img")
+    img.src = href
+    img.alt = ""
+    img.width = 72
+    img.height = 72
+    nodes.push(img)
+  }
+  nodes.push(meta)
+  dockPortraitEl.replaceChildren(...nodes)
+  dockPortraitEl.hidden = false
+}
+
 /** コンテキスト・ボトムドック。ユニット選択中、またはタイルを選んだ間だけ表示する。 */
 function renderContextDock(actions: ReturnType<typeof availableActions>, viewer: ReturnType<typeof effectiveViewer>, finished: boolean): void {
   const visible = !finished && (app.selectedUnitId !== null || dockPinned)
@@ -982,6 +1073,7 @@ function renderContextDock(actions: ReturnType<typeof availableActions>, viewer:
   }
   deselectButton.disabled = !(actions.deselect || dockPinned)
   if (!visible) return
+  renderDockPortrait(viewer)
   selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
   renderTileDetail(viewer)
   // ドック本体（ユニット・移動先/攻撃先・戦闘予測の内訳）は board.ts の観測射影ベースの HTML。操作ボタンは静的な建設ボタンに任せる。

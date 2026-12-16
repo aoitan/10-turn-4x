@@ -13,6 +13,8 @@ import { DEFAULT_BOARD_ZOOM, availableActions, buildCombatPrediction, buildEcono
 import type { AppState, BoardZoom, CombatPredictionView, EconomyHud, EconomyHudRow } from "./controller.ts"
 import { logicalResourceId, resolveAssetSlot, resolveAssetSlotHref, resourceFillKindOfSlot } from "./asset-pack.ts"
 import type { AssetSlotEntry } from "./asset-pack.ts"
+import { DIORAMA_THEMES, dioramaLayout, dioramaSpores, dioramaThemeOf } from "./diorama.ts"
+import type { DioramaTheme, PropPlacement } from "./diorama.ts"
 import { getIslandFlavor } from "./flavors/index.ts"
 import type { AudioPresetId, FlavorIslandId, IslandFlavorDefinition, ThemeTokens } from "./flavors/index.ts"
 import {
@@ -242,6 +244,10 @@ function ring(shape: TileShape, inset: number, stroke: string, width: number, da
 }
 
 interface RenderContext {
+  /** 3島のジオラマ描画の配色（古典地中海・島なしは null で従来描画）。 */
+  readonly diorama: DioramaTheme | null
+  /** マスごとの形（道路の隣接線・選択→標的の矢印に使う）。 */
+  readonly shapes: ReadonlyMap<TileId, TileShape>
   /** 手番終了で首都陥落が成立する（このとき生産・回復は行われない）。 */
   readonly capitalFallPending: boolean
   /** 勢力ごとの補給接続マス。経済が公開されていない勢力は null（接続状態を描かない）。 */
@@ -355,18 +361,21 @@ function renderRoadPath(cx: number, cy: number, preset: AudioPresetId, memory: b
   return `<path data-road-art="road" d="${d}" fill="none" stroke="${base}" stroke-width="6" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${memory ? "#e7e5e4" : "#fef3c7"}" stroke-width="2" stroke-dasharray="4 6"/>`
 }
 
+/** 塗りの種別 → 地形・特徴の論理アセット ID。 */
+const TERRAIN_SLOT_LOGICAL: Readonly<Partial<Record<FillKind, string>>> = {
+  Plain: "terrain.plain",
+  Sea: "terrain.sea",
+  Mountain: "terrain.mountain",
+  Forest: "feature.forest",
+  Hill: "feature.hill",
+  Ruins: "feature.ruins",
+  RuinsExplored: "feature.ruins_explored",
+}
+const FACILITY_LOGICAL: Readonly<Record<FacilityType, string>> = { Economic: "facility.economic", Science: "facility.science", Defense: "facility.defense" }
+
 /** 論理アセット ID から、島の画像スロットがあれば <image>、なければ null（ベクター SVG へフォールバック）。 */
 function terrainSlotImage(view: BoardView, fillKind: FillKind, cx: number, cy: number, memory: boolean): string | null {
-  const logical: Readonly<Partial<Record<FillKind, string>>> = {
-    Plain: "terrain.plain",
-    Sea: "terrain.sea",
-    Mountain: "terrain.mountain",
-    Forest: "feature.forest",
-    Hill: "feature.hill",
-    Ruins: "feature.ruins",
-    RuinsExplored: "feature.ruins_explored",
-  }
-  const id = logical[fillKind]
+  const id = TERRAIN_SLOT_LOGICAL[fillKind]
   if (id === undefined) return null
   const slot = resolveAssetSlot(view.islandId, id)
   const href = resolveAssetSlotHref(view.islandId, id, { memory })
@@ -557,17 +566,34 @@ interface MarkResult {
 }
 
 /** 第5層: 操作ハイライト（歩・攻・射・募・選択・カーソル）。予測は観測射影＋公開 Ruleset だけから作り、非 Visible の標的は ? にする。 */
-function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags): MarkResult {
+function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags, ctx: RenderContext): MarkResult {
   const { game, obs } = view
   const { id, cx, cy } = shape
   const selectedId = view.selectedUnitId
   const parts: string[] = []
+  const theme = ctx.diorama
+  // ジオラマ: 暗い面の上で読める配色（攻撃=勢力B系の破線・移動=勢力A系の小さな輪と点・長距離=薄紫・徴兵候補=琥珀）。
+  const tone = {
+    move: theme?.sideAGlow ?? COLOR.move,
+    attack: theme?.sideB ?? COLOR.attack,
+    attackInk: theme?.sideBSoft ?? COLOR.attack,
+    ranged: theme === null ? COLOR.ranged : "#c4b5fd",
+    select: theme === null ? COLOR.select : "#fbbf24",
+    pillFill: theme === null ? null : "#050c10",
+  }
+  const pill = (x: number, halfW: number, stroke: string, lightFill: string): string =>
+    `<path d="${pillPath(x, cy - 41, halfW, 9)}" fill="${tone.pillFill ?? lightFill}"${tone.pillFill === null ? "" : ' fill-opacity="0.88"'} stroke="${stroke}" stroke-width="1.5"/>`
+  const pillInk = (light: string): string => (theme === null ? light : "#f0fdfa")
   if (flags.canMove) {
-    parts.push(
-      ring(shape, 6, COLOR.move, 3.5),
-      `<path d="${pillPath(cx + 38, cy - 41, 14, 9)}" fill="#f0fdf4" stroke="${COLOR.move}" stroke-width="1.5"/>`,
-      text(cx + 38, cy - 37, 12, "歩", { bold: true, fill: COLOR.move }),
-    )
+    if (theme === null) {
+      parts.push(
+        ring(shape, 6, COLOR.move, 3.5),
+        `<path d="${pillPath(cx + 38, cy - 41, 14, 9)}" fill="#f0fdf4" stroke="${COLOR.move}" stroke-width="1.5"/>`,
+        text(cx + 38, cy - 37, 12, "歩", { bold: true, fill: COLOR.move }),
+      )
+    } else {
+      parts.push(`<circle cx="${fmt(cx)}" cy="${fmt(cy)}" r="14" fill="none" stroke="${tone.move}" stroke-width="3"/>`, `<circle cx="${fmt(cx)}" cy="${fmt(cy)}" r="4.5" fill="${tone.move}"/>`)
+    }
   }
   const known = flags.predictable && selectedId !== null
   const melee = flags.canAttack && known ? buildCombatPrediction(game, obs, "melee", selectedId, id) : null
@@ -577,23 +603,43 @@ function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags): MarkR
   const uncertain = (melee?.hasHiddenUncertainty ?? false) || (ranged?.hasHiddenUncertainty ?? false)
   if (flags.canAttack) {
     const label = melee === null || meleeFirstUncertain ? "攻(?)" : melee.defenderKilled ? "撃破!" : `攻(${melee.firstStrike})`
+    if (theme !== null) {
+      // 標的: 0.9 倍・勢力B色の破線輪郭＋12% の塗り。選択中の部隊から標的へ矢印を引く。
+      parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius * 0.937)}" fill="${tone.attack}" fill-opacity="0.12" stroke="${tone.attack}" stroke-width="3.5" stroke-dasharray="6 3"/>`)
+      const from = selectedId === null ? undefined : ctx.shapes.get(game.units[selectedId].pos)
+      if (from !== undefined && from.id !== id) {
+        const len = Math.hypot(from.cx - cx, from.cy - cy)
+        const ux = (from.cx - cx) / len
+        const uy = (from.cy - cy) / len
+        const tipX = cx + ux * shape.radius * 0.62
+        const tipY = cy + uy * shape.radius * 0.62
+        const tailX = cx + ux * shape.radius * 1.15
+        const tailY = cy + uy * shape.radius * 1.15
+        const nx = -uy
+        const ny = ux
+        parts.push(
+          `<path data-attack-arrow="true" d="M ${fmt(tailX)} ${fmt(tailY)} L ${fmt(tipX)} ${fmt(tipY)} M ${fmt(tipX + ux * 14 + nx * 8)} ${fmt(tipY + uy * 14 + ny * 8)} L ${fmt(tipX)} ${fmt(tipY)} L ${fmt(tipX + ux * 14 - nx * 8)} ${fmt(tipY + uy * 14 - ny * 8)}" fill="none" stroke="${tone.attack}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+        )
+      }
+    } else {
+      parts.push(ring(shape, 5, COLOR.attack, 6))
+    }
     parts.push(
-      ring(shape, 5, COLOR.attack, 6),
-      // 橙の交差剣
-      `<path d="M ${fmt(cx - 9)} ${fmt(cy - 36)} L ${fmt(cx + 9)} ${fmt(cy - 18)} M ${fmt(cx + 9)} ${fmt(cy - 36)} L ${fmt(cx - 9)} ${fmt(cy - 18)}" stroke="${COLOR.attack}" stroke-width="3.2" stroke-linecap="round"/>`,
-      `<path d="${pillPath(cx + 38, cy - 41, 22, 9)}" fill="#fff7ed" stroke="${COLOR.attack}" stroke-width="1.5"/>`,
-      text(cx + 38, cy - 37, 12, label, { bold: true, fill: COLOR.attack }),
+      // 交差剣
+      `<path d="M ${fmt(cx - 9)} ${fmt(cy - 36)} L ${fmt(cx + 9)} ${fmt(cy - 18)} M ${fmt(cx + 9)} ${fmt(cy - 36)} L ${fmt(cx - 9)} ${fmt(cy - 18)}" stroke="${tone.attackInk}" stroke-width="3.2" stroke-linecap="round"/>`,
+      pill(cx + 38, 22, tone.attack, "#fff7ed"),
+      text(cx + 38, cy - 37, 12, label, { bold: true, fill: theme === null ? COLOR.attack : tone.attackInk }),
     )
   }
   // 長距離は紫の二重の破線枠・照準・「射(n)」。近接の「攻(n)」と同じ位置に置く（同じマスには両立しない）。
   if (flags.canRanged) {
     const label = ranged === null || rangedFirstUncertain ? "射(?)" : ranged.defenderKilled ? "撃破!" : `射(${ranged.firstStrike})`
     parts.push(
-      ring(shape, 8, COLOR.ranged, 4, "10 4"),
-      ring(shape, 15, COLOR.ranged, 2, "4 3"),
-      `<circle cx="${fmt(cx)}" cy="${fmt(cy - 27)}" r="9" fill="none" stroke="${COLOR.ranged}" stroke-width="2.2"/><path d="M ${fmt(cx - 13)} ${fmt(cy - 27)} H ${fmt(cx + 13)} M ${fmt(cx)} ${fmt(cy - 40)} V ${fmt(cy - 14)}" stroke="${COLOR.ranged}" stroke-width="1.8"/>`,
-      `<path d="${pillPath(cx + 38, cy - 41, 22, 9)}" fill="#f5f3ff" stroke="${COLOR.ranged}" stroke-width="1.5"/>`,
-      text(cx + 38, cy - 37, 12, label, { bold: true, fill: COLOR.ranged }),
+      ring(shape, 8, tone.ranged, 4, "10 4"),
+      ring(shape, 15, tone.ranged, 2, "4 3"),
+      `<circle cx="${fmt(cx)}" cy="${fmt(cy - 27)}" r="9" fill="none" stroke="${tone.ranged}" stroke-width="2.2"/><path d="M ${fmt(cx - 13)} ${fmt(cy - 27)} H ${fmt(cx + 13)} M ${fmt(cx)} ${fmt(cy - 40)} V ${fmt(cy - 14)}" stroke="${tone.ranged}" stroke-width="1.8"/>`,
+      pill(cx + 38, 22, tone.ranged, "#f5f3ff"),
+      text(cx + 38, cy - 37, 12, label, { bold: true, fill: theme === null ? COLOR.ranged : pillInk(COLOR.ranged) }),
     )
   }
   if ((flags.canAttack || flags.canRanged) && uncertain) {
@@ -601,19 +647,29 @@ function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags): MarkR
   }
   if (flags.recruitCandidate) {
     parts.push(
-      ring(shape, 11, COLOR.select, 4, "6 3"),
-      `<path d="M ${fmt(cx - 20)} ${fmt(cy - 24)} V ${fmt(cy - 44)} M ${fmt(cx - 20)} ${fmt(cy - 44)} L ${fmt(cx - 4)} ${fmt(cy - 38)} L ${fmt(cx - 20)} ${fmt(cy - 32)}" fill="${COLOR.select}" stroke="#b45309" stroke-width="2"/>`,
-      `<path d="${pillPath(cx + 6, cy - 41, 14, 9)}" fill="#fffbeb" stroke="${COLOR.select}" stroke-width="1.5"/>`,
-      text(cx + 6, cy - 37, 12, "募", { bold: true, fill: "#b45309" }),
+      ring(shape, 11, tone.select, 4, "6 3"),
+      `<path d="M ${fmt(cx - 20)} ${fmt(cy - 24)} V ${fmt(cy - 44)} M ${fmt(cx - 20)} ${fmt(cy - 44)} L ${fmt(cx - 4)} ${fmt(cy - 38)} L ${fmt(cx - 20)} ${fmt(cy - 32)}" fill="${tone.select}" stroke="#b45309" stroke-width="2"/>`,
+      pill(cx + 6, 14, tone.select, "#fffbeb"),
+      text(cx + 6, cy - 37, 12, "募", { bold: true, fill: theme === null ? "#b45309" : "#fde68a" }),
     )
   }
-  if (flags.selected) parts.push(ring(shape, -2, COLOR.select, 6))
-  if (flags.isCursor) {
+  if (flags.selected) {
     parts.push(
-      ring(shape, 0, COLOR.cursor, 3),
-      ring(shape, 5, "#ffffff", 2),
-      `<polygon points="${fmt(cx - 70)},${fmt(cy - 6)} ${fmt(cx - 60)},${fmt(cy)} ${fmt(cx - 70)},${fmt(cy + 6)}" fill="${COLOR.cursor}"/>`,
+      theme === null
+        ? ring(shape, -2, COLOR.select, 6)
+        : `<polygon class="diorama-select-pulse" points="${buildHexPolygonPoints(cx, cy, shape.radius * 1.02)}" fill="none" stroke="#f0fdfa" stroke-width="4.5"/>`,
     )
+  }
+  if (flags.isCursor) {
+    if (theme === null) {
+      parts.push(
+        ring(shape, 0, COLOR.cursor, 3),
+        ring(shape, 5, "#ffffff", 2),
+        `<polygon points="${fmt(cx - 70)},${fmt(cy - 6)} ${fmt(cx - 60)},${fmt(cy)} ${fmt(cx - 70)},${fmt(cy + 6)}" fill="${COLOR.cursor}"/>`,
+      )
+    } else {
+      parts.push(ring(shape, 1, "#050c10", 4), ring(shape, 5, "#f0fdfa", 2, "3 4"), `<polygon points="${fmt(cx - 70)},${fmt(cy - 6)} ${fmt(cx - 60)},${fmt(cy)} ${fmt(cx - 70)},${fmt(cy + 6)}" fill="#f0fdfa"/>`)
+    }
   }
   return {
     parts,
@@ -623,6 +679,167 @@ function renderMarks(shape: TileShape, view: BoardView, flags: MarkFlags): MarkR
     rangedKill: rangedFirstUncertain ? false : (ranged?.defenderKilled ?? false),
     uncertain,
   }
+}
+
+// ---- 案A「菌糸灯ジオラマ」描画（3島）。古典地中海・島なしの互換経路は従来描画のまま（renderTile が分岐する） ----
+
+/** <defs>（<g> は使わない）: 上部光沢・記憶ハッチ・未探索の微光・素材の落ち影。 */
+function renderDioramaDefs(theme: DioramaTheme): string {
+  const shadow = (dy: number, blur: number, opacity: number): string =>
+    `<feDropShadow dx="0" dy="${dy}" stdDeviation="${blur}" flood-color="#000000" flood-opacity="${opacity}"${theme.rim ? ' in="rim"' : ""}/>`
+  const rim = theme.rim ? '<feDropShadow dx="0" dy="0" stdDeviation="0.8" flood-color="#ffecc8" flood-opacity="0.8" result="rim"/>' : ""
+  return (
+    "<defs>" +
+    '<linearGradient id="hex-top-light" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.35"/></linearGradient>' +
+    '<pattern id="memory-hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#ffffff" stroke-opacity="0.06" stroke-width="3"/></pattern>' +
+    `<radialGradient id="fog-glow" cx="0.5" cy="0.5" r="0.55"><stop offset="0" stop-color="${theme.unexploredGlow[0]}" stop-opacity="0.55"/><stop offset="1" stop-color="${theme.unexploredGlow[1]}" stop-opacity="0.2"/></radialGradient>` +
+    `<filter id="prop-shadow" x="-30%" y="-30%" width="160%" height="170%">${rim}${shadow(6, 3, 0.55)}</filter>` +
+    `<filter id="unit-shadow" x="-30%" y="-30%" width="160%" height="170%">${rim}${shadow(4, 2, 0.6)}</filter>` +
+    '<filter id="prop-memory" x="-10%" y="-10%" width="120%" height="120%"><feColorMatrix type="saturate" values="0.1"/><feComponentTransfer><feFuncR type="linear" slope="0.6"/><feFuncG type="linear" slope="0.6"/><feFuncB type="linear" slope="0.6"/></feComponentTransfer></filter>' +
+    "</defs>"
+  )
+}
+
+const dioramaSide = (theme: DioramaTheme, owner: PlayerId): string => (owner === "A" ? theme.sideA : theme.sideB)
+
+/** 素材を「下端中央」基準で置く。高さは目標値、幅は slot.bounds の縦横比を上限に等比で決める。画像スロットが未登録なら null。 */
+function dioramaSprite(
+  view: BoardView,
+  logicalId: string,
+  place: { readonly x: number; readonly bottom: number; readonly height: number; readonly opacity: number },
+  attrs: string,
+  options: { readonly memory: boolean; readonly owner?: PlayerId | null; readonly unit?: boolean },
+): string | null {
+  const slot = resolveAssetSlot(view.islandId, logicalId)
+  const href = resolveAssetSlotHref(view.islandId, logicalId, { memory: options.memory, owner: options.owner ?? null })
+  if (slot === null || href === null) return null
+  const scale = Math.min(place.height / slot.height, (slot.bounds.w * (place.height / slot.bounds.h)) / slot.width)
+  const w = slot.width * scale
+  const h = slot.height * scale
+  const hasMemorySprite = slot.memorySpritePath !== undefined && (options.owner ?? null) === null
+  const opacity = options.memory ? 0.7 * place.opacity : place.opacity
+  const opacityAttr = opacity < 1 ? ` opacity="${Math.round(opacity * 100) / 100}"` : ""
+  const filter = options.memory && !hasMemorySprite ? "prop-memory" : options.unit === true ? "unit-shadow" : "prop-shadow"
+  return `<image ${attrs} href="${href}" x="${fmt(place.x - w / 2)}" y="${fmt(place.bottom - h)}" width="${fmt(w)}" height="${fmt(h)}"${opacityAttr} filter="url(#${filter})"/>`
+}
+
+/** 平地・海の地面の細部（素材を持たない地形。暗い面の上に淡い線だけ）。 */
+function renderDioramaGround(shape: TileShape, fillKind: FillKind, memory: boolean): string {
+  const { cx, cy } = shape
+  const alpha = memory ? 0.05 : 0.09
+  if (fillKind === "Plain") {
+    return `<path data-terrain-art="Plain" d="M ${fmt(cx - 50)} ${fmt(cy + 22)} Q ${fmt(cx - 36)} ${fmt(cy + 14)} ${fmt(cx - 22)} ${fmt(cy + 22)} M ${fmt(cx + 24)} ${fmt(cy - 26)} Q ${fmt(cx + 38)} ${fmt(cy - 34)} ${fmt(cx + 52)} ${fmt(cy - 26)}" fill="none" stroke="#ffffff" stroke-opacity="${alpha}" stroke-width="3" stroke-linecap="round"/>`
+  }
+  if (fillKind === "Sea") {
+    return `<path data-terrain-art="Sea" d="M ${fmt(cx - 50)} ${fmt(cy - 6)} Q ${fmt(cx - 36)} ${fmt(cy - 16)} ${fmt(cx - 22)} ${fmt(cy - 6)} T ${fmt(cx + 6)} ${fmt(cy - 6)} T ${fmt(cx + 34)} ${fmt(cy - 6)} T ${fmt(cx + 50)} ${fmt(cy - 6)} M ${fmt(cx - 34)} ${fmt(cy + 18)} Q ${fmt(cx - 20)} ${fmt(cy + 10)} ${fmt(cx - 6)} ${fmt(cy + 18)} T ${fmt(cx + 22)} ${fmt(cy + 18)} T ${fmt(cx + 40)} ${fmt(cy + 18)}" fill="none" stroke="#bae6fd" stroke-opacity="${alpha * 2}" stroke-width="3" stroke-linecap="round"/>`
+  }
+  return ""
+}
+
+/**
+ * 道路・航路の線。マス中心どうしを結ぶため、このマスから「道がある（観測できる）隣マス」との境界中点まで半分だけ引く（隣マス側が残り半分を描く）。
+ * 太いグロー（低不透明度の二重線）＋芯線＋流れる破線。島ごとに質感を変える。
+ */
+function renderDioramaRoad(shape: TileShape, view: BoardView, ctx: RenderContext, theme: DioramaTheme, memory: boolean): string {
+  const { cx, cy } = shape
+  const segments: string[] = []
+  for (const n of view.game.board.graph.neighbors(shape.id)) {
+    const other = ctx.shapes.get(n)
+    const observed = view.obs.tiles[n]
+    if (other === undefined || observed === undefined || observed.visibility === "Unexplored" || observed.snapshot?.hasRoad !== true) continue
+    segments.push(`M ${fmt(cx)} ${fmt(cy)} L ${fmt((cx + other.cx) / 2)} ${fmt((cy + other.cy) / 2)}`)
+  }
+  // 隣に道がなくても中心に結び目（行き止まりの道）を置く。
+  const d = segments.length > 0 ? segments.join(" ") : `M ${fmt(cx)} ${fmt(cy)} l 0.01 0`
+  const k = theme.road
+  const dim = memory ? 0.55 : 1
+  const artAttr = `data-road-art="${k.kind === "vein" ? "vein" : k.kind === "rail" ? "rail" : "road"}"`
+  const core = k.kind === "rail" ? "#8a8f99" : k.core
+  const coreWidth = k.kind === "rail" ? 7 : k.kind === "vein" ? 5 : 6
+  return (
+    `<path d="${d}" fill="none" stroke="${k.glow}" stroke-opacity="${fmt(0.16 * dim)}" stroke-width="22" stroke-linecap="round"/>` +
+    `<path d="${d}" fill="none" stroke="${k.glow}" stroke-opacity="${fmt(0.34 * dim)}" stroke-width="13" stroke-linecap="round"/>` +
+    `<path ${artAttr} d="${d}" fill="none" stroke="${core}" stroke-opacity="${fmt((k.kind === "rail" ? 0.95 : 0.85) * dim)}" stroke-width="${coreWidth}" stroke-linecap="round"/>` +
+    `<path class="diorama-road-flow" d="${d}" fill="none" stroke="${k.dash}" stroke-opacity="${fmt(0.9 * dim)}" stroke-width="${k.kind === "rail" ? 2.5 : 2}" stroke-dasharray="${k.kind === "rail" ? "3 9" : "5 17"}" stroke-linecap="round"/>`
+  )
+}
+
+/** 勢力の足元台座＋HP札（A=円リング＋丸角札 / B=破線菱形リング＋角切り札）。接地影つき。画像は視界内だけ。 */
+function renderUnitDiorama(view: BoardView, theme: DioramaTheme, unit: ObservedUnit, cx: number, cy: number, place: PropPlacement, playing: boolean, seen: boolean, heal: number, hideUnitArt: boolean): string[] {
+  const { game, obs } = view
+  const parts: string[] = []
+  const isA = unit.owner === "A"
+  const color = dioramaSide(theme, unit.owner)
+  const ux = cx + place.x
+  const feet = cy + place.bottom
+  const own = view.viewer === "God" || unit.owner === view.viewer
+  const detail = own ? game.units[unit.id] : undefined
+  const slotsOpen = obs.remainingSlots !== null && obs.remainingSlots > 0
+  const unitReady = detail !== undefined && playing && unit.owner === game.activePlayer && !detail.newlyRecruited && detail.mp > 0 && (detail.actedThisTurn || slotsOpen)
+  const seenAttr = seen ? ' data-unit-seen="true"' : ""
+  const maxHp = Math.max(1, game.config.initialHp)
+  const readyAttr = detail !== undefined && playing && unit.owner === game.activePlayer ? ` data-unit-ready="${unitReady}"` : ""
+  const hpAttr = ` data-unit-hp="${unit.hp}/${maxHp}"`
+
+  parts.push(`<ellipse cx="${fmt(ux)}" cy="${fmt(feet)}" rx="30" ry="9" fill="#000000" fill-opacity="0.45"/>`)
+  if (unitReady) {
+    parts.push(`<ellipse class="unit-halo fx-pulse" cx="${fmt(ux)}" cy="${fmt(feet)}" rx="42" ry="16" fill="none" stroke="#fde68a" stroke-width="2.6" stroke-dasharray="4 3"/>`)
+  }
+  parts.push(
+    isA
+      ? `<ellipse data-unit="${unit.id}"${seenAttr}${hpAttr}${readyAttr} cx="${fmt(ux)}" cy="${fmt(feet)}" rx="34" ry="12" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="3"/>`
+      : `<polygon data-unit="${unit.id}"${seenAttr}${hpAttr}${readyAttr} points="${fmt(ux)},${fmt(feet - 14)} ${fmt(ux + 38)},${fmt(feet)} ${fmt(ux)},${fmt(feet + 14)} ${fmt(ux - 38)},${fmt(feet)}" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="3" stroke-dasharray="6 3"/>`,
+  )
+  // 駒: 画像は視界内だけ（Unexplored・記憶では白抜きシルエット＝陣営の素性を画像で漏らさない）。
+  const art = hideUnitArt ? null : dioramaSprite(view, "unit.default", { x: ux, bottom: feet - 2, height: place.height, opacity: 1 }, `data-unit-art="${unit.id}"`, { memory: false, owner: unit.owner, unit: true })
+  if (art !== null) parts.push(art)
+  else {
+    parts.push(
+      `<circle cx="${fmt(ux)}" cy="${fmt(feet - 44)}" r="7" fill="#ffffff"/>`,
+      `<path d="M ${fmt(ux - 14)} ${fmt(feet - 4)} Q ${fmt(ux - 14)} ${fmt(feet - 28)} ${fmt(ux)} ${fmt(feet - 32)} Q ${fmt(ux + 14)} ${fmt(feet - 28)} ${fmt(ux + 14)} ${fmt(feet - 4)} Z" fill="#ffffff"/>`,
+    )
+  }
+
+  // HP 札（コンパクト）と、残り HP のセグメント（回復予定は末尾の緑の点滅）。
+  const px = ux
+  const py = feet + 11
+  const plate = isA
+    ? `<path d="${pillPath(px, py, 29, 12)}" fill="#050c10" fill-opacity="0.86" stroke="${color}" stroke-width="2"/>`
+    : `<polygon points="${fmt(px - 29)},${fmt(py - 6)} ${fmt(px - 23)},${fmt(py - 12)} ${fmt(px + 23)},${fmt(py - 12)} ${fmt(px + 29)},${fmt(py - 6)} ${fmt(px + 29)},${fmt(py + 6)} ${fmt(px + 23)},${fmt(py + 12)} ${fmt(px - 23)},${fmt(py + 12)} ${fmt(px - 29)},${fmt(py + 6)}" fill="#050c10" fill-opacity="0.86" stroke="${color}" stroke-width="2"/>`
+  parts.push(plate, text(px, py + 5, 14, `HP ${unit.hp}`, { bold: true, fill: "#f0fdfa" }))
+  const barLeft = px - 22
+  const barWidth = 44
+  const gap = maxHp > 5 ? 1.5 : 2
+  const segW = (barWidth - gap * (maxHp - 1)) / maxHp
+  const barY = py + 18
+  const hpColor = unit.hp / maxHp > 0.6 ? "#4ade80" : unit.hp / maxHp > 0.3 ? "#fbbf24" : "#f87171"
+  for (let i = 0; i < maxHp; i++) {
+    const x0 = barLeft + i * (segW + gap)
+    const filled = i < unit.hp
+    const healing = !filled && i < unit.hp + heal
+    parts.push(
+      `<line${healing ? ' class="heal-seg fx-blink"' : ""} x1="${fmt(x0)}" y1="${fmt(barY)}" x2="${fmt(x0 + segW)}" y2="${fmt(barY)}" stroke="${filled ? hpColor : healing ? "#22c55e" : "#64748b"}" stroke-width="4"${healing ? ' stroke-dasharray="2 1.5"' : ""}/>`,
+    )
+  }
+  if (heal > 0) parts.push(text(px + 42, py + 5, 14, `+${heal}`, { bold: true, fill: "#86efac", halo: true }))
+  // 視界外の敵の徴兵直後フラグは観測射影で null（M5a-T04-fix1 S01）。真のときだけ出す。
+  if (unit.newlyRecruited === true) parts.push(text(cx, cy - 62, 12, "新・行動済", { bold: true, fill: dioramaSide(theme, unit.owner), halo: true }))
+  return parts
+}
+
+/** 未探索マス: 暗い面＋中心の微光＋決定的な7点の胞子。文字（#番号・?）は置かない。 */
+function renderDioramaFog(shape: TileShape, theme: DioramaTheme): string[] {
+  const { cx, cy, radius } = shape
+  const parts: string[] = [
+    `<polygon points="${buildHexPolygonPoints(cx, cy, radius)}" fill="${theme.unexplored}" stroke="#000000" stroke-opacity="0.35" stroke-width="1.5"/>`,
+    `<polygon points="${buildHexPolygonPoints(cx, cy, radius)}" fill="url(#fog-glow)"/>`,
+  ]
+  for (const spore of dioramaSpores(shape.id)) {
+    parts.push(
+      `<circle class="diorama-spore" cx="${fmt(cx + spore.dx * radius)}" cy="${fmt(cy + spore.dy * radius)}" r="${fmt(spore.r)}" fill="${theme.particles[spore.tone]}" fill-opacity="${Math.round(spore.opacity * 100) / 100}"/>`,
+    )
+  }
+  return parts
 }
 
 const escapeXml = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -645,22 +862,32 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const canRanged = view.rangedTargets.includes(id)
   const isCursor = view.cursorTile === id
   const recruitCandidate = view.recruitTiles.includes(id)
-  const marks = renderMarks(shape, view, { canMove, canAttack, canRanged, predictable: visible, recruitCandidate, selected, isCursor })
+  const marks = renderMarks(shape, view, { canMove, canAttack, canRanged, predictable: visible, recruitCandidate, selected, isCursor }, ctx)
   const seen = unit !== undefined && unit.owner !== (view.viewer === "God" ? game.activePlayer : view.viewer)
   const flavor = view.flavor
 
   // ---- 未探索: 暗い霧。地形・特徴・道・施設・領有は一切描かない。1歩外の敵部隊だけ重ねる。 ----
   if (unexplored) {
-    const fogCloud =
-      `<path d="M ${fmt(cx - 34)} ${fmt(cy + 14)} Q ${fmt(cx - 14)} ${fmt(cy + 4)} ${fmt(cx + 4)} ${fmt(cy + 14)} T ${fmt(cx + 36)} ${fmt(cy + 14)} M ${fmt(cx - 26)} ${fmt(cy - 28)} Q ${fmt(cx)} ${fmt(cy - 36)} ${fmt(cx + 26)} ${fmt(cy - 28)}" fill="none" stroke="#78716c" stroke-width="3" stroke-linecap="round" stroke-opacity="0.7"/>`
-    const parts: string[] = [
-      `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${COLOR.fogFill}" stroke="${COLOR.fogStroke}" stroke-width="1.5"/>`,
-      fogCloud,
-      ...marks.parts,
-      text(cx, cy - 54, 11, `#${id} 未探索`, { bold: true, fill: COLOR.fogText }),
-      text(cx, cy - 10, 26, "?", { bold: true, fill: COLOR.fogText }),
-    ]
-    if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, true, 0, false, true))
+    const diorama = ctx.diorama
+    let parts: string[]
+    if (diorama !== null) {
+      // ジオラマ: 胞子の漂う闇。文字・画像は置かない。1歩外の敵は白抜きシルエット＋台座＋HP札だけ。
+      parts = [...renderDioramaFog(shape, diorama), ...marks.parts]
+      if (unit !== undefined) {
+        parts.push(...renderUnitDiorama(view, diorama, unit, cx, cy, dioramaLayout({ w: CELL, r: shape.radius, main: null, facilityCount: 0, hasUnit: true }).unit as PropPlacement, playing, true, 0, true))
+      }
+    } else {
+      const fogCloud =
+        `<path d="M ${fmt(cx - 34)} ${fmt(cy + 14)} Q ${fmt(cx - 14)} ${fmt(cy + 4)} ${fmt(cx + 4)} ${fmt(cy + 14)} T ${fmt(cx + 36)} ${fmt(cy + 14)} M ${fmt(cx - 26)} ${fmt(cy - 28)} Q ${fmt(cx)} ${fmt(cy - 36)} ${fmt(cx + 26)} ${fmt(cy - 28)}" fill="none" stroke="#78716c" stroke-width="3" stroke-linecap="round" stroke-opacity="0.7"/>`
+      parts = [
+        `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${COLOR.fogFill}" stroke="${COLOR.fogStroke}" stroke-width="1.5"/>`,
+        fogCloud,
+        ...marks.parts,
+        text(cx, cy - 54, 11, `#${id} 未探索`, { bold: true, fill: COLOR.fogText }),
+        text(cx, cy - 10, 26, "?", { bold: true, fill: COLOR.fogText }),
+      ]
+      if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, true, 0, false, true))
+    }
     const aria = [
       `マス${id}`,
       "未探索（視界外）",
@@ -718,74 +945,6 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
   const stroke = owner === "A" ? COLOR.A : owner === "B" ? COLOR.B : COLOR.neutralStroke
   const strokeWidth = owner === null ? 1.5 : supply === "enclave" ? 3 : memory ? 3 : supply === null ? 4 : 5
   const dash = owner === "B" ? ' stroke-dasharray="9 5"' : ""
-  const parts: string[] = []
-
-  // 第1層: 地形/特徴
-  parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`)
-  // 第2層: 領有（A 実線青枠＋淡青 / B 破線赤枠＋淡赤）。下地の特徴色を潰さない薄いティント。
-  if (owner !== null) {
-    parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius - 3)}" fill="${OWNER_TINT[owner]}" fill-opacity="${memory ? TINT_OPACITY.memory : TINT_OPACITY.visible}" stroke="none"/>`)
-  }
-  const slotImage = terrainSlotImage(view, fillKind, cx, cy, memory)
-  parts.push(slotImage ?? renderTerrainArt(shape, fillKind, undefined, memory, hasRoad))
-  if (hasRoad && isLand) parts.push(renderRoadPath(cx, cy, flavor.audioPreset, memory))
-  // 飛び地は内側の破線リングと小菱形印で接続と区別する。
-  if (supply === "enclave") {
-    parts.push(
-      ring(shape, 15, stroke, 2.5, "3 4"),
-      `<polygon data-enclave-mark="true" points="${fmt(cx - 56)},${fmt(cy - 40)} ${fmt(cx - 50)},${fmt(cy - 34)} ${fmt(cx - 56)},${fmt(cy - 28)} ${fmt(cx - 62)},${fmt(cy - 34)}" fill="none" stroke="${stroke}" stroke-width="2"/>`,
-    )
-  }
-
-  // 第3層: 資源・首都・施設
-  if (isLand && feature === "Resource") {
-    const logical = logicalResourceId(resourceSlotId)
-    const slot = resolveAssetSlot(view.islandId, logical)
-    const href = resolveAssetSlotHref(view.islandId, logical, { memory })
-    const resourceAttrs = `data-terrain-art="${fillKind}"`
-    parts.push(
-      slot !== null && href !== null
-        ? renderSlotImage(slot, href, cx + 44, cy - 11, resourceAttrs, memory && slot.memorySpritePath === undefined)
-        : renderResourceVector(logical, cx, cy, flavor.themeTokens, memory, resourceAttrs),
-    )
-  }
-  if (capital !== undefined) {
-    const capSlot = resolveAssetSlot(view.islandId, "capital")
-    const capHref = resolveAssetSlotHref(view.islandId, "capital", { owner: capital, memory })
-    parts.push(
-      capSlot !== null && capHref !== null
-        ? renderSlotImage(capSlot, capHref, cx - 44, cy - 8, `data-capital-art="${capital}"`, memory)
-        : renderCapitalVector(cx, cy, capital, memory),
-    )
-  }
-  const badgeY = cy + 66
-  const badgeXs = facilities.length === 1 ? [0] : facilities.length === 2 ? [-13, 13] : [-26, 0, 26]
-  const facilityLogical: Readonly<Record<FacilityType, string>> = {
-    Economic: "facility.economic",
-    Science: "facility.science",
-    Defense: "facility.defense",
-  }
-  facilities.forEach((f, i) => {
-    const bx = cx + (badgeXs[i] ?? 0)
-    const facSlot = resolveAssetSlot(view.islandId, facilityLogical[f])
-    const facHref = resolveAssetSlotHref(view.islandId, facilityLogical[f], { memory })
-    parts.push(
-      facSlot !== null && facHref !== null
-        ? renderSlotImage(facSlot, facHref, bx, badgeY - 4, `data-facility-icon="${f}"`, memory && facSlot.memorySpritePath === undefined)
-        : renderFacilityBadge(f, bx, badgeY, memory),
-    )
-  })
-
-  // 第5層: 手番終了時の領有予定（点滅リング＋小旗）
-  if (planned) {
-    const flagColor = COLOR[game.activePlayer]
-    parts.push(
-      `<polygon class="plan-ring fx-blink" points="${buildHexPolygonPoints(cx, cy, shape.radius - 20)}" fill="none" stroke="${flagColor}" stroke-width="3" stroke-dasharray="6 4"/>`,
-      `<path data-plan-flag="${game.activePlayer}" d="M ${fmt(cx + 52)} ${fmt(cy + 38)} V ${fmt(cy + 16)} L ${fmt(cx + 68)} ${fmt(cy + 22)} L ${fmt(cx + 52)} ${fmt(cy + 28)}" fill="${flagColor}" stroke="${flagColor}" stroke-width="2" stroke-linejoin="round"/>`,
-    )
-  }
-  parts.push(...marks.parts)
-
   // タイトル行（マス番号＋地形の記号と名称）。詳細は <title> に回し、盤面上は最小限にする。
   const featureLabel = flavor.featureLabels[feature === "Ruins" && ruinsExplored ? "RuinsExplored" : feature]
   const resourceLabel = resourceSlotId === null ? undefined : flavor.resourceLabels[resourceSlotId]
@@ -797,18 +956,156 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
         : `${featureLabel.emblem}${featureLabel.shortLabel}`
   const terrainLabel = flavor.terrainLabels[tileTerrain]
   const terrainName = capital !== undefined ? `★首都${capital}` : tileTerrain === "Mountain" ? `▲${terrainLabel.shortLabel}` : isLand ? featureShort : terrainLabel.shortLabel
-  const labelFill = darkBg ? (memory ? "#d1d5db" : "#f3f4f6") : (memory ? COLOR.memoryText : COLOR.text)
-  parts.push(text(cx, cy - 54, 11, `#${id} ${terrainName}`, { bold: true, fill: labelFill, halo: darkBg }))
-  if (tileTerrain === "Sea") {
-    // 2行目（cy-19）に海の記号、3行目（cy-1）は「記憶」、4行目（cy+17）は航路（M5b-T02-fix1 S01）。
-    parts.push(text(cx, cy - 19, 18, "〜", { fill: labelFill }))
-    if (hasRoad) parts.push(text(cx, cy + 17, 12, `航路 通:${traffic}`, { bold: true, fill: labelFill }))
+
+  const diorama = ctx.diorama
+  const parts: string[] = []
+
+  if (diorama !== null) {
+    // ---- 案A ジオラマ: 暗い面＋上部光沢、薄い領有ティント＋内周の勢力色輪郭（A=実線 / B=破線）、素材は下端中央基準で主役サイズ＋多重占有レイアウト ----
+    const ownerColor = owner === null ? null : dioramaSide(diorama, owner)
+    parts.push(
+      `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${fill}"${memory ? ' fill-opacity="0.62"' : ""} stroke="#000000" stroke-opacity="0.35" stroke-width="1.5"/>`,
+      `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="url(#hex-top-light)"/>`,
+    )
+    if (memory) parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="url(#memory-hatch)"/>`)
+    if (owner !== null && ownerColor !== null) {
+      parts.push(
+        `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius * 0.94)}" fill="${ownerColor}" fill-opacity="${memory ? "0.07" : "0.12"}" stroke="none"/>`,
+        `<polygon data-owner-ring="${owner}" points="${buildHexPolygonPoints(cx, cy, shape.radius * 0.896)}" fill="none" stroke="${ownerColor}" stroke-opacity="${memory ? "0.45" : "0.75"}" stroke-width="3"${owner === "B" ? ' stroke-dasharray="6 3"' : ""}/>`,
+      )
+    }
+    const mainKind = capital !== undefined ? "capital" : tileTerrain === "Mountain" ? "mountain" : isLand && feature !== "Plain" ? "feature" : null
+    const layout = dioramaLayout({ w: CELL, r: shape.radius, main: mainKind, facilityCount: facilities.length, hasUnit: unit !== undefined })
+    const groundLogical = fillKind === "Plain" || fillKind === "Sea" ? TERRAIN_SLOT_LOGICAL[fillKind] : undefined
+    const groundSprite =
+      groundLogical === undefined
+        ? null
+        : dioramaSprite(view, groundLogical, { x: cx, bottom: cy + shape.radius * 0.5, height: CELL * 0.66, opacity: 1 }, `data-terrain-art="${fillKind}"`, { memory })
+    parts.push(groundSprite ?? renderDioramaGround(shape, fillKind, memory))
+    if (hasRoad) parts.push(renderDioramaRoad(shape, view, ctx, diorama, memory))
+    // 飛び地は内側の破線リングと小菱形印で接続と区別する。
+    if (supply === "enclave") {
+      parts.push(
+        ring(shape, 15, ownerColor ?? "#94a3b8", 2.5, "3 4"),
+        `<polygon data-enclave-mark="true" points="${fmt(cx - 56)},${fmt(cy - 40)} ${fmt(cx - 50)},${fmt(cy - 34)} ${fmt(cx - 56)},${fmt(cy - 28)} ${fmt(cx - 62)},${fmt(cy - 34)}" fill="none" stroke="${ownerColor ?? "#94a3b8"}" stroke-width="2"/>`,
+      )
+    }
+    if (layout.main !== null) {
+      const place = { x: cx + layout.main.x, bottom: cy + layout.main.bottom, height: layout.main.height, opacity: layout.main.opacity }
+      if (capital !== undefined) {
+        parts.push(dioramaSprite(view, "capital", place, `data-capital-art="${capital}"`, { memory, owner: capital }) ?? renderCapitalVector(cx, cy, capital, memory))
+      } else if (isLand && feature === "Resource") {
+        const logical = logicalResourceId(resourceSlotId)
+        const attrs = `data-terrain-art="${fillKind}"`
+        parts.push(dioramaSprite(view, logical, place, attrs, { memory }) ?? renderResourceVector(logical, cx, cy, flavor.themeTokens, memory, attrs))
+      } else {
+        const logical = TERRAIN_SLOT_LOGICAL[fillKind]
+        const sprite = logical === undefined ? null : dioramaSprite(view, logical, place, `data-terrain-art="${fillKind}"`, { memory })
+        parts.push(sprite ?? renderTerrainArt(shape, fillKind, undefined, memory, hasRoad))
+      }
+    }
+    facilities.forEach((f, i) => {
+      const at = layout.facilities[i]
+      if (at === undefined) return
+      const place = { x: cx + at.x, bottom: cy + at.bottom, height: at.height, opacity: at.opacity }
+      parts.push(dioramaSprite(view, FACILITY_LOGICAL[f], place, `data-facility-icon="${f}"`, { memory }) ?? renderFacilityBadge(f, place.x, place.bottom - 12, memory))
+    })
+    if (planned) {
+      const flagColor = dioramaSide(diorama, game.activePlayer)
+      parts.push(
+        `<polygon class="plan-ring fx-blink" points="${buildHexPolygonPoints(cx, cy, shape.radius - 20)}" fill="none" stroke="${flagColor}" stroke-width="3" stroke-dasharray="6 4"/>`,
+        `<path data-plan-flag="${game.activePlayer}" d="M ${fmt(cx + 52)} ${fmt(cy + 38)} V ${fmt(cy + 16)} L ${fmt(cx + 68)} ${fmt(cy + 22)} L ${fmt(cx + 52)} ${fmt(cy + 28)}" fill="${flagColor}" stroke="${flagColor}" stroke-width="2" stroke-linejoin="round"/>`,
+      )
+    }
+    parts.push(...marks.parts)
+    // 盤面の常時ラベル（#番号・地形名）は置かない。詳細は <title>・aria-label・ドックで読む。記憶だけ小さなバッジで示す。
+    if (memory) {
+      parts.push(
+        `<path d="${pillPath(cx + 34, cy - 55, 22, 9)}" fill="#050c10" fill-opacity="0.82" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1"/>`,
+        text(cx + 34, cy - 51, 12, "記憶", { bold: true, fill: "#cbd5e1" }),
+      )
+    }
+    if (unit !== undefined && layout.unit !== null) parts.push(...renderUnitDiorama(view, diorama, unit, cx, cy, layout.unit, playing, seen, healAmount, !visible))
+  } else {
+    // 第1層: 地形/特徴
+    parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`)
+    // 第2層: 領有（A 実線青枠＋淡青 / B 破線赤枠＋淡赤）。下地の特徴色を潰さない薄いティント。
+    if (owner !== null) {
+      parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius - 3)}" fill="${OWNER_TINT[owner]}" fill-opacity="${memory ? TINT_OPACITY.memory : TINT_OPACITY.visible}" stroke="none"/>`)
+    }
+    const slotImage = terrainSlotImage(view, fillKind, cx, cy, memory)
+    parts.push(slotImage ?? renderTerrainArt(shape, fillKind, undefined, memory, hasRoad))
+    if (hasRoad && isLand) parts.push(renderRoadPath(cx, cy, flavor.audioPreset, memory))
+    // 飛び地は内側の破線リングと小菱形印で接続と区別する。
+    if (supply === "enclave") {
+      parts.push(
+        ring(shape, 15, stroke, 2.5, "3 4"),
+        `<polygon data-enclave-mark="true" points="${fmt(cx - 56)},${fmt(cy - 40)} ${fmt(cx - 50)},${fmt(cy - 34)} ${fmt(cx - 56)},${fmt(cy - 28)} ${fmt(cx - 62)},${fmt(cy - 34)}" fill="none" stroke="${stroke}" stroke-width="2"/>`,
+      )
+    }
+
+    // 第3層: 資源・首都・施設
+    if (isLand && feature === "Resource") {
+      const logical = logicalResourceId(resourceSlotId)
+      const slot = resolveAssetSlot(view.islandId, logical)
+      const href = resolveAssetSlotHref(view.islandId, logical, { memory })
+      const resourceAttrs = `data-terrain-art="${fillKind}"`
+      parts.push(
+        slot !== null && href !== null
+          ? renderSlotImage(slot, href, cx + 44, cy - 11, resourceAttrs, memory && slot.memorySpritePath === undefined)
+          : renderResourceVector(logical, cx, cy, flavor.themeTokens, memory, resourceAttrs),
+      )
+    }
+    if (capital !== undefined) {
+      const capSlot = resolveAssetSlot(view.islandId, "capital")
+      const capHref = resolveAssetSlotHref(view.islandId, "capital", { owner: capital, memory })
+      parts.push(
+        capSlot !== null && capHref !== null
+          ? renderSlotImage(capSlot, capHref, cx - 44, cy - 8, `data-capital-art="${capital}"`, memory)
+          : renderCapitalVector(cx, cy, capital, memory),
+      )
+    }
+    const badgeY = cy + 66
+    const badgeXs = facilities.length === 1 ? [0] : facilities.length === 2 ? [-13, 13] : [-26, 0, 26]
+    const facilityLogical: Readonly<Record<FacilityType, string>> = {
+      Economic: "facility.economic",
+      Science: "facility.science",
+      Defense: "facility.defense",
+    }
+    facilities.forEach((f, i) => {
+      const bx = cx + (badgeXs[i] ?? 0)
+      const facSlot = resolveAssetSlot(view.islandId, facilityLogical[f])
+      const facHref = resolveAssetSlotHref(view.islandId, facilityLogical[f], { memory })
+      parts.push(
+        facSlot !== null && facHref !== null
+          ? renderSlotImage(facSlot, facHref, bx, badgeY - 4, `data-facility-icon="${f}"`, memory && facSlot.memorySpritePath === undefined)
+          : renderFacilityBadge(f, bx, badgeY, memory),
+      )
+    })
+
+    // 第5層: 手番終了時の領有予定（点滅リング＋小旗）
+    if (planned) {
+      const flagColor = COLOR[game.activePlayer]
+      parts.push(
+        `<polygon class="plan-ring fx-blink" points="${buildHexPolygonPoints(cx, cy, shape.radius - 20)}" fill="none" stroke="${flagColor}" stroke-width="3" stroke-dasharray="6 4"/>`,
+        `<path data-plan-flag="${game.activePlayer}" d="M ${fmt(cx + 52)} ${fmt(cy + 38)} V ${fmt(cy + 16)} L ${fmt(cx + 68)} ${fmt(cy + 22)} L ${fmt(cx + 52)} ${fmt(cy + 28)}" fill="${flagColor}" stroke="${flagColor}" stroke-width="2" stroke-linejoin="round"/>`,
+      )
+    }
+    parts.push(...marks.parts)
+
+    const labelFill = darkBg ? (memory ? "#d1d5db" : "#f3f4f6") : (memory ? COLOR.memoryText : COLOR.text)
+    parts.push(text(cx, cy - 54, 11, `#${id} ${terrainName}`, { bold: true, fill: labelFill, halo: darkBg }))
+    if (tileTerrain === "Sea") {
+      // 2行目（cy-19）に海の記号、3行目（cy-1）は「記憶」、4行目（cy+17）は航路（M5b-T02-fix1 S01）。
+      parts.push(text(cx, cy - 19, 18, "〜", { fill: labelFill }))
+      if (hasRoad) parts.push(text(cx, cy + 17, 12, `航路 通:${traffic}`, { bold: true, fill: labelFill }))
+    }
+    if (memory) {
+      // 記憶の小印（陸・海・山とも cy-1 に置き、海の記号・航路と縦に重ねない）。
+      parts.push(`<path d="${pillPath(cx, cy - 5, 20, 9)}" fill="#ffffff" fill-opacity="0.72" stroke="${COLOR.memoryText}" stroke-width="1"/>`, text(cx, cy - 1, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
+    }
+    if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, seen, healAmount, darkBg, !visible))
   }
-  if (memory) {
-    // 記憶の小印（陸・海・山とも cy-1 に置き、海の記号・航路と縦に重ねない）。
-    parts.push(`<path d="${pillPath(cx, cy - 5, 20, 9)}" fill="#ffffff" fill-opacity="0.72" stroke="${COLOR.memoryText}" stroke-width="1"/>`, text(cx, cy - 1, 12, "記憶", { bold: true, fill: COLOR.memoryText }))
-  }
-  if (unit !== undefined) parts.push(...renderUnitMarker(view, unit, cx, cy, playing, seen, healAmount, darkBg, !visible))
 
   const unknownPreview = "視界外のためダメージは不明"
   const rangedCounter = visible && canRanged && snapshot?.facilities.includes("Defense") === true
@@ -900,7 +1197,9 @@ export function renderBoardSvg(view: BoardView): string {
   }
   const unitAt = new Map<TileId, ObservedUnit>(Object.values(obs.units).map((u) => [u.pos, u]))
   // 手番終了の首都陥落予定は、手番側の視点（または God）の予定表示にだけ使う。
-  const context: RenderContext = { connected, unitAt, capitalFallPending: !view.readOnly && isCapitalFallPending(game, obs) }
+  const diorama = dioramaThemeOf(view.islandId)
+  const shapes = new Map<TileId, TileShape>(layout.tiles.map((shape) => [shape.id, shape]))
+  const context: RenderContext = { diorama, shapes, connected, unitAt, capitalFallPending: !view.readOnly && isCapitalFallPending(game, obs) }
   const tiles = layout.tiles.map((shape) => renderTile(shape, view, context)).join("")
   // 幅・高さは持たせず viewBox だけにする。狭い画面でも 12 単位の文字が約 10.8px 以上になるよう
   // 最小表示幅を持たせ、はみ出す分は #board のスクロールで見る（縮めて潰さない）。
@@ -911,7 +1210,7 @@ export function renderBoardSvg(view: BoardView): string {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" ` +
     `style="${style}" data-zoom="${zoom}" ` +
-    `preserveAspectRatio="xMidYMid meet" role="group" aria-label="盤面" font-family="system-ui, sans-serif">${tiles}</svg>`
+    `preserveAspectRatio="xMidYMid meet" role="group" aria-label="盤面" font-family="system-ui, sans-serif"${diorama === null ? "" : ' data-diorama="true"'}>${diorama === null ? "" : renderDioramaDefs(diorama)}${tiles}</svg>`
   )
 }
 
@@ -1187,37 +1486,48 @@ export function renderResultScoresHtml(hud: EconomyHud): string {
 const FACILITY_ORDER: readonly FacilityType[] = FACILITY_TYPES
 const pct = (value: number, target: number): number => (target <= 0 ? 100 : Math.max(0, Math.min(100, Math.round((value / target) * 100))))
 
-function meterHtml(kind: string, label: string, value: number, target: number, suffix: string): string {
+/**
+ * 勝利軸メーター1本。値/上限・補足・バー。相手（B色）の進み具合は、公開観測から確定できるときだけバー上の細い縦線で示す
+ * （opponent が null なら線を出さない。霧で秘匿された値・分母不明のときに相手線を出さない）。
+ */
+function meterHtml(kind: string, label: string, value: number, target: number, suffix: string, note: string, opponent: number | null): string {
   const percent = pct(value, target)
+  const tick =
+    opponent === null || opponent <= 0 ? "" : `<i class="goal-opp" data-opp-value="${opponent}" style="left:${pct(opponent, target)}%" title="相手の進捗 ${opponent}/${target}"></i>`
   return (
     `<div class="goal-item" data-goal="${kind}" data-goal-done="${value >= target}">` +
     `<span class="goal-label">${escapeHtml(label)}</span>` +
+    `<span class="goal-note">${escapeHtml(note)}</span>` +
     `<span class="goal-value">${value}/${target}${suffix}</span>` +
-    `<div class="goal-meter" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${value}"><span style="width:${percent}%"></span></div>` +
+    `<div class="goal-meter" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${value}"><span style="width:${percent}%"></span>${tick}</div>` +
     `</div>`
   )
 }
 
 /**
  * ゴール・ストリップ: 開拓接続 x/target（A のロックイン時は🔒）・国庫 treasury/target・技術 techs/req（終端解禁時は🌟）のミニ進捗メーター。
- * 自軍（God は手番側）の進捗だけを出す。霧で秘匿された値（経済が非公開）は出さない。
+ * 自軍（God は手番側）の進捗だけを出す。霧で秘匿された値（経済が非公開）は出さない。相手の進捗線は EconomyHud（観測射影由来）が公開している値だけから描く。
  */
 export function renderGoalStripHtml(app: AppState): string {
   const viewer = effectiveViewer(app)
   const player: PlayerId = viewer === "God" ? app.game.activePlayer : viewer
+  const rival: PlayerId = player === "A" ? "B" : "A"
   const hud = buildEconomyHud(app.game, viewer)
   const row = hud.rows[player]
+  const rivalRow = hud.rows[rival]
   const flavor = getIslandFlavor(app.islandId ?? "classic_mediterranean")
   const items: string[] = []
   if (row.progress !== null) {
     const p = row.progress
-    items.push(meterHtml("connected", "開拓接続", p.connected, p.connectedTarget, p.lockedIn ? "🔒" : ""))
-    items.push(meterHtml("treasury", "国庫", p.treasury, p.treasuryTarget, ""))
+    const q = rivalRow.shown ? rivalRow.progress : null
+    items.push(meterHtml("connected", "開拓接続", p.connected, p.connectedTarget, p.lockedIn ? "🔒" : "", p.lockedIn ? "ロックイン" : "経済", q === null ? null : q.connected))
+    items.push(meterHtml("treasury", "国庫", p.treasury, p.treasuryTarget, "", "経済", q === null ? null : q.treasury))
   }
   const owned = row.unlockedTechs.filter((t) => t !== "Medieval").length
   const required = app.game.config.medievalRequiredTechs
   const terminal = row.unlockedTechs.includes("Medieval")
-  items.push(meterHtml("tech", `技術（${flavor.techLabels.Medieval.title}）`, owned, required, terminal ? "🌟" : ""))
+  const rivalTechs = rivalRow.unlockedTechs.filter((t) => t !== "Medieval").length
+  items.push(meterHtml("tech", `技術（${flavor.techLabels.Medieval.title}）`, owned, required, terminal ? "🌟" : "", terminal ? "終端解禁" : "科学", rivalTechs))
   return `<div class="goal-strip" data-player="${player}" data-island="${app.islandId ?? "none"}">${items.join("")}</div>`
 }
 

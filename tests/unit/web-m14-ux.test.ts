@@ -395,7 +395,7 @@ describe("5層 Z-order と現在/予定状態の記号（<title>・ネスト <g>
     const { app, tile } = richScene()
     const group = tileGroup(renderBoardSvg(buildBoardView(app)), tile)
     const idx = (needle: string): number => group.indexOf(needle)
-    const order = ["<polygon", 'fill="#3b82f6" fill-opacity="0.22"', 'data-road-art="road"', 'data-facility-icon="Economic"', 'class="unit-halo', 'data-unit="A1"', "<line"]
+    const order = ["<polygon", 'fill="#60a5fa" fill-opacity="0.12"', 'data-road-art="road"', 'data-facility-icon="Economic"', 'class="unit-halo', 'data-unit="A1"', "<line"]
     const positions = order.map(idx)
     expect(positions.every((p) => p >= 0), JSON.stringify(positions)).toBe(true)
     expect(positions).toEqual([...positions].sort((x, y) => x - y))
@@ -403,7 +403,7 @@ describe("5層 Z-order と現在/予定状態の記号（<title>・ネスト <g>
     // 平地では 地形アート → 道路 の順（地形が最下層）。
     const plainApp: AppState = { ...app, game: freezeState({ ...app.game, tiles: { ...app.game.tiles, [tile]: { ...app.game.tiles[tile], feature: "Plain" as const, resourceSlotId: null } } }) }
     const plain = tileGroup(renderBoardSvg(buildBoardView(plainApp)), tile)
-    expect(plain.indexOf("data-terrain-art=")).toBeGreaterThan(plain.indexOf('fill-opacity="0.22"'))
+    expect(plain.indexOf("data-terrain-art=")).toBeGreaterThan(plain.indexOf('fill-opacity="0.12"'))
     expect(plain.indexOf("data-terrain-art=")).toBeLessThan(plain.indexOf('data-road-art="road"'))
   })
 
@@ -428,9 +428,10 @@ describe("5層 Z-order と現在/予定状態の記号（<title>・ネスト <g>
     expect(healTile).toContain(">+1<")
     // A は実線・B は破線（色覚非依存）。
     const owners = renderBoardSvg(buildBoardView(base))
-    expect(tileGroup(owners, a0.pos)).not.toContain('stroke-dasharray="9 5"')
+    expect(tileGroup(owners, a0.pos)).not.toContain('stroke-dasharray="6 3"')
+    expect(tileGroup(owners, a0.pos)).toMatch(/data-owner-ring="A"[^>]*stroke="#60a5fa"/)
     const bCapital = Object.values(base.game.units).find((u) => u.owner === "B")!.pos
-    expect(tileGroup(owners, bCapital)).toContain('stroke-dasharray="9 5"')
+    expect(tileGroup(owners, bCapital)).toMatch(/data-owner-ring="B"[^>]*stroke-dasharray="6 3"/)
   })
 
   it("index.html にフィードバックアニメのクラスと prefers-reduced-motion の停止指定がある", () => {
@@ -646,12 +647,14 @@ describe("実ブラウザ検証フォローアップ: 遺跡ローカライズ�
     expect(unknownExplored).not.toContain("・報酬:")
   })
 
-  it("spore_veins の暗色タイル上で明色テキスト＋輪郭ハローが出力され、classic_mediterranean の明色タイル配色を保つ", () => {
+  it("spore_veins はジオラマ描画（常時ラベルなし・勢力A実線/B破線・HP札）で、classic_mediterranean の明色タイル配色を保つ", () => {
     const sporeApp = startIslandMatch(openIslandSetup(createAppState({ screen: "archipelago", islandId: "spore_veins" }), "spore_veins"))
     const sporeSvg = renderBoardSvg(buildBoardView(sporeApp))
-    expect(sporeSvg).toContain('fill="#f3f4f6"')
-    expect(sporeSvg).toContain('fill="#93c5fd"')
-    expect(sporeSvg).toContain('paint-order="stroke"')
+    expect(sporeSvg).toContain('data-diorama="true"')
+    expect(sporeSvg).toMatch(/data-unit="A0"[^>]*stroke="#2dd4bf"/)
+    expect(sporeSvg).toContain(">HP ")
+    expect(sporeSvg).not.toMatch(/>#\d+ /)
+    expect(sporeSvg).not.toContain("未探索<")
 
     const classicApp = createAppState("grid6x6_hex")
     const classicSvg = renderBoardSvg(buildBoardView(classicApp))

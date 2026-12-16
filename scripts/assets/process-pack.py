@@ -139,18 +139,18 @@ def make_civ_variant(im: Image.Image, mask_gray: Image.Image | None, civ_rgb: tu
 
 # src/web/asset-pack.ts の bounds（SVG 論理 px）と同一値。変更時は asset-pack.ts と併せて更新すること。
 SLOT_BOUNDS = {
-    "terrain_mountain": (110, 98),
-    "feature_forest": (72, 62),
-    "feature_hill": (72, 56),
-    "feature_ruins": (68, 58),
-    "resource_slot_1": (48, 48),
-    "resource_slot_2": (48, 48),
-    "resource_slot_3": (48, 48),
-    "facility_economic": (26, 26),
-    "facility_science": (26, 26),
-    "facility_defense": (26, 26),
-    "capital": (54, 54),
-    "unit_default": (42, 42),
+    "terrain_mountain": (176, 163),
+    "feature_forest": (120, 105),
+    "feature_hill": (120, 105),
+    "feature_ruins": (120, 105),
+    "resource_slot_1": (120, 105),
+    "resource_slot_2": (120, 105),
+    "resource_slot_3": (120, 105),
+    "facility_economic": (76, 67),
+    "facility_science": (76, 67),
+    "facility_defense": (76, 67),
+    "capital": (130, 138),
+    "unit_default": (100, 102),
     "icon_island_badge": (32, 32),
 }
 

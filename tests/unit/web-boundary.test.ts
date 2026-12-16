@@ -70,6 +70,7 @@ describe("src/web の境界", () => {
       "audio.ts",
       "board.ts",
       "controller.ts",
+      "diorama.ts",
       "effects.ts",
       "flavor.ts",
       "flavors/astral-sanctuary.ts",

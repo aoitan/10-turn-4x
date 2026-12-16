@@ -2,6 +2,7 @@
 // 画像の取得（fetch 等）は一切しない。未登録スロットは null を返し、board.ts がベクター SVG へ自動フォールバックする
 // （画像が1枚もなくてもゲームは完全に動作する。asset-production-spec.md §2.1）。DOM・時刻・乱数に依存しない。
 import type { PlayerId } from "../core/types.ts"
+import { dioramaThemeOf } from "./diorama.ts"
 import { getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import type { BoardTerrainKey, FlavorIslandId } from "./flavors/index.ts"
 
@@ -110,57 +111,59 @@ const buildIslandPackSlots = (packId: string, specs: Readonly<Record<string, Raw
 }
 
 const ASTRAL_SLOTS = buildIslandPackSlots("astral_sanctuary", {
-  "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 136, bounds: { w: 110, h: 98 }, memory: true },
-  "feature.forest": { file: "feature_forest.png", width: 144, height: 138, bounds: { w: 72, h: 62 }, memory: true },
-  "feature.hill": { file: "feature_hill.png", width: 144, height: 107, bounds: { w: 72, h: 56 }, memory: true },
-  "feature.ruins": { file: "feature_ruins.png", width: 144, height: 144, bounds: { w: 68, h: 58 }, memory: true },
-  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 144, height: 144, bounds: { w: 68, h: 58 } },
-  "resource.slot_1": { file: "resource_slot_1.png", width: 95, height: 144, bounds: { w: 48, h: 48 }, memory: true },
-  "resource.slot_2": { file: "resource_slot_2.png", width: 144, height: 120, bounds: { w: 48, h: 48 }, memory: true },
-  "resource.slot_3": { file: "resource_slot_3.png", width: 108, height: 144, bounds: { w: 48, h: 48 }, memory: true },
-  "facility.economic": { file: "facility_economic.png", width: 120, height: 144, bounds: { w: 26, h: 26 }, memory: true },
-  "facility.science": { file: "facility_science.png", width: 113, height: 144, bounds: { w: 26, h: 26 }, memory: true },
-  "facility.defense": { file: "facility_defense.png", width: 61, height: 144, bounds: { w: 26, h: 26 }, memory: true },
-  capital: { file: "capital.png", width: 102, height: 144, bounds: { w: 54, h: 54 }, anchorYRatio: 0.62, civ: true },
-  "unit.default": { file: "unit_default.png", width: 117, height: 144, bounds: { w: 42, h: 42 }, anchorYRatio: 0.68, civ: true },
+  "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 136, bounds: { w: 176, h: 163 }, memory: true },
+  "feature.forest": { file: "feature_forest.png", width: 144, height: 138, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.hill": { file: "feature_hill.png", width: 144, height: 107, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.ruins": { file: "feature_ruins.png", width: 144, height: 144, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 144, height: 144, bounds: { w: 120, h: 105 } },
+  "resource.slot_1": { file: "resource_slot_1.png", width: 95, height: 144, bounds: { w: 120, h: 105 }, memory: true },
+  "resource.slot_2": { file: "resource_slot_2.png", width: 144, height: 120, bounds: { w: 120, h: 105 }, memory: true },
+  "resource.slot_3": { file: "resource_slot_3.png", width: 108, height: 144, bounds: { w: 120, h: 105 }, memory: true },
+  "facility.economic": { file: "facility_economic.png", width: 120, height: 144, bounds: { w: 76, h: 67 }, memory: true },
+  "facility.science": { file: "facility_science.png", width: 113, height: 144, bounds: { w: 76, h: 67 }, memory: true },
+  "facility.defense": { file: "facility_defense.png", width: 61, height: 144, bounds: { w: 76, h: 67 }, memory: true },
+  capital: { file: "capital.png", width: 102, height: 144, bounds: { w: 130, h: 138 }, anchorYRatio: 0.62, civ: true },
+  "unit.default": { file: "unit_default.png", width: 117, height: 144, bounds: { w: 100, h: 102 }, anchorYRatio: 0.68, civ: true },
   "icon.island_badge": { file: "icon_island_badge.png", width: 112, height: 101, bounds: { w: 32, h: 32 } },
 })
 
 const FERRO_SLOTS = buildIslandPackSlots("ferro_cogs", {
-  "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 133, bounds: { w: 110, h: 98 }, memory: true },
-  "feature.forest": { file: "feature_forest.png", width: 146, height: 146, bounds: { w: 72, h: 62 }, memory: true },
-  "feature.hill": { file: "feature_hill.png", width: 146, height: 103, bounds: { w: 72, h: 56 }, memory: true },
-  "feature.ruins": { file: "feature_ruins.png", width: 143, height: 146, bounds: { w: 68, h: 58 }, memory: true },
-  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 143, height: 146, bounds: { w: 68, h: 58 } },
-  "resource.slot_1": { file: "resource_slot_1.png", width: 130, height: 146, bounds: { w: 48, h: 48 }, memory: true },
-  "resource.slot_2": { file: "resource_slot_2.png", width: 90, height: 146, bounds: { w: 48, h: 48 }, memory: true },
-  "resource.slot_3": { file: "resource_slot_3.png", width: 128, height: 146, bounds: { w: 48, h: 48 }, memory: true },
-  "facility.economic": { file: "facility_economic.png", width: 146, height: 129, bounds: { w: 26, h: 26 }, memory: true },
-  "facility.science": { file: "facility_science.png", width: 99, height: 146, bounds: { w: 26, h: 26 }, memory: true },
-  "facility.defense": { file: "facility_defense.png", width: 143, height: 146, bounds: { w: 26, h: 26 }, memory: true },
-  capital: { file: "capital.png", width: 87, height: 146, bounds: { w: 54, h: 54 }, anchorYRatio: 0.62, civ: true },
-  "unit.default": { file: "unit_default.png", width: 145, height: 136, bounds: { w: 42, h: 42 }, anchorYRatio: 0.68, civ: true },
+  "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 133, bounds: { w: 176, h: 163 }, memory: true },
+  "feature.forest": { file: "feature_forest.png", width: 146, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.hill": { file: "feature_hill.png", width: 146, height: 103, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.ruins": { file: "feature_ruins.png", width: 143, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 143, height: 146, bounds: { w: 120, h: 105 } },
+  "resource.slot_1": { file: "resource_slot_1.png", width: 130, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "resource.slot_2": { file: "resource_slot_2.png", width: 90, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "resource.slot_3": { file: "resource_slot_3.png", width: 128, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "facility.economic": { file: "facility_economic.png", width: 146, height: 129, bounds: { w: 76, h: 67 }, memory: true },
+  "facility.science": { file: "facility_science.png", width: 99, height: 146, bounds: { w: 76, h: 67 }, memory: true },
+  "facility.defense": { file: "facility_defense.png", width: 143, height: 146, bounds: { w: 76, h: 67 }, memory: true },
+  capital: { file: "capital.png", width: 87, height: 146, bounds: { w: 130, h: 138 }, anchorYRatio: 0.62, civ: true },
+  "unit.default": { file: "unit_default.png", width: 145, height: 136, bounds: { w: 100, h: 102 }, anchorYRatio: 0.68, civ: true },
   "icon.island_badge": { file: "icon_island_badge.png", width: 114, height: 113, bounds: { w: 32, h: 32 } },
 })
 
 const SPORE_SLOTS = buildIslandPackSlots("spore_veins", {
-  "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 136, bounds: { w: 110, h: 98 }, memory: true },
-  "feature.forest": { file: "feature_forest.png", width: 140, height: 146, bounds: { w: 72, h: 62 }, memory: true },
-  "feature.hill": { file: "feature_hill.png", width: 146, height: 128, bounds: { w: 72, h: 56 }, memory: true },
-  "feature.ruins": { file: "feature_ruins.png", width: 114, height: 145, bounds: { w: 68, h: 58 }, memory: true },
-  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 114, height: 145, bounds: { w: 68, h: 58 } },
-  "resource.slot_1": { file: "resource_slot_1.png", width: 114, height: 146, bounds: { w: 48, h: 48 }, memory: true },
-  "resource.slot_2": { file: "resource_slot_2.png", width: 146, height: 137, bounds: { w: 48, h: 48 }, memory: true },
-  "resource.slot_3": { file: "resource_slot_3.png", width: 115, height: 146, bounds: { w: 48, h: 48 }, memory: true },
-  "facility.economic": { file: "facility_economic.png", width: 138, height: 146, bounds: { w: 26, h: 26 }, memory: true },
-  "facility.science": { file: "facility_science.png", width: 84, height: 146, bounds: { w: 26, h: 26 }, memory: true },
-  "facility.defense": { file: "facility_defense.png", width: 135, height: 146, bounds: { w: 26, h: 26 }, memory: true },
-  capital: { file: "capital.png", width: 106, height: 146, bounds: { w: 54, h: 54 }, anchorYRatio: 0.62, civ: true },
-  "unit.default": { file: "unit_default.png", width: 103, height: 146, bounds: { w: 42, h: 42 }, anchorYRatio: 0.68, civ: true },
+  "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 136, bounds: { w: 176, h: 163 }, memory: true },
+  "feature.forest": { file: "feature_forest.png", width: 140, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.hill": { file: "feature_hill.png", width: 146, height: 128, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.ruins": { file: "feature_ruins.png", width: 114, height: 145, bounds: { w: 120, h: 105 }, memory: true },
+  "feature.ruins_explored": { file: "feature_ruins_memory.png", width: 114, height: 145, bounds: { w: 120, h: 105 } },
+  "resource.slot_1": { file: "resource_slot_1.png", width: 114, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "resource.slot_2": { file: "resource_slot_2.png", width: 146, height: 137, bounds: { w: 120, h: 105 }, memory: true },
+  "resource.slot_3": { file: "resource_slot_3.png", width: 115, height: 146, bounds: { w: 120, h: 105 }, memory: true },
+  "facility.economic": { file: "facility_economic.png", width: 138, height: 146, bounds: { w: 76, h: 67 }, memory: true },
+  "facility.science": { file: "facility_science.png", width: 84, height: 146, bounds: { w: 76, h: 67 }, memory: true },
+  "facility.defense": { file: "facility_defense.png", width: 135, height: 146, bounds: { w: 76, h: 67 }, memory: true },
+  capital: { file: "capital.png", width: 106, height: 146, bounds: { w: 130, h: 138 }, anchorYRatio: 0.62, civ: true },
+  "unit.default": { file: "unit_default.png", width: 103, height: 146, bounds: { w: 100, h: 102 }, anchorYRatio: 0.68, civ: true },
   "icon.island_badge": { file: "icon_island_badge.png", width: 112, height: 114, bounds: { w: 32, h: 32 } },
 })
 
 /**
+ * 3島の bounds は案A ジオラマの「主役サイズ」（スタイルガイド §6.1。隣り合うマスの中心間距離 W=160 の SVG 単位。
+ * 地物・資源 0.66W≈105 / 施設 0.42W≈67 / 首都 0.86W≈138 / 山 1.02W≈163 / ユニット 0.64W≈102）。多重占有時は board.ts がこの縦横比のまま縮める。
  * 静的な AssetPack 定義。classic_mediterranean は既存の資源 PNG を登録して現行の見た目を保ち、
  * 3島（astral_sanctuary / ferro_cogs / spore_veins）は WP-8 Stage 2 の全13必須スロット＋探索済遺跡を静的登録する。
  * 現行生成 API の制約により camera は全スロット oblique_35 とする（WP-7 外部ブロッカー記録）。
@@ -237,6 +240,11 @@ export function renderIslandPreviewSvg(islandId: string): string {
   const flavor = getIslandFlavor(islandId)
   const { terrain } = flavor.boardPalette
   const tokens = flavor.themeTokens
+  // 3島（ジオラマ）は勢力A/Bの島色と、暗い面に馴染む淡い輪郭を使う。古典地中海は従来どおり。
+  const theme = dioramaThemeOf(flavor.islandId)
+  const sideA = theme?.sideA ?? "#3b82f6"
+  const sideB = theme?.sideB ?? "#ef4444"
+  const hexStroke = theme === null ? tokens.border : "rgba(255,255,255,0.16)"
   const r = 17
   const dx = r * Math.sqrt(3)
   const cx0 = 80
@@ -252,7 +260,7 @@ export function renderIslandPreviewSvg(islandId: string): string {
   ]
   const parts: string[] = [`<path d="M0 0 H160 V110 H0 Z" fill="${tokens.seaFrame}"/>`]
   for (const h of hexes) {
-    parts.push(`<polygon points="${hexPoints(h.cx, h.cy, r - 0.8)}" fill="${terrain[h.kind]}" stroke="${tokens.border}" stroke-width="1"/>`)
+    parts.push(`<polygon points="${hexPoints(h.cx, h.cy, r - 0.8)}" fill="${terrain[h.kind]}" stroke="${hexStroke}" stroke-width="1"/>`)
   }
   const ink = tokens.colorScheme === "dark" ? "#0b1220" : "#3f3a30"
   for (const h of hexes) {
@@ -263,7 +271,7 @@ export function renderIslandPreviewSvg(islandId: string): string {
         parts.push(
           `<path d="M ${f1(cx - 7)} ${f1(cy + 6)} V ${f1(cy - 3)} H ${f1(cx - 4)} V ${f1(cy - 1)} H ${f1(cx - 1.5)} V ${f1(cy - 3)} H ${f1(cx + 1.5)} V ${f1(cy - 1)} H ${f1(cx + 4)} V ${f1(cy - 3)} H ${f1(cx + 7)} V ${f1(cy + 6)} Z" fill="${tokens.accent}" stroke="${ink}" stroke-width="0.8"/>`,
           `<line x1="${f1(cx)}" y1="${f1(cy - 3)}" x2="${f1(cx)}" y2="${f1(cy - 10)}" stroke="${ink}" stroke-width="1"/>`,
-          `<polygon points="${f1(cx)},${f1(cy - 10)} ${f1(cx + 6)},${f1(cy - 8)} ${f1(cx)},${f1(cy - 6)}" fill="#3b82f6"/>`,
+          `<polygon points="${f1(cx)},${f1(cy - 10)} ${f1(cx + 6)},${f1(cy - 8)} ${f1(cx)},${f1(cy - 6)}" fill="${sideA}"/>`,
         )
         break
       case "Forest":
@@ -302,8 +310,8 @@ export function renderIslandPreviewSvg(islandId: string): string {
   }
   // 両陣営の駒記号（A=円台座 / B=菱形台座）。
   parts.push(
-    `<circle cx="${f1(cx0 - dx + 2)}" cy="${f1(cy0 + 9)}" r="4.2" fill="#3b82f6" stroke="#ffffff" stroke-width="1.2"/>`,
-    `<polygon points="${f1(cx0 + dx - 2)},${f1(cy0 + 4)} ${f1(cx0 + dx + 3.5)},${f1(cy0 + 9)} ${f1(cx0 + dx - 2)},${f1(cy0 + 14)} ${f1(cx0 + dx - 7.5)},${f1(cy0 + 9)}" fill="#ef4444" stroke="#ffffff" stroke-width="1.2"/>`,
+    `<circle cx="${f1(cx0 - dx + 2)}" cy="${f1(cy0 + 9)}" r="4.2" fill="${sideA}" stroke="#ffffff" stroke-width="1.2"/>`,
+    `<polygon points="${f1(cx0 + dx - 2)},${f1(cy0 + 4)} ${f1(cx0 + dx + 3.5)},${f1(cy0 + 9)} ${f1(cx0 + dx - 2)},${f1(cy0 + 14)} ${f1(cx0 + dx - 7.5)},${f1(cy0 + 9)}" fill="${sideB}" stroke="#ffffff" stroke-width="1.2"/>`,
   )
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 110" role="img" aria-label="${flavor.title}の盤面縮図" data-island-preview="${flavor.islandId}">${parts.join("")}</svg>`
 }
