@@ -9,8 +9,8 @@
       "logicalId": "terrain.mountain",
       "kind": "terrain",
       "sprite": "terrain_mountain.png",
-      "width": 184,
-      "height": 200,
+      "width": 200,
+      "height": 136,
       "camera": "oblique_35",
       "memorySprite": "terrain_mountain_memory.png"
     },
