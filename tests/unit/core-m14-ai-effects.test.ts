@@ -574,7 +574,8 @@ describe("M14-WP3: 従来盤面（M3〜M10 プリセット・BOARD_IDS）の AI�
   }
 
   it("heuristic（4 プロファイル × 2 盤面 × 資源バリアント有無）の棋譜が WP-3 前と完全一致する", () => {
-    for (const profile of AI_PROFILES) {
+    // HEAD 4d60bcc（WP-3 着手前）に存在した 4 プロファイルの棋譜のみをゴールデン照合する。
+    for (const profile of ["balanced", "aggressive", "science", "economic"] as const) {
       for (const boardId of ["grid7x7_hex", "grid6x6_hex"] as const) {
         const r = simulateAiMatch({ boardId, profiles: { A: profile, B: profile } })
         expect(digest(r.decisions.map((d) => d.command)), `sim:${boardId}:${profile}`).toBe(GOLDEN[`sim:${boardId}:${profile}`])

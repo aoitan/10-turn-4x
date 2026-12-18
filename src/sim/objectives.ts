@@ -71,6 +71,7 @@ interface SideStats {
   readonly scienceIncome: number
   readonly slotsReached: number
   readonly hasCombat: boolean
+  readonly hasNavigation: boolean
   readonly prereqOwned: number
 }
 
@@ -177,6 +178,7 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
       scienceIncome,
       slotsReached: config.treasurySlotThresholds.filter((x) => state.treasury[p] >= x).length,
       hasCombat: state.techs[p].includes("Combat"),
+      hasNavigation: state.techs[p].includes("Navigation"),
       prereqOwned: SPREADABLE_TECHS.filter((t) => state.techs[p].includes(t)).length,
     }
   }
@@ -245,6 +247,21 @@ function sideScore(
         own.connected * 1 -
         Math.max(0, own.alive - 4) * 1.5 +
         own.hp * 0.05
+      )
+    }
+    case "naval": {
+      const approach = Math.max(0, 6 - own.minDistToEnemyCapital)
+      return (
+        own.vpTotal * 0.55 +
+        own.defeated * 3.5 +
+        own.alive * 3 +
+        own.hp * 0.3 +
+        (own.hp - enemy.hp) * 0.2 +
+        (own.alive - enemy.alive) * 1.8 +
+        approach * 3.2 +
+        (own.hasNavigation ? 8 : 0) +
+        own.frontContacts * 1.5 +
+        own.techCount * 0.5
       )
     }
   }
@@ -461,6 +478,33 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
         case "ChooseRuinsReward": {
           const o = ruinsOptionOf(view, cmd.choiceIndex)
           return 10 + effectAmount(o, "treasury") * 1.5 + effectAmount(o, "science") * 0.2
+        }
+        case "EndPlayerTurn":
+          return -100
+      }
+      break
+    case "naval":
+      switch (cmd.kind) {
+        case "UnlockTech":
+          return cmd.tech === "Medieval" ? 100 : cmd.tech === "Navigation" ? 85 : 50
+        case "AdditionalResearch":
+          return view.techs.includes("Navigation") || view.config.seaPassable ? 6 : 36
+        case "MeleeAttack":
+          return 72
+        case "RangedAttack":
+          return 62
+        case "BuildFacility":
+          return cmd.facility === "Science" && !view.techs.includes("Navigation") ? 30 : 12
+        case "Recruit":
+          return cmd.targetTile === undefined ? 10 : 42
+        case "StepMove": {
+          const info = view.tileInfo(cmd.toTile)
+          const seaBonus = info?.terrain === "Sea" ? 16 : 0
+          return 22 + stepDelta(view, cmd.unitId, cmd.toTile) * 10 + seaBonus
+        }
+        case "ChooseRuinsReward": {
+          const o = ruinsOptionOf(view, cmd.choiceIndex)
+          return 12 + effectAmount(o, "science") * 1.4 + effectAmount(o, "treasury") * 1.0
         }
         case "EndPlayerTurn":
           return -100

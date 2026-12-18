@@ -37,7 +37,7 @@ import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types
 
 // ---- 型 ----
 
-export const AI_PROFILES = ["balanced", "aggressive", "science", "economic"] as const
+export const AI_PROFILES = ["balanced", "aggressive", "science", "economic", "naval"] as const
 export type AiProfile = (typeof AI_PROFILES)[number]
 
 export type AiCommand = UnitCommand | { readonly kind: "EndPlayerTurn" }
@@ -243,6 +243,23 @@ const WEIGHTS: Readonly<Record<AiProfile, ProfileWeights>> = {
     defend: 1.5,
     caution: 1.4,
   },
+  // 航海術の早期解禁と海路を経由した敵首都急襲を重視する。
+  naval: {
+    attack: 1.5,
+    advance: 2.0,
+    explore: 1.0,
+    expand: 1.0,
+    recruit: 1.3,
+    economy: 0.7,
+    scienceFacility: 1.2,
+    defenseFacility: 0.6,
+    tech: 1.5,
+    research: 1.4,
+    resource: 1.0,
+    ruins: 1.3,
+    defend: 1.0,
+    caution: 0.6,
+  },
 }
 
 /** 即時勝利（中世の科学勝利・敵首都の占領）の基準点。他のどの評価より大きい。 */
@@ -347,11 +364,16 @@ interface View extends Passability {
   readonly foeCapital: TileId
   /** 敵首都までの既知の通行可能マス経由の距離（未探索は通れるとみなす）。 */
   readonly toFoeCapital: ReadonlyMap<TileId, number>
+  /** naval 時のみ使う、海マスを除外した敵首都までの距離（迂回の有無判定用。他プロファイルは空）。 */
+  readonly landToFoeCapital: ReadonlyMap<TileId, number>
   readonly toMyCapital: ReadonlyMap<TileId, number>
   /** 自首都から 2 歩以内に観測できる敵部隊がいるか。 */
   readonly capitalThreatened: boolean
   readonly economic: EconomicSnapshot | null
+  readonly naval: boolean
 }
+
+const EMPTY_DISTANCES: ReadonlyMap<TileId, number> = new Map()
 
 const tileOf = (v: Passability, t: TileId): ObservedTile | undefined => v.obs.tiles[t]
 
@@ -591,6 +613,8 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
   const treasury = economy.shown ? economy.treasury : 0
   const effectCtx = effectCtxOf(ctx)
   const myFaction = observedFactionSources(ctx, me)
+  const naval = profile === "naval"
+  const passableLand = (t: TileId): boolean => passable(t) && tileOf(passability, t)?.terrain !== "Sea"
   return {
     ...passability,
     ctx,
@@ -613,9 +637,11 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     myCapital,
     foeCapital,
     toFoeCapital: distancesFrom(ctx.topology, foeCapital, passable),
+    landToFoeCapital: naval ? distancesFrom(ctx.topology, foeCapital, passableLand) : EMPTY_DISTANCES,
     toMyCapital,
     capitalThreatened: enemies.some((e) => (near.get(e.pos) ?? Number.POSITIVE_INFINITY) <= 2),
     economic: profile === "economic" ? computeEconomicSnapshot(ctx, me, treasury, myTechs, effectCtx, myFaction) : null,
+    naval,
   }
 }
 
@@ -652,6 +678,7 @@ function techCandidates(v: View): Scored[] {
       continue
     }
     let base = tech === "Combat" ? 55 : tech === "Domestic" ? 45 : 40
+    if (v.naval && tech === "Navigation") base = 95
     if (tech === "Navigation" && v.blocked.size > 0) base += 20
     if (tech === "Combat" && v.capitalThreatened) base += 20 * v.w.defend
     if (v.economic !== null && tech === "Domestic") {
@@ -668,6 +695,19 @@ function researchCandidates(v: View): Scored[] {
   if (!v.config.techEnabled || v.slots < 1 || v.treasury < v.config.additionalResearchCost) return []
   if (v.myTechs.includes("Medieval")) return []
   if (TECH_IDS.every((t) => v.myTechs.includes(t))) return []
+  if (v.naval) {
+    if (!v.canSea && !v.myTechs.includes("Navigation")) {
+      const navCost = techCostOf(v, "Navigation")
+      if (v.science < navCost) {
+        const reachesNav = v.science + v.config.additionalResearchSuccessScience >= navCost
+        const score = (reachesNav ? 58 : 34) * v.w.research
+        return [{ command: { kind: "AdditionalResearch" }, score: round(score), reason: "航海術の早期解禁に向けて追加研究を行う" }]
+      }
+    }
+    if (v.canSea) {
+      return [{ command: { kind: "AdditionalResearch" }, score: 8, reason: "海路展開優先のため追加研究は抑える" }]
+    }
+  }
   const cheapest = Math.min(
     ...TECH_IDS.filter((t) => !v.myTechs.includes(t)).map((t) => techCostOf(v, t)),
   )
@@ -778,6 +818,16 @@ function economicProfileFacilityScore(v: View, econ: EconomicSnapshot, facility:
 
 function facilityScore(v: View, facility: FacilityType, onCapital: boolean, tile: ObservedTile, effectiveCost: number): number {
   if (v.economic !== null) return economicProfileFacilityScore(v, v.economic, facility, onCapital, tile, effectiveCost)
+  if (v.naval) {
+    switch (facility) {
+      case "Economic":
+        return v.canSea ? 4 : 10
+      case "Science":
+        return !v.canSea && v.science < techCostOf(v, "Navigation") ? 20 * v.w.scienceFacility : 0
+      case "Defense":
+        return onCapital && v.capitalThreatened ? 40 * v.w.defend : 0
+    }
+  }
   switch (facility) {
     case "Economic":
       return 20 * v.w.economy
@@ -1019,6 +1069,43 @@ function rangedCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   return out
 }
 
+function navalMoveAdjustment(
+  v: View,
+  unit: AiOwnUnitDetail,
+  toTile: TileId,
+  tile: ObservedTile | undefined,
+  before: number,
+  after: number,
+  far: number,
+  notes: string[],
+): number {
+  if (!Number.isFinite(before) || !Number.isFinite(after)) return 0
+  if (v.canSea) {
+    let delta = 0
+    if (after < before) delta += (after <= 3 ? 24 : 16) * (before - after)
+    if (tile?.terrain === "Sea" && after < before) {
+      delta += 26
+      const landBefore = v.landToFoeCapital.get(unit.pos) ?? far
+      if (after < landBefore - 1) delta += 14
+      notes.push("海路で敵首都へ急襲")
+    }
+    const curTile = tileOf(v, unit.pos)
+    if (curTile?.terrain === "Sea" && tile?.terrain === "Land" && after < before) {
+      delta += 22
+      notes.push("海路から敵陣へ上陸")
+    }
+    if (before <= 4 && !v.capitalThreatened && after >= before && tile?.terrain === "Land") {
+      delta -= 14
+    }
+    return delta
+  }
+  if (tile?.terrain === "Land" && after <= before) {
+    const nearSea = neighborsIn(v.ctx.topology, toTile).some((n) => tileOf(v, n)?.terrain === "Sea")
+    if (nearSea) return 8
+  }
+  return 0
+}
+
 function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   if (!canCommand(v, unit)) return []
   const out: Scored[] = []
@@ -1091,6 +1178,7 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     const before = v.toFoeCapital.get(unit.pos) ?? far
     const after = v.toFoeCapital.get(t) ?? far
     if (Number.isFinite(before) && Number.isFinite(after)) score += 7 * v.w.advance * (before - after)
+    if (v.naval) score += navalMoveAdjustment(v, unit, t, tile, before, after, far, notes)
     // 首都防衛: 脅威があれば首都を空けず、離れた部隊は戻る。
     if (v.capitalThreatened) {
       if (unit.pos === v.myCapital) score -= 60 * v.w.defend
@@ -1175,6 +1263,17 @@ const RUINS_WEIGHTS: Readonly<Record<AiProfile, RuinsWeights>> = {
     medievalReach: 40,
     economicReach: 250,
     tags: { economy: 4 },
+  },
+  // 航海術の到達に届く科学と戦闘・資金バランスを重視する。
+  naval: {
+    treasury: 1.2,
+    science: 1.6,
+    heal: 1.5,
+    slotThreshold: 10,
+    techReach: 24,
+    medievalReach: 40,
+    economicReach: 30,
+    tags: { combat: 2, science: 2 },
   },
 }
 
