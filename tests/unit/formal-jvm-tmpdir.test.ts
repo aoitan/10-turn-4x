@@ -22,7 +22,8 @@ function fakeJavaDir(): string {
     "for a in \"$@\"; do case \"$a\" in -Djava.io.tmpdir=*) t=\"${a#-Djava.io.tmpdir=}\"; echo \"tmpdir=$t\"; mkdir \"$t/SANYfake\";; esac; done",
     "echo \"args=$*\"",
     "echo 'The Apalache server is running on port 8822. Press Ctrl-C to stop.'",
-    "exec sleep 60 >/dev/null 2>&1",
+    // exec で sleep に入れ替わる瞬間の SIGTERM は失われるので、trap を持つ bash のまま待つ
+    "while :; do sleep 0.1; done",
     "",
   ].join("\n"))
   chmodSync(java, 0o755)

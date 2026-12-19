@@ -83,7 +83,7 @@ flowchart TD
    - `src/core/ruleset.ts` の凍結履歴プリセット `M3_RULE_CONFIG` 〜 `M10_RULE_CONFIG`
 4. **基本コマンド**：
    - 型検査・ビルド・全テスト：`npm run typecheck` / `npm run build` / `npm test`（`npm test` は `pretest` で既存トレースを生成してから Vitest を実行する）
-   - 形式検証：`npm run formal:typecheck:f8` / `npm run formal:test:f8` / `npm run quint:verify:m8a`。F9 は WP-2 で `npm run formal:typecheck:f9` / `npm run formal:test:f9` / `npm run quint:verify:f9`（TLC）と、負例・変異実行用の `npm run formal:mutation:f9` を新設し、`npm test` の対象外の**別コマンド**として明記する
+   - 形式検証：`npm run formal:typecheck:f8` / `npm run formal:test:f8` / `npm run quint:verify:m8a`。F9 は WP-2 で `npm run formal:typecheck:f9` / `npm run formal:test:f9` / `npm run quint:verify:f9`（TLC）と、負例・変異実行用の `npm run formal:mutation:f9` を新設し、`npm test` の対象外の**別コマンド**として明記する（2026-12-20 追記：F9 の MBT トレース生成 `mbt:f9:traces` だけは `npm test` の `pretest` に含めた）
    - バランスシム：`npm run sim:balance` / `scripts/balance-research/`
 
 ---

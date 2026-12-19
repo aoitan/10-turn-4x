@@ -419,7 +419,8 @@ describe("M7b-fix1 監査指摘の修正", () => {
       const rawCmd = decodeCommonMarkCodeSpan(reproSpan)
       expect(rawCmd).not.toContain("\n")
       const shellCmd = rawCmd.replace(/^npm run sim:balance -- /, `${process.execPath} src/sim/cli.ts `)
-      for (const shBin of ["sh", "zsh"]) {
+      // 再現コマンドの $'...' は dash（Linux の sh）では使えないので bash と明示する
+      for (const shBin of ["bash", "zsh"]) {
         const replayRun = spawnSync(shBin, ["-c", shellCmd], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
         expect(replayRun.status).toBe(0)
         expect(replayRun.stdout).toContain("\"economicVictoryTreasury\":999")
@@ -461,7 +462,8 @@ describe("M7b-fix1 監査指摘の修正", () => {
         const rawCmd = decodeCommonMarkCodeSpan(reproLine)
         expect(rawCmd).not.toContain("\n")
         const shellCmd = rawCmd.replace(/^npm run sim:balance -- /, `${process.execPath} src/sim/cli.ts `)
-        for (const shBin of ["sh", "zsh"]) {
+        // 再現コマンドの $'...' は dash（Linux の sh）では使えないので bash と明示する
+        for (const shBin of ["bash", "zsh"]) {
           const replayRun = spawnSync(shBin, ["-c", shellCmd], { cwd: ROOT.pathname, encoding: "utf8", timeout: 120_000 })
           expect(replayRun.status).toBe(0)
           expect(replayRun.stdout).toContain("\"economicVictoryTreasury\":999")

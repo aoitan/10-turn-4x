@@ -35,3 +35,42 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # scripts/quint は macOS 用の配置（.tools/java/Contents/Home）で Java を探す
+      - name: Link Java for scripts/quint
+        run: |
+          mkdir -p .tools/java/Contents
+          ln -s "$JAVA_HOME" .tools/java/Contents/Home
+
+      - name: Install zsh for replay command tests
+        run: sudo apt-get update && sudo apt-get install -y zsh
+
+      - name: Install dependencies
+        run: npm ci
+
+      # pretest で全モデルの MBT トレースを生成してから Vitest を実行する。
+      # TLC・Apalache による網羅検査（quint:verify:*）は時間がかかるため含めない。
+      - name: Test
+        run: npm test

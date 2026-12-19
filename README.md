@@ -67,14 +67,15 @@ npm run check:toolchain
 | `npm run formal:simulate` | 8遷移のシミュレーションとITF生成 |
 | `npm run formal:apalache` | 不変条件を8遷移まで有界検査 |
 | `npm run formal:tlc` | 4つの到達可能状態を網羅検査 |
-| `npm test` | ITF再生成後（M3 F0 統合モデルの固定シード50本）、Vitestとfast-checkを実行 |
+| `npm test` | 全モデルの固定シードの MBT トレースと smoke・poc の ITF を再生成してから、Vitest と fast-check を実行 |
 | `npm run mbt:traces` | `formal/f0_mvp_integrated.qnt`（`f0_mvp_main`）の `--mbt` トレースを固定シード 20261128 で50本生成し `artifacts/m3-traces` に置く（`npm test` の前に自動実行） |
 | `npm run mbt:fresh` | 固定シードに加え、毎回変わるシードで50本を `artifacts/m3-fresh-traces` に生成し、エンジンと照合（`F0_SEED` で再現できる） |
 | `npm run typecheck` | TypeScriptの型検査 |
 | `npm run formal:typecheck:v3` | v0.3 F1（逐次ターン・ヘクス）とWitnessの型検査 |
 | `npm run formal:test:v3` | v0.3 F1のrunテスト（2×4ヘクス2ターン、10ターン時間切れ、Witness述語） |
 | `npm run quint:check` | 全モデルの型検査・runテスト・シミュレーション（高速） |
-| `npm run quint:verify:all` | M3 の形式検証（F1・F2・F3・F0）を直列に実行し `docs/handoffs/reports/m3-verification.md` に集計（`node scripts/run-m3-quint-suite.mjs` と同じ。`quint:verify:m3` も同じ。時間がかかる） |
+| `npm run quint:verify:all` | 全モデル（F0〜F9）の形式検証スイートを直列に実行する（1時間以上かかる）。`npm run quint:verify:all -- m8a f9` のように絞れる。各スイートの結果は `docs/handoffs/reports/*-verification.md` に書かれる |
+| `npm run quint:verify:m3` | M3 の形式検証（F1・F2・F3・F0）を直列に実行し `docs/handoffs/reports/m3-verification.md` に集計 |
 | `npm run quint:verify:v3` | v0.3 F1 の検証一式（`docs/handoffs/reports/v3-verification.md`） |
 
 任意のモデルも同じ入口で操作できます。
