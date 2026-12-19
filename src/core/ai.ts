@@ -37,7 +37,7 @@ import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types
 
 // ---- 型 ----
 
-export const AI_PROFILES = ["balanced", "aggressive", "science", "economic", "naval"] as const
+export const AI_PROFILES = ["balanced", "aggressive", "science", "economic", "naval", "naval_hybrid"] as const
 export type AiProfile = (typeof AI_PROFILES)[number]
 
 export type AiCommand = UnitCommand | { readonly kind: "EndPlayerTurn" }
@@ -155,6 +155,31 @@ function distancesFrom(topology: AiBoardTopology, goal: TileId, passable: (t: Ti
   return dist
 }
 
+/** passable なマスだけをたどる、starts 群からの最短距離（到達できないマスは含めない）。starts の各マスは距離 0。 */
+function multiSourceDistances(
+  topology: AiBoardTopology,
+  starts: readonly TileId[],
+  passable: (t: TileId) => boolean,
+): ReadonlyMap<TileId, number> {
+  const dist = new Map<TileId, number>()
+  const queue: TileId[] = []
+  for (const s of starts) {
+    if (dist.has(s)) continue
+    dist.set(s, 0)
+    queue.push(s)
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i]
+    const d = dist.get(cur) as number
+    for (const n of neighborsIn(topology, cur)) {
+      if (dist.has(n) || !passable(n)) continue
+      dist.set(n, d + 1)
+      queue.push(n)
+    }
+  }
+  return dist
+}
+
 // ---- プロファイル ----
 
 interface ProfileWeights {
@@ -245,6 +270,23 @@ const WEIGHTS: Readonly<Record<AiProfile, ProfileWeights>> = {
   },
   // 航海術の早期解禁と海路を経由した敵首都急襲を重視する。
   naval: {
+    attack: 1.5,
+    advance: 2.0,
+    explore: 1.0,
+    expand: 1.0,
+    recruit: 1.3,
+    economy: 0.7,
+    scienceFacility: 1.2,
+    defenseFacility: 0.6,
+    tech: 1.5,
+    research: 1.4,
+    resource: 1.0,
+    ruins: 1.3,
+    defend: 1.0,
+    caution: 0.6,
+  },
+  // A/B 比較の統制のため重みは naval と同一にし、2 体以上時は 1 体を陸路拡張に割り当てる。
+  naval_hybrid: {
     attack: 1.5,
     advance: 2.0,
     explore: 1.0,
@@ -371,6 +413,10 @@ interface View extends Passability {
   readonly capitalThreatened: boolean
   readonly economic: EconomicSnapshot | null
   readonly naval: boolean
+  /** naval_hybrid 時のみ、陸路の探索・拡張に割り当てた 1 体。それ以外または対象なしは null。 */
+  readonly landExplorerUnitId: UnitId | null
+  /** naval_hybrid 時のみ使う、陸路の未探索・未領有マスまでの陸路距離（他プロファイルは空）。 */
+  readonly toLandExpansion: ReadonlyMap<TileId, number>
 }
 
 const EMPTY_DISTANCES: ReadonlyMap<TileId, number> = new Map()
@@ -591,6 +637,57 @@ export function hasExtendedScoringEffects(ruleset: PublicRulesetView, config: Pu
   return false
 }
 
+function selectLandExplorer(
+  ctx: AiDecisionContext,
+  passability: Passability,
+  passable: (t: TileId) => boolean,
+  passableLand: (t: TileId) => boolean,
+  toFoeCapital: ReadonlyMap<TileId, number>,
+): { readonly unitId: UnitId | null; readonly toLandExpansion: ReadonlyMap<TileId, number> } {
+  const activeUnits = Object.keys(ctx.ownUnits)
+    .sort((x, y) => unitIndex(x) - unitIndex(y) || (x < y ? -1 : x > y ? 1 : 0))
+    .map((id) => ctx.ownUnits[id])
+    .filter((u) => u.hp > 0 && !u.newlyRecruited)
+  if (activeUnits.length < 2) return { unitId: null, toLandExpansion: EMPTY_DISTANCES }
+
+  const expansionTargets = ctx.topology.tileIds.filter((t) => {
+    if (!passableLand(t)) return false
+    const tile = tileOf(passability, t)
+    return tile === undefined || tile.terrain === null || (tile.terrain === "Land" && tile.snapshot?.owner !== ctx.player)
+  })
+  if (expansionTargets.length === 0) return { unitId: null, toLandExpansion: EMPTY_DISTANCES }
+
+  const toLandExpansion = multiSourceDistances(ctx.topology, expansionTargets, passableLand)
+  const knownSeaTiles = ctx.topology.tileIds.filter((t) => tileOf(passability, t)?.terrain === "Sea")
+  const toSea = multiSourceDistances(ctx.topology, knownSeaTiles, passable)
+
+  const candidates = activeUnits.filter((u) => {
+    if (tileOf(passability, u.pos)?.terrain === "Sea") return false
+    if (u.visitedThisTurn.some((t) => tileOf(passability, t)?.terrain === "Sea")) return false
+    return toLandExpansion.has(u.pos)
+  })
+  if (candidates.length === 0) return { unitId: null, toLandExpansion }
+
+  const far = Number.POSITIVE_INFINITY
+  candidates.sort((a, b) => {
+    if (a.hasMovedThisTurn !== b.hasMovedThisTurn) return a.hasMovedThisTurn ? -1 : 1
+    const seaA = toSea.get(a.pos) ?? far
+    const seaB = toSea.get(b.pos) ?? far
+    if (seaA !== seaB) return seaB - seaA
+    const expA = toLandExpansion.get(a.pos) ?? far
+    const expB = toLandExpansion.get(b.pos) ?? far
+    if (expA !== expB) return expA - expB
+    const foeA = toFoeCapital.get(a.pos) ?? far
+    const foeB = toFoeCapital.get(b.pos) ?? far
+    if (foeA !== foeB) return foeB - foeA
+    const idxDiff = unitIndex(b.id) - unitIndex(a.id)
+    if (idxDiff !== 0) return idxDiff
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })
+
+  return { unitId: candidates[0].id, toLandExpansion }
+}
+
 function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
   const obs = ctx.observation
   const me = ctx.player
@@ -613,8 +710,13 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
   const treasury = economy.shown ? economy.treasury : 0
   const effectCtx = effectCtxOf(ctx)
   const myFaction = observedFactionSources(ctx, me)
-  const naval = profile === "naval"
+  const naval = profile === "naval" || profile === "naval_hybrid"
   const passableLand = (t: TileId): boolean => passable(t) && tileOf(passability, t)?.terrain !== "Sea"
+  const toFoeCapital = distancesFrom(ctx.topology, foeCapital, passable)
+  const landPlan =
+    profile === "naval_hybrid"
+      ? selectLandExplorer(ctx, passability, passable, passableLand, toFoeCapital)
+      : { unitId: null, toLandExpansion: EMPTY_DISTANCES }
   return {
     ...passability,
     ctx,
@@ -636,12 +738,14 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     ownCount: Object.keys(ctx.ownUnits).length,
     myCapital,
     foeCapital,
-    toFoeCapital: distancesFrom(ctx.topology, foeCapital, passable),
+    toFoeCapital,
     landToFoeCapital: naval ? distancesFrom(ctx.topology, foeCapital, passableLand) : EMPTY_DISTANCES,
     toMyCapital,
     capitalThreatened: enemies.some((e) => (near.get(e.pos) ?? Number.POSITIVE_INFINITY) <= 2),
     economic: profile === "economic" ? computeEconomicSnapshot(ctx, me, treasury, myTechs, effectCtx, myFaction) : null,
     naval,
+    landExplorerUnitId: landPlan.unitId,
+    toLandExpansion: landPlan.toLandExpansion,
   }
 }
 
@@ -1106,6 +1210,37 @@ function navalMoveAdjustment(
   return 0
 }
 
+function landExplorerMoveAdjustment(
+  v: View,
+  unit: AiOwnUnitDetail,
+  toTile: TileId,
+  tile: ObservedTile | undefined,
+  landBefore: number,
+  landAfter: number,
+  far: number,
+  notes: string[],
+): number {
+  if (tile?.terrain === "Sea") return -80
+  let delta = 0
+  const expBefore = v.toLandExpansion.get(unit.pos) ?? far
+  const expAfter = v.toLandExpansion.get(toTile) ?? far
+  if (Number.isFinite(expBefore) && Number.isFinite(expAfter) && expAfter < expBefore) {
+    delta += 16 * (expBefore - expAfter)
+  }
+  if (tile === undefined || tile.terrain === null) {
+    delta += 12
+  } else if (tile.terrain === "Land" && tile.snapshot?.owner !== v.me) {
+    delta += tile.snapshot?.owner === v.foe ? 20 : 14
+    if (tile.feature === "Resource") delta += 10
+    if (tile.feature === "Ruins" && tile.snapshot?.ruinsExplored !== true) delta += 10
+  }
+  if (Number.isFinite(landBefore) && Number.isFinite(landAfter) && landAfter < landBefore) {
+    delta += 10 * (landBefore - landAfter)
+  }
+  if (delta > 0) notes.push("陸路で領土拡張")
+  return delta
+}
+
 function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   if (!canCommand(v, unit)) return []
   const out: Scored[] = []
@@ -1175,10 +1310,16 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
       score += islandStandingValue(v, unit, tile)
     }
     // 敵首都への接近。
-    const before = v.toFoeCapital.get(unit.pos) ?? far
-    const after = v.toFoeCapital.get(t) ?? far
+    const isLandExplorer = v.landExplorerUnitId === unit.id
+    const distMap = isLandExplorer ? v.landToFoeCapital : v.toFoeCapital
+    const before = distMap.get(unit.pos) ?? far
+    const after = distMap.get(t) ?? far
     if (Number.isFinite(before) && Number.isFinite(after)) score += 7 * v.w.advance * (before - after)
-    if (v.naval) score += navalMoveAdjustment(v, unit, t, tile, before, after, far, notes)
+    if (v.naval) {
+      score += isLandExplorer
+        ? landExplorerMoveAdjustment(v, unit, t, tile, before, after, far, notes)
+        : navalMoveAdjustment(v, unit, t, tile, before, after, far, notes)
+    }
     // 首都防衛: 脅威があれば首都を空けず、離れた部隊は戻る。
     if (v.capitalThreatened) {
       if (unit.pos === v.myCapital) score -= 60 * v.w.defend
@@ -1266,6 +1407,17 @@ const RUINS_WEIGHTS: Readonly<Record<AiProfile, RuinsWeights>> = {
   },
   // 航海術の到達に届く科学と戦闘・資金バランスを重視する。
   naval: {
+    treasury: 1.2,
+    science: 1.6,
+    heal: 1.5,
+    slotThreshold: 10,
+    techReach: 24,
+    medievalReach: 40,
+    economicReach: 30,
+    tags: { combat: 2, science: 2 },
+  },
+  // A/B 比較の統制のため遺跡報酬重みは naval と同一にする。
+  naval_hybrid: {
     treasury: 1.2,
     science: 1.6,
     heal: 1.5,

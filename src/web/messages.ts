@@ -503,6 +503,7 @@ const AI_PROFILE_LABEL: Readonly<Record<string, string>> = {
   science: "科学重視",
   economic: "経済重視",
   naval: "海路奇襲",
+  naval_hybrid: "海路＋陸路拡張",
 }
 
 export function formatMatchModeLabel(mode: MatchModeId): string {

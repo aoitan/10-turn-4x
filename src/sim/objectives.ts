@@ -264,6 +264,22 @@ function sideScore(
         own.techCount * 0.5
       )
     }
+    case "naval_hybrid": {
+      const approach = Math.max(0, 6 - own.minDistToEnemyCapital)
+      return (
+        own.vpTotal * 0.55 +
+        own.defeated * 3.5 +
+        own.alive * 3 +
+        own.hp * 0.3 +
+        (own.hp - enemy.hp) * 0.2 +
+        (own.alive - enemy.alive) * 1.8 +
+        approach * 2.8 +
+        (own.hasNavigation ? 8 : 0) +
+        own.connected * 1.0 +
+        own.frontContacts * 1.5 +
+        own.techCount * 0.5
+      )
+    }
   }
 }
 
@@ -501,6 +517,40 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
           const info = view.tileInfo(cmd.toTile)
           const seaBonus = info?.terrain === "Sea" ? 16 : 0
           return 22 + stepDelta(view, cmd.unitId, cmd.toTile) * 10 + seaBonus
+        }
+        case "ChooseRuinsReward": {
+          const o = ruinsOptionOf(view, cmd.choiceIndex)
+          return 12 + effectAmount(o, "science") * 1.4 + effectAmount(o, "treasury") * 1.0
+        }
+        case "EndPlayerTurn":
+          return -100
+      }
+      break
+    case "naval_hybrid":
+      switch (cmd.kind) {
+        case "UnlockTech":
+          return cmd.tech === "Medieval" ? 100 : cmd.tech === "Navigation" ? 85 : 50
+        case "AdditionalResearch":
+          return view.techs.includes("Navigation") || view.config.seaPassable ? 6 : 36
+        case "MeleeAttack":
+          return 72
+        case "RangedAttack":
+          return 62
+        case "BuildFacility":
+          return cmd.facility === "Science" && !view.techs.includes("Navigation") ? 30 : 12
+        case "Recruit":
+          return cmd.targetTile === undefined ? 10 : 42
+        case "StepMove": {
+          const info = view.tileInfo(cmd.toTile)
+          let bonus = 0
+          if (info === null) bonus = 8
+          else if (info.terrain === "Sea") bonus = 16
+          else if (info.terrain === "Land" && info.owner !== p) {
+            bonus = info.owner === null ? 10 : 12
+            if (info.feature === "Resource") bonus += 6
+            if (info.feature === "Ruins" && !info.ruinsExplored) bonus += 8
+          }
+          return 22 + stepDelta(view, cmd.unitId, cmd.toTile) * 10 + bonus
         }
         case "ChooseRuinsReward": {
           const o = ruinsOptionOf(view, cmd.choiceIndex)
