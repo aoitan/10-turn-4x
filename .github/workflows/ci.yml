@@ -70,7 +70,28 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # pretest で全モデルの MBT トレースを生成してから Vitest を実行する。
+      # トレースは固定シードで、下の入力だけから決まる。入力が完全に一致するときだけ再利用し、
+      # 近いキーでの復元（restore-keys）はしない。生成に関わるファイルを別の場所に増やしたら、キーにも足す。
+      - name: Restore MBT traces
+        id: traces
+        uses: actions/cache/restore@v6
+        with:
+          path: artifacts
+          key: mbt-traces-${{ runner.os }}-${{ hashFiles('formal/**', 'tests/mbt/models/**', 'scripts/*.mjs', 'scripts/quint', 'package.json', 'package-lock.json') }}
+
+      - name: Generate MBT traces
+        if: steps.traces.outputs.cache-hit != 'true'
+        run: npm run pretest
+
+      # テストが書き足す前の、生成直後の状態を保存する
+      - name: Save MBT traces
+        if: steps.traces.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: artifacts
+          key: ${{ steps.traces.outputs.cache-primary-key }}
+
+      # トレースは用意済みなので、--ignore-scripts で pretest だけを飛ばす。
       # TLC・Apalache による網羅検査（quint:verify:*）は時間がかかるため含めない。
       - name: Test
-        run: npm test
+        run: npm test --ignore-scripts
