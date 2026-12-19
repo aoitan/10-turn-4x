@@ -155,7 +155,7 @@ describe("M5b-T01: 決定論（M5b-02）", () => {
   it("aiDefaultProfileTest: プロファイル省略時は balanced", () => {
     const ctx = buildAiDecisionContext(createInitialState("grid7x7_hex", createRuleConfig()))
     expect(decideAiCommand(ctx)).toEqual(decideAiCommand(ctx, "balanced"))
-    expect(AI_PROFILES).toEqual(["balanced", "aggressive", "science", "economic"])
+    expect(AI_PROFILES).toEqual(["balanced", "aggressive", "science", "economic", "naval", "naval_hybrid"])
     expect(MAX_AI_STEPS_PER_TURN).toBe(64)
   })
 

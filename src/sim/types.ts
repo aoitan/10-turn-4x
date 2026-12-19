@@ -2,6 +2,7 @@
 // 情報前提（InfoRegime）と霧設定（fogEnabled）を、試合結果・掃引サマリ・抽出リプレイのすべてに持たせる。
 // 純粋な型と定数だけ。IO・時刻・乱数に依存しない。
 import type { AiCommand, AiProfile } from "../core/ai.ts"
+import type { CoreIslandManifest } from "../core/extension-types.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
@@ -65,9 +66,20 @@ export interface SimMatchDecisionStats {
   readonly totalElapsedMsB: number
 }
 
+/** M14: 島マニフェストで始める対局の指定（boardId・variant の設定より優先）。 */
+export interface SimIslandSpec {
+  readonly manifest: CoreIslandManifest
+  readonly civA: string
+  readonly civB: string
+}
+
 export interface SimMatchResult {
   readonly seed: number
   readonly boardId: SimBoardId
+  /** M14: 島マニフェストで始めた対局のみ（ReplayRecord の復元用）。 */
+  readonly islandId?: string
+  readonly civA?: string
+  readonly civB?: string
   readonly variantId: string
   readonly configOverrides: Partial<RuleConfig>
   readonly fogEnabled: boolean

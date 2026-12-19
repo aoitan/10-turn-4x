@@ -1,5 +1,16 @@
 // v0.3 逐次ターン・ヘクスの純粋型定義。formal/f1_turn_types.qnt を正準参照とする。
 // DOM・IO・時刻・乱数に依存しない。
+import type { InstantEffectSpec } from "./effects.ts"
+
+// M14: 効果語彙の型と紋章上限（effects.ts が正本。ruins.ts などが types.ts 経由で参照できるよう再公開する）。
+export type {
+  EffectSpec,
+  FactionEmblem,
+  InstantEffectSpec,
+  NonEmblemInstantEffectSpec,
+  StaticModifierSpec,
+} from "./effects.ts"
+export { MAX_FACTION_EMBLEMS } from "./effects.ts"
 
 export const PLAYER_IDS = ["A", "B"] as const
 export type PlayerId = (typeof PLAYER_IDS)[number]
@@ -71,6 +82,8 @@ export interface TurnUnit {
   readonly stationedAtTurnStart: TileId
   /** 徴兵された手番か（M4a-05。この手番は行動できない）。 */
   readonly newlyRecruited: boolean
+  /** M14: ユニット種 ID（省略時は "default"。島の状態だけが持つ）。 */
+  readonly archetypeId?: string
 }
 
 export interface TileState {
@@ -87,6 +100,10 @@ export interface TileState {
   readonly ruinsExplored: boolean
   /** 建設済みの施設（各種1基まで）。 */
   readonly facilities: readonly FacilityType[]
+  /**
+   * M14: 資源スロット ID（null はスロットなし）。省略時は従来どおり feature: "Resource" と config.resourceVariants から解決する。
+   */
+  readonly resourceSlotId?: string | null
 }
 
 /** 遺跡報酬の効果（M5c-02）。省略した項目は 0 として扱う。heal は探索した部隊の回復量（上限 initialHp）。 */
@@ -103,6 +120,10 @@ export interface RuinsRewardOption {
   readonly effects: RuinsRewardEffects
   readonly tags?: readonly string[]
   readonly tier?: number
+  /**
+   * M14: Ruleset の三択カード（RuinsOptionDefinition）由来の即時効果列。あれば適用はこちらを使い、effects は表示・AI 用の非紋章分の合計。
+   */
+  readonly instantEffects?: readonly InstantEffectSpec[]
 }
 
 /** 選択待ちの遺跡1件（M5c-01）。キューは部隊 ID の標準順。 */

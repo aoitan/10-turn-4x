@@ -21,9 +21,10 @@
 import { tilesAtTopologyDistanceTwo } from "../core/ai.ts"
 import type { AiCommand, AiDecisionContext, AiOwnUnitDetail, AiProfile } from "../core/ai.ts"
 import { getEffectiveFacilityCost, getEffectiveRecruitCost } from "../core/economy.ts"
+import { factionSources, isTileSpecPassable } from "../core/effect-sources.ts"
 import { applyCommand, endPlayerTurn } from "../core/engine.ts"
 import type { CommandResult, EngineState } from "../core/engine.ts"
-import { projectObservation } from "../core/observation.ts"
+import { observedResourceSlotIdOf, projectObservation } from "../core/observation.ts"
 import { initRngState, nextRngUint32 } from "../core/rng.ts"
 import { getTechCost } from "../core/ruleset.ts"
 import type { PlayerId, TileId, TileState, UnitId } from "../core/types.ts"
@@ -185,7 +186,15 @@ export function enumerateObservationLegalCommands(
     const tile = obs.tiles[t]
     if (tile === undefined) return false
     if (tile.visibility === "Unexplored" || tile.terrain === null) return !blocked.has(t)
-    return tile.terrain === "Land" || (tile.terrain === "Sea" && canSea)
+    if (tile.terrain === "Sea") return canSea
+    // M14-A1-M4: 観測済みの特徴・観測済み資源スロットのタイル種が passable: false なら入れない（公開 Ruleset だけで判定）。
+    return (
+      tile.terrain === "Land" &&
+      isTileSpecPassable(
+        { id: t, terrain: tile.terrain, feature: tile.feature, resourceSlotId: observedResourceSlotIdOf(tile) },
+        { config, ...(s.ruleset !== undefined ? { rulesetDef: s.ruleset } : {}) },
+      )
+    )
   }
 
   // 接続資源の割引の計算用に、観測済みの視界内マスから TileState 相当を組む（自領・接続マスは常に視界内）。
@@ -203,17 +212,29 @@ export function enumerateObservationLegalCommands(
       feature: tile.feature,
       ruinsExplored: tile.snapshot.ruinsExplored,
       facilities: tile.snapshot.facilities,
+      // M14: 島の状態は観測の資源スロット ID（従来盤面は省略し、サニタイズ済み設定の既知 resourceVariants で解決する）。
+      ...(s.ruleset !== undefined ? { resourceSlotId: s.knownResourceSlots?.[t] ?? null } : {}),
     }
   }
   const connected = [...economy.connectedTiles]
-  const costState = { tiles: knownTiles, connectedTiles: { A: p === "A" ? connected : [], B: p === "B" ? connected : [] }, config }
+  // M14: 島の状態は公開 Ruleset・公開文明 ID・自軍の紋章（観測）だけを効果の発生元にする（相手の紋章は使わない）。
+  const islandEffects =
+    s.ruleset !== undefined
+      ? {
+          rulesetDef: s.ruleset,
+          ...(s.civilizationIds !== undefined ? { civilizationIds: s.civilizationIds } : {}),
+          factionEmblems: { A: p === "A" ? (obs.ownEmblems ?? []) : [], B: p === "B" ? (obs.ownEmblems ?? []) : [] },
+        }
+      : {}
+  const costState = { tiles: knownTiles, connectedTiles: { A: p === "A" ? connected : [], B: p === "B" ? connected : [] }, config, ...islandEffects }
+  const myFaction = factionSources(costState, p)
 
   const out: AiCommand[] = []
   if (config.techEnabled) {
     for (const tech of TECH_IDS) {
       if (hasTech(tech)) continue
       if (tech === "Medieval" && SPREADABLE_TECHS.filter((t) => hasTech(t)).length < config.medievalRequiredTechs) continue
-      if (science < getTechCost(config, tech, p)) continue
+      if (science < getTechCost(config, tech, p, myFaction)) continue
       out.push({ kind: "UnlockTech", tech })
     }
   }
@@ -258,6 +279,7 @@ export function enumerateObservationLegalCommands(
         const tile = knownTiles[t]
         return (
           tile.terrain === "Land" &&
+          enterable(t) &&
           tile.owner === p &&
           (t === capital || (capitalNeighbors.has(t) && connectedSet.has(t))) &&
           !occupant.has(t)
@@ -318,6 +340,8 @@ function contextFromSim(sim: EngineState, actor: PlayerId, base: SanitizedAiDeci
     topology: base.topology,
     config: sim.config,
     blockedUnexploredTiles: [...blocked],
+    ...(base.ruleset !== undefined ? { ruleset: base.ruleset } : {}),
+    ...(base.civilizationIds !== undefined ? { civilizationIds: base.civilizationIds } : {}),
   })
 }
 

@@ -188,7 +188,7 @@ describe("M8b Web UI: 凡例・HTML ヘルプ・部族報酬ログ", () => {
         newScience: 8,
         rewardId: option.id,
       })
-      expect(msg, option.id).toContain(option.id)
+      expect(msg, option.id).not.toContain(option.id)
       expect(msg, option.id).toContain(option.label)
     }
   })

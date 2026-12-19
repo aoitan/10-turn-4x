@@ -6,7 +6,37 @@ import { describe, expect, it } from "vitest"
 const WEB_DIR = new URL("../../src/web/", import.meta.url)
 const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
 const read = (name: string): string => stripComments(readFileSync(new URL(name, WEB_DIR), "utf8"))
-const files = readdirSync(WEB_DIR).filter((name) => name.endsWith(".ts"))
+
+/** src/web 配下の .ts を再帰的に集める（M14-WP6: flavors/ を含む。相対パスで返す）。 */
+function listWebFiles(dir: URL = WEB_DIR, prefix = ""): string[] {
+  const found: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) found.push(...listWebFiles(new URL(`${entry.name}/`, dir), `${prefix}${entry.name}/`))
+    else if (entry.name.endsWith(".ts")) found.push(`${prefix}${entry.name}`)
+  }
+  return found
+}
+const files = listWebFiles()
+
+/** web が import してよい src/core の公開 API（M14-WP6 §4.6）。resolver・economy・rng・ai・島データ本体などの内部実装は禁止。 */
+const CORE_PUBLIC_API: readonly string[] = [
+  "ai-runner.ts",
+  "civilizations.ts",
+  "effect-sources.ts",
+  "effects.ts",
+  "engine.ts",
+  "events.ts",
+  "extension-types.ts",
+  "islands/index.ts",
+  "map-graph.ts",
+  "observation.ts",
+  "ruins.ts",
+  "ruleset.ts",
+  "supply.ts",
+  "types.ts",
+  "validation.ts",
+  "victory.ts",
+]
 
 /** DOM・ブラウザ音声に触れてよいのは main.ts と audio.ts だけ。effects.ts 等は純粋モジュールに保つ。 */
 const PURE_FILES = files.filter((name) => name !== "main.ts" && name !== "audio.ts")
@@ -34,8 +64,28 @@ const OUT_OF_SCOPE: readonly [string, RegExp][] = [
 ]
 
 describe("src/web の境界", () => {
-  it("webFilesExistTest: 想定する9ファイルがあり、旧 plot-input.ts は廃止済み", () => {
-    expect([...files].sort()).toEqual(["audio.ts", "board.ts", "controller.ts", "effects.ts", "flavor.ts", "focus.ts", "keyboard.ts", "main.ts", "messages.ts"])
+  it("webFilesExistTest: src/web を再帰走査した想定ファイル一式があり（flavors/・asset-pack.ts を含む）、旧 plot-input.ts は廃止済み", () => {
+    expect([...files].sort()).toEqual([
+      "asset-pack.ts",
+      "audio.ts",
+      "board.ts",
+      "controller.ts",
+      "diorama.ts",
+      "effects.ts",
+      "flavor.ts",
+      "flavors/astral-sanctuary.ts",
+      "flavors/classic-mediterranean.ts",
+      "flavors/ferro-cogs.ts",
+      "flavors/index.ts",
+      "flavors/shared.ts",
+      "flavors/spore-veins.ts",
+      "flavors/types.ts",
+      "focus.ts",
+      "keyboard.ts",
+      "main.ts",
+      "messages.ts",
+      "screens.ts",
+    ])
     expect(existsSync(new URL("plot-input.ts", WEB_DIR))).toBe(false)
   })
 
@@ -55,12 +105,17 @@ describe("src/web の境界", () => {
   }
 
   for (const file of files) {
-    it(`coreImportTest: ${file} は src/core の公開 API だけを import し、テストや形式モデルは import しない`, () => {
+    it(`coreImportTest: ${file} は src/core の公開 API（明示リスト）だけを import し、sim・テスト・形式モデルは import しない`, () => {
       const imports = [...read(file).matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1] ?? "")
       for (const path of imports) {
         expect(path.startsWith("."), `${file} が外部パッケージ ${path} を import している`).toBe(true)
-        expect(path).not.toMatch(/tests\/|formal\/|scripts\//)
-        if (path.includes("core/")) expect(path).toMatch(/^\.\.\/core\/[a-z-]+\.ts$/)
+        expect(path).not.toMatch(/tests\/|formal\/|scripts\/|(^|\/)sim\//)
+        const core = /(?:^|\/)core\/(.+)$/.exec(path)
+        if (core !== null) {
+          expect(CORE_PUBLIC_API, `${file} が公開 API 外の core ファイル ${path} を import している`).toContain(core[1])
+          // 深さの検査: web 直下は ../core/、web/flavors/ 配下は ../../core/。
+          expect(path).toBe(`${file.includes("/") ? "../../" : "../"}core/${core[1]}`)
+        }
       }
     })
 
@@ -71,8 +126,9 @@ describe("src/web の境界", () => {
     })
   }
 
-  it("squareRemovedTest: 正方形セルの描画コードは残っていない", () => {
-    expect(read("board.ts")).not.toMatch(/square4|shape:\s*"square"|<rect x=/)
+  it("squareRemovedTest: 正方形セルの描画コードは残っていない（<rect x= は src/web 全体で禁止）", () => {
+    expect(read("board.ts")).not.toMatch(/square4|shape:\s*"square"/)
+    for (const file of files) expect(read(file), file).not.toMatch(/<rect x=/)
   })
 
   it("coreIndependenceTest: src/core のどのファイルも src/web を import しない", () => {
@@ -107,6 +163,10 @@ describe("src/web の M3 範囲（M3-T04）", () => {
     const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
     expect(html).not.toMatch(/<audio|\.mp3|\.wav|強化学習/)
     expect(html).toContain('id="economy-hud"')
+    // 外部リソース（CDN・外部スクリプト）を持たない。スクリプトは Vite の module main.ts だけ。
+    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/)
+    const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0])
+    expect(scripts).toEqual(['<script type="module" src="/src/web/main.ts">'])
   })
 
   it("itfRegressionsEmptyTest: tests/regressions/itf/ は .gitkeep だけを持つ", () => {

@@ -15,6 +15,7 @@ import {
   unlockTech,
 } from "../../src/core/engine.ts"
 import type { EngineState, PlayerObservation, TileVisibility } from "../../src/core/engine.ts"
+import type { GameEvent } from "../../src/core/events.ts"
 import { syncFogState } from "../../src/core/observation.ts"
 import { DEFAULT_RULE_CONFIG, M3_RULE_CONFIG, M4A_RULE_CONFIG, M4B_RULE_CONFIG, M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -211,9 +212,15 @@ describe("M5a-T02b: 経済・行動枠の秘匿とイベントフィルタ（M5a
     expect(projectObservation(res.state, "A").tiles[45].visibility).toBe("Explored")
     const forA = projectEventsForPlayer(res.events, "A", unlocked, res.state)
     const forB = projectEventsForPlayer(res.events, "B", unlocked, res.state)
+    // 霧ありの進行中の勢力視点は seq を可視イベントだけから付け直すので、seq を除いた内容で比べる（M14-A1-M1）。
+    const body = (e: GameEvent): Omit<GameEvent, "seq"> => {
+      const { seq: _seq, ...rest } = e
+      return rest
+    }
+    expect(forB.map((e) => e.seq)).toEqual(forB.map((_, i) => i))
     for (const e of toB) {
-      expect(forA, JSON.stringify(e)).not.toContainEqual(e)
-      expect(forB, JSON.stringify(e)).toContainEqual(e)
+      expect(forA.map(body), JSON.stringify(e)).not.toContainEqual(body(e))
+      expect(forB.map(body), JSON.stringify(e)).toContainEqual(body(e))
     }
   })
 

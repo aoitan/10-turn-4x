@@ -51,6 +51,10 @@ export type BoardKeyAction =
   | { readonly kind: "Move"; readonly direction: Direction }
   | { readonly kind: "Activate" }
   | { readonly kind: "Deselect" }
+  /** 盤面の縮尺操作（M14-WP6: ズームボタンと同じ段階遷移）。 */
+  | { readonly kind: "ZoomIn" }
+  | { readonly kind: "ZoomOut" }
+  | { readonly kind: "ZoomFit" }
 
 const MOVE_KEYS: Readonly<Record<string, Direction>> = {
   arrowup: "Up",
@@ -71,6 +75,9 @@ const MOVE_KEYS: Readonly<Record<string, Direction>> = {
 export function parseBoardKey(key: string): BoardKeyAction | null {
   if (key === "Enter" || key === " ") return { kind: "Activate" }
   if (key === "Escape") return { kind: "Deselect" }
+  if (key === "+" || key === "=") return { kind: "ZoomIn" }
+  if (key === "-" || key === "_") return { kind: "ZoomOut" }
+  if (key === "0") return { kind: "ZoomFit" }
   const direction = MOVE_KEYS[key.toLowerCase()]
   return direction === undefined ? null : { kind: "Move", direction }
 }

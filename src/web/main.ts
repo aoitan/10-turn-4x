@@ -1,17 +1,28 @@
 // ブラウザの画面。DOM の取得とイベントの配線だけを行い、規則と状態遷移は controller.ts / keyboard.ts に任せる。
-// 文言は messages.ts、盤面の SVG は board.ts にある。
+// 文言は messages.ts、盤面の SVG・ドック・HUD の HTML は board.ts、群島セレクト・島セットアップの HTML は screens.ts にある。
+// M14-WP6: 2ステップ導入（群島セレクト→島セットアップ）→ 100dvh 1画面の本編（盤面主役＋フローティングHUD＋選択時ボトムドック）。
 import { getBoardPreset } from "../core/map-graph.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
-import { buildBoardView, computeBoardDisplayWidth, computeBoardLayout, computeEffectiveFitPercent, describeSelection, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml, renderResultScoresHtml, renderRuleGuideHtml, renderRuinsChoiceOptionsHtml } from "./board.ts"
-import { createAudioEngine } from "./audio.ts"
+import { resolveAssetSlotHref } from "./asset-pack.ts"
 import {
-  EFFECT_SPEEDS,
-  getAiStepDelayMs,
-  getEffectDurationScale,
-  planSoundCues,
-  planVisualEffects,
-} from "./effects.ts"
+  buildBoardView,
+  computeBoardDisplayWidth,
+  computeBoardLayout,
+  computeEffectiveFitPercent,
+  describeSelection,
+  renderBoardSvg,
+  renderContextDockHtml,
+  renderEconomyHudHtml,
+  renderEmblemsHtml,
+  renderGoalStripHtml,
+  renderLegendHtml,
+  renderResultScoresHtml,
+  renderRuleGuideHtml,
+  renderRuinsChoiceOptionsHtml,
+} from "./board.ts"
+import { createAudioEngine } from "./audio.ts"
+import { EFFECT_SPEEDS, getAiStepDelayMs, getEffectDurationScale, planSoundCues, planVisualEffects } from "./effects.ts"
 import type { FxCue } from "./effects.ts"
 import {
   AI_AUTO_INTERVAL_MS,
@@ -21,68 +32,92 @@ import {
   advanceAiTurn,
   applyBoardKey,
   availableActions,
-  chooseRuinsRewardAction,
+  backToArchipelago,
   buildEconomyHud,
+  buildFacilityForSelection,
+  canStepBoardZoom,
+  chooseRuinsRewardAction,
   clickOrActivateTile,
   createAppState,
   deselectUnit,
   describeTileDetail,
   effectiveViewer,
-  isReadOnlyView,
-  setCursorTile,
-  setViewMode,
-  toggleFogEnabled,
-  VIEW_MODES,
-  canStepBoardZoom,
-  setBoardZoom,
-  stepBoardZoom,
-  visibleFeedback,
-  visibleLog,
-  visibleRecentEvents,
-  buildFacilityForSelection,
   endCurrentTurn,
+  exportReplayRecord,
   isAiTurn,
+  isReadOnlyView,
+  openIslandSetup,
   restartGame,
+  returnToIslandSetup,
   selectBoard,
   setAiProfile,
+  setBoardZoom,
   setCivilization,
+  setCursorTile,
   setMatchMode,
+  setViewMode,
   shouldScheduleAiTimer,
+  startIslandMatch,
+  stepBoardZoom,
   toggleAiAutoPlay,
-  visibleAiStatus,
-  visibleRuinsChoice,
+  toggleFogEnabled,
   toggleSeaPassable,
   toggleUncheckedMode,
   triggerAdditionalResearch,
   triggerRecruit,
   unlockTechForActivePlayer,
+  VIEW_MODES,
+  visibleAiStatus,
+  visibleFeedback,
+  visibleLog,
+  visibleRecentEvents,
+  visibleRuinsChoice,
 } from "./controller.ts"
-import type { AppState, BoardZoom, MatchMode } from "./controller.ts"
-import { AI_PROFILES, CIVILIZATION_IDS, getCivilizationSpec, getEffectiveFacilityCost, projectObservation } from "../core/engine.ts"
-import type { AiProfile, CivilizationId } from "../core/engine.ts"
-import type { BoardId } from "../core/types.ts"
-import { CIVILIZATION_FLAVOR, FACILITY_FLAVOR, TECH_FLAVOR, formatVictoryEpilogue } from "./flavor.ts"
-import { PointerFocusGuard, computeScrollForZoom, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "./focus.ts"
+import type { AppState, BoardZoom } from "./controller.ts"
+import { AI_PROFILES, projectObservation } from "../core/engine.ts"
+import { ALL_ISLAND_IDS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
+import type { FlavorIslandId } from "./flavors/index.ts"
+import {
+  DOCK_FOCUS_ORDER,
+  PointerFocusGuard,
+  computeScrollForZoom,
+  computeScrollToReveal,
+  cursorTileForFocusIn,
+  cycleFocus,
+  focusedTileIdOf,
+  handleBoardKeyFocus,
+  isBoardFocus,
+  pickFocusFallback,
+} from "./focus.ts"
 import type { FocusTargetId } from "./focus.ts"
-import { parseBoardKey } from "./keyboard.ts"
+import { interpretBoardKey, parseBoardKey } from "./keyboard.ts"
 import {
   EMPTY_MEMO,
   KEY_GUIDE,
+  MEMO_FIELDS,
   formatBoardZoomStatus,
   formatBuildButtonLabel,
-  formatRecruitButtonLabel,
-  formatRecruitMisfireNote,
-  MEMO_FIELDS,
   formatGameStatusSummary,
   formatInputHint,
   formatLogLabel,
   formatMemoMarkdown,
   formatPlayerTurnLabel,
+  formatRecruitButtonLabel,
+  formatRecruitMisfireNote,
   formatResearchButtonLabel,
   formatTechButtonLabel,
   formatTechName,
 } from "./messages.ts"
 import type { WorkMemo } from "./messages.ts"
+import {
+  describeIslandSetupHead,
+  renderArchiveCardsHtml,
+  renderCivCardsHtml,
+  renderIslandCardsHtml,
+  renderMatchModePillsHtml,
+  resolveToastTransition,
+} from "./screens.ts"
+import type { ToastTransitionSnapshot } from "./screens.ts"
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id)
@@ -90,37 +125,85 @@ function element<T extends HTMLElement>(id: string): T {
   return found as T
 }
 
-const boardSelect = element<HTMLSelectElement>("board-select")
-const civASelect = element<HTMLSelectElement>("civ-a")
-const civBSelect = element<HTMLSelectElement>("civ-b")
+// ---- 画面（Step 1 / Step 2 / 本編） ----
+const archipelagoScreenEl = element("archipelago-screen")
+const islandSetupScreenEl = element("island-setup-screen")
+const gameScreenEl = element("game-screen")
+const islandCardsEl = element("island-cards")
+const archiveCardsEl = element("archive-cards")
+const islandBackButton = element<HTMLButtonElement>("island-back")
+const islandSetupTitleEl = element("island-setup-title")
+const islandSetupSubEl = element("island-setup-sub")
+const setupModesEl = element("setup-modes")
+const setupCivAEl = element("island-civ-a")
+const setupCivBEl = element("island-civ-b")
+const setupAiProfileEl = element<HTMLSelectElement>("setup-ai-profile")
+const islandStartButton = element<HTMLButtonElement>("island-start")
+
+// ---- 本編: トップバー・盤面・ドック ----
 const statusEl = element("status")
+const islandNameEl = element("island-name")
 const turnLabelEl = element("turn-label")
-const boardEl = element("board")
+const turnPlatesEl = element("turn-plates")
+const turnCivLabelEl = element("turn-civ-label")
+const actionPipsEl = element("action-pips")
 const economyHudEl = element("economy-hud")
-const tileDetailEl = element("tile-detail")
-const selectionEl = element("selection")
+const goalStripEl = element("goal-strip")
+const aiStatusEl = element("ai-status")
+const boardEl = element("board")
+const emblemsPillEl = element<HTMLButtonElement>("emblems-pill")
+const emblemsDetailEl = element("emblems-detail")
 const hintEl = element("hint")
 const rejectionEl = element("rejection")
-const logEl = element("log")
-const uncheckedEl = element<HTMLInputElement>("unchecked")
-const endTurnButton = element<HTMLButtonElement>("end-turn")
+const toastEl = element<HTMLButtonElement>("toast-log")
+const recruitNoteEl = element("recruit-note")
+const contextDockEl = element("context-dock")
+const dockPortraitEl = element("dock-portrait")
+const selectionEl = element("selection")
+const tileDetailEl = element("tile-detail")
+const combatPreviewEl = element("combat-preview")
 const deselectButton = element<HTMLButtonElement>("deselect")
-const seaPassableEl = element<HTMLInputElement>("sea-passable")
-const fogEnabledEl = element<HTMLInputElement>("fog-enabled")
-const viewModeEl = element<HTMLSelectElement>("view-mode")
+const endTurnButton = element<HTMLButtonElement>("end-turn")
+const recruitButton = element<HTMLButtonElement>("recruit")
 const zoomFitButton = element<HTMLButtonElement>("zoom-fit")
 const zoomOutButton = element<HTMLButtonElement>("zoom-out")
 const zoomResetButton = element<HTMLButtonElement>("zoom-reset")
 const zoomInButton = element<HTMLButtonElement>("zoom-in")
 const zoomStatusEl = element("zoom-status")
-const recruitButton = element<HTMLButtonElement>("recruit")
-const recruitNoteEl = element("recruit-note")
+const openTechButton = element<HTMLButtonElement>("open-tech")
+const openEconomyButton = element<HTMLButtonElement>("open-economy")
+const openLogButton = element<HTMLButtonElement>("open-log")
+const openResultButton = element<HTMLButtonElement>("open-result")
 const buildButtons: Readonly<Record<FacilityType, HTMLButtonElement>> = {
   Economic: element<HTMLButtonElement>("build-economic"),
   Science: element<HTMLButtonElement>("build-science"),
   Defense: element<HTMLButtonElement>("build-defense"),
 }
 
+// ---- メニュー・開発者ドロワー ----
+const openSettingsButton = element<HTMLButtonElement>("open-settings")
+const settingsMenuEl = element("settings-menu")
+const openDevButton = element<HTMLButtonElement>("open-dev")
+const devDrawerEl = element<HTMLDetailsElement>("dev-drawer")
+const devCloseButton = element<HTMLButtonElement>("dev-close")
+const restartButton = element<HTMLButtonElement>("restart")
+const backToArchipelagoButton = element<HTMLButtonElement>("back-to-archipelago")
+const boardSelect = element<HTMLSelectElement>("board-select")
+const civASelect = element<HTMLSelectElement>("civ-a")
+const civBSelect = element<HTMLSelectElement>("civ-b")
+const matchModeEl = element<HTMLSelectElement>("match-mode")
+const aiProfileEl = element<HTMLSelectElement>("ai-profile")
+const viewModeEl = element<HTMLSelectElement>("view-mode")
+const aiAutoEl = element<HTMLInputElement>("ai-auto")
+const fogEnabledEl = element<HTMLInputElement>("fog-enabled")
+const aiSpeedEl = element<HTMLSelectElement>("ai-speed")
+const aiStepButton = element<HTMLButtonElement>("ai-step")
+const aiRunTurnButton = element<HTMLButtonElement>("ai-run-turn")
+const seaPassableEl = element<HTMLInputElement>("sea-passable")
+const uncheckedEl = element<HTMLInputElement>("unchecked")
+const openResultDevButton = element<HTMLButtonElement>("open-result-dev")
+
+// ---- 技術・両国・遺跡・ガイド・結果・ログ ----
 const TECH_BUTTON_ID = { Combat: "tech-combat", Navigation: "tech-navigation", Domestic: "tech-domestic", Medieval: "tech-medieval" } as const satisfies Record<TechId, FocusTargetId>
 const techButtons: Readonly<Record<TechId, HTMLButtonElement>> = {
   Combat: element<HTMLButtonElement>("tech-combat"),
@@ -130,42 +213,35 @@ const techButtons: Readonly<Record<TechId, HTMLButtonElement>> = {
 }
 const researchButton = element<HTMLButtonElement>("additional-research")
 const techStatusEl = element("tech-status")
-const matchModeEl = element<HTMLSelectElement>("match-mode")
-const aiProfileEl = element<HTMLSelectElement>("ai-profile")
-const aiAutoEl = element<HTMLInputElement>("ai-auto")
-const aiStepButton = element<HTMLButtonElement>("ai-step")
-const aiRunTurnButton = element<HTMLButtonElement>("ai-run-turn")
-const aiStatusEl = element("ai-status")
+const techModalEl = element("tech-modal")
+const economyModalEl = element("economy-modal")
+const economyDetailEl = element("economy-detail")
+const ruinsModalEl = element("ruins-modal")
 const ruinsChoicePanelEl = element("ruins-choice-panel")
 const ruinsChoicePromptEl = element("ruins-choice-prompt")
 const ruinsChoiceOptionsEl = element("ruins-choice-options")
-const turnCivLabelEl = element("turn-civ-label")
-const openRulesButton = element<HTMLButtonElement>("open-rules")
-const openSetupButton = element<HTMLButtonElement>("open-setup")
-const openResultButton = element<HTMLButtonElement>("open-result")
-const titleOverlayEl = element("title-overlay")
-const setupRulesButton = element<HTMLButtonElement>("setup-rules")
-const setupModesEl = element("setup-modes")
-const setupCivAEl = element("setup-civ-a")
-const setupCivBEl = element("setup-civ-b")
-const setupAiProfileEl = element<HTMLSelectElement>("setup-ai-profile")
-const setupBoardEl = element<HTMLSelectElement>("setup-board")
-const startGameButton = element<HTMLButtonElement>("start-game")
-const rulesModalEl = element("rules-modal")
-const closeRulesButton = element<HTMLButtonElement>("close-rules")
-const rulesBodyEl = element("rules-body")
+const ruinsEmblemsEl = element("ruins-emblems")
+const guideModalEl = element("guide-modal")
+const guideBodyEl = element("guide-body")
 const resultModalEl = element("result-modal")
 const resultTitleEl = element("result-title")
 const resultSubtitleEl = element("result-subtitle")
+const resultEpilogueBoxEl = element("result-epilogue-box")
 const resultEpilogueEl = element("result-epilogue")
 const resultScoresEl = element("result-scores")
+const replaySectionEl = element("replay-section")
+const exportReplayButton = element<HTMLButtonElement>("export-replay")
+const replayStatusEl = element("replay-status")
+const replayOutputEl = element<HTMLTextAreaElement>("replay-output")
 const resultRematchButton = element<HTMLButtonElement>("result-rematch")
 const resultSetupButton = element<HTMLButtonElement>("result-setup")
+const resultArchipelagoButton = element<HTMLButtonElement>("result-archipelago")
 const resultCloseButton = element<HTMLButtonElement>("result-close")
+const logDrawerEl = element("log-drawer")
+const logEl = element("log")
 const fxLayerEl = element("fx-layer")
 const turnBannerEl = element("turn-banner")
 const audioMuteButton = element<HTMLButtonElement>("audio-mute")
-const audioMenuEl = element<HTMLDetailsElement>("audio-menu")
 const bgmToggleEl = element<HTMLInputElement>("bgm-toggle")
 const seVolumeEl = element<HTMLInputElement>("se-volume")
 const bgmVolumeEl = element<HTMLInputElement>("bgm-volume")
@@ -174,18 +250,21 @@ const audioEngine = createAudioEngine()
 let lastPlayedBatchSeq = 0
 let lastPlayedRejection: string | null = null
 let bannerTimerId: number | null = null
+let toastFadeTimerId: number | null = null
+let toastHideTimerId: number | null = null
 
-let app: AppState = setMatchMode(createAppState("grid6x6_hex"), "human-vs-ai")
+// 起動は群島セレクト（Step 1）から。既定の島は星冠の白亜神域、対戦モードは 1人プレイ（人間 vs AI）。
+let app: AppState = setMatchMode(createAppState({ screen: "archipelago", islandId: "astral_sanctuary" }), "human-vs-ai")
 let memo: WorkMemo = EMPTY_MEMO
-let draftSetup: { mode: MatchMode; civA: CivilizationId; civB: CivilizationId; aiProfile: AiProfile; boardId: BoardId } = {
-  mode: "human-vs-ai",
-  civA: "none",
-  civB: "none",
-  aiProfile: "balanced",
-  boardId: "grid6x6_hex",
-}
 let resultModalShownForCurrentFinish = false
 let lastModalReturnFocus: HTMLElement | null = null
+/** タイル（ユニットなし）を選んだ状態でもボトムドックを出すための UI 局所フラグ。Esc・選択解除・画面遷移で戻す。 */
+let dockPinned = false
+let appliedThemeKey = ""
+let civOptionsFor = ""
+let lastLogLength = 0
+let lastToastState: ToastTransitionSnapshot = { viewer: null, count: 0, lastSignature: "" }
+let lastRuinsPendingKey = ""
 
 // AI 自動進行のタイマーは常にこの1つのハンドルだけで持つ。予約の前に必ず clearAiTimer で古いものを止める。
 let aiTimerId: number | null = null
@@ -200,14 +279,56 @@ function isReducedMotion(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
 }
 
+function isNarrowViewport(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 900px)").matches
+}
+
+/** いま表示している島（互換盤面・島未選択は古典地中海）。 */
+function currentIslandId(): FlavorIslandId {
+  return app.islandId !== null && isFlavorIslandId(app.islandId) ? app.islandId : "classic_mediterranean"
+}
+
+// ---- テーマ・音響プリセット（島フレーバーの themeTokens / audioPreset と同期） ----
+function applyIslandTheme(): void {
+  const islandId = currentIslandId()
+  if (appliedThemeKey === islandId) return
+  appliedThemeKey = islandId
+  const flavor = getIslandFlavor(islandId)
+  const t = flavor.themeTokens
+  const root = document.documentElement
+  root.dataset.island = islandId
+  document.body.dataset.island = islandId
+  // 案A ジオラマ（3島）は暗色ガラス HUD。古典地中海（互換アーカイブ）は従来のライトテーマ。
+  root.classList.toggle("theme-diorama", islandId !== "classic_mediterranean")
+  const vars: readonly (readonly [string, string])[] = [
+    ["--bg", t.bg],
+    ["--bg-deep", t.bgDeep],
+    ["--card", t.card],
+    ["--card-2", t.card2],
+    ["--accent", t.accent],
+    ["--accent-bright", t.accentBright],
+    ["--border", t.border],
+    ["--text", t.text],
+    ["--muted", t.muted],
+    ["--sea-frame", t.seaFrame],
+    ["--danger", t.danger],
+  ]
+  for (const [name, value] of vars) root.style.setProperty(name, value)
+  root.style.colorScheme = t.colorScheme
+  audioEngine.setAudioPreset(flavor.audioPreset)
+  const guideSections = flavor.ruleGuideSections
+  guideBodyEl.innerHTML = renderRuleGuideHtml(guideSections.length > 0 ? guideSections : undefined)
+}
+
 function syncAudioControls(): void {
   const s = audioEngine.getSettings()
   audioMuteButton.setAttribute("aria-pressed", String(s.muted))
-  audioMuteButton.textContent = s.muted ? "🔇 ミュート" : "🔊 音ON"
+  audioMuteButton.textContent = s.muted ? "🔇" : "🔊"
   bgmToggleEl.checked = s.bgmEnabled
   seVolumeEl.value = String(Math.round(s.seVolume * 100))
   bgmVolumeEl.value = String(Math.round(s.bgmVolume * 100))
   fxSpeedEl.value = s.effectSpeed
+  aiSpeedEl.value = s.effectSpeed
 }
 
 function tileCenterInStage(tileId: TileId): { x: number; y: number } | null {
@@ -326,7 +447,7 @@ function spawnCueVisual(cue: FxCue, durationMs: number): void {
 function playRecentEventEffects(): void {
   if (app.lastEventBatchSeq === lastPlayedBatchSeq) return
   lastPlayedBatchSeq = app.lastEventBatchSeq
-  if (!titleOverlayEl.hidden) return
+  if (app.screen !== "playing") return
   const events = visibleRecentEvents(app)
   if (events.length === 0) return
   const settings = audioEngine.getSettings()
@@ -339,18 +460,19 @@ function playRecentEventEffects(): void {
   for (const cue of cues) spawnCueVisual(cue, durationMs)
 }
 
-/** 状態更新のたびに古いタイマーを止め、AI 手番かつ自動進行ONの進行中（かつセットアップ外）だけ次の1手を予約する。 */
+/** 状態更新のたびに古いタイマーを止め、AI 手番かつ自動進行ONの進行中（かつ本編画面）だけ次の1手を予約する。 */
 function rescheduleAiTimer(): void {
   clearAiTimer()
-  if (!titleOverlayEl.hidden || !shouldScheduleAiTimer(app)) return
+  if (app.screen !== "playing" || !shouldScheduleAiTimer(app)) return
   const baseDelay = getAiStepDelayMs(audioEngine.getSettings().effectSpeed, isReducedMotion())
   const delay = Math.max(60, Math.round((baseDelay / 250) * AI_AUTO_INTERVAL_MS))
   aiTimerId = window.setTimeout(() => {
     aiTimerId = null
-    if (!titleOverlayEl.hidden || !shouldScheduleAiTimer(app)) return
+    if (app.screen !== "playing" || !shouldScheduleAiTimer(app)) return
     setApp(advanceAiStep(app), false)
   }, delay)
 }
+// 音響はユーザー操作を契機に AudioContext を起動する（audio.ts 経由のみ）。
 window.addEventListener("pointerdown", () => audioEngine.unlock(), { passive: true })
 window.addEventListener("keydown", () => audioEngine.unlock(), { passive: true })
 document.addEventListener("visibilitychange", () => audioEngine.setPageHidden(document.hidden))
@@ -389,13 +511,55 @@ function setApp(next: AppState, restoreFocus = true): void {
   app = next
   render()
   // 盤面を描き直すとフォーカスが外れるので、カーソルのマスへ戻す。Esc で手放したときは戻さない。
-  if (restoreFocus && focusedTile) focusAndRevealTile(app.cursorTile)
+  if (restoreFocus && focusedTile && app.screen === "playing") focusAndRevealTile(app.cursorTile)
+}
+
+// ---- トースト（1行・自動フェード）と戦況ログドロワー ----
+function clearToastUi(): void {
+  for (const id of [toastFadeTimerId, toastHideTimerId]) if (id !== null) window.clearTimeout(id)
+  toastFadeTimerId = null
+  toastHideTimerId = null
+  toastEl.textContent = ""
+  toastEl.hidden = true
+  toastEl.classList.remove("fade")
+  if (bannerTimerId !== null) {
+    window.clearTimeout(bannerTimerId)
+    bannerTimerId = null
+  }
+  turnBannerEl.textContent = ""
+  turnBannerEl.classList.remove("show")
+  fxLayerEl.replaceChildren()
+}
+
+function clearToastAndFx(): void {
+  clearToastUi()
+  lastToastState = { viewer: null, count: 0, lastSignature: "" }
+  lastLogLength = 0
+  lastPlayedBatchSeq = app.lastEventBatchSeq
+}
+
+function showToast(text: string): void {
+  for (const id of [toastFadeTimerId, toastHideTimerId]) if (id !== null) window.clearTimeout(id)
+  toastEl.textContent = text
+  toastEl.classList.remove("fade")
+  toastEl.hidden = false
+  toastFadeTimerId = window.setTimeout(() => {
+    toastFadeTimerId = null
+    toastEl.classList.add("fade")
+  }, 3600)
+  toastHideTimerId = window.setTimeout(() => {
+    toastHideTimerId = null
+    toastEl.hidden = true
+    toastEl.classList.remove("fade")
+  }, 4300)
 }
 
 function renderLog(): void {
+  const entries = visibleLog(app)
+  const viewer = effectiveViewer(app)
   const wasAtBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 8
   logEl.replaceChildren()
-  for (const entry of visibleLog(app)) {
+  for (const entry of entries) {
     const item = document.createElement("li")
     item.className = entry.tone
     const meta = document.createElement("span")
@@ -405,6 +569,19 @@ function renderLog(): void {
     logEl.append(item)
   }
   if (wasAtBottom) logEl.scrollTop = logEl.scrollHeight
+  // 視点切替・同数文言変化では旧視点のトーストと演出を破棄し、増加時だけ新トーストを出す（Sol #5）。
+  const latest = entries[entries.length - 1]
+  const lastSignature = latest === undefined ? "" : `${latest.turn}|${latest.player ?? ""}|${latest.text}`
+  const transition = resolveToastTransition(lastToastState, {
+    viewer,
+    count: entries.length,
+    lastSignature,
+    playing: app.screen === "playing",
+  })
+  if (transition === "clear") clearToastUi()
+  else if (transition === "show" && latest !== undefined) showToast(`${formatLogLabel(latest.turn, latest.player)} ${latest.text}`)
+  lastToastState = { viewer, count: entries.length, lastSignature }
+  lastLogLength = entries.length
 }
 
 /** ボタンの操作後、そのボタンが無効になったらフォーカスを BODY へ落とさず、次の操作先へ移す。 */
@@ -428,17 +605,71 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
     "end-turn": endTurnButton,
     "ai-step": aiStepButton,
     "ai-run-turn": aiRunTurnButton,
-    restart: element<HTMLButtonElement>("restart"),
+    restart: restartButton,
   }
   const tileAvailable = boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null
-  const target = pickFocusFallback(origin, (id) => buttons[id]?.disabled === false, tileAvailable)
+  const target = pickFocusFallback(origin, (id) => buttons[id]?.disabled === false && !buttons[id].hidden, tileAvailable)
   if (target === "tile") focusAndRevealTile(app.cursorTile)
   else if (buttons[target] !== undefined) focusAndRevealButton(buttons[target])
 }
 
+// ---- 盤面ズーム（fit 既定。fit では SVG をコンテナの幅・高さの両方に収まる最大サイズにする） ----
+/** 案A（3島）の >=1260px で、選択ドックを左下へ浮かせる状態か。盤面は右の余白へ寄せ、上下にも HUD 用の余白を確保する。 */
+function leftDockActive(): boolean {
+  return (
+    gameScreenEl.dataset.dockOpen === "true" &&
+    document.documentElement.classList.contains("theme-diorama") &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(min-width: 1260px)").matches
+  )
+}
+
+function fitAvailableWidth(): number {
+  const cw = boardEl.clientWidth
+  if (leftDockActive()) return Math.max(320, cw - 392)
+  const rightDockActive =
+    gameScreenEl.dataset.dockOpen === "true" && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1260px)").matches
+  return rightDockActive ? Math.max(320, cw - 372) : cw
+}
+
+function fitAvailableHeight(): number {
+  const ch = boardEl.clientHeight
+  if (leftDockActive()) return Math.max(160, ch - 124)
+  const midBottomDockActive =
+    gameScreenEl.dataset.dockOpen === "true" &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(min-width: 901px) and (max-width: 1259px)").matches
+  return midBottomDockActive ? Math.max(160, ch - 192) : ch
+}
+
+/** fit 時に SVG が実際に使える幅（コンテナ幅と、高さから逆算した幅の小さい方）。 */
+function fitRenderedWidth(): number {
+  const layout = computeBoardLayout(app.game.board.graph)
+  return Math.min(fitAvailableWidth(), (fitAvailableHeight() * layout.width) / layout.height)
+}
+
 /** 全体フィット時の実効倍率（%）。計測できなければ undefined。 */
 function currentEffectiveFitPercent(): number | undefined {
-  return computeEffectiveFitPercent(boardEl.clientWidth, computeBoardLayout(app.game.board.graph).width)
+  return computeEffectiveFitPercent(fitRenderedWidth(), computeBoardLayout(app.game.board.graph).width)
+}
+
+/** SVG の表示矩形が盤面の縦横比どおりにコンテナへ最大フィットするよう、px のサイズ変数を与える。 */
+function applyFitSize(): void {
+  if (app.screen !== "playing") return
+  const layout = computeBoardLayout(app.game.board.graph)
+  boardEl.style.setProperty("--board-aspect", `${layout.width} / ${layout.height}`)
+  const cw = fitAvailableWidth()
+  const ch = fitAvailableHeight()
+  if (app.boardZoom !== "fit" || !(cw > 0) || !(ch > 0)) {
+    boardEl.style.removeProperty("--fit-w")
+    boardEl.style.removeProperty("--fit-h")
+    return
+  }
+  const scale = Math.min(cw / layout.width, ch / layout.height)
+  boardEl.style.setProperty("--fit-w", `${Math.floor(layout.width * scale)}px`)
+  boardEl.style.setProperty("--fit-h", `${Math.floor(layout.height * scale)}px`)
 }
 
 /** 縮尺ボタンの押下状態・無効化・状態文を現在の縮尺に合わせる。 */
@@ -472,7 +703,7 @@ function applyBoardZoom(nextZoom: BoardZoom, origin?: FocusTargetId, button?: HT
     "zoom-out": zoomOutButton,
     "zoom-reset": zoomResetButton,
     "zoom-in": zoomInButton,
-    restart: element<HTMLButtonElement>("restart"),
+    restart: restartButton,
   }
   const tileAvailable = boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null
   const target = pickFocusFallback(origin, (id) => buttons[id]?.disabled === false, tileAvailable)
@@ -480,70 +711,105 @@ function applyBoardZoom(nextZoom: BoardZoom, origin?: FocusTargetId, button?: HT
   else if (buttons[target] !== undefined) focusAndRevealButton(buttons[target])
 }
 
-function syncSetupOverlayUi(): void {
-  for (const btn of setupModesEl.querySelectorAll<HTMLButtonElement>("button[data-setup-mode]")) {
-    btn.setAttribute("aria-pressed", String(btn.dataset.setupMode === draftSetup.mode))
+// ---- 画面の切替（Step 1 / Step 2 / 本編）とセットアップ画面 ----
+function syncScreens(): void {
+  archipelagoScreenEl.hidden = app.screen !== "archipelago"
+  islandSetupScreenEl.hidden = app.screen !== "setup"
+  gameScreenEl.hidden = app.screen !== "playing"
+  document.body.dataset.screen = app.screen
+}
+
+function syncArchipelagoScreen(): void {
+  for (const card of document.querySelectorAll<HTMLButtonElement>("button.island-card[data-island-id]")) {
+    card.setAttribute("aria-pressed", String(card.dataset.islandId === app.islandId))
   }
-  for (const [container, selected] of [
-    [setupCivAEl, draftSetup.civA],
-    [setupCivBEl, draftSetup.civB],
-  ] as const) {
-    for (const btn of container.querySelectorAll<HTMLButtonElement>("button[data-civ-id]")) {
-      btn.setAttribute("aria-pressed", String(btn.dataset.civId === selected))
+}
+
+function renderSetupScreen(): void {
+  const islandId = currentIslandId()
+  const head = describeIslandSetupHead(islandId)
+  islandSetupTitleEl.textContent = head.title
+  islandSetupSubEl.textContent = head.sub
+  setupModesEl.innerHTML = renderMatchModePillsHtml(app.matchMode)
+  setupCivAEl.innerHTML = renderCivCardsHtml(islandId, app.civilizations.A)
+  setupCivBEl.innerHTML = renderCivCardsHtml(islandId, app.civilizations.B)
+  setupAiProfileEl.value = app.aiProfile
+}
+
+/** 開発者ドロワーの文明セレクトを、いまの島の文明だけで作る（別島の文明を混ぜない）。 */
+function syncCivSelects(): void {
+  const islandId = currentIslandId()
+  if (civOptionsFor !== islandId) {
+    civOptionsFor = islandId
+    const flavor = getIslandFlavor(islandId)
+    for (const select of [civASelect, civBSelect]) {
+      select.replaceChildren()
+      for (const [civId, civ] of Object.entries(flavor.civilizations)) {
+        const option = document.createElement("option")
+        option.value = civId
+        option.textContent = `${civ.emblem} ${civ.title}`
+        select.append(option)
+      }
     }
   }
-  setupAiProfileEl.value = draftSetup.aiProfile
-  setupBoardEl.value = draftSetup.boardId
+  civASelect.value = app.civilizations.A
+  civBSelect.value = app.civilizations.B
 }
 
-function renderResultModal(obs: ReturnType<typeof projectObservation>): void {
-  const finished = obs.status === "Finished"
-  openResultButton.hidden = !finished
-  if (!finished) {
-    resultModalShownForCurrentFinish = false
-    resultModalEl.hidden = true
+// ---- 本編の描画 ----
+function render(): void {
+  applyIslandTheme()
+  syncScreens()
+  if (app.screen === "archipelago") {
+    syncArchipelagoScreen()
+    rescheduleAiTimer()
     return
   }
-  const epilogue = formatVictoryEpilogue(obs.winner, obs.victoryReason, app.civilizations)
-  resultTitleEl.textContent = epilogue.title
-  resultSubtitleEl.textContent = epilogue.subtitle
-  resultEpilogueEl.textContent = epilogue.body
-  resultScoresEl.innerHTML = renderResultScoresHtml(buildEconomyHud(app.game, effectiveViewer(app)))
-  if (!resultModalShownForCurrentFinish && titleOverlayEl.hidden) {
-    resultModalShownForCurrentFinish = true
-    resultModalEl.hidden = false
+  if (app.screen === "setup") {
+    renderSetupScreen()
+    rescheduleAiTimer()
+    return
   }
+  renderGame()
 }
 
-function render(): void {
+function renderGame(): void {
   const actions = availableActions(app)
   const viewer = effectiveViewer(app)
   const obs = projectObservation(app.game, viewer)
   const feedback = visibleFeedback(app)
+  const hud = buildEconomyHud(app.game, viewer)
+  const flavor = getIslandFlavor(currentIslandId())
   statusEl.textContent = formatGameStatusSummary(app.game, viewer)
-  turnLabelEl.textContent = obs.status === "Playing" ? formatPlayerTurnLabel(obs.turn, obs.activePlayer) : "決着済み"
-  const activeCivFlavor = CIVILIZATION_FLAVOR[app.civilizations[obs.activePlayer]]
-  turnCivLabelEl.textContent = `${activeCivFlavor.emblem} ${activeCivFlavor.title}`
+  renderTopBar(obs, hud, flavor)
   boardSelect.value = app.boardId
-  civASelect.value = app.civilizations.A
-  civBSelect.value = app.civilizations.B
+  syncCivSelects()
   // 盤面を差し替えると scroll が 0 に戻るので、前後で保存・復元する（M6a-03）。
   const prevScrollLeft = boardEl.scrollLeft
   const prevScrollTop = boardEl.scrollTop
   const displayWidth = computeBoardDisplayWidth(computeBoardLayout(app.game.board.graph).width, app.boardZoom)
   boardEl.dataset.zoom = String(app.boardZoom)
+  boardEl.classList.toggle("fit-mode", app.boardZoom === "fit")
   boardEl.style.setProperty("--board-svg-width", displayWidth === null ? "100%" : `${displayWidth}px`)
+  applyFitSize()
   boardEl.innerHTML = renderBoardSvg(buildBoardView(app))
   boardEl.scrollLeft = prevScrollLeft
   boardEl.scrollTop = prevScrollTop
   syncZoomControls()
-  economyHudEl.innerHTML = renderEconomyHudHtml(buildEconomyHud(app.game, viewer))
-  selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
+  goalStripEl.innerHTML = renderGoalStripHtml(app)
+  economyDetailEl.innerHTML = renderEconomyHudHtml(hud)
+  renderEmblems()
   hintEl.textContent = feedback.hint === null ? "" : formatInputHint(feedback.hint)
   rejectionEl.textContent = feedback.rejection ?? ""
+  const lockedByIsland = app.islandId !== null
+  const lockTitle = lockedByIsland ? "選択した島のルールで固定されています" : ""
   uncheckedEl.checked = app.uncheckedMode
   seaPassableEl.checked = app.seaPassable
+  seaPassableEl.disabled = lockedByIsland
+  seaPassableEl.title = lockTitle
   fogEnabledEl.checked = app.fogEnabled
+  fogEnabledEl.disabled = lockedByIsland
+  fogEnabledEl.title = lockTitle
   viewModeEl.value = app.viewMode
   matchModeEl.value = app.matchMode
   aiProfileEl.value = app.aiProfile
@@ -551,50 +817,173 @@ function render(): void {
   aiStepButton.disabled = !isAiTurn(app)
   aiRunTurnButton.disabled = !isAiTurn(app)
   aiStatusEl.textContent = visibleAiStatus(app)
+  const finished = obs.status === "Finished"
+  endTurnButton.hidden = finished
   endTurnButton.disabled = !actions.endTurn
-  deselectButton.disabled = !actions.deselect
+  const activeRow = hud.rows[obs.activePlayer]
+  endTurnButton.classList.toggle("attention", actions.endTurn && activeRow.remainingSlots === 0)
   for (const facility of FACILITY_TYPES) {
     const button = buildButtons[facility]
-    button.textContent = formatBuildButtonLabel(facility, getEffectiveFacilityCost(app.game, app.game.activePlayer, facility))
-    button.title = `${FACILITY_FLAVOR[facility].title}: ${FACILITY_FLAVOR[facility].tacticalNote}`
+    button.textContent = formatBuildButtonLabel(facility, actions.facilityCosts[facility])
+    button.title = `${flavor.facilityLabels[facility].title}: ${flavor.facilityLabels[facility].tacticalNote}`
     button.disabled = !actions.canBuild[facility]
   }
-  recruitButton.textContent = formatRecruitButtonLabel(actions.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
+  const recruitLabel = formatRecruitButtonLabel(actions.recruitCost, actions.recruitCandidates, actions.recruitMisfireReady)
+  recruitButton.textContent = isNarrowViewport() ? `徴兵(${actions.recruitCost})` : recruitLabel
   recruitButton.disabled = !actions.canRecruit
   const recruitNote = formatRecruitMisfireNote(actions.recruitMisfireReady, app.game.config.recruitMisfireTreasuryBonus, app.game.config.recruitMisfireScienceBonus)
-  recruitButton.title = recruitNote === "" ? "首都または隣接の接続済み自領へ新部隊を徴兵" : recruitNote
+  recruitButton.title = recruitNote === "" ? `${recruitLabel}: 首都または隣接の接続済み自領へ新部隊を徴兵` : `${recruitLabel}: ${recruitNote}`
   recruitNoteEl.textContent = recruitNote
   recruitNoteEl.hidden = recruitNote === ""
   recruitButton.setAttribute("aria-pressed", String(app.recruiting))
   renderRuinsChoicePanel()
   renderTechPanel(actions)
-  renderTileDetail()
+  renderContextDock(actions, viewer, finished)
   renderLog()
   renderResultModal(obs)
   playRecentEventEffects()
-  if (feedback.rejection !== null && feedback.rejection !== lastPlayedRejection && titleOverlayEl.hidden) {
+  if (feedback.rejection !== null && feedback.rejection !== lastPlayedRejection) {
     audioEngine.playCue("reject")
   }
   lastPlayedRejection = feedback.rejection
   rescheduleAiTimer()
 }
 
-/** 遺跡報酬の選択パネル。観測射影から作った候補（visibleRuinsChoice）がある間だけ表示し、なければ空にして隠す。 */
+/** トップバー: 島名・ターン/手番・行動枠ピップ・資金/科学・文明。値は観測射影から作った EconomyHud だけを読む。 */
+function renderTopBar(obs: ReturnType<typeof projectObservation>, hud: ReturnType<typeof buildEconomyHud>, flavor: ReturnType<typeof getIslandFlavor>): void {
+  const badge = document.createElement("span")
+  badge.className = "island-badge"
+  const badgeHref = resolveAssetSlotHref(flavor.islandId, "icon.island_badge")
+  if (badgeHref !== null) {
+    const img = document.createElement("img")
+    img.className = "island-badge-img"
+    img.src = badgeHref
+    img.alt = ""
+    img.width = 22
+    img.height = 22
+    badge.append(img)
+  } else {
+    badge.textContent = flavor.badge
+  }
+  const name = document.createElement("span")
+  name.className = "island-name-text"
+  name.textContent = flavor.title
+  islandNameEl.replaceChildren(badge, name)
+  islandNameEl.title = `${flavor.title}（${flavor.englishTitle}）`
+  const playing = obs.status === "Playing"
+  const diorama = flavor.islandId !== "classic_mediterranean"
+  const maxTurns = app.game.config.maxTurns
+  const side = obs.activePlayer === "A" ? "●A" : "◆B"
+  if (!playing) turnLabelEl.textContent = "決着済み"
+  else if (diorama) {
+    // 「TURN n/10」。狭い画面（CSS）では語を「T」に略す。読み上げは aria-label に一本化する。
+    const long = document.createElement("span")
+    long.className = "tl-long"
+    long.textContent = "TURN "
+    const short = document.createElement("span")
+    short.className = "tl-short"
+    short.textContent = "T"
+    turnLabelEl.replaceChildren(long, short, document.createTextNode(`${obs.turn}/${maxTurns} ${side}`))
+  } else turnLabelEl.textContent = `T${obs.turn}/${maxTurns} ${side}`
+  turnLabelEl.title = playing ? formatPlayerTurnLabel(obs.turn, obs.activePlayer) : "決着済み"
+  if (diorama && playing) turnLabelEl.setAttribute("aria-label", formatPlayerTurnLabel(obs.turn, obs.activePlayer))
+  else turnLabelEl.removeAttribute("aria-label")
+  // ターン札: 過去=勢力A色・現在=強調色（発光）・未来=淡色。
+  turnPlatesEl.replaceChildren()
+  turnPlatesEl.hidden = !diorama || !playing
+  if (diorama && playing) {
+    for (let t = 1; t <= maxTurns; t++) {
+      const plate = document.createElement("i")
+      plate.className = "turn-plate"
+      plate.dataset.state = t < obs.turn ? "past" : t === obs.turn ? "current" : "future"
+      turnPlatesEl.append(plate)
+    }
+  }
+  const activeCiv = flavor.civilizations[app.civilizations[obs.activePlayer]]
+  turnCivLabelEl.textContent = activeCiv === undefined ? "" : `${activeCiv.emblem} ${activeCiv.title}`
+  // 行動枠ピップ（残り枠が非公開なら ?）。
+  const row = hud.rows[obs.activePlayer]
+  actionPipsEl.replaceChildren()
+  actionPipsEl.hidden = !playing
+  if (playing) {
+    if (row.remainingSlots === null || row.maxSlotsThisTurn === null) {
+      actionPipsEl.textContent = "枠 ?"
+    } else {
+      for (let i = 0; i < row.maxSlotsThisTurn; i++) {
+        const pip = document.createElement("span")
+        pip.className = i < row.remainingSlots ? "pip on" : "pip"
+        actionPipsEl.append(pip)
+      }
+      actionPipsEl.append(document.createTextNode(` ${row.remainingSlots}/${row.maxSlotsThisTurn}`))
+    }
+  }
+  // 資金・科学（自軍。God は手番側）。霧で見えない値は ?。
+  const ownSide = viewerSide(hud)
+  const own = hud.rows[ownSide]
+  const item = (label: string, value: number | null): HTMLElement => {
+    const el = document.createElement("span")
+    el.className = "eco-item"
+    el.textContent = `${label}${value === null ? "?" : value}`
+    return el
+  }
+  economyHudEl.replaceChildren(item("金", own.treasury), item("科", own.science))
+  economyHudEl.title = `勢力${ownSide}の資金と科学（毎ターン収入は両国比較で確認）`
+}
+
+/** HUD に出す側。自軍視点ならその勢力、全公開・手番視点は手番側。 */
+function viewerSide(hud: ReturnType<typeof buildEconomyHud>): "A" | "B" {
+  const viewer = effectiveViewer(app)
+  return viewer === "God" ? hud.activePlayer : viewer
+}
+
+function renderEmblems(): void {
+  const html = renderEmblemsHtml(app)
+  emblemsPillEl.innerHTML = html
+  emblemsPillEl.hidden = html === ""
+  if (html === "") {
+    emblemsDetailEl.hidden = true
+    emblemsPillEl.setAttribute("aria-expanded", "false")
+    return
+  }
+  emblemsDetailEl.replaceChildren()
+  for (const chip of emblemsPillEl.querySelectorAll<HTMLElement>(".emblem-chip")) {
+    const line = document.createElement("p")
+    line.textContent = `${chip.textContent ?? ""}: ${chip.title}`
+    emblemsDetailEl.append(line)
+  }
+}
+
+/** 遺跡報酬の選択モーダル。観測射影から作った候補（visibleRuinsChoice）がある間は最優先で自動表示し、なければ隠す。 */
 function renderRuinsChoicePanel(): void {
   const choice = visibleRuinsChoice(app)
   ruinsChoicePanelEl.hidden = choice === null
   ruinsChoicePromptEl.textContent = choice === null ? "" : choice.prompt
-  ruinsChoiceOptionsEl.innerHTML = choice === null ? "" : renderRuinsChoiceOptionsHtml(choice.pending)
+  ruinsChoiceOptionsEl.innerHTML = choice === null ? "" : renderRuinsChoiceOptionsHtml(choice.pending, currentIslandId())
+  const emblemsHtml = renderEmblemsHtml(app)
+  ruinsEmblemsEl.innerHTML = choice === null ? "" : `所持紋章: ${emblemsHtml === "" ? "なし" : emblemsHtml}`
+  const key = choice === null ? "" : `${choice.pending.unitId}:${choice.pending.tileId}`
+  ruinsModalEl.hidden = choice === null
+  if (choice !== null && key !== lastRuinsPendingKey) {
+    // 他のモーダルより優先する。開いていたものは閉じ、最初の候補へフォーカスする。
+    for (const modal of [techModalEl, economyModalEl, guideModalEl, resultModalEl]) modal.hidden = true
+    logDrawerEl.hidden = true
+    const first = ruinsChoiceOptionsEl.querySelector<HTMLButtonElement>("button")
+    if (first !== null) focusAndRevealButton(first)
+  }
+  lastRuinsPendingKey = key
 }
 
 function renderTechPanel(actions: ReturnType<typeof availableActions>): void {
   const items: string[] = []
+  let canUnlockAny = false
   for (const tech of TECH_IDS) {
     const status = actions.techs[tech]
     const button = techButtons[tech]
+    const label = getIslandFlavor(currentIslandId()).techLabels[tech]
     button.textContent = formatTechButtonLabel(tech, status.cost, status.unlocked, status.spreadTurn)
-    button.title = `${TECH_FLAVOR[tech].epithet}: ${TECH_FLAVOR[tech].tacticalNote}`
+    button.title = `${label.epithet}: ${label.tacticalNote}`
     button.disabled = !actions.canControlBoard || !(app.uncheckedMode ? true : status.canUnlock)
+    if (!status.unlocked && status.canUnlock && actions.canControlBoard) canUnlockAny = true
     const first = status.firstUnlockedTurn === null ? "未解禁" : `世界初ターン${status.firstUnlockedTurn}`
     const spread = status.spreadTurn === null ? "" : `、ターン${status.spreadTurn}に伝播（あと${status.spreadTurnsRemaining}）`
     const prereq = tech === "Medieval" && !status.prereqMet ? "、前提（先行2系統）未達" : ""
@@ -605,10 +994,12 @@ function renderTechPanel(actions: ReturnType<typeof availableActions>): void {
   techStatusEl.innerHTML = items.join("")
   researchButton.textContent = formatResearchButtonLabel(app.game.config.additionalResearchCost)
   researchButton.disabled = !actions.canAdditionalResearch
+  // 解禁可能な技術があるときは「技術」ボタンをパルスで知らせる。
+  openTechButton.classList.toggle("fx-pulse", canUnlockAny)
 }
 
-function renderTileDetail(): void {
-  const detail = describeTileDetail(app.game, app.cursorTile, isReadOnlyView(app) ? null : app.selectedUnitId, effectiveViewer(app))
+function renderTileDetail(viewer: ReturnType<typeof effectiveViewer>): void {
+  const detail = describeTileDetail(app.game, app.cursorTile, isReadOnlyView(app) ? null : app.selectedUnitId, viewer)
   const title = document.createElement("h3")
   title.textContent = `カーソルのマス: ${detail.title}`
   const list = document.createElement("dl")
@@ -620,6 +1011,181 @@ function renderTileDetail(): void {
     list.append(dt, dd)
   }
   tileDetailEl.replaceChildren(title, list)
+}
+
+/** ドック上段の立ち絵カード（案A）。選択中の自軍部隊の立ち絵・所属文明・名前・HP/ATK/移動力。観測できる自軍部隊の情報だけを読む。 */
+function renderDockPortrait(viewer: ReturnType<typeof effectiveViewer>): void {
+  const flavor = getIslandFlavor(currentIslandId())
+  const selectedId = app.selectedUnitId
+  const observed = selectedId === null || isReadOnlyView(app) ? undefined : projectObservation(app.game, viewer).units[selectedId]
+  if (selectedId === null || observed === undefined || flavor.islandId === "classic_mediterranean") {
+    dockPortraitEl.hidden = true
+    dockPortraitEl.replaceChildren()
+    return
+  }
+  const unit = app.game.units[selectedId]
+  const href = resolveAssetSlotHref(flavor.islandId, "unit.default", { owner: unit.owner })
+  const meta = document.createElement("div")
+  meta.className = "dock-portrait-meta"
+  const civ = document.createElement("span")
+  civ.className = "dp-civ"
+  civ.textContent = `${unit.owner === "A" ? "●" : "◆"} 勢力${unit.owner}・${flavor.civilizations[app.civilizations[unit.owner]]?.title ?? ""}`
+  const name = document.createElement("span")
+  name.className = "dp-name"
+  name.textContent = selectedId
+  const stats = document.createElement("span")
+  stats.className = "dp-stats"
+  for (const [key, label, value] of [
+    ["hp", "HP", `${observed.hp}/${Math.max(1, app.game.config.initialHp)}`],
+    ["atk", "ATK", String(app.game.config.attackPower)],
+    ["mp", "移動", String(unit.mp)],
+  ] as const) {
+    const stat = document.createElement("span")
+    stat.className = "dp-stat"
+    stat.dataset.stat = key
+    stat.textContent = `${label} ${value}`
+    stats.append(stat)
+  }
+  meta.append(civ, name, stats)
+  const nodes: Node[] = []
+  if (href !== null) {
+    const img = document.createElement("img")
+    img.src = href
+    img.alt = ""
+    img.width = 72
+    img.height = 72
+    nodes.push(img)
+  }
+  nodes.push(meta)
+  dockPortraitEl.replaceChildren(...nodes)
+  dockPortraitEl.hidden = false
+}
+
+/** コンテキスト・ボトムドック。ユニット選択中、またはタイルを選んだ間だけ表示する。 */
+function renderContextDock(actions: ReturnType<typeof availableActions>, viewer: ReturnType<typeof effectiveViewer>, finished: boolean): void {
+  const visible = !finished && (app.selectedUnitId !== null || dockPinned)
+  const dockChanged = gameScreenEl.dataset.dockOpen !== String(visible)
+  contextDockEl.hidden = !visible
+  gameScreenEl.dataset.dockOpen = String(visible)
+  if (dockChanged) {
+    applyFitSize()
+    syncZoomControls()
+  }
+  deselectButton.disabled = !(actions.deselect || dockPinned)
+  if (!visible) return
+  renderDockPortrait(viewer)
+  selectionEl.textContent = describeSelection(app.game, app.selectedUnitId, viewer)
+  renderTileDetail(viewer)
+  // ドック本体（ユニット・移動先/攻撃先・戦闘予測の内訳）は board.ts の観測射影ベースの HTML。操作ボタンは静的な建設ボタンに任せる。
+  const template = document.createElement("template")
+  template.innerHTML = renderContextDockHtml(app)
+  for (const drop of template.content.querySelectorAll(".dock-actions, .dock-tile")) drop.remove()
+  combatPreviewEl.innerHTML = template.content.firstElementChild?.innerHTML ?? ""
+}
+
+// ---- モーダル（開閉・フォーカス復帰・Esc・フォーカストラップ） ----
+const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, resultModalEl, logDrawerEl]
+
+function openModal(modal: HTMLElement, caller: HTMLElement | null): void {
+  for (const other of MODALS) if (other !== modal) other.hidden = true
+  closeSettingsMenu()
+  lastModalReturnFocus = caller
+  modal.hidden = false
+  const target = modal.querySelector<HTMLButtonElement>("button.modal-close") ?? modal.querySelector<HTMLButtonElement>("button:not(:disabled)")
+  target?.focus()
+}
+
+function closeModal(modal: HTMLElement): void {
+  modal.hidden = true
+  const back = lastModalReturnFocus
+  lastModalReturnFocus = null
+  if (back !== null && back.isConnected && !back.hidden) back.focus()
+}
+
+function topOpenModal(): HTMLElement | null {
+  return MODALS.find((modal) => !modal.hidden) ?? null
+}
+
+/** Tab をモーダル内で循環させる。 */
+function trapTab(container: HTMLElement, event: KeyboardEvent): void {
+  const focusables = [...container.querySelectorAll<HTMLElement>("button, select, input, textarea, summary, [tabindex]:not([tabindex='-1'])")].filter(
+    (el) => !(el as HTMLButtonElement).disabled && !el.hidden && el.getClientRects().length > 0,
+  )
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  if (first === undefined || last === undefined) return
+  const active = document.activeElement
+  if (event.shiftKey && (active === first || !container.contains(active))) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (active === last || !container.contains(active))) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function closeSettingsMenu(): void {
+  settingsMenuEl.hidden = true
+  openSettingsButton.setAttribute("aria-expanded", "false")
+}
+
+function setDevDrawerVisible(visible: boolean): void {
+  devDrawerEl.hidden = !visible
+  if (visible) devDrawerEl.open = true
+  openDevButton.setAttribute("aria-expanded", String(visible))
+  openDevButton.textContent = visible ? "開発者ツールを閉じる" : "開発者ツールを開く"
+}
+
+// ---- 結果モーダル・ReplayRecord 出力（霧境界: 決着後または全公開視点のときだけ） ----
+function replayExportAllowed(): boolean {
+  return app.game.status === "Finished" || app.viewMode === "God"
+}
+
+function syncReplayControls(): void {
+  const allowed = replayExportAllowed() && exportReplayRecord(app) !== null
+  replaySectionEl.hidden = !allowed
+  exportReplayButton.hidden = !allowed
+  exportReplayButton.disabled = !allowed
+  if (!allowed) {
+    // 進行中の霧視点では乱数シードを含む出力を DOM に残さない。
+    replayOutputEl.value = ""
+    replayOutputEl.hidden = true
+    replayStatusEl.textContent = ""
+  }
+}
+
+function fillResultModal(obs: ReturnType<typeof projectObservation>): void {
+  const finished = obs.status === "Finished"
+  if (finished) {
+    const epilogue = getIslandFlavor(currentIslandId()).formatVictoryEpilogue(obs.winner, obs.victoryReason, app.civilizations)
+    resultTitleEl.textContent = epilogue.title
+    resultSubtitleEl.textContent = epilogue.subtitle
+    resultEpilogueEl.textContent = epilogue.body
+  } else {
+    resultTitleEl.textContent = "対局記録（全公開視点）"
+    resultSubtitleEl.textContent = "対局は進行中です"
+    resultEpilogueEl.textContent = ""
+  }
+  resultEpilogueBoxEl.hidden = !finished
+  resultScoresEl.innerHTML = renderResultScoresHtml(buildEconomyHud(app.game, effectiveViewer(app)))
+}
+
+function renderResultModal(obs: ReturnType<typeof projectObservation>): void {
+  const finished = obs.status === "Finished"
+  openResultButton.hidden = !finished
+  openResultDevButton.hidden = !(finished || app.viewMode === "God")
+  syncReplayControls()
+  if (!finished) {
+    resultModalShownForCurrentFinish = false
+    if (!resultModalEl.hidden && app.viewMode !== "God") resultModalEl.hidden = true
+    else if (!resultModalEl.hidden) fillResultModal(obs)
+    return
+  }
+  fillResultModal(obs)
+  if (!resultModalShownForCurrentFinish && app.screen === "playing" && ruinsModalEl.hidden) {
+    resultModalShownForCurrentFinish = true
+    openModal(resultModalEl, null)
+  }
 }
 
 function tileOf(target: EventTarget | null): TileId | null {
@@ -637,7 +1203,10 @@ boardEl.addEventListener("click", (event) => {
   pointerGuard.click()
   const tile = tileOf(event.target)
   // タップ・クリックでは focusAndRevealTile（scrollIntoView）を呼ばず、スクロール位置を保つ（M6a-03）。
-  if (tile !== null) setApp(clickOrActivateTile(app, tile), false)
+  if (tile !== null) {
+    dockPinned = true
+    setApp(clickOrActivateTile(app, tile), false)
+  }
 })
 // 盤面外で離すと click が来ないので、window 側でも解除する（タッチ・ペンは短時間のフォールバックタイマー）。
 window.addEventListener("pointerup", (event) => pointerGuard.pointerUp(queueMicrotask, event.pointerType))
@@ -654,40 +1223,145 @@ boardEl.addEventListener("focusin", (event) => {
   focusAndRevealTile(app.cursorTile)
 })
 
+/** ドック内のボタン間を左右キーで巡回する（建設3種→選択解除）。 */
+function moveDockFocus(backwards: boolean): boolean {
+  const active = document.activeElement as HTMLElement | null
+  if (active === null || !contextDockEl.contains(active)) return false
+  const next = cycleFocus(DOCK_FOCUS_ORDER, active.id as FocusTargetId, backwards, (id) => !element<HTMLButtonElement>(id).disabled)
+  if (next === null) return false
+  element<HTMLButtonElement>(next).focus()
+  return true
+}
+
 /** キー入力のハンドラ。解釈と状態遷移は applyBoardKey に任せ、ここは DOM の値を渡すだけ。 */
 export function handleKeyDown(event: KeyboardEvent): void {
   pointerGuard.keyDown()
   if (event.ctrlKey || event.metaKey || event.altKey) return
-  if (!rulesModalEl.hidden) {
+  // 最優先: 遺跡三択（閉じられない）。Tab だけ循環させ、ほかの盤面キーは止める。
+  if (!ruinsModalEl.hidden) {
+    if (event.key === "Tab") trapTab(ruinsModalEl, event)
+    return
+  }
+  const modal = topOpenModal()
+  if (modal !== null) {
     if (event.key === "Escape") {
       event.preventDefault()
-      rulesModalEl.hidden = true
-      lastModalReturnFocus?.focus()
+      closeModal(modal)
+    } else if (event.key === "Tab") trapTab(modal, event)
+    return
+  }
+  if (event.key === "Escape" && !settingsMenuEl.hidden) {
+    event.preventDefault()
+    closeSettingsMenu()
+    openSettingsButton.focus()
+    return
+  }
+  if (event.key === "Escape" && !devDrawerEl.hidden) {
+    event.preventDefault()
+    setDevDrawerVisible(false)
+    openSettingsButton.focus()
+    return
+  }
+  if (app.screen === "archipelago") {
+    const cards = [...document.querySelectorAll<HTMLButtonElement>("button.island-card")]
+    const index = cards.indexOf(document.activeElement as HTMLButtonElement)
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0
+    if (step !== 0 && index >= 0) {
+      event.preventDefault()
+      cards[(index + step + cards.length) % cards.length]?.focus()
     }
     return
   }
-  if (!resultModalEl.hidden) {
+  if (app.screen === "setup") {
     if (event.key === "Escape") {
       event.preventDefault()
-      resultModalEl.hidden = true
-      lastModalReturnFocus?.focus()
+      setApp(backToArchipelago(app), false)
+      focusIslandCard(app.islandId)
     }
     return
   }
-  if (!titleOverlayEl.hidden) return
   const target = event.target instanceof Element ? event.target.tagName : undefined
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && moveDockFocus(event.key === "ArrowLeft")) {
+    event.preventDefault()
+    return
+  }
   const focusedTile = focusedTileIdOf(document.activeElement as HTMLElement | null)
+  const interpreted = interpretBoardKey(target, event.key)
+  if (interpreted !== null && (interpreted.kind === "ZoomIn" || interpreted.kind === "ZoomOut" || interpreted.kind === "ZoomFit")) {
+    event.preventDefault()
+    const next = interpreted.kind === "ZoomFit" ? "fit" : stepBoardZoom(app.boardZoom, interpreted.kind === "ZoomIn" ? "in" : "out", currentEffectiveFitPercent())
+    applyBoardZoom(next)
+    return
+  }
   const result = applyBoardKey(app, event.key, target, focusedTile)
   if (!result.handled) return
   event.preventDefault()
   const action = parseBoardKey(event.key)
   const active = document.activeElement as HTMLElement | null
+  if (action?.kind === "Activate") dockPinned = true
+  else if (action?.kind === "Deselect") dockPinned = false
   // フォーカスの扱いは handleBoardKeyFocus に一本化する（再描画後の復元は setApp 側では行わない）。
   setApp(result.state, false)
   handleBoardKeyFocus(action, active, () => focusAndRevealTile(app.cursorTile))
 }
 document.addEventListener("keydown", handleKeyDown)
 
+function focusIslandCard(islandId: string | null): void {
+  const card = document.querySelector<HTMLButtonElement>(`button.island-card[data-island-id="${islandId ?? ""}"]`) ?? document.querySelector<HTMLButtonElement>("button.island-card")
+  card?.focus()
+}
+
+// ---- Step 1: 群島セレクト ----
+islandCardsEl.innerHTML = renderIslandCardsHtml("astral_sanctuary")
+archiveCardsEl.innerHTML = renderArchiveCardsHtml()
+function onIslandCardClick(event: Event): void {
+  const card = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button.island-card[data-island-id]") : null
+  const id = card?.dataset.islandId
+  if (id === undefined || !(ALL_ISLAND_IDS as readonly string[]).includes(id)) return
+  setApp(openIslandSetup(app, id as FlavorIslandId), false)
+  islandStartButton.focus()
+}
+islandCardsEl.addEventListener("click", onIslandCardClick)
+archiveCardsEl.addEventListener("click", onIslandCardClick)
+
+// ---- Step 2: 島セットアップ ----
+islandBackButton.addEventListener("click", () => {
+  setApp(backToArchipelago(app), false)
+  focusIslandCard(app.islandId)
+})
+for (const [player, container] of [
+  ["A", setupCivAEl],
+  ["B", setupCivBEl],
+] as const) {
+  container.addEventListener("click", (event) => {
+    const btn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-civ-id]") : null
+    if (btn === null || btn.dataset.civId === undefined) return
+    const civId = btn.dataset.civId
+    setApp(setCivilization(app, player, civId), false)
+    container.querySelector<HTMLButtonElement>(`button[data-civ-id="${civId}"]`)?.focus()
+  })
+}
+setupModesEl.addEventListener("click", (event) => {
+  const btn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-setup-mode]") : null
+  if (btn === null) return
+  const mode = MATCH_MODES.find((m) => m === btn.dataset.setupMode)
+  if (mode === undefined) return
+  setApp(setMatchMode(app, mode), false)
+  setupModesEl.querySelector<HTMLButtonElement>(`button[data-setup-mode="${mode}"]`)?.focus()
+})
+setupAiProfileEl.addEventListener("change", () => {
+  const profile = AI_PROFILES.find((p) => p === setupAiProfileEl.value)
+  if (profile !== undefined) setApp(setAiProfile(app, profile), false)
+})
+islandStartButton.addEventListener("click", () => {
+  resultModalShownForCurrentFinish = false
+  dockPinned = false
+  clearToastAndFx()
+  setApp(startIslandMatch(app), false)
+  focusAndRevealTile(app.cursorTile)
+})
+
+// ---- 設定メニュー・開発者ドロワー ----
 for (const boardId of SELECTABLE_BOARDS) {
   const option = document.createElement("option")
   option.value = boardId
@@ -696,171 +1370,141 @@ for (const boardId of SELECTABLE_BOARDS) {
 }
 boardSelect.addEventListener("change", () => {
   const boardId = SELECTABLE_BOARDS.find((id) => id === boardSelect.value)
-  if (boardId !== undefined) setApp(selectBoard(app, boardId))
+  if (boardId !== undefined) {
+    dockPinned = false
+    setApp(selectBoard(app, boardId))
+  }
 })
 for (const [player, select] of [
   ["A", civASelect],
   ["B", civBSelect],
 ] as const) {
-  for (const civId of CIVILIZATION_IDS) {
-    const spec = getCivilizationSpec(civId)
-    const option = document.createElement("option")
-    option.value = civId
-    option.textContent = civId === "none" ? spec.name : `${spec.name}（${spec.shortEffect}）`
-    select.append(option)
-  }
-  select.addEventListener("change", () => {
-    const civ = CIVILIZATION_IDS.find((id) => id === select.value)
-    if (civ !== undefined) setApp(setCivilization(app, player, civ))
-  })
+  select.addEventListener("change", () => setApp(setCivilization(app, player, select.value)))
 }
-element("restart").addEventListener("click", () => {
+restartButton.addEventListener("click", () => {
   resultModalShownForCurrentFinish = false
+  dockPinned = false
+  clearToastAndFx()
+  closeSettingsMenu()
   setApp(restartGame(app))
 })
+backToArchipelagoButton.addEventListener("click", () => {
+  closeSettingsMenu()
+  dockPinned = false
+  clearToastAndFx()
+  for (const modal of MODALS) modal.hidden = true
+  setApp(backToArchipelago(app), false)
+  focusIslandCard(app.islandId)
+})
+openSettingsButton.addEventListener("click", () => {
+  const open = settingsMenuEl.hidden
+  settingsMenuEl.hidden = !open
+  openSettingsButton.setAttribute("aria-expanded", String(open))
+})
+openDevButton.addEventListener("click", () => {
+  const nextVisible = devDrawerEl.hasAttribute("hidden")
+  setDevDrawerVisible(nextVisible)
+  if (nextVisible) closeSettingsMenu()
+  else closeSettingsMenu()
+})
+devCloseButton.addEventListener("click", (event) => {
+  event.preventDefault()
+  event.stopPropagation()
+  setDevDrawerVisible(false)
+  openSettingsButton.focus()
+})
+devDrawerEl.addEventListener("toggle", () => {
+  if (!devDrawerEl.open && !devDrawerEl.hidden) setDevDrawerVisible(false)
+})
+// メニューの外をタップしたら閉じる。
+document.addEventListener("click", (event) => {
+  if (settingsMenuEl.hidden || !(event.target instanceof Node)) return
+  if (settingsMenuEl.contains(event.target) || openSettingsButton.contains(event.target)) return
+  closeSettingsMenu()
+})
 
-function openRulesModal(caller: HTMLElement): void {
-  lastModalReturnFocus = caller
-  rulesModalEl.hidden = false
-  closeRulesButton.focus()
+// ---- 下端バー・パネル・モーダル ----
+openTechButton.addEventListener("click", () => openModal(techModalEl, openTechButton))
+openEconomyButton.addEventListener("click", () => openModal(economyModalEl, openEconomyButton))
+openLogButton.addEventListener("click", () => openModal(logDrawerEl, openLogButton))
+toastEl.addEventListener("click", () => openModal(logDrawerEl, toastEl))
+element("open-rules").addEventListener("click", () => openModal(guideModalEl, element("open-rules")))
+element("setup-rules").addEventListener("click", () => openModal(guideModalEl, element("setup-rules")))
+element("archipelago-rules").addEventListener("click", () => openModal(guideModalEl, element("archipelago-rules")))
+for (const [closeId, modal] of [
+  ["tech-close", techModalEl],
+  ["economy-close", economyModalEl],
+  ["guide-close", guideModalEl],
+  ["log-close", logDrawerEl],
+] as const) {
+  element(closeId).addEventListener("click", () => closeModal(modal))
 }
-openRulesButton.addEventListener("click", () => openRulesModal(openRulesButton))
-setupRulesButton.addEventListener("click", () => openRulesModal(setupRulesButton))
-closeRulesButton.addEventListener("click", () => {
-  rulesModalEl.hidden = true
-  lastModalReturnFocus?.focus()
-})
-rulesModalEl.addEventListener("click", (event) => {
-  if (event.target === rulesModalEl) {
-    rulesModalEl.hidden = true
-    lastModalReturnFocus?.focus()
-  }
-})
-
+// 背景（モーダルの外側）クリックで閉じる。遺跡三択は選択が必須なので閉じない。
+for (const modal of [techModalEl, economyModalEl, guideModalEl, resultModalEl]) {
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) closeModal(modal)
+  })
+}
 openResultButton.addEventListener("click", () => {
-  lastModalReturnFocus = openResultButton
-  resultModalEl.hidden = false
-  resultCloseButton.focus()
+  fillResultModal(projectObservation(app.game, effectiveViewer(app)))
+  openModal(resultModalEl, openResultButton)
 })
-resultCloseButton.addEventListener("click", () => {
-  resultModalEl.hidden = true
-  lastModalReturnFocus?.focus()
+openResultDevButton.addEventListener("click", () => {
+  fillResultModal(projectObservation(app.game, effectiveViewer(app)))
+  openModal(resultModalEl, openResultDevButton)
 })
-resultModalEl.addEventListener("click", (event) => {
-  if (event.target === resultModalEl) {
-    resultModalEl.hidden = true
-    lastModalReturnFocus?.focus()
-  }
-})
+resultCloseButton.addEventListener("click", () => closeModal(resultModalEl))
 resultRematchButton.addEventListener("click", () => {
   resultModalShownForCurrentFinish = false
   resultModalEl.hidden = true
+  dockPinned = false
   setApp(restartGame(app), false)
 })
 resultSetupButton.addEventListener("click", () => {
   resultModalEl.hidden = true
-  draftSetup = {
-    mode: app.matchMode,
-    civA: app.civilizations.A,
-    civB: app.civilizations.B,
-    aiProfile: app.aiProfile,
-    boardId: app.boardId,
+  dockPinned = false
+  setApp(returnToIslandSetup(app), false)
+  islandStartButton.focus()
+})
+resultArchipelagoButton.addEventListener("click", () => {
+  resultModalEl.hidden = true
+  dockPinned = false
+  setApp(backToArchipelago(app), false)
+  focusIslandCard(app.islandId)
+})
+exportReplayButton.addEventListener("click", () => {
+  // 押下時にも許可条件を再確認する（進行中の霧視点では出力しない）。
+  const record = replayExportAllowed() ? exportReplayRecord(app) : null
+  if (record === null) {
+    syncReplayControls()
+    return
   }
-  syncSetupOverlayUi()
-  titleOverlayEl.hidden = false
-  rescheduleAiTimer()
-  startGameButton.focus()
+  const json = JSON.stringify(record, null, 2)
+  replayOutputEl.value = json
+  replayOutputEl.hidden = false
+  const done = (text: string): void => {
+    replayStatusEl.textContent = text
+  }
+  if (typeof navigator !== "undefined" && navigator.clipboard !== undefined) {
+    navigator.clipboard.writeText(json).then(
+      () => done("コピーした"),
+      () => {
+        replayOutputEl.select()
+        done("コピーできなかった。下の欄を手でコピーする")
+      },
+    )
+  } else {
+    replayOutputEl.select()
+    done("下の欄を手でコピーする")
+  }
+})
+emblemsPillEl.addEventListener("click", () => {
+  const open = emblemsDetailEl.hidden
+  emblemsDetailEl.hidden = !open
+  emblemsPillEl.setAttribute("aria-expanded", String(open))
 })
 
-openSetupButton.addEventListener("click", () => {
-  clearAiTimer()
-  draftSetup = {
-    mode: app.matchMode,
-    civA: app.civilizations.A,
-    civB: app.civilizations.B,
-    aiProfile: app.aiProfile,
-    boardId: app.boardId,
-  }
-  syncSetupOverlayUi()
-  titleOverlayEl.hidden = false
-  startGameButton.focus()
-})
-
-for (const boardId of SELECTABLE_BOARDS) {
-  const opt = document.createElement("option")
-  opt.value = boardId
-  opt.textContent = getBoardPreset(boardId).label
-  setupBoardEl.append(opt)
-}
-for (const [player, container] of [
-  ["A", setupCivAEl],
-  ["B", setupCivBEl],
-] as const) {
-  for (const civId of CIVILIZATION_IDS) {
-    const spec = getCivilizationSpec(civId)
-    const flavor = CIVILIZATION_FLAVOR[civId]
-    const btn = document.createElement("button")
-    btn.type = "button"
-    btn.className = "civ-card"
-    btn.dataset.civId = civId
-    btn.title = `${flavor.lore} ／ ${flavor.strategyHint}`
-    const titleEl = document.createElement("span")
-    titleEl.className = "civ-card-title"
-    const emblemEl = document.createElement("span")
-    emblemEl.className = "civ-emblem"
-    emblemEl.textContent = flavor.emblem
-    titleEl.append(emblemEl, document.createTextNode(flavor.title))
-    const subEl = document.createElement("span")
-    subEl.className = "civ-card-sub"
-    subEl.textContent = civId === "none" ? spec.name : `${spec.name}（${spec.shortEffect}）`
-    const descEl = document.createElement("span")
-    descEl.className = "civ-card-desc"
-    descEl.textContent = flavor.tagline
-    btn.append(titleEl, subEl, descEl)
-    btn.addEventListener("click", () => {
-      if (player === "A") draftSetup.civA = civId
-      else draftSetup.civB = civId
-      syncSetupOverlayUi()
-    })
-    container.append(btn)
-  }
-}
-setupModesEl.addEventListener("click", (event) => {
-  const btn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-setup-mode]") : null
-  if (btn === null) return
-  const mode = MATCH_MODES.find((m) => m === btn.dataset.setupMode)
-  if (mode !== undefined) {
-    draftSetup.mode = mode
-    syncSetupOverlayUi()
-  }
-})
-setupAiProfileEl.addEventListener("change", () => {
-  const p = AI_PROFILES.find((x) => x === setupAiProfileEl.value)
-  if (p !== undefined) draftSetup.aiProfile = p
-})
-setupBoardEl.addEventListener("change", () => {
-  const b = SELECTABLE_BOARDS.find((x) => x === setupBoardEl.value)
-  if (b !== undefined) draftSetup.boardId = b
-})
-startGameButton.addEventListener("click", () => {
-  resultModalShownForCurrentFinish = false
-  titleOverlayEl.hidden = true
-  let next = app
-  if (next.boardId !== draftSetup.boardId) next = selectBoard(next, draftSetup.boardId)
-  if (next.civilizations.A !== draftSetup.civA) next = setCivilization(next, "A", draftSetup.civA)
-  if (next.civilizations.B !== draftSetup.civB) next = setCivilization(next, "B", draftSetup.civB)
-  if (next.matchMode !== draftSetup.mode) next = setMatchMode(next, draftSetup.mode)
-  if (next.aiProfile !== draftSetup.aiProfile) next = setAiProfile(next, draftSetup.aiProfile)
-  if (next === app) next = restartGame(next)
-  if (window.innerWidth >= 901 && next.boardZoom === 100 && (next.boardId === "grid6x6_hex" || next.boardId === "grid7x7_hex")) {
-    next = setBoardZoom(next, "fit")
-  }
-  setApp(next, false)
-  focusAndRevealTile(next.cursorTile)
-})
-
-rulesBodyEl.innerHTML = renderRuleGuideHtml()
-syncSetupOverlayUi()
+// ---- 音響 ----
 syncAudioControls()
 audioMuteButton.addEventListener("click", () => {
   audioEngine.unlock()
@@ -880,33 +1524,41 @@ bgmVolumeEl.addEventListener("input", () => {
   audioEngine.unlock()
   audioEngine.updateSettings({ bgmVolume: Number(bgmVolumeEl.value) / 100 })
 })
-fxSpeedEl.addEventListener("change", () => {
-  const speed = EFFECT_SPEEDS.find((v) => v === fxSpeedEl.value)
-  if (speed !== undefined) {
-    audioEngine.updateSettings({ effectSpeed: speed })
-    syncAudioControls()
-    rescheduleAiTimer()
-  }
-})
-audioMenuEl.addEventListener("toggle", () => {
-  if (!audioMenuEl.open) return
-  const pop = audioMenuEl.querySelector(".audio-popover")
-  if (pop === null) return
-  pop.classList.remove("align-right")
-  const rect = audioMenuEl.getBoundingClientRect()
-  if (rect.left + 232 > window.innerWidth) pop.classList.add("align-right")
-})
+for (const select of [fxSpeedEl, aiSpeedEl]) {
+  select.addEventListener("change", () => {
+    const speed = EFFECT_SPEEDS.find((v) => v === select.value)
+    if (speed !== undefined) {
+      audioEngine.updateSettings({ effectSpeed: speed })
+      syncAudioControls()
+      rescheduleAiTimer()
+    }
+  })
+}
+
+// ---- 縮尺・開発者コントロール・AI ----
 zoomFitButton.addEventListener("click", () => applyBoardZoom("fit", "zoom-fit", zoomFitButton))
 zoomResetButton.addEventListener("click", () => applyBoardZoom(100, "zoom-reset", zoomResetButton))
 zoomOutButton.addEventListener("click", () => applyBoardZoom(stepBoardZoom(app.boardZoom, "out", currentEffectiveFitPercent()), "zoom-out", zoomOutButton))
 zoomInButton.addEventListener("click", () => applyBoardZoom(stepBoardZoom(app.boardZoom, "in", currentEffectiveFitPercent()), "zoom-in", zoomInButton))
-window.addEventListener("resize", () => syncZoomControls())
+window.addEventListener("resize", () => {
+  applyFitSize()
+  syncZoomControls()
+})
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(() => {
+    applyFitSize()
+    syncZoomControls()
+  }).observe(boardEl)
+}
 uncheckedEl.addEventListener("change", () => setApp(toggleUncheckedMode(app)))
 seaPassableEl.addEventListener("change", () => setApp(toggleSeaPassable(app), false))
 fogEnabledEl.addEventListener("change", () => setApp(toggleFogEnabled(app), false))
 viewModeEl.addEventListener("change", () => {
   const mode = VIEW_MODES.find((m) => m === viewModeEl.value)
-  if (mode !== undefined) setApp(setViewMode(app, mode), false)
+  if (mode !== undefined) {
+    clearToastUi()
+    setApp(setViewMode(app, mode), false)
+  }
 })
 matchModeEl.addEventListener("change", () => {
   const mode = MATCH_MODES.find((m) => m === matchModeEl.value)
@@ -948,14 +1600,17 @@ ruinsChoiceOptionsEl.addEventListener("click", (event) => {
   const next = ruinsChoiceOptionsEl.querySelector<HTMLButtonElement>("button")
   if (next !== null) focusAndRevealButton(next)
   else if (boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null) focusAndRevealTile(app.cursorTile)
-  else focusAndRevealButton(endTurnButton.disabled ? element<HTMLButtonElement>("restart") : endTurnButton)
+  else focusAndRevealButton(endTurnButton.disabled ? restartButton : endTurnButton)
 })
-deselectButton.addEventListener("click", () => runButtonAction("deselect", deselectButton, () => deselectUnit(app)))
+// 選択解除（Esc と同じ）。タイルだけ選んでいる間はドックを閉じる。
+deselectButton.addEventListener("click", () => {
+  dockPinned = false
+  runButtonAction("deselect", deselectButton, () => deselectUnit(app))
+})
 
+// ---- ガイド・凡例・メモ ----
 element("legend").innerHTML = renderLegendHtml()
-element("key-guide").innerHTML = KEY_GUIDE.map(
-  (row) => `<li><span class="legend-symbol">${row.keys}</span><span>${row.action}</span></li>`,
-).join("")
+element("key-guide").innerHTML = KEY_GUIDE.map((row) => `<li><span class="legend-symbol">${row.keys}</span><span>${row.action}</span></li>`).join("")
 
 // 作業後メモ。盤面を替えても消さない。入力欄は作り直さない（入力中のフォーカスを保つ）。
 const memoFields = element("memo-fields")

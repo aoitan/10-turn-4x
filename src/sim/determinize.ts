@@ -14,12 +14,23 @@
 //   - RuinsRewardChoice では補給を再計算せず観測値を保留値として保持し、遺跡キューは履歴から復元する。
 //   - 敵の霧は公開情報（両首都＋敵視点の現在視界）だけで初期化する。仮想の rngState は探索用 Mulberry32 の新しい値。
 //
+// M14-WP3（島の状態）: 入力の公開 Ruleset 射影（PublicRulesetView）・公開文明 ID・観測済みの資源スロット ID だけを使う。
+//   - 既知マスの資源スロットは観測の resourceSlotId から復元し、未探索の Resource マスには公開 Ruleset の資源スロット種から一様に振る。
+//   - 相手の紋章が秘匿（opponentEmblems = null）なら、公開 Ruleset の三択プールの GrantFactionEmblem から仮説を振る（真の紋章は読まない）。
+//   - 仮想状態の rulesetDef は公開 Ruleset ＋決定論化した設定（revision は仮想値）。乱数の追加消費は島の状態だけ（従来盤面の系列は不変）。
+//
 // 乱数は探索用 Mulberry32 だけを使い、時刻・IO に依存しない。盤面プリセットは引かず、公開トポロジーから仮想盤面を組み立てる。入力は書き換えない。
 import type { AiBoardTopology, AiDecisionContext, AiOwnUnitDetail } from "../core/ai.ts"
+import type { FactionEmblem, GrantFactionEmblemSpec } from "../core/effects.ts"
+import { MAX_FACTION_EMBLEMS } from "../core/effects.ts"
+import { isTileSpecPassable } from "../core/effect-sources.ts"
+import { canEnterTile } from "../core/validation.ts"
+import { featureSpecId, resolveDefaultArchetype } from "../core/extension-types.ts"
+import type { PublicRulesetView, RulesetDefinition } from "../core/extension-types.ts"
 import type { EngineState } from "../core/engine.ts"
 import { buildCustomGraph } from "../core/map-graph.ts"
 import type { BoardPreset } from "../core/map-graph.ts"
-import { computeVisibleTiles, projectObservation, snapshotOfTile } from "../core/observation.ts"
+import { computeVisibleTiles, observedResourceSlotIdOf, projectObservation, snapshotOfTile } from "../core/observation.ts"
 import type { FogPlayerMemory, FogState, PlayerObservation, TileSnapshot } from "../core/observation.ts"
 import { freezeState } from "../core/resolver.ts"
 import { nextRngUint32 } from "../core/rng.ts"
@@ -37,7 +48,7 @@ import type {
   TurnUnit,
   UnitId,
 } from "../core/types.ts"
-import { PLAYER_IDS, TECH_IDS, otherPlayer } from "../core/types.ts"
+import { LAND_FEATURES, PLAYER_IDS, TECH_IDS, otherPlayer } from "../core/types.ts"
 import { computeActionSlots } from "../core/validation.ts"
 import { filterEconomicConnectedTiles } from "../core/victory.ts"
 
@@ -69,6 +80,12 @@ export interface SanitizedAiDecisionContext {
   /** rngSeed=0, useBoardDefaultResourceVariants=false, 未探索マスの resourceVariants キー完全除去済み。 */
   readonly config: RuleConfig
   readonly blockedUnexploredTiles: readonly TileId[]
+  /** M14: 公開 Ruleset 射影（島の状態のみ）。 */
+  readonly ruleset?: PublicRulesetView
+  /** M14: 公開文明 ID（島の状態のみ）。 */
+  readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+  /** M14: 観測で既知（Unexplored 以外）の陸マスの資源スロット ID（島の状態のみ。観測の resourceSlotId の写し）。 */
+  readonly knownResourceSlots?: Readonly<Record<TileId, string>>
 }
 
 export interface DeterminizeOptions {
@@ -99,19 +116,44 @@ export interface DeterminizeSample {
 
 const byNumber = (a: number, b: number): number => a - b
 
+const VALID_VARIANTS: ReadonlySet<string> = new Set(RESOURCE_VARIANTS)
+
+/** 公開 Ruleset の資源スロット種 ID（地形・特徴・施設の規約キーを除く、UTF-16 コード単位順）。 */
+function resourceSlotIdsOf(ruleset: PublicRulesetView): readonly string[] {
+  // M14-A1-M4: 公開 Ruleset が定義するすべての資源スロット種（passable: false を含む）を抽選対象にする。目撃済みの敵が立つ
+  // 未探索マスだけは、呼び出し側で通行可能なスロットに絞る。
+  return Object.keys(ruleset.tileSpecs)
+    .filter((k) => !k.startsWith("terrain:") && !k.startsWith("feature:") && !k.startsWith("facility:"))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
+/** 公開 Ruleset の三択プールに現れる紋章（emblemId 昇順・重複除去）。 */
+function emblemPoolOf(ruleset: PublicRulesetView): readonly GrantFactionEmblemSpec[] {
+  const byId = new Map<string, GrantFactionEmblemSpec>()
+  for (const option of ruleset.ruinsPool) {
+    for (const e of option.effects) if (e.kind === "GrantFactionEmblem" && !byId.has(e.emblemId)) byId.set(e.emblemId, e)
+  }
+  return [...byId.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map((id) => byId.get(id) as GrantFactionEmblemSpec)
+}
+
 /**
- * 限定情報 AI の入力を安全な形へ射影する（冪等）。観測で既知の Resource マスの resourceVariants だけを残し、
- * Unexplored マスのエントリは一切読まずに捨てる。rngSeed=0、useBoardDefaultResourceVariants=false に正規化し、
- * blockedUnexploredTiles は重複除去して昇順にコピーする。
+ * 限定情報 AI の入力を安全な形へ射影する（冪等）。観測で既知の Resource マスの資源バリエーションだけを観測の resourceSlotId から
+ * 復元し、未探索マスの情報・入力設定の resourceVariants は一切読まない（M14-WP3: 入力設定は公開設定で resourceVariants を持たない）。
+ * rngSeed=0、useBoardDefaultResourceVariants=false に正規化し、blockedUnexploredTiles は重複除去して昇順にコピーする。
+ * 島の状態は公開 Ruleset・公開文明 ID と、既知マスの資源スロット ID（knownResourceSlots）を引き継ぐ。
  */
 export function sanitizeAiDecisionContext(context: AiDecisionContext | SanitizedAiDecisionContext): SanitizedAiDecisionContext {
   const obs = context.observation
+  const island = context.ruleset !== undefined
   const known: Record<TileId, ResourceVariant> = {}
+  const knownSlots: Record<TileId, string> = {}
   for (const t of context.topology.tileIds) {
     const tile = obs.tiles[t]
-    if (tile === undefined || tile.visibility === "Unexplored" || tile.feature !== "Resource") continue
-    const variant = context.config.resourceVariants[t]
-    if (variant !== undefined) known[t] = variant
+    if (tile === undefined || tile.visibility === "Unexplored" || tile.terrain !== "Land") continue
+    const slot = observedResourceSlotIdOf(tile)
+    if (slot === null) continue
+    if (island) knownSlots[t] = slot
+    else if (tile.feature === "Resource" && VALID_VARIANTS.has(slot)) known[t] = slot as ResourceVariant
   }
   const config = createRuleConfig({
     ...context.config,
@@ -127,10 +169,12 @@ export function sanitizeAiDecisionContext(context: AiDecisionContext | Sanitized
     topology: context.topology,
     config,
     blockedUnexploredTiles: Object.freeze(blocked),
+    ...(context.ruleset !== undefined ? { ruleset: context.ruleset } : {}),
+    ...(context.civilizationIds !== undefined ? { civilizationIds: { A: context.civilizationIds.A, B: context.civilizationIds.B } } : {}),
+    ...(island ? { knownResourceSlots: Object.freeze(knownSlots) } : {}),
   })
 }
 
-const VALID_VARIANTS: ReadonlySet<string> = new Set(RESOURCE_VARIANTS)
 
 /**
  * 決定論化に使う RuleConfig。sanitized の既知 resourceVariants に、未探索 Resource マスへ振った値を合成する
@@ -339,6 +383,19 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
   const knownEnemyAt = new Map<TileId, (typeof knownEnemies)[number]>(knownEnemies.map((u) => [u.pos, u]))
 
   // 1. 地形・特徴（既知は観測値、未探索は事前分布。ブロック記憶は通行不能、目撃済みの敵の位置はその敵が入れる地形）。
+  const ruleset = s.ruleset
+  const slotIds = ruleset === undefined ? [] : resourceSlotIdsOf(ruleset)
+  const passableSlotIds = slotIds.filter((k) => ruleset?.tileSpecs[k].passable !== false)
+  const featurePassable = (f: LandFeature): boolean => ruleset?.tileSpecs[featureSpecId(f)]?.passable !== false
+  // 公開 Ruleset 上で部隊が立てる陸の特徴（資源は通行可能なスロットがあるときだけ）。目撃済みの敵が立つ未探索マスの候補（M14-A1-M4）。
+  const enemyCanStandOn = (f: LandFeature): boolean =>
+    featurePassable(f) && (f !== "Resource" || ruleset === undefined || passableSlotIds.length > 0)
+  const passableLandFeatures: readonly LandFeature[] = LAND_FEATURES.filter(enemyCanStandOn)
+  const standableFeatureFor = (r: Rng): LandFeature => {
+    if (passableLandFeatures.includes("Plain")) return "Plain"
+    if (passableLandFeatures.length === 0) return "Plain"
+    return passableLandFeatures.length === 1 ? passableLandFeatures[0] : passableLandFeatures[randInt(r, passableLandFeatures.length)]
+  }
   const terrain: Terrain[] = new Array<Terrain>(count)
   const features: LandFeature[] = new Array<LandFeature>(count)
   const unexplored = new Set<TileId>()
@@ -354,6 +411,8 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     let tr: Terrain
     if (enemy !== undefined) {
       tr = canSea(q) && !canSea(p) && blocked.has(t) ? "Sea" : canSea(q) && nextFloat(rng) < 0.1 ? "Sea" : "Land"
+      // M14-A1-M4: 公開ルール上、立てる陸の特徴が1つもなければ、敵が航海できるときは海に置く。
+      if (passableLandFeatures.length === 0 && canSea(q)) tr = "Sea"
     } else if (blocked.has(t)) {
       tr = canSea(p) ? "Mountain" : nextFloat(rng) < 0.5 ? "Mountain" : "Sea"
     } else {
@@ -361,7 +420,12 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
       tr = r < 0.82 ? "Land" : r < 0.92 ? "Sea" : "Mountain"
     }
     terrain[t] = tr
-    features[t] = tr === "Land" ? sampleLandFeature(rng) : "Plain"
+    const sampled = tr === "Land" ? sampleLandFeature(rng) : "Plain"
+    // M14-A1-M4: 目撃済みの生存敵部隊が立つ未探索マスだけは、通行可能な特徴（資源なら通行可能なスロットが公開 Ruleset にある
+    // もの）に制約する。敵の存在が見えていない未探索の陸には、公開ルール上ありうる passable: false の特徴も振る（乱数の消費は変えない）。
+    // Plain が通行不能な規則では、Plain 固定ではなく公開 Ruleset 上の通行可能な陸特徴から選ぶ（Plain が通行可能な従来の規則・
+    // 現行4島では従来どおり Plain で、乱数の消費も変えない）。
+    features[t] = enemy !== undefined && tr === "Land" && !enemyCanStandOn(sampled) ? standableFeatureFor(rng) : sampled
   }
 
   // 未探索の資源マスにだけ、既知の資源にバリエーションがある規則のときバリエーションを振る。
@@ -371,6 +435,25 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     for (const t of unexplored) {
       if (features[t] === "Resource") sampledVariants[t] = RESOURCE_VARIANTS[randInt(rng, RESOURCE_VARIANTS.length)]
     }
+  }
+  // 島: 既知マスは観測の資源スロット、未探索の Resource マスは公開 Ruleset の資源スロット種（passable: false を含む）から一様に振る。
+  // 目撃済みの敵が立つ未探索マスだけは通行可能なスロットから振る（M14-A1-M4）。
+  const resourceSlots: Record<TileId, string | null> = {}
+  if (ruleset !== undefined) {
+    for (const t of tileIds) {
+      const knownSlot = s.knownResourceSlots?.[t]
+      const pool = knownEnemyAt.has(t) ? passableSlotIds : slotIds
+      if (!unexplored.has(t)) resourceSlots[t] = terrain[t] === "Land" ? (knownSlot ?? null) : null
+      else resourceSlots[t] = terrain[t] === "Land" && features[t] === "Resource" && pool.length > 0 ? pool[randInt(rng, pool.length)] : null
+    }
+  }
+  // サンプル済みの盤面に対するコアと同じ進入判定（海は航海・seaPassable、陸はタイル種の passable。M14-A1-M4）。
+  const specCtx = ruleset === undefined ? undefined : { config: s.config, rulesetDef: ruleset }
+  const canOccupy = (t: TileId, who: PlayerId): boolean => {
+    if (terrain[t] === "Sea") return canSea(who)
+    if (terrain[t] !== "Land") return false
+    return specCtx === undefined ||
+      isTileSpecPassable({ id: t, terrain: terrain[t], feature: features[t], resourceSlotId: resourceSlots[t] ?? null }, specCtx)
   }
   const sampledSeed = nextU32(rng)
   const config = buildDeterminizedConfig(s, sampledVariants, sampledSeed)
@@ -413,6 +496,7 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
         facilities: [],
       }
     }
+    if (ruleset !== undefined) tiles[t] = { ...tiles[t], resourceSlotId: resourceSlots[t] ?? null }
   }
 
   // 3. 部隊。
@@ -477,6 +561,8 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     const occ = occupied()
     for (const t of tileIds) {
       if (visible.has(t) || protectedReach.has(t) || occ.has(t) || terrain[t] !== "Land" || tiles[t].owner !== null) continue
+      // 通行不能なマスは部隊が入れず領有されないので、相手領と推測しない（M14-A1-M4）。
+      if (!canOccupy(t, q)) continue
       const d = distFromCapital[q].get(t) ?? 99
       const prob = unexplored.has(t) ? (d <= 1 ? 0.6 : d <= 2 ? 0.35 : 0.08) : 0.12
       if (nextFloat(rng) < prob) tiles[t] = capturedBy(tiles[t], q)
@@ -501,7 +587,7 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
       return true
     }
     const candidates = tileIds.filter(
-      (t) => !sight.has(t) && !occ.has(t) && (terrain[t] === "Land" || (terrain[t] === "Sea" && canSea(q))) && keepsExpected(t),
+      (t) => !sight.has(t) && !occ.has(t) && canOccupy(t, q) && keepsExpected(t),
     )
     const extraReach = (t: TileId): boolean => enforceSupply && protectedReach.has(t) && !expectedConnected.has(t)
     const weightOf = (t: TileId): number =>
@@ -664,6 +750,34 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
   for (const who of PLAYER_IDS) techs[who] = TECH_IDS.filter((t) => obs.techs[who].includes(t))
   const virtualRng = nextU32(rng)
 
+  // 島: 紋章（自軍は観測値、相手は公開時は観測値・秘匿時は公開プールからの仮説）、文明 ID、ユニット種、仮想の rulesetDef。
+  let islandFields: Partial<EngineState> = {}
+  if (ruleset !== undefined) {
+    const ownEmblems: readonly FactionEmblem[] = [...(obs.ownEmblems ?? [])]
+    let foeEmblems: readonly FactionEmblem[]
+    if (obs.opponentEmblems !== null && obs.opponentEmblems !== undefined) {
+      foeEmblems = [...obs.opponentEmblems]
+    } else {
+      const pool = [...emblemPoolOf(ruleset)]
+      const cap = Math.min(MAX_FACTION_EMBLEMS, pool.length, exploredRuinsCount[q])
+      const k = cap <= 0 ? 0 : randInt(rng, cap + 1)
+      const picked: FactionEmblem[] = []
+      for (let i = 0; i < k && pool.length > 0; i++) {
+        const e = pool.splice(randInt(rng, pool.length), 1)[0]
+        picked.push({ emblemId: e.emblemId, labelKey: e.labelKey, effect: e.effect })
+      }
+      foeEmblems = picked.sort((a, b) => (a.emblemId < b.emblemId ? -1 : a.emblemId > b.emblemId ? 1 : 0))
+    }
+    const archetypeId = resolveDefaultArchetype(ruleset).id
+    for (const id of Object.keys(units)) units[id] = { ...units[id], archetypeId }
+    const rulesetDef: RulesetDefinition = { ...ruleset, baseConfig: config, revision: "determinized" }
+    islandFields = {
+      rulesetDef,
+      factionEmblems: { [p]: ownEmblems, [q]: foeEmblems } as Record<PlayerId, readonly FactionEmblem[]>,
+      ...(s.civilizationIds !== undefined ? { civilizationIds: { A: s.civilizationIds.A, B: s.civilizationIds.B } } : {}),
+    }
+  }
+
   const state: EngineState = freezeState({
     boardId: topo.boardId,
     board,
@@ -694,6 +808,7 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     ...(roundEndLockedEconA !== undefined ? { roundEndLockedEconA } : {}),
     ...(tileFirstOwner !== undefined ? { tileFirstOwner } : {}),
     ...(scoutFirstStepUnitId !== null ? { scoutFirstStepUnitId } : {}),
+    ...islandFields,
   })
   return { state, config, sampledVariants, sampledSeed }
 }
@@ -861,6 +976,13 @@ export function sampleDeterminizedState(
 
 // ---- 観測整合検査 ----
 
+/** 仮想状態のマスの資源スロット ID（陸だけ。観測射影と同じ規則）。 */
+function projectedSlot(state: EngineState, t: TileId): string | null {
+  const tile = state.tiles[t]
+  if (tile === undefined || tile.terrain !== "Land") return null
+  return tile.resourceSlotId ?? null
+}
+
 function collectObservationMismatches(
   s: SanitizedAiDecisionContext,
   state: EngineState,
@@ -896,6 +1018,15 @@ function collectObservationMismatches(
     if (graph.getLandFeature(t) !== tile.feature) out.push(`tiles[${t}].feature=${tile.feature} と盤面 ${graph.getLandFeature(t)} が不一致`)
   }
   if (out.length > 0) return out
+  // M14-A1-M4: 生存部隊はコアと同じ進入判定（山は不可、海は航海・seaPassable、陸はタイル種の passable）で入れるマスにだけ立てる。
+  for (const id of sortIds(Object.keys(state.units))) {
+    const u = state.units[id]
+    if (u.hp <= 0 || !graph.hasTile(u.pos)) continue
+    if (!canEnterTile(state, u, u.pos)) {
+      const tile = state.tiles[u.pos]
+      out.push(`units.${id} が通行不能なマス ${u.pos}（${tile.terrain}・${tile.feature}・${String(tile.resourceSlotId ?? null)}）に立っている`)
+    }
+  }
 
   const projected = projectObservation(state, p)
   // PlayerObservation 全般。
@@ -990,6 +1121,16 @@ function collectObservationMismatches(
     const e = obs.tiles[t]
     if (e === undefined || e.visibility === "Unexplored" || e.feature !== "Resource") continue
     eq(`config.resourceVariants[${t}]`, state.config.resourceVariants[t] ?? null, s.config.resourceVariants[t] ?? null)
+  }
+  // M14: 島の状態は既知マスの資源スロット ID と紋章（自軍・公開時の相手）も観測と一致すること。
+  if (s.ruleset !== undefined) {
+    for (const t of s.topology.tileIds) {
+      const e = obs.tiles[t]
+      if (e === undefined || e.visibility === "Unexplored") continue
+      eq(`tiles[${t}].resourceSlotId`, projectedSlot(state, t), observedResourceSlotIdOf(e))
+    }
+    eq("factionEmblems（自軍）", state.factionEmblems?.[p] ?? [], obs.ownEmblems ?? [])
+    if (obs.opponentEmblems !== null && obs.opponentEmblems !== undefined) eq("factionEmblems（相手）", state.factionEmblems?.[q] ?? [], obs.opponentEmblems)
   }
   if (expectedConfig !== undefined) eq("config", state.config, expectedConfig)
   else {

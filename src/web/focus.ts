@@ -76,27 +76,40 @@ export type FocusTargetId =
   | "ai-auto"
   | "ai-step"
   | "ai-run-turn"
+  // M14-WP6: 2ステップ導入・ボトムドック・モーダル・開発者メニュー
+  | "island-select"
+  | "island-back"
+  | "island-start"
+  | "island-civ-a"
+  | "island-civ-b"
+  | "dev-menu"
+  | "modal-close"
+  | "modal-primary"
 
-/** 画面の操作要素のフォーカス順（index.html の並び）。 */
+/**
+ * 画面の操作要素のフォーカス順（index.html のソース上の並び）。M14-WP6 の案1で「設定メニュー（やり直す）→ 縮尺 → 下端バーの徴兵・手番終了 →
+ * 盤面 → 選択時ドック（選択解除・建設）→ 技術モーダル → 遺跡三択モーダル → 開発者ドロワー（AI・霧・視点）」の並びに更新した。
+ * web-m5a / m5b / m5c は「この配列の各 ID が index.html に存在し、出現位置が昇順」であることを検査する。
+ */
 export const FOCUS_ORDER = [
   "restart",
   "zoom-fit",
   "zoom-out",
   "zoom-reset",
   "zoom-in",
-  "tile",
+  "recruit",
   "end-turn",
-  "deselect",
-  "ruins-choice-options",
+  "tile",
   "build-economic",
   "build-science",
   "build-defense",
-  "recruit",
+  "deselect",
   "tech-combat",
   "tech-navigation",
   "tech-domestic",
   "tech-medieval",
   "additional-research",
+  "ruins-choice-options",
   "match-mode",
   "ai-profile",
   "view-mode",
@@ -243,4 +256,42 @@ export function computeScrollForZoom(before: ZoomScrollBefore, after: ZoomScroll
     scrollLeft: axis(before.viewportWidth, before.contentWidth, after.contentWidth, before.scrollLeft),
     scrollTop: axis(before.viewportHeight, before.contentHeight, after.contentHeight, before.scrollTop),
   }
+}
+
+// ---- M14-WP6: 新UI（群島セレクト・島セットアップ・ボトムドック・モーダル）のフォーカス定義 ----
+// FOCUS_ORDER（本編の固定コントロール）は index.html の並びと一致させる契約。段階ごとの順序はここで別に持つ。
+
+/** Step 1（群島セレクト）の操作順。島カードを矢印的に巡回し、アーカイブへ。 */
+export const ARCHIPELAGO_FOCUS_ORDER = ["island-select"] as const satisfies readonly FocusTargetId[]
+
+/** Step 2（島セットアップ）の操作順。1クリックで戻れる「島を変える」を先頭に置く。 */
+export const ISLAND_SETUP_FOCUS_ORDER = [
+  "island-back",
+  "island-civ-a",
+  "island-civ-b",
+  "match-mode",
+  "ai-profile",
+  "island-start",
+] as const satisfies readonly FocusTargetId[]
+
+/** ボトムドック内の操作順（建設3種→選択解除）。 */
+export const DOCK_FOCUS_ORDER = ["build-economic", "build-science", "build-defense", "deselect"] as const satisfies readonly FocusTargetId[]
+
+/** モーダル内のフォーカストラップの巡回順（閉じる→主操作）。 */
+export const MODAL_FOCUS_ORDER = ["modal-close", "modal-primary"] as const satisfies readonly FocusTargetId[]
+
+/**
+ * 巡回順 order の中で current の次（backwards なら前）の有効な要素を返す。モーダルのフォーカストラップや島カード間の移動に使う。
+ * current が order にないときは先頭（backwards なら末尾）の有効な要素。有効な要素がなければ null。
+ */
+export function cycleFocus<T extends FocusTargetId>(order: readonly T[], current: FocusTargetId | null, backwards: boolean, isEnabled: (id: T) => boolean = () => true): T | null {
+  const n = order.length
+  if (n === 0) return null
+  const start = current === null ? -1 : order.indexOf(current as T)
+  for (let step = 1; step <= n; step++) {
+    const index = start === -1 ? (backwards ? n - step : step - 1) : (((start + (backwards ? -step : step)) % n) + n) % n
+    const candidate = order[index] as T
+    if (isEnabled(candidate)) return candidate
+  }
+  return null
 }

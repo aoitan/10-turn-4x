@@ -11,6 +11,8 @@
 import type { AiBoardTopology, AiCommand, AiOwnUnitDetail, AiProfile } from "../core/ai.ts"
 import type { EngineState } from "../core/engine.ts"
 import { stableScienceOf, stableTreasuryOf } from "../core/economy.ts"
+import { factionSources } from "../core/effect-sources.ts"
+import type { EffectSource } from "../core/effects.ts"
 import type { BoardPreset } from "../core/map-graph.ts"
 import type { PlayerObservation } from "../core/observation.ts"
 import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "../core/ruleset.ts"
@@ -69,6 +71,7 @@ interface SideStats {
   readonly scienceIncome: number
   readonly slotsReached: number
   readonly hasCombat: boolean
+  readonly hasNavigation: boolean
   readonly prereqOwned: number
 }
 
@@ -139,6 +142,7 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
     }
     const connectedSet = new Set(state.connectedTiles[p])
     const domestic = state.techs[p].includes("Domestic")
+    const effects = state.rulesetDef === undefined ? undefined : { rulesetDef: state.rulesetDef }
     let economicFacilities = 0
     let scienceFacilities = 0
     let defenseFacilities = 0
@@ -151,8 +155,9 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
       if (tile.facilities.includes("Science")) scienceFacilities += 1
       if (tile.facilities.includes("Defense")) defenseFacilities += 1
       const connected = connectedSet.has(t)
-      treasuryIncome += stableTreasuryOf(tile, connected, config, domestic)
-      scienceIncome += stableScienceOf(tile, connected, t === board.capitals[p], config, domestic)
+      // M14: 島の状態は rulesetDef のタイル種（資源スロットの基礎産出・YieldMod）で評価する（従来盤面は互換表、値は不変）。
+      treasuryIncome += stableTreasuryOf(tile, connected, config, domestic, effects)
+      scienceIncome += stableScienceOf(tile, connected, t === board.capitals[p], config, domestic, effects)
     }
     out[p] = {
       vpTotal: vp[p].total,
@@ -173,6 +178,7 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
       scienceIncome,
       slotsReached: config.treasurySlotThresholds.filter((x) => state.treasury[p] >= x).length,
       hasCombat: state.techs[p].includes("Combat"),
+      hasNavigation: state.techs[p].includes("Navigation"),
       prereqOwned: SPREADABLE_TECHS.filter((t) => state.techs[p].includes(t)).length,
     }
   }
@@ -180,7 +186,15 @@ function computeSideStats(state: EngineState): Record<PlayerId, SideStats> {
 }
 
 /** player 側の目標達成度（VP 基盤＋戦略特化ボーナス−リスク）。own と enemy は同じ関数で集計した統計。 */
-function sideScore(own: SideStats, enemy: SideStats, profile: AiProfile, config: RuleConfig, player: PlayerId, remainingTurns: number): number {
+function sideScore(
+  own: SideStats,
+  enemy: SideStats,
+  profile: AiProfile,
+  config: RuleConfig,
+  player: PlayerId,
+  remainingTurns: number,
+  faction: readonly EffectSource[] = [],
+): number {
   switch (profile) {
     case "balanced":
       return own.vpTotal + own.techCount * 0.5 + own.hp * 0.1
@@ -201,7 +215,7 @@ function sideScore(own: SideStats, enemy: SideStats, profile: AiProfile, config:
       )
     }
     case "science": {
-      const medievalCost = getTechCost(config, "Medieval", player)
+      const medievalCost = getTechCost(config, "Medieval", player, faction)
       const required = config.medievalRequiredTechs
       const scienceRatio = medievalCost <= 0 ? 1 : Math.min(1, own.science / medievalCost)
       const prereqRatio = required <= 0 ? 1 : Math.min(1, own.prereqOwned / required)
@@ -217,7 +231,7 @@ function sideScore(own: SideStats, enemy: SideStats, profile: AiProfile, config:
     }
     case "economic": {
       const tilesGoal = config.economicVictoryTiles
-      const treasuryGoal = getEconomicVictoryTreasury(config, player)
+      const treasuryGoal = getEconomicVictoryTreasury(config, player, faction)
       const tileRatio = Math.min(1, own.econConnected / tilesGoal)
       const treasuryRatio = treasuryGoal <= 0 ? 1 : Math.min(1, own.treasury / treasuryGoal)
       const bothMet = own.econConnected >= tilesGoal && own.treasury >= treasuryGoal
@@ -233,6 +247,37 @@ function sideScore(own: SideStats, enemy: SideStats, profile: AiProfile, config:
         own.connected * 1 -
         Math.max(0, own.alive - 4) * 1.5 +
         own.hp * 0.05
+      )
+    }
+    case "naval": {
+      const approach = Math.max(0, 6 - own.minDistToEnemyCapital)
+      return (
+        own.vpTotal * 0.55 +
+        own.defeated * 3.5 +
+        own.alive * 3 +
+        own.hp * 0.3 +
+        (own.hp - enemy.hp) * 0.2 +
+        (own.alive - enemy.alive) * 1.8 +
+        approach * 3.2 +
+        (own.hasNavigation ? 8 : 0) +
+        own.frontContacts * 1.5 +
+        own.techCount * 0.5
+      )
+    }
+    case "naval_hybrid": {
+      const approach = Math.max(0, 6 - own.minDistToEnemyCapital)
+      return (
+        own.vpTotal * 0.55 +
+        own.defeated * 3.5 +
+        own.alive * 3 +
+        own.hp * 0.3 +
+        (own.hp - enemy.hp) * 0.2 +
+        (own.alive - enemy.alive) * 1.8 +
+        approach * 2.8 +
+        (own.hasNavigation ? 8 : 0) +
+        own.connected * 1.0 +
+        own.frontContacts * 1.5 +
+        own.techCount * 0.5
       )
     }
   }
@@ -254,8 +299,9 @@ export function evaluateStateForA(state: EngineState, profileA: AiProfile = "bal
   if (state.status === "Finished" || (profileA === "balanced" && profileB === "balanced")) return balancedEvaluateForA(state)
   const stats = computeSideStats(state)
   const remainingTurns = Math.max(0, state.config.maxTurns - state.turn + 1)
-  const scoreA = sideScore(stats.A, stats.B, profileA, state.config, "A", remainingTurns)
-  const scoreB = sideScore(stats.B, stats.A, profileB, state.config, "B", remainingTurns)
+  // M14: 勝利閾値の VictoryThresholdMod は仮想局面の文明・紋章から（従来盤面は空で値は不変）。
+  const scoreA = sideScore(stats.A, stats.B, profileA, state.config, "A", remainingTurns, factionSources(state, "A"))
+  const scoreB = sideScore(stats.B, stats.A, profileB, state.config, "B", remainingTurns, factionSources(state, "B"))
   return 0.5 + 0.38 * Math.tanh((scoreA - scoreB) / 25)
 }
 
@@ -448,6 +494,67 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
         case "ChooseRuinsReward": {
           const o = ruinsOptionOf(view, cmd.choiceIndex)
           return 10 + effectAmount(o, "treasury") * 1.5 + effectAmount(o, "science") * 0.2
+        }
+        case "EndPlayerTurn":
+          return -100
+      }
+      break
+    case "naval":
+      switch (cmd.kind) {
+        case "UnlockTech":
+          return cmd.tech === "Medieval" ? 100 : cmd.tech === "Navigation" ? 85 : 50
+        case "AdditionalResearch":
+          return view.techs.includes("Navigation") || view.config.seaPassable ? 6 : 36
+        case "MeleeAttack":
+          return 72
+        case "RangedAttack":
+          return 62
+        case "BuildFacility":
+          return cmd.facility === "Science" && !view.techs.includes("Navigation") ? 30 : 12
+        case "Recruit":
+          return cmd.targetTile === undefined ? 10 : 42
+        case "StepMove": {
+          const info = view.tileInfo(cmd.toTile)
+          const seaBonus = info?.terrain === "Sea" ? 16 : 0
+          return 22 + stepDelta(view, cmd.unitId, cmd.toTile) * 10 + seaBonus
+        }
+        case "ChooseRuinsReward": {
+          const o = ruinsOptionOf(view, cmd.choiceIndex)
+          return 12 + effectAmount(o, "science") * 1.4 + effectAmount(o, "treasury") * 1.0
+        }
+        case "EndPlayerTurn":
+          return -100
+      }
+      break
+    case "naval_hybrid":
+      switch (cmd.kind) {
+        case "UnlockTech":
+          return cmd.tech === "Medieval" ? 100 : cmd.tech === "Navigation" ? 85 : 50
+        case "AdditionalResearch":
+          return view.techs.includes("Navigation") || view.config.seaPassable ? 6 : 36
+        case "MeleeAttack":
+          return 72
+        case "RangedAttack":
+          return 62
+        case "BuildFacility":
+          return cmd.facility === "Science" && !view.techs.includes("Navigation") ? 30 : 12
+        case "Recruit":
+          return cmd.targetTile === undefined ? 10 : 42
+        case "StepMove": {
+          const info = view.tileInfo(cmd.toTile)
+          let bonus = 0
+          if (info === null) bonus = 8
+          else if (info.terrain === "Sea") bonus = 16
+          else if (info.terrain === "Land" && info.owner !== p) {
+            bonus = info.owner === null ? 10 : 12
+            if (info.feature === "Resource") bonus += 6
+            if (info.feature === "Ruins" && !info.ruinsExplored) bonus += 8
+          }
+          return 22 + stepDelta(view, cmd.unitId, cmd.toTile) * 10 + bonus
+        }
+        case "ChooseRuinsReward": {
+          const o = ruinsOptionOf(view, cmd.choiceIndex)
+          return 12 + effectAmount(o, "science") * 1.4 + effectAmount(o, "treasury") * 1.0
         }
         case "EndPlayerTurn":
           return -100

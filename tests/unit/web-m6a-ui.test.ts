@@ -135,49 +135,55 @@ describe("地形・特徴の色分け（M6a-01）", () => {
   })
 })
 
-describe("index.html のレイアウト（M6a-02）", () => {
+describe("index.html のレイアウト（M6a-02 → M14-WP6 案1: 100dvh・ノーロール・フルキャンバス盤面）", () => {
   const html = read("index.html")
-  const main = html.slice(html.indexOf("<main>"), html.indexOf("</main>"))
+  const between = (from: string, to: string): string => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)))
 
-  it("fiveSectionsTest: main 直下に 5 セクション（board/turn/detail/economy/legend）が順に並び、ラッパー div はない", () => {
-    const classes = [...main.matchAll(/<section class="([a-z-]+)" aria-labelledby="([a-z-]+)">/g)].map((m) => `${m[1]}:${m[2]}`)
-    expect(classes).toEqual([
-      "board-section:board-title",
-      "turn-section:turn-title",
-      "detail-section:tile-detail-title",
-      "economy-section:economy-title",
-      "legend-section:legend-title",
-    ])
-    expect(main).not.toMatch(/<main>\s*<div>/)
+  it("screensTest: 群島セレクト・島セットアップ・本編の3画面があり、旧5セクション縦積み（main/section）は廃止されている", () => {
+    for (const id of ["archipelago-screen", "island-setup-screen", "game-screen"]) expect(html, id).toContain(`id="${id}"`)
+    expect(html).not.toMatch(/<main\b/)
+    expect(html).not.toMatch(/class="(board|turn|detail|economy|legend)-section"/)
+    // 本編は HUD → 盤面ステージ → ドック → モーダル群の並び。
+    const order = ["id=\"hud\"", "id=\"board-stage\"", "id=\"context-dock\"", "id=\"tech-modal\"", "id=\"result-modal\"", "id=\"dev-drawer\""].map((k) => html.indexOf(k))
+    expect(order.every((p) => p >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
   })
 
-  it("turnBelowBoardTest: board-section の直後に turn-section があり、手番操作の要素を含む", () => {
-    const boardEnd = main.indexOf("</section>", main.indexOf('class="board-section"'))
-    expect(main.slice(boardEnd + "</section>".length).trimStart().startsWith('<section class="turn-section"')).toBe(true)
-    const turn = main.slice(main.indexOf('class="turn-section"'), main.indexOf('class="detail-section"'))
-    for (const id of ["turn-title", "ruins-choice-panel", "end-turn", "recruit", "recruit-note"]) expect(turn, id).toContain(`id="${id}"`)
-    expect(main.indexOf('id="board"')).toBeLessThan(main.indexOf('id="turn-title"'))
-    expect(main.indexOf('id="turn-title"')).toBeLessThan(main.indexOf('id="tile-detail"'))
+  it("controlsLayoutTest: 常時バー（技術・両国・ログ・縮尺・徴兵・手番終了）とドック（建設・選択解除）の置き場が決まっている", () => {
+    const bar = between('id="bottom-action-bar"', "</nav>")
+    for (const id of ["zoom-fit", "zoom-out", "zoom-in", "zoom-status", "open-tech", "open-economy", "open-log", "recruit", "end-turn"]) expect(bar, id).toContain(`id="${id}"`)
+    const dock = between('id="context-dock"', "</aside>")
+    for (const id of ["selection", "tile-detail", "combat-preview", "build-economic", "build-science", "build-defense", "deselect"]) expect(dock, id).toContain(`id="${id}"`)
+    expect(html).toMatch(/<aside id="context-dock"[^>]*\bhidden\b/)
+    // 盤面ステージには盤面・演出レイヤー・トースト・紋章ピルが入り、ドックや建設ボタンは入らない。
+    const stage = between('id="board-stage"', 'id="context-dock"')
+    for (const id of ["board", "fx-layer", "turn-banner", "toast-log", "emblems-pill", "hint", "rejection"]) expect(stage, id).toContain(`id="${id}"`)
+    expect(stage).not.toContain('id="build-economic"')
     expect(html).toMatch(/<p id="recruit-note" class="note" role="status" aria-live="polite" hidden><\/p>/)
   })
 
-  it("gridCssTest: デスクトップ 2 カラム（右列は 4 行にまたがる）と 900px 以下 1 カラム・grid-row auto の CSS がある", () => {
-    expect(html).toMatch(/\.turn-section\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1\s*\/\s*span\s*4/)
-    for (const cls of ["board-section", "detail-section", "economy-section", "legend-section"]) {
-      expect(html, cls).toMatch(new RegExp(`\\.${cls}[^{}]*\\{[^}]*grid-column:\\s*1`))
-    }
+  it("noScrollCssTest: 本編は 100dvh・縦スクロールなし・盤面は fit で幅と高さの両方に収まる。モバイルは 56px の下端バーと 44px のタップ領域", () => {
+    expect(html).toMatch(/#game-screen\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden/)
+    expect(html).toMatch(/html,\s*body\s*\{[^}]*overflow:\s*hidden/)
+    expect(html).toMatch(/#board\s*\{[^}]*flex:\s*1[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;[^}]*overflow:\s*auto/)
+    expect(html).toMatch(/\[data-zoom="fit"\]\s*>\s*svg\s*\{[^}]*max-width:\s*100%;[^}]*max-height:\s*100%/)
+    expect(html).toMatch(/--top-bar-h:\s*44px/)
+    expect(html).toMatch(/--bar-h:\s*56px/)
     const media = html.slice(html.indexOf("@media (max-width: 900px)"))
-    expect(media).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/)
-    expect(media).toMatch(/\.turn-section[^{}]*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*auto/)
+    expect(media).toMatch(/#bottom-action-bar\s*\{[^}]*position:\s*static;[^}]*height:\s*var\(--bar-h\)/)
+    expect(media).toMatch(/#bottom-action-bar button\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/)
+    expect(media).toMatch(/#context-dock\s*\{[^}]*max-height:\s*124px/)
     expect(html).toMatch(/\.legend-swatch\s*\{[^}]*width:[^}]*border-radius:[^}]*border:/)
   })
 
-  it("faviconAndIdsTest: インライン SVG favicon と全 ID の一意性を維持し、ゲームタイトルヘッダーを表示する", () => {
+  it("faviconAndIdsTest: インライン SVG favicon と全 ID の一意性を維持し、ゲームタイトル（h1）を表示する", () => {
     expect(html).toMatch(/<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,/)
-    const ids = html.match(/id="([^"]+)"/g) ?? []
+    const ids = html.match(/\sid="([^"]+)"/g) ?? []
     expect(ids.length).toBe(new Set(ids).size)
-    expect(html).toMatch(/<h1>[^<]*10ターン4X[^<]*<\/h1>/)
-    for (const id of ["board", "tile-detail", "economy-hud", "legend", "turn-label", "selection", "tech-panel", "ai-status", "key-guide", "log", "memo-fields"]) expect(html, id).toContain(`id="${id}"`)
+    expect(html).toMatch(/<h1\b[^>]*>[^<]*10ターン4X[^<]*<\/h1>/)
+    for (const id of ["board", "tile-detail", "economy-hud", "legend", "turn-label", "selection", "tech-panel", "ai-status", "key-guide", "log", "memo-fields", "goal-strip", "top-bar", "toast-log", "log-drawer", "guide-modal", "economy-modal", "ruins-modal", "result-modal", "dev-drawer"]) {
+      expect(html, id).toContain(`id="${id}"`)
+    }
   })
 })
 

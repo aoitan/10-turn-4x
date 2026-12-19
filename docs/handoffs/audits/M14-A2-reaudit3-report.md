@@ -1,0 +1,10 @@
+M14-A2 第3回再監査（`m14` / `024a46c`）で、前回の保留要因は解消しました。局別記録から全14セルを再判定し、**122/122検査が PASS** しました。
+
+- **差分・凍結資産** — `de56841..024a46c` で `src/`、`m14-balance-stats.ts`、凍結 `.qnt` の変更は0件。島定義は `7459646` と差分0件で、凍結 `.qnt` は基準 `ae66c0d`・HEAD・作業ツリーの SHA-256 が24/24本一致しました。 [凍結ファイル一覧](/Users/aoitan/workspace/100apps/10-turn-4x/docs/handoffs/reports/m14-f9-verification.md:58)
+- **局別記録** — `--games-out` は集計に渡す全局を1局1行で保存し、同じバイト列の SHA-256 を JSON に記録します。Node で20,920行を読み、`9935866c04315702386c5894b16f921ee588b29fd31620871add401e5e846d56` が `gamesSha256` と一致することを確認しました。 [記録処理](/Users/aoitan/workspace/100apps/10-turn-4x/scripts/balance-research/m14-island-balance.ts:702) · [ハッシュ出力](/Users/aoitan/workspace/100apps/10-turn-4x/scripts/balance-research/m14-island-balance.ts:734) · [保存 JSON](/Users/aoitan/workspace/100apps/10-turn-4x/scripts/balance-research/results/m14-holdout.json:3)
+- **独立再計算** — `c90ffee` と現行 JSON の `stats` は14/14セル、`mech` は2/2島で完全一致。全20,920局で正規化前の Draw 勝者・理由の不整合、セル内の同一席 seed 重複、A/B 席の seed 集合不一致、強制終了はいずれも0件でした。`stats()` と `checksFor()` の再計算は保存 JSON と完全一致し、各島61/61検査が PASS。`playSimMatch` でも先頭3局を含む両島のセル1・2の計10局が JSONL と一致しました。 [集計](/Users/aoitan/workspace/100apps/10-turn-4x/scripts/balance-research/lib/m14-balance-stats.ts:85) · [判定](/Users/aoitan/workspace/100apps/10-turn-4x/scripts/balance-research/lib/m14-balance-stats.ts:140) · [シミュレータ呼び出し](/Users/aoitan/workspace/100apps/10-turn-4x/scripts/balance-research/lib/m14-island-worker.ts:210)
+- **報告書** — 保存 JSON から生成した冒頭59行が、122検査のチェックリストを含めて完全一致しました。初回 `2650.505` 秒と再現 `3488.7` 秒は、それぞれ2651秒と3489秒の表記に一致し、局別記録と初回結果の一致に関する注記も照合できました。 [報告書の判定まとめ](/Users/aoitan/workspace/100apps/10-turn-4x/docs/reports/M14-islands-balance-report.md:64) · [注記](/Users/aoitan/workspace/100apps/10-turn-4x/docs/reports/M14-islands-balance-report.md:89) · [保存 JSON の所要時間](/Users/aoitan/workspace/100apps/10-turn-4x/scripts/balance-research/results/m14-holdout.json:72)
+
+Vitest は実行せず、`:5174` の dev server にもアクセスしていません。
+
+Verdict: APPROVE

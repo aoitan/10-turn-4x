@@ -3,15 +3,41 @@
 // 公開設定、同一手番内に記憶した通行不能な未探索マス。状態本体・盤面の地形表・検証器・解決器は参照しない（静的テストで確かめる）。
 // 乱数を使わず、同じ入力には常に同じ AiDecision を返す。DOM・IO・時刻に依存しない。入力は書き換えない。
 // M5c: 遺跡報酬の選択フェーズ（RuinsRewardChoice）では、観測に載った先頭の保留の候補だけを scoreRuinsRewardOption で評価する（M5c-04）。
-import type { ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
-import { getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
-import type { ResourceVariant, RuleConfig } from "./ruleset.ts"
+// M14-WP3: 効果は PublicRulesetView（projectPublicRuleset）と観測だけから解決する。島の状態ではタイル種（地形・特徴・資源スロット・施設）、
+// 公開済みの文明、自軍の紋章（相手は公開時のみ）を発生元にし、18 効果プリミティブを汎用に評価する（資源 ID・島 ID の文字列分岐を持たない）。
+// ruleset を持たない従来（M3〜M10）の入力は、エンジンと同じく公開設定から作る互換タイル種表で解決し、M10 の評価式をそのまま保つ。
+// config は公開設定（PublicRuleConfig: 未探索の resourceVariants・rngSeed を含まない）。
+import {
+  connectedEmpireSources,
+  factionSourcesWithScope,
+  isTileSpecPassable,
+  ownTileSources,
+  resourceSpecOf,
+  scopeOf,
+  tileEffectSources,
+  tileSpecsOf,
+} from "./effect-sources.ts"
+import type { EffectContext, EffectTile } from "./effect-sources.ts"
+import {
+  MAX_FACTION_EMBLEMS,
+  modifiersFrom,
+  resolveFacilityCostBreakdown,
+  resolveFirstArrivalYieldBreakdown,
+  resolveNumericWithLayers,
+  resolveRecruitCostBreakdown,
+} from "./effects.ts"
+import type { BaseInput, EffectSource, EffectSpec, FactionEmblem, InstantEffectSpec, NonEmblemInstantEffectSpec } from "./effects.ts"
+import { resolveDefaultArchetype } from "./extension-types.ts"
+import type { PublicRuleConfig, PublicRulesetView } from "./extension-types.ts"
+import { predictObservedMeleeCombat, predictObservedRangedCombat } from "./observation.ts"
+import type { ObservedCombatOptions, ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
+import { M10_RULE_CONFIG, getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
 import type { BoardId, FacilityType, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
 
 // ---- 型 ----
 
-export const AI_PROFILES = ["balanced", "aggressive", "science", "economic"] as const
+export const AI_PROFILES = ["balanced", "aggressive", "science", "economic", "naval", "naval_hybrid"] as const
 export type AiProfile = (typeof AI_PROFILES)[number]
 
 export type AiCommand = UnitCommand | { readonly kind: "EndPlayerTurn" }
@@ -44,9 +70,39 @@ export interface AiDecisionContext {
   readonly observation: PlayerObservation
   readonly ownUnits: Readonly<Record<UnitId, AiOwnUnitDetail>>
   readonly topology: AiBoardTopology
-  readonly config: RuleConfig
+  /** 公開設定（resourceVariants・rngSeed を含めない。RuleConfig を渡しても AI はその 2 項目を読まない）。 */
+  readonly config: PublicRuleConfig
+  /**
+   * M14: 公開 Ruleset 射影（projectPublicRuleset）。島の状態（rulesetDef あり）だけが持つ。省略時は従来どおり
+   * 公開設定から作る互換タイル種表で効果を解決する（エンジンの rulesetDef なし経路と同じ）。
+   */
+  readonly ruleset?: PublicRulesetView
+  /** M14: セットアップ時に公開される両勢力の文明 ID（ruleset.civilizations のキー）。 */
+  readonly civilizationIds?: Readonly<Record<PlayerId, string>>
   /** この手番に踏み出して通行不能と分かった未探索マス（ランナーが記憶する）。 */
   readonly blockedUnexploredTiles?: readonly TileId[]
+}
+
+/** 公開設定へ射影する（未探索の資源配置 resourceVariants と乱数シード rngSeed を取り除く）。 */
+export function toPublicRuleConfig(config: PublicRuleConfig): PublicRuleConfig {
+  const { resourceVariants: _rv, rngSeed: _seed, ...rest } = config as PublicRuleConfig & { resourceVariants?: unknown; rngSeed?: unknown }
+  return rest
+}
+
+/** 観測者 player から見た勢力 who の公開済み発生元（文明＋紋章。相手の紋章は公開時のみ、秘匿中は含めない）。 */
+export function observedFactionSources(context: AiDecisionContext, who: PlayerId): EffectSource[] {
+  const out: EffectSource[] = []
+  const civId = context.civilizationIds?.[who]
+  const civ = civId === undefined ? undefined : context.ruleset?.civilizations[civId]
+  if (civ !== undefined && civ.effects.length > 0) {
+    out.push({ sourceKind: "civ", sourceId: `civ:${civ.id}`, labelKey: civ.labelKey, effects: civ.effects })
+  }
+  const obs = context.observation
+  const emblems: readonly FactionEmblem[] | null | undefined = who === context.player ? obs.ownEmblems : obs.opponentEmblems
+  for (const emblem of emblems ?? []) {
+    out.push({ sourceKind: "emblem", sourceId: `emblem:${emblem.emblemId}`, labelKey: emblem.labelKey, effects: [emblem.effect] })
+  }
+  return out
 }
 
 export interface AiDecision {
@@ -87,6 +143,31 @@ export function tilesAtTopologyDistanceTwo(topology: AiBoardTopology, from: Tile
 function distancesFrom(topology: AiBoardTopology, goal: TileId, passable: (t: TileId) => boolean): ReadonlyMap<TileId, number> {
   const dist = new Map<TileId, number>([[goal, 0]])
   const queue: TileId[] = [goal]
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i]
+    const d = dist.get(cur) as number
+    for (const n of neighborsIn(topology, cur)) {
+      if (dist.has(n) || !passable(n)) continue
+      dist.set(n, d + 1)
+      queue.push(n)
+    }
+  }
+  return dist
+}
+
+/** passable なマスだけをたどる、starts 群からの最短距離（到達できないマスは含めない）。starts の各マスは距離 0。 */
+function multiSourceDistances(
+  topology: AiBoardTopology,
+  starts: readonly TileId[],
+  passable: (t: TileId) => boolean,
+): ReadonlyMap<TileId, number> {
+  const dist = new Map<TileId, number>()
+  const queue: TileId[] = []
+  for (const s of starts) {
+    if (dist.has(s)) continue
+    dist.set(s, 0)
+    queue.push(s)
+  }
   for (let i = 0; i < queue.length; i++) {
     const cur = queue[i]
     const d = dist.get(cur) as number
@@ -187,6 +268,40 @@ const WEIGHTS: Readonly<Record<AiProfile, ProfileWeights>> = {
     defend: 1.5,
     caution: 1.4,
   },
+  // 航海術の早期解禁と海路を経由した敵首都急襲を重視する。
+  naval: {
+    attack: 1.5,
+    advance: 2.0,
+    explore: 1.0,
+    expand: 1.0,
+    recruit: 1.3,
+    economy: 0.7,
+    scienceFacility: 1.2,
+    defenseFacility: 0.6,
+    tech: 1.5,
+    research: 1.4,
+    resource: 1.0,
+    ruins: 1.3,
+    defend: 1.0,
+    caution: 0.6,
+  },
+  // A/B 比較の統制のため重みは naval と同一にし、2 体以上時は 1 体を陸路拡張に割り当てる。
+  naval_hybrid: {
+    attack: 1.5,
+    advance: 2.0,
+    explore: 1.0,
+    expand: 1.0,
+    recruit: 1.3,
+    economy: 0.7,
+    scienceFacility: 1.2,
+    defenseFacility: 0.6,
+    tech: 1.5,
+    research: 1.4,
+    resource: 1.0,
+    ruins: 1.3,
+    defend: 1.0,
+    caution: 0.6,
+  },
 }
 
 /** 即時勝利（中世の科学勝利・敵首都の占領）の基準点。他のどの評価より大きい。 */
@@ -249,6 +364,8 @@ interface Passability {
   readonly obs: PlayerObservation
   readonly blocked: ReadonlySet<TileId>
   readonly canSea: boolean
+  /** 公開 Ruleset のタイル種（passable: false の判定に使う。M14-A1-M4）。 */
+  readonly effectCtx: EffectCtx
 }
 
 /** 経済プロファイル専用の現在局面の資産・収入・投資回収見積り（観測値のみで計算）。 */
@@ -270,7 +387,15 @@ interface View extends Passability {
   readonly w: ProfileWeights
   readonly me: PlayerId
   readonly foe: PlayerId
-  readonly config: RuleConfig
+  readonly config: PublicRuleConfig
+  /** 効果解決の文脈（公開設定＋公開 Ruleset のタイル種・文明・ユニット種）。 */
+  readonly effectCtx: Pick<EffectContext, "config" | "rulesetDef">
+  /** 採点に使う公開 Ruleset（拡張効果を持つ島のみ。null は M10 の評価式＝従来の互換経路。hasExtendedScoringEffects）。 */
+  readonly ruleset: PublicRulesetView | null
+  /** 自勢力の文明・紋章の発生元（VictoryThresholdMod・ConnectedCostDiscount 等の勢力効果）。 */
+  readonly myFaction: readonly EffectSource[]
+  /** 残りターン数（この手番を含む）。 */
+  readonly remainingTurns: number
   readonly slots: number
   readonly treasury: number
   readonly science: number
@@ -281,11 +406,20 @@ interface View extends Passability {
   readonly foeCapital: TileId
   /** 敵首都までの既知の通行可能マス経由の距離（未探索は通れるとみなす）。 */
   readonly toFoeCapital: ReadonlyMap<TileId, number>
+  /** naval 時のみ使う、海マスを除外した敵首都までの距離（迂回の有無判定用。他プロファイルは空）。 */
+  readonly landToFoeCapital: ReadonlyMap<TileId, number>
   readonly toMyCapital: ReadonlyMap<TileId, number>
   /** 自首都から 2 歩以内に観測できる敵部隊がいるか。 */
   readonly capitalThreatened: boolean
   readonly economic: EconomicSnapshot | null
+  readonly naval: boolean
+  /** naval_hybrid 時のみ、陸路の探索・拡張に割り当てた 1 体。それ以外または対象なしは null。 */
+  readonly landExplorerUnitId: UnitId | null
+  /** naval_hybrid 時のみ使う、陸路の未探索・未領有マスまでの陸路距離（他プロファイルは空）。 */
+  readonly toLandExpansion: ReadonlyMap<TileId, number>
 }
+
+const EMPTY_DISTANCES: ReadonlyMap<TileId, number> = new Map()
 
 const tileOf = (v: Passability, t: TileId): ObservedTile | undefined => v.obs.tiles[t]
 
@@ -295,7 +429,9 @@ function mayEnter(v: Passability, t: TileId): boolean {
   const tile = tileOf(v, t)
   if (tile === undefined) return false
   if (tile.terrain === null) return true
-  return tile.terrain === "Land" || (tile.terrain === "Sea" && v.canSea)
+  if (tile.terrain === "Sea") return v.canSea
+  // M14-A1-M4: 観測済みの特徴・資源スロットのタイル種が passable: false なら陸でも入れない（未探索は上で可とする）。
+  return tile.terrain === "Land" && isTileSpecPassable(effectTileOf(tile), v.effectCtx)
 }
 
 const isForest = (tile: ObservedTile | undefined): boolean => tile?.terrain === "Land" && tile.feature === "Forest"
@@ -306,23 +442,75 @@ function hillBonusOf(v: View, unit: AiOwnUnitDetail): number {
   return unit.pos === unit.stationedAtTurnStart && here?.feature === "Hill" ? v.config.hillAttackBonus : 0
 }
 
-function tileResourceTreasuryIncome(tile: ObservedTile, connected: boolean, config: RuleConfig): number {
-  if (tile.feature !== "Resource") return 0
-  const variant = config.resourceVariants[tile.id]
-  if (variant === "grain" || variant === undefined) {
-    return connected ? config.resourceBonusTreasury : config.resourceEnclaveBonusTreasury
+/** 観測したマスを効果評価用のタイルへ（資源スロットは観測に載った値、未探索は特徴なし）。 */
+function effectTileOf(tile: ObservedTile): EffectTile {
+  return {
+    id: tile.id,
+    terrain: tile.terrain,
+    feature: tile.feature,
+    facilities: tile.snapshot?.facilities ?? [],
+    resourceSlotId: tile.feature === "Resource" ? (tile.resourceSlotId ?? null) : null,
   }
-  if (variant === "iron_recruit" || variant === "iron_heal") return connected ? 1 : 0
-  return 0
 }
 
-function firstArrivalTreasuryEstimate(tile: ObservedTile, config: RuleConfig): number {
+type EffectCtx = Pick<EffectContext, "config" | "rulesetDef">
+
+const effectCtxOf = (ctx: AiDecisionContext): EffectCtx =>
+  ctx.ruleset === undefined ? { config: ctx.config } : { config: ctx.config, rulesetDef: ctx.ruleset }
+
+/** 観測マスの資源スロットのタイル種（効果データで評価し、資源 ID の文字列分岐を持たない）。 */
+const observedResourceSpec = (tile: ObservedTile, ectx: EffectCtx) => resourceSpecOf(effectTileOf(tile), ectx)
+
+/** 観測マスの scope "tile" の YieldMod（currency・接続別）を合計する（同一 stackKey は 1 回）。 */
+function tileYieldModOf(tile: ObservedTile, currency: "treasury" | "science", connected: boolean, ectx: EffectCtx): number {
+  const modifiers = modifiersFrom(ownTileSources(effectTileOf(tile), ectx), (e) =>
+    e.kind === "YieldMod" && e.currency === currency ? { delta: connected ? e.connected : e.enclave, stackKey: e.stackKey } : null,
+  )
+  if (modifiers.length === 0) return 0
+  return resolveNumericWithLayers({ base: 0, modifiers }).value
+}
+
+function tileResourceTreasuryIncome(tile: ObservedTile, connected: boolean, ectx: EffectCtx): number {
+  const mod = tile.terrain === "Land" ? tileYieldModOf(tile, "treasury", connected, ectx) : 0
+  if (tile.feature !== "Resource") return mod
+  const spec = observedResourceSpec(tile, ectx)
+  return ((connected ? spec?.stableYield?.treasury : spec?.stableYield?.enclaveTreasury) ?? 0) + mod
+}
+
+/** 先着の資金見込み（地形の基礎＋資源スロット＋タイル・勢力の FirstArrivalYieldMod。エンジンの先着産出と同じ発生元）。 */
+function firstArrivalYieldEstimate(
+  tile: ObservedTile,
+  currency: "treasury" | "science",
+  ectx: EffectCtx,
+  faction: readonly EffectSource[],
+): number {
   if (tile.terrain !== "Land") return 0
-  if (tile.feature !== "Resource") return config.firstArrivalIncome
-  const variant = config.resourceVariants[tile.id]
-  if (variant === "grain" || variant === undefined) return config.firstArrivalIncome + config.resourceFirstArrivalTreasury
-  if (variant === "iron_recruit" || variant === "iron_heal") return config.firstArrivalIncome + 1
-  return config.firstArrivalIncome
+  const spec = tile.feature === "Resource" ? observedResourceSpec(tile, ectx) : null
+  const base: BaseInput[] = [
+    {
+      sourceKind: "base",
+      sourceId: "base",
+      labelKey: "base.firstArrival",
+      value: currency === "treasury" ? ectx.config.firstArrivalIncome ?? 0 : 0,
+    },
+  ]
+  const fromSlot = spec?.firstArrivalYield?.[currency] ?? 0
+  if (fromSlot !== 0) base.push({ sourceKind: "resource", sourceId: "resource", labelKey: "resource", value: fromSlot })
+  const sources = [...ownTileSources(effectTileOf(tile), ectx), ...factionSourcesWithScope(faction, ["tile", "connectedEmpire", "faction"])]
+  return resolveFirstArrivalYieldBreakdown({ currency, base, sources }).value
+}
+
+const firstArrivalTreasuryEstimate = (tile: ObservedTile, v: Pick<View, "effectCtx" | "myFaction">): number =>
+  firstArrivalYieldEstimate(tile, "treasury", v.effectCtx, v.myFaction)
+
+/** 勢力（文明・紋章）の YieldMod（scope capital / connectedEmpire、首都 1 回）による手番あたりの産出。 */
+function factionYieldPerTurn(faction: readonly EffectSource[], currency: "treasury" | "science", capitalConnected: boolean): number {
+  const picked = factionSourcesWithScope(faction, ["capital", "connectedEmpire"])
+  const modifiers = modifiersFrom(picked, (e) =>
+    e.kind === "YieldMod" && e.currency === currency ? { delta: capitalConnected ? e.connected : e.enclave, stackKey: e.stackKey } : null,
+  )
+  if (modifiers.length === 0) return 0
+  return resolveNumericWithLayers({ base: 0, modifiers }).value
 }
 
 function computeEconomicSnapshot(
@@ -330,6 +518,8 @@ function computeEconomicSnapshot(
   me: PlayerId,
   treasury: number,
   myTechs: readonly TechId[],
+  ectx: EffectCtx,
+  myFaction: readonly EffectSource[],
 ): EconomicSnapshot {
   const obs = ctx.observation
   const config = ctx.config
@@ -348,14 +538,15 @@ function computeEconomicSnapshot(
     const hasEcon = tile.snapshot.facilities.includes("Economic")
     if (hasEcon) economicFacilityCount += 1
     const base = connected ? config.connectedIncome : config.enclaveIncome
-    const res = tileResourceTreasuryIncome(tile, connected, config)
+    const res = tileResourceTreasuryIncome(tile, connected, ectx)
     const fac = hasEcon ? (connected ? config.economicFacilityIncome : config.economicFacilityEnclaveIncome) + (hasDomestic ? config.domesticFacilityBonus : 0) : 0
     estimatedTurnIncome += base + res + fac
   }
+  estimatedTurnIncome += factionYieldPerTurn(myFaction, "treasury", connectedSet.has(ctx.topology.capitals[me]))
 
   const econConnected = obs.economicConnectedCounts[me] ?? connectedTiles.length
   const tilesNeeded = Math.max(0, config.economicVictoryTiles - econConnected)
-  const treasuryTarget = getEconomicVictoryTreasury(config, me)
+  const treasuryTarget = getEconomicVictoryTreasury(config, me, myFaction)
   return {
     remainingTurns,
     connectedSet,
@@ -366,6 +557,135 @@ function computeEconomicSnapshot(
     economicFacilityCount,
     victoryReadyNow: tilesNeeded === 0 && treasury >= treasuryTarget,
   }
+}
+
+// ---- M14-A2 Major 2: M10 互換の標準効果集合の判定 ----
+
+/** 公開 Ruleset の文明効果のうち、M10 の評価式がそのまま扱える種類（勢力別設定に写像済みの効果）。 */
+const STANDARD_CIVILIZATION_EFFECT_KINDS: ReadonlySet<EffectSpec["kind"]> = new Set<EffectSpec["kind"]>(["InitialTech", "VictoryThresholdMod", "FirstStepScout"])
+
+/** M10 互換の基準タイル種表（M10_RULE_CONFIG 由来。毎回同じなので module-scope でキャッシュする）。 */
+let m10TileSpecsCache: ReturnType<typeof tileSpecsOf> | null = null
+function m10TileSpecs(): ReturnType<typeof tileSpecsOf> {
+  if (m10TileSpecsCache === null) m10TileSpecsCache = tileSpecsOf({ config: M10_RULE_CONFIG })
+  return m10TileSpecsCache
+}
+
+function sameFieldValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** 2 つの効果が stackKey の違いを除いて実質同一か（kind・scope ?? "tile"・その他全キーの同値比較）。 */
+function sameEffectIgnoringStackKey(actual: EffectSpec, expected: EffectSpec): boolean {
+  if (actual.kind !== expected.kind) return false
+  const scopeA = "scope" in actual ? actual.scope : undefined
+  const scopeE = "scope" in expected ? expected.scope : undefined
+  if ((scopeA ?? "tile") !== (scopeE ?? "tile")) return false
+  const a = actual as unknown as Record<string, unknown>
+  const e = expected as unknown as Record<string, unknown>
+  const keys = new Set([...Object.keys(a), ...Object.keys(e)])
+  for (const key of keys) {
+    if (key === "stackKey" || key === "scope") continue
+    if (!sameFieldValue(a[key], e[key])) return false
+  }
+  return true
+}
+
+/**
+ * M14-A2: 公開 Ruleset・公開設定・観測の構造だけから、M10 互換の標準効果集合を超える拡張効果があるかを判定する純関数。
+ * 島 ID・資源 ID・文明名の文字列は使わない。タイル種表は M10_RULE_CONFIG 由来の互換表と全キー・基礎産出・効果（stackKey 以外）で
+ * 完全一致するときだけ標準とみなす。false なら M10 の評価式（従来経路）で候補を採点し、M10_RULE_CONFIG と同一の判断を返す。
+ */
+export function hasExtendedScoringEffects(ruleset: PublicRulesetView, config: PublicRuleConfig, obs: PlayerObservation): boolean {
+  if (Object.values(ruleset.unitArchetypes).some((a) => a.effects.length > 0)) return true
+  if (ruleset.ruinsPool.some((option) => option.effects.some((e) => e.kind === "GrantFactionEmblem"))) return true
+  if ((obs.ownEmblems?.length ?? 0) > 0 || (obs.opponentEmblems?.length ?? 0) > 0) return true
+  if (Object.values(ruleset.civilizations).some((civ) => civ.effects.some((e) => !STANDARD_CIVILIZATION_EFFECT_KINDS.has(e.kind)))) return true
+  if (
+    config.forestDefenseReduction !== M10_RULE_CONFIG.forestDefenseReduction ||
+    config.hillAttackBonus !== M10_RULE_CONFIG.hillAttackBonus ||
+    config.defenseFacilityReduction !== M10_RULE_CONFIG.defenseFacilityReduction
+  ) {
+    return true
+  }
+  const expectedSpecs = m10TileSpecs()
+  if (Object.keys(ruleset.tileSpecs).length !== Object.keys(expectedSpecs).length) return true
+  for (const [specId, expected] of Object.entries(expectedSpecs)) {
+    const actual = ruleset.tileSpecs[specId]
+    if (!actual) return true
+    if ((actual.passable !== false) !== (expected.passable !== false)) return true
+    const fa = actual.firstArrivalYield
+    const fe = expected.firstArrivalYield
+    if ((fa?.treasury ?? 0) !== (fe?.treasury ?? 0) || (fa?.science ?? 0) !== (fe?.science ?? 0)) return true
+    const sa = actual.stableYield
+    const se = expected.stableYield
+    if (
+      (sa?.treasury ?? 0) !== (se?.treasury ?? 0) ||
+      (sa?.enclaveTreasury ?? 0) !== (se?.enclaveTreasury ?? 0) ||
+      (sa?.science ?? 0) !== (se?.science ?? 0) ||
+      (sa?.enclaveScience ?? 0) !== (se?.enclaveScience ?? 0)
+    ) {
+      return true
+    }
+    if (actual.effects.length !== expected.effects.length) return true
+    for (let i = 0; i < expected.effects.length; i++) {
+      if (!sameEffectIgnoringStackKey(actual.effects[i], expected.effects[i])) return true
+    }
+  }
+  return false
+}
+
+function selectLandExplorer(
+  ctx: AiDecisionContext,
+  passability: Passability,
+  passable: (t: TileId) => boolean,
+  passableLand: (t: TileId) => boolean,
+  toFoeCapital: ReadonlyMap<TileId, number>,
+): { readonly unitId: UnitId | null; readonly toLandExpansion: ReadonlyMap<TileId, number> } {
+  const activeUnits = Object.keys(ctx.ownUnits)
+    .sort((x, y) => unitIndex(x) - unitIndex(y) || (x < y ? -1 : x > y ? 1 : 0))
+    .map((id) => ctx.ownUnits[id])
+    .filter((u) => u.hp > 0 && !u.newlyRecruited)
+  if (activeUnits.length < 2) return { unitId: null, toLandExpansion: EMPTY_DISTANCES }
+
+  const expansionTargets = ctx.topology.tileIds.filter((t) => {
+    if (!passableLand(t)) return false
+    const tile = tileOf(passability, t)
+    return tile === undefined || tile.terrain === null || (tile.terrain === "Land" && tile.snapshot?.owner !== ctx.player)
+  })
+  if (expansionTargets.length === 0) return { unitId: null, toLandExpansion: EMPTY_DISTANCES }
+
+  const toLandExpansion = multiSourceDistances(ctx.topology, expansionTargets, passableLand)
+  const knownSeaTiles = ctx.topology.tileIds.filter((t) => tileOf(passability, t)?.terrain === "Sea")
+  const toSea = multiSourceDistances(ctx.topology, knownSeaTiles, passable)
+
+  const candidates = activeUnits.filter((u) => {
+    if (tileOf(passability, u.pos)?.terrain === "Sea") return false
+    if (u.visitedThisTurn.some((t) => tileOf(passability, t)?.terrain === "Sea")) return false
+    return toLandExpansion.has(u.pos)
+  })
+  if (candidates.length === 0) return { unitId: null, toLandExpansion }
+
+  const far = Number.POSITIVE_INFINITY
+  candidates.sort((a, b) => {
+    if (a.hasMovedThisTurn !== b.hasMovedThisTurn) return a.hasMovedThisTurn ? -1 : 1
+    const seaA = toSea.get(a.pos) ?? far
+    const seaB = toSea.get(b.pos) ?? far
+    if (seaA !== seaB) return seaB - seaA
+    const expA = toLandExpansion.get(a.pos) ?? far
+    const expB = toLandExpansion.get(b.pos) ?? far
+    if (expA !== expB) return expA - expB
+    const foeA = toFoeCapital.get(a.pos) ?? far
+    const foeB = toFoeCapital.get(b.pos) ?? far
+    if (foeA !== foeB) return foeB - foeA
+    const idxDiff = unitIndex(b.id) - unitIndex(a.id)
+    if (idxDiff !== 0) return idxDiff
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })
+
+  return { unitId: candidates[0].id, toLandExpansion }
 }
 
 function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
@@ -381,18 +701,32 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     .map((id) => obs.units[id])
   const enemies = units.filter((u) => u.owner === foe && u.hp > 0)
   const unitAtTile = new Map<TileId, ObservedUnit>(units.filter((u) => u.hp > 0).map((u) => [u.pos, u]))
-  const passability: Passability = { obs, blocked, canSea }
+  const passability: Passability = { obs, blocked, canSea, effectCtx: effectCtxOf(ctx) }
   const passable = (t: TileId): boolean => mayEnter(passability, t)
   const myCapital = ctx.topology.capitals[me]
   const foeCapital = ctx.topology.capitals[foe]
   const toMyCapital = distancesFrom(ctx.topology, myCapital, passable)
   const near = distancesFrom(ctx.topology, myCapital, () => true)
   const treasury = economy.shown ? economy.treasury : 0
+  const effectCtx = effectCtxOf(ctx)
+  const myFaction = observedFactionSources(ctx, me)
+  const naval = profile === "naval" || profile === "naval_hybrid"
+  const passableLand = (t: TileId): boolean => passable(t) && tileOf(passability, t)?.terrain !== "Sea"
+  const toFoeCapital = distancesFrom(ctx.topology, foeCapital, passable)
+  const landPlan =
+    profile === "naval_hybrid"
+      ? selectLandExplorer(ctx, passability, passable, passableLand, toFoeCapital)
+      : { unitId: null, toLandExpansion: EMPTY_DISTANCES }
   return {
     ...passability,
     ctx,
     profile,
     config: ctx.config,
+    effectCtx,
+    // M14-A2: 拡張効果のない Ruleset（M10 と等価な島）は採点だけ従来経路に戻す。効果解決（effectCtx・myFaction）は常に ctx.ruleset を使う。
+    ruleset: ctx.ruleset !== undefined && hasExtendedScoringEffects(ctx.ruleset, ctx.config, obs) ? ctx.ruleset : null,
+    myFaction,
+    remainingTurns: Math.max(0, ctx.config.maxTurns - obs.turn + 1),
     w: WEIGHTS[profile],
     me,
     foe,
@@ -404,12 +738,19 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     ownCount: Object.keys(ctx.ownUnits).length,
     myCapital,
     foeCapital,
-    toFoeCapital: distancesFrom(ctx.topology, foeCapital, passable),
+    toFoeCapital,
+    landToFoeCapital: naval ? distancesFrom(ctx.topology, foeCapital, passableLand) : EMPTY_DISTANCES,
     toMyCapital,
     capitalThreatened: enemies.some((e) => (near.get(e.pos) ?? Number.POSITIVE_INFINITY) <= 2),
-    economic: profile === "economic" ? computeEconomicSnapshot(ctx, me, treasury, myTechs) : null,
+    economic: profile === "economic" ? computeEconomicSnapshot(ctx, me, treasury, myTechs, effectCtx, myFaction) : null,
+    naval,
+    landExplorerUnitId: landPlan.unitId,
+    toLandExpansion: landPlan.toLandExpansion,
   }
 }
+
+/** 技術コスト（中世は文明・紋章の VictoryThresholdMod(finalTechCost) を反映。検証器と同じ発生元）。 */
+const techCostOf = (v: View, tech: TechId): number => getTechCost(v.config, tech, v.me, v.myFaction)
 
 /** 行動枠を新たに使えるか、またはすでに行動済みで移動力が残る（canCommand に相当する観測上の判定）。 */
 function canCommand(v: View, unit: AiOwnUnitDetail): boolean {
@@ -434,13 +775,14 @@ function techCandidates(v: View): Scored[] {
   for (const tech of TECH_IDS) {
     if (v.myTechs.includes(tech)) continue
     if (tech === "Medieval" && owned < v.config.medievalRequiredTechs) continue
-    if (v.science < getTechCost(v.config, tech, v.me)) continue
+    if (v.science < techCostOf(v, tech)) continue
     if (tech === "Medieval") {
       const reason = v.config.roundEndVictory ? "中世を解禁して科学勝利条件を達成（B手番末判定）" : "中世を解禁して即時の科学勝利"
       out.push({ command: { kind: "UnlockTech", tech }, score: SCIENCE_VICTORY_SCORE, reason })
       continue
     }
     let base = tech === "Combat" ? 55 : tech === "Domestic" ? 45 : 40
+    if (v.naval && tech === "Navigation") base = 95
     if (tech === "Navigation" && v.blocked.size > 0) base += 20
     if (tech === "Combat" && v.capitalThreatened) base += 20 * v.w.defend
     if (v.economic !== null && tech === "Domestic") {
@@ -457,8 +799,21 @@ function researchCandidates(v: View): Scored[] {
   if (!v.config.techEnabled || v.slots < 1 || v.treasury < v.config.additionalResearchCost) return []
   if (v.myTechs.includes("Medieval")) return []
   if (TECH_IDS.every((t) => v.myTechs.includes(t))) return []
+  if (v.naval) {
+    if (!v.canSea && !v.myTechs.includes("Navigation")) {
+      const navCost = techCostOf(v, "Navigation")
+      if (v.science < navCost) {
+        const reachesNav = v.science + v.config.additionalResearchSuccessScience >= navCost
+        const score = (reachesNav ? 58 : 34) * v.w.research
+        return [{ command: { kind: "AdditionalResearch" }, score: round(score), reason: "航海術の早期解禁に向けて追加研究を行う" }]
+      }
+    }
+    if (v.canSea) {
+      return [{ command: { kind: "AdditionalResearch" }, score: 8, reason: "海路展開優先のため追加研究は抑える" }]
+    }
+  }
   const cheapest = Math.min(
-    ...TECH_IDS.filter((t) => !v.myTechs.includes(t)).map((t) => getTechCost(v.config, t, v.me)),
+    ...TECH_IDS.filter((t) => !v.myTechs.includes(t)).map((t) => techCostOf(v, t)),
   )
   const reaches = v.science < cheapest && v.science + v.config.additionalResearchSuccessScience >= cheapest
   const score = (18 + (reaches ? 10 : 0)) * v.w.research
@@ -471,7 +826,7 @@ function recruitTiles(v: View): TileId[] {
   const connected = new Set(economy.shown ? economy.connectedTiles : [])
   const ownLand = (t: TileId): boolean => {
     const tile = tileOf(v, t)
-    return tile?.terrain === "Land" && tile.snapshot?.owner === v.me && !v.unitAtTile.has(t)
+    return tile?.terrain === "Land" && tile.snapshot?.owner === v.me && !v.unitAtTile.has(t) && mayEnter(v, t)
   }
   const out: TileId[] = []
   if (ownLand(v.myCapital)) out.push(v.myCapital)
@@ -479,18 +834,26 @@ function recruitTiles(v: View): TileId[] {
   return out
 }
 
-function hasObservedConnectedVariant(v: View, variant: ResourceVariant): boolean {
+/**
+ * 自軍の観測済み接続領のタイル種と自勢力（文明・紋章）から、接続領全体に効く発生元（ConnectedCostDiscount・CombatAtkMod 等）。
+ * エンジンの empireSources と同じ構成（接続領の connectedEmpire ＋ 勢力の faction / connectedEmpire）。
+ */
+function observedEmpireSources(v: View): EffectSource[] {
   const economy = v.obs.economy[v.me]
-  if (!economy.shown) return false
-  return economy.connectedTiles.some((t) => tileOf(v, t)?.feature === "Resource" && v.config.resourceVariants[t] === variant)
+  if (!economy.shown) return []
+  const tiles: Record<TileId, EffectTile> = {}
+  for (const t of economy.connectedTiles) {
+    const tile = tileOf(v, t)
+    if (tile !== undefined && tile.visibility !== "Unexplored") tiles[t] = effectTileOf(tile)
+  }
+  return [
+    ...connectedEmpireSources(tiles, Object.keys(tiles).map(Number), v.effectCtx),
+    ...factionSourcesWithScope(v.myFaction, ["faction", "connectedEmpire"]),
+  ]
 }
 
 function recruitCandidates(v: View): Scored[] {
-  const hasRecruitDiscount =
-    hasObservedConnectedVariant(v, "iron_recruit") ||
-    hasObservedConnectedVariant(v, "iron_recruit_0t") ||
-    hasObservedConnectedVariant(v, "iron_rec_sci")
-  const effectiveRecruitCost = Math.max(0, v.config.recruitCost - (hasRecruitDiscount ? 2 : 0))
+  const effectiveRecruitCost = resolveRecruitCostBreakdown(v.config.recruitCost, observedEmpireSources(v)).value
   if (v.slots < 1 || v.treasury < effectiveRecruitCost) return []
   if (recruitTiles(v).length === 0) {
     // 候補がなければ不発（資金・科学の少額ボーナス）。
@@ -521,11 +884,11 @@ function facilityCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   const tile = tileOf(v, unit.pos)
   if (tile?.terrain !== "Land" || tile.snapshot?.owner !== v.me) return []
   const out: Scored[] = []
-  const facilityDiscount = hasObservedConnectedVariant(v, "iron_fac_0t") ? 2 : 0
+  const empire = observedEmpireSources(v)
   for (const facility of FACILITY_TYPES) {
     if (tile.snapshot.facilities.includes(facility)) continue
     if (facility === "Defense" && v.config.defenseRequiresCombatTech && !v.myTechs.includes("Combat")) continue
-    const effectiveCost = Math.max(0, getFacilityCost(v.config, facility) - facilityDiscount)
+    const effectiveCost = resolveFacilityCostBreakdown(getFacilityCost(v.config, facility), empire).value
     if (v.treasury < effectiveCost) continue
     const onCapital = unit.pos === v.myCapital
     const score = facilityScore(v, facility, onCapital, tile, effectiveCost)
@@ -559,6 +922,16 @@ function economicProfileFacilityScore(v: View, econ: EconomicSnapshot, facility:
 
 function facilityScore(v: View, facility: FacilityType, onCapital: boolean, tile: ObservedTile, effectiveCost: number): number {
   if (v.economic !== null) return economicProfileFacilityScore(v, v.economic, facility, onCapital, tile, effectiveCost)
+  if (v.naval) {
+    switch (facility) {
+      case "Economic":
+        return v.canSea ? 4 : 10
+      case "Science":
+        return !v.canSea && v.science < techCostOf(v, "Navigation") ? 20 * v.w.scienceFacility : 0
+      case "Defense":
+        return onCapital && v.capitalThreatened ? 40 * v.w.defend : 0
+    }
+  }
   switch (facility) {
     case "Economic":
       return 20 * v.w.economy
@@ -569,9 +942,170 @@ function facilityScore(v: View, facility: FacilityType, onCapital: boolean, tile
   }
 }
 
+// ---- 効果メタデータの汎用評価（M14-WP3。資源 ID・島 ID の文字列分岐を持たない） ----
+
+/** 評価の見通し（残りターンのうち、効果の価値を数える上限）。 */
+const EFFECT_HORIZON_TURNS = 6
+
+/** 1 ターンあたりの資金・科学 1 の価値（プロファイル別）。 */
+const currencyValue = (w: ProfileWeights, currency: "treasury" | "science"): number =>
+  currency === "treasury" ? 0.5 * w.economy : 0.5 * Math.max(w.resource, w.research)
+
+/**
+ * 常在修飾・キーワード 1 件の、残りターンでの期待価値（勢力・接続領に効く場合）。
+ * remainingTurns が 0 なら 0。YieldMod / FirstArrivalYieldMod は通貨価値×見通し、戦闘・回復・割引・閾値は戦術価値。
+ */
+function staticEffectValue(effect: EffectSpec, w: ProfileWeights, remainingTurns: number): number {
+  const horizon = Math.min(Math.max(0, remainingTurns), EFFECT_HORIZON_TURNS)
+  if (horizon === 0) return 0
+  const frac = horizon / EFFECT_HORIZON_TURNS
+  switch (effect.kind) {
+    case "YieldMod":
+      return Math.max(0, effect.connected) * horizon * currencyValue(w, effect.currency)
+    case "FirstArrivalYieldMod":
+      // 見通しの間に新たに領有する見込みのマス数（おおむね 2 ターンに 1 マス）。
+      return Math.max(0, effect.amount) * Math.ceil(horizon / 2) * currencyValue(w, effect.currency)
+    case "ConnectedCostDiscount":
+      return Math.max(0, effect.discount) * (effect.target === "recruit" ? 2 * w.recruit : 2 * w.economy) * frac
+    case "VictoryThresholdMod":
+      return Math.max(0, -effect.delta) * (effect.target === "finalTechCost" ? 2 * w.tech : 1.5 * w.economy) * frac
+    case "CombatAtkMod":
+      return Math.max(0, effect.delta) * 6 * w.attack * frac
+    case "CombatDefMod":
+      return Math.max(0, effect.delta) * 6 * w.defend * frac
+    case "CounterAtkMod":
+      return Math.max(0, effect.delta) * 4 * w.defend * frac
+    case "IgnoreTerrainDefense":
+      return Math.max(0, effect.amount) * 4 * w.attack * frac
+    case "AutoHealMod":
+      return Math.max(0, effect.delta) * 3 * w.defend * frac
+    case "TerrainRegenerate":
+      return Math.max(0, effect.amount) * 2 * w.defend * frac
+    case "CaptureHeal":
+      return Math.max(0, effect.amount) * 2 * w.defend * frac
+    case "RoadThresholdOverride":
+      return 2 * w.expand * frac
+    default:
+      return 0
+  }
+}
+
+/** 島の状態で、観測済みの陸マスを新たに領有したときのタイル種効果の期待価値（基礎産出・修飾・接続領効果）。 */
+function islandTileOwnershipValue(v: View, tile: ObservedTile, adjConnected: boolean): number {
+  if (v.ruleset === null || tile.terrain !== "Land") return 0
+  const horizon = Math.min(Math.max(0, v.remainingTurns - 1), EFFECT_HORIZON_TURNS)
+  const tv = currencyValue(v.w, "treasury")
+  const sv = currencyValue(v.w, "science")
+  const spec = tile.feature === "Resource" ? observedResourceSpec(tile, v.effectCtx) : null
+  let value = 0
+  // 先着（基礎の firstArrivalIncome を除く上乗せ分）。
+  value += (firstArrivalYieldEstimate(tile, "treasury", v.effectCtx, v.myFaction) - (v.config.firstArrivalIncome ?? 0)) * tv
+  value += firstArrivalYieldEstimate(tile, "science", v.effectCtx, v.myFaction) * sv
+  // 安定産出（資源スロットの基礎産出＋scope tile の YieldMod）。
+  const stableT = ((adjConnected ? spec?.stableYield?.treasury : spec?.stableYield?.enclaveTreasury) ?? 0) + tileYieldModOf(tile, "treasury", adjConnected, v.effectCtx)
+  const stableS = ((adjConnected ? spec?.stableYield?.science : spec?.stableYield?.enclaveScience) ?? 0) + tileYieldModOf(tile, "science", adjConnected, v.effectCtx)
+  value += (stableT * tv + stableS * sv) * horizon
+  // 接続領全体に効く効果と、そのマスの道路化の閾値（足元の戦闘修飾は進入時の評価で別に見る）。
+  for (const source of tileEffectSources(effectTileOf(tile), v.effectCtx)) {
+    for (const e of source.effects) {
+      if (e.kind === "YieldMod" || e.kind === "FirstArrivalYieldMod") continue
+      if (e.kind === "RoadThresholdOverride" || scopeOf(e, "tile") === "connectedEmpire") value += staticEffectValue(e, v.w, v.remainingTurns)
+    }
+  }
+  return value
+}
+
+/** 島の状態で、部隊がそのマスに立つことの戦術価値（足元の防御修飾・地形回復・占領回復）。 */
+function islandStandingValue(v: View, unit: AiOwnUnitDetail, tile: ObservedTile): number {
+  if (v.ruleset === null || tile.terrain !== "Land") return 0
+  let value = 0
+  const damaged = Math.max(0, v.config.initialHp - unit.hp)
+  const archetype = resolveDefaultArchetype(v.ruleset)
+  for (const e of archetype.effects) {
+    if (e.kind === "TerrainRegenerate" && e.feature === tile.feature && damaged > 0) value += Math.min(e.amount, damaged) * 4 * v.w.defend
+    if (e.kind === "CaptureHeal" && damaged > 0 && tile.snapshot?.owner !== v.me) value += Math.min(e.amount, damaged) * 3 * v.w.defend
+  }
+  const threatened = neighborsIn(v.ctx.topology, tile.id).some((n) => v.unitAtTile.get(n)?.owner === v.foe)
+  if (threatened) {
+    for (const source of ownTileSources(effectTileOf(tile), v.effectCtx)) {
+      for (const e of source.effects) if (e.kind === "CombatDefMod") value += Math.max(0, e.delta) * 3 * v.w.caution
+    }
+  }
+  return value
+}
+
+const combatOptionsOf = (v: View, unit: AiOwnUnitDetail): ObservedCombatOptions => ({
+  attackerStationedAtTurnStart: unit.pos === unit.stationedAtTurnStart,
+  ...(v.ctx.civilizationIds !== undefined ? { civilizationIds: v.ctx.civilizationIds } : {}),
+})
+
+/** 島の状態の近接攻撃候補（観測と公開 Ruleset だけの戦闘予測 predictObservedMeleeCombat で評価）。 */
+function islandMeleeCandidates(v: View, ruleset: PublicRulesetView, unit: AiOwnUnitDetail): Scored[] {
+  const out: Scored[] = []
+  for (const t of neighborsIn(v.ctx.topology, unit.pos)) {
+    const enemy = v.unitAtTile.get(t)
+    if (enemy === undefined || enemy.owner !== v.foe) continue
+    if (!mayEnter(v, t)) continue
+    const pred = predictObservedMeleeCombat(v.obs, ruleset, unit.id, t, combatOptionsOf(v, unit))
+    if (pred === null) continue
+    const damage = pred.firstStrike.value
+    const kills = pred.defenderKilled
+    const counter = pred.counter?.value ?? 0
+    const command: AiCommand = { kind: "MeleeAttack", unitId: unit.id, targetTile: t }
+    if (kills && t === v.foeCapital) {
+      out.push({ command, score: CAPITAL_CAPTURE_SCORE, reason: `${unit.id} が敵首都 ${t} の部隊を撃破して進入` })
+      continue
+    }
+    if (!kills && unit.hp <= counter) continue
+    const target = tileOf(v, t)
+    const guarding = (v.toMyCapital.get(t) ?? Number.POSITIVE_INFINITY) <= 2 ? 40 * v.w.defend : 0
+    const base = kills ? 120 : 20 + 10 * damage - 8 * v.w.caution * counter
+    const capture = kills && target !== undefined ? islandStandingValue(v, unit, target) : 0
+    const uncertainty = pred.hasHiddenUncertainty ? 4 * v.w.caution : 0
+    const score = base * v.w.attack + guarding + (kills && hasDefense(target) ? 10 : 0) + capture - uncertainty
+    if (score <= 0) continue
+    out.push({
+      command,
+      score: round(score),
+      reason: kills ? `${unit.id} がマス ${t} の敵 ${enemy.id} を撃破` : `${unit.id} がマス ${t} の敵 ${enemy.id} を攻撃（予測 ${damage}）`,
+    })
+  }
+  return out
+}
+
+/** 島の状態の長距離攻撃候補（predictObservedRangedCombat で評価）。 */
+function islandRangedCandidates(v: View, ruleset: PublicRulesetView, unit: AiOwnUnitDetail): Scored[] {
+  const out: Scored[] = []
+  for (const t of tilesAtTopologyDistanceTwo(v.ctx.topology, unit.pos)) {
+    const enemy = v.unitAtTile.get(t)
+    if (enemy === undefined || enemy.owner !== v.foe) continue
+    const pred = predictObservedRangedCombat(v.obs, ruleset, unit.id, t, combatOptionsOf(v, unit))
+    if (pred === null) continue
+    const damage = pred.firstStrike.value
+    const kills = pred.defenderKilled
+    const counter = pred.counter?.value ?? 0
+    if (counter >= unit.hp) continue
+    const guarding = (v.toMyCapital.get(t) ?? Number.POSITIVE_INFINITY) <= 2 ? 30 * v.w.defend : 0
+    const base = kills ? 110 : 25 + 10 * damage
+    const uncertainty = pred.hasHiddenUncertainty ? 4 * v.w.caution : 0
+    const score = base * v.w.attack + guarding - 10 * counter * v.w.caution - uncertainty
+    if (score <= 0) continue
+    out.push({
+      command: { kind: "RangedAttack", unitId: unit.id, targetTile: t },
+      score: round(score),
+      reason: kills ? `${unit.id} が距離 2 の敵 ${enemy.id} を射撃で撃破` : `${unit.id} が距離 2 の敵 ${enemy.id} を射撃（予測 ${damage}）`,
+    })
+  }
+  return out
+}
+
 function meleeCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   if (!canCommand(v, unit)) return []
-  const myAttackPower = v.config.attackPower + (hasObservedConnectedVariant(v, "iron_atk") ? 1 : 0)
+  if (v.ruleset !== null) return islandMeleeCandidates(v, v.ruleset, unit)
+  const meleeAll = modifiersFrom(observedEmpireSources(v), (e) =>
+    e.kind === "CombatAtkMod" && e.appliesTo === "melee_all" ? { delta: e.delta, stackKey: e.stackKey } : null,
+  )
+  const myAttackPower = resolveNumericWithLayers({ base: v.config.attackPower, modifiers: meleeAll, clamp: { min: 1 } }).value
   const out: Scored[] = []
   for (const t of neighborsIn(v.ctx.topology, unit.pos)) {
     const enemy = v.unitAtTile.get(t)
@@ -605,6 +1139,7 @@ function meleeCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
 function rangedCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   if (!isReady(v, unit)) return []
   if (v.config.rangedRequiresCombatTech && !v.myTechs.includes("Combat")) return []
+  if (v.ruleset !== null) return islandRangedCandidates(v, v.ruleset, unit)
   const out: Scored[] = []
   const here = tileOf(v, unit.pos)
   for (const t of tilesAtTopologyDistanceTwo(v.ctx.topology, unit.pos)) {
@@ -638,6 +1173,74 @@ function rangedCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   return out
 }
 
+function navalMoveAdjustment(
+  v: View,
+  unit: AiOwnUnitDetail,
+  toTile: TileId,
+  tile: ObservedTile | undefined,
+  before: number,
+  after: number,
+  far: number,
+  notes: string[],
+): number {
+  if (!Number.isFinite(before) || !Number.isFinite(after)) return 0
+  if (v.canSea) {
+    let delta = 0
+    if (after < before) delta += (after <= 3 ? 24 : 16) * (before - after)
+    if (tile?.terrain === "Sea" && after < before) {
+      delta += 26
+      const landBefore = v.landToFoeCapital.get(unit.pos) ?? far
+      if (after < landBefore - 1) delta += 14
+      notes.push("海路で敵首都へ急襲")
+    }
+    const curTile = tileOf(v, unit.pos)
+    if (curTile?.terrain === "Sea" && tile?.terrain === "Land" && after < before) {
+      delta += 22
+      notes.push("海路から敵陣へ上陸")
+    }
+    if (before <= 4 && !v.capitalThreatened && after >= before && tile?.terrain === "Land") {
+      delta -= 14
+    }
+    return delta
+  }
+  if (tile?.terrain === "Land" && after <= before) {
+    const nearSea = neighborsIn(v.ctx.topology, toTile).some((n) => tileOf(v, n)?.terrain === "Sea")
+    if (nearSea) return 8
+  }
+  return 0
+}
+
+function landExplorerMoveAdjustment(
+  v: View,
+  unit: AiOwnUnitDetail,
+  toTile: TileId,
+  tile: ObservedTile | undefined,
+  landBefore: number,
+  landAfter: number,
+  far: number,
+  notes: string[],
+): number {
+  if (tile?.terrain === "Sea") return -80
+  let delta = 0
+  const expBefore = v.toLandExpansion.get(unit.pos) ?? far
+  const expAfter = v.toLandExpansion.get(toTile) ?? far
+  if (Number.isFinite(expBefore) && Number.isFinite(expAfter) && expAfter < expBefore) {
+    delta += 16 * (expBefore - expAfter)
+  }
+  if (tile === undefined || tile.terrain === null) {
+    delta += 12
+  } else if (tile.terrain === "Land" && tile.snapshot?.owner !== v.me) {
+    delta += tile.snapshot?.owner === v.foe ? 20 : 14
+    if (tile.feature === "Resource") delta += 10
+    if (tile.feature === "Ruins" && tile.snapshot?.ruinsExplored !== true) delta += 10
+  }
+  if (Number.isFinite(landBefore) && Number.isFinite(landAfter) && landAfter < landBefore) {
+    delta += 10 * (landBefore - landAfter)
+  }
+  if (delta > 0) notes.push("陸路で領土拡張")
+  return delta
+}
+
 function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
   if (!canCommand(v, unit)) return []
   const out: Scored[] = []
@@ -660,21 +1263,32 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
       if (tile.terrain === "Land" && owner !== v.me) {
         score += (owner === v.foe ? 16 : 10) * v.w.expand
         if (tile.feature === "Resource") {
-          const resourceProvidesScience = v.config.resourceFirstArrivalScience > 0 || v.config.resourceScienceConnected > 0
           if (v.economic !== null) {
-            const firstT = firstArrivalTreasuryEstimate(tile, v.config)
-            const connT = tileResourceTreasuryIncome(tile, true, v.config)
+            const firstT = firstArrivalTreasuryEstimate(tile, v)
+            const connT = tileResourceTreasuryIncome(tile, true, v.effectCtx)
             const expectedT = firstT + connT * Math.max(0, v.economic.remainingTurns - 1)
             if (expectedT > v.config.firstArrivalIncome) score += expectedT * 2.5
+          } else if (v.ruleset !== null) {
+            // 島: 資源スロットの基礎産出と効果メタデータの価値（科学か資金かは効果の通貨で決まる）。
+            score += 6 * v.w.resource
           } else {
+            const resourceProvidesScience = v.config.resourceFirstArrivalScience > 0 || v.config.resourceScienceConnected > 0
             score += resourceProvidesScience ? 12 * v.w.resource : 10 * v.w.economy
+          }
+        }
+        if (v.ruleset !== null) {
+          const adjConnected = neighborsIn(v.ctx.topology, t).some((n) => (v.obs.economy[v.me].connectedTiles as readonly TileId[]).includes(n))
+          const effectValue = islandTileOwnershipValue(v, tile, adjConnected)
+          if (effectValue !== 0) {
+            score += effectValue
+            notes.push("効果を得る")
           }
         }
         if (tile.feature === "Ruins" && tile.snapshot?.ruinsExplored !== true) score += 30 * v.w.ruins
         if (v.economic !== null && owner === null) {
           const econ = v.economic
           const adjConnected = neighborsIn(v.ctx.topology, t).some((n) => econ.connectedSet.has(n))
-          const expectedTileIncome = firstArrivalTreasuryEstimate(tile, v.config) + (adjConnected ? v.config.connectedIncome : v.config.enclaveIncome) * Math.max(0, econ.remainingTurns - 1)
+          const expectedTileIncome = firstArrivalTreasuryEstimate(tile, v) + (adjConnected ? v.config.connectedIncome : v.config.enclaveIncome) * Math.max(0, econ.remainingTurns - 1)
           score += expectedTileIncome * 0.8 + (econ.tilesNeeded > 0 && adjConnected ? 18 : 0)
         }
         if (v.config.economicExcludeCapturedTiles && owner === null) {
@@ -682,7 +1296,7 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
           if (
             econConnected >= v.config.economicVictoryTiles - 3 &&
             econConnected < v.config.economicVictoryTiles &&
-            v.treasury >= getEconomicVictoryTreasury(v.config, v.me) * 0.5
+            v.treasury >= getEconomicVictoryTreasury(v.config, v.me, v.myFaction) * 0.5
           ) {
             score += 6 * v.w.economy
           }
@@ -693,11 +1307,19 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
         score -= 80
       }
       if (tile.feature === "Hill") score += 2
+      score += islandStandingValue(v, unit, tile)
     }
     // 敵首都への接近。
-    const before = v.toFoeCapital.get(unit.pos) ?? far
-    const after = v.toFoeCapital.get(t) ?? far
+    const isLandExplorer = v.landExplorerUnitId === unit.id
+    const distMap = isLandExplorer ? v.landToFoeCapital : v.toFoeCapital
+    const before = distMap.get(unit.pos) ?? far
+    const after = distMap.get(t) ?? far
     if (Number.isFinite(before) && Number.isFinite(after)) score += 7 * v.w.advance * (before - after)
+    if (v.naval) {
+      score += isLandExplorer
+        ? landExplorerMoveAdjustment(v, unit, t, tile, before, after, far, notes)
+        : navalMoveAdjustment(v, unit, t, tile, before, after, far, notes)
+    }
     // 首都防衛: 脅威があれば首都を空けず、離れた部隊は戻る。
     if (v.capitalThreatened) {
       if (unit.pos === v.myCapital) score -= 60 * v.w.defend
@@ -783,12 +1405,78 @@ const RUINS_WEIGHTS: Readonly<Record<AiProfile, RuinsWeights>> = {
     economicReach: 250,
     tags: { economy: 4 },
   },
+  // 航海術の到達に届く科学と戦闘・資金バランスを重視する。
+  naval: {
+    treasury: 1.2,
+    science: 1.6,
+    heal: 1.5,
+    slotThreshold: 10,
+    techReach: 24,
+    medievalReach: 40,
+    economicReach: 30,
+    tags: { combat: 2, science: 2 },
+  },
+  // A/B 比較の統制のため遺跡報酬重みは naval と同一にする。
+  naval_hybrid: {
+    treasury: 1.2,
+    science: 1.6,
+    heal: 1.5,
+    slotThreshold: 10,
+    techReach: 24,
+    medievalReach: 40,
+    economicReach: 30,
+    tags: { combat: 2, science: 2 },
+  },
 }
 
 /** 効果の値（未設定・不正値・負値は 0。ruins.ts の適用と同じ解釈）。 */
 function effectAmount(option: RuinsRewardOption, key: "treasury" | "science" | "heal"): number {
   const value = (option.effects as Readonly<Record<string, unknown>> | undefined)?.[key]
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+}
+
+interface EmblemEvaluation {
+  /** 新たに得る紋章の常在効果の期待価値。 */
+  readonly value: number
+  /** 上限・重複で紋章の代わりに得る代替ボーナス（非紋章即時効果）の合計。 */
+  readonly fallback: { readonly treasury: number; readonly science: number; readonly heal: number }
+  readonly notes: readonly string[]
+}
+
+const NO_EMBLEM: EmblemEvaluation = { value: 0, fallback: { treasury: 0, science: 0, heal: 0 }, notes: [] }
+
+/**
+ * 候補の GrantFactionEmblem を、観測の自勢力の紋章（ownEmblems）と公開 Ruleset の emblemOverflowFallback だけから評価する。
+ * 適用と同じ規則: 所持数が MAX_FACTION_EMBLEMS 以上、または同じ emblemId を所持済み（同じ候補内で先に得たものを含む）なら代替ボーナス。
+ */
+function evaluateEmblemGrants(option: RuinsRewardOption, context: AiDecisionContext, profile: AiProfile): EmblemEvaluation {
+  const instant: readonly InstantEffectSpec[] = Array.isArray(option.instantEffects) ? option.instantEffects : []
+  if (!instant.some((e) => e.kind === "GrantFactionEmblem")) return NO_EMBLEM
+  const remainingTurns = Math.max(0, context.config.maxTurns - context.observation.turn + 1)
+  const owned = new Set((context.observation.ownEmblems ?? []).map((e) => e.emblemId))
+  const fallbackSpecs: readonly NonEmblemInstantEffectSpec[] = context.ruleset?.emblemOverflowFallback ?? []
+  const amount = (x: number): number => (Number.isFinite(x) && x > 0 ? Math.floor(x) : 0)
+  let value = 0
+  let treasury = 0
+  let science = 0
+  let heal = 0
+  const notes: string[] = []
+  for (const e of instant) {
+    if (e.kind !== "GrantFactionEmblem") continue
+    if (owned.size >= MAX_FACTION_EMBLEMS || owned.has(e.emblemId)) {
+      for (const f of fallbackSpecs) {
+        if (f.kind === "GrantTreasury") treasury += amount(f.amount)
+        else if (f.kind === "GrantScience") science += amount(f.amount)
+        else heal += amount(f.amount)
+      }
+      notes.push(`紋章 ${e.emblemId} は代替ボーナス`)
+      continue
+    }
+    owned.add(e.emblemId)
+    value += staticEffectValue(e.effect, WEIGHTS[profile], remainingTurns)
+    notes.push(`紋章 ${e.emblemId} を得る`)
+  }
+  return { value, fallback: { treasury, science, heal }, notes }
 }
 
 /**
@@ -807,11 +1495,15 @@ export function scoreRuinsRewardOption(
   const economy = obs.economy[player]
   const treasuryNow = economy.shown ? economy.treasury : 0
   const scienceNow = economy.shown ? economy.science : 0
-  const treasury = effectAmount(option, "treasury")
-  const science = effectAmount(option, "science")
-  const healRequested = effectAmount(option, "heal")
+  const faction = observedFactionSources(context, player)
   const notes: string[] = []
-  let score = treasury * w.treasury + science * w.science
+  // M14: 三択カードの紋章。所持数が上限以上か同じ emblemId を所持済みなら、代替ボーナス（emblemOverflowFallback）の期待値で評価する。
+  const emblem = evaluateEmblemGrants(option, context, profile)
+  const treasury = effectAmount(option, "treasury") + emblem.fallback.treasury
+  const science = effectAmount(option, "science") + emblem.fallback.science
+  const healRequested = effectAmount(option, "heal") + emblem.fallback.heal
+  notes.push(...emblem.notes)
+  let score = treasury * w.treasury + science * w.science + emblem.value
 
   // 資金: 次の行動枠閾値に届くか（いま不足していて、この報酬で届く）。
   const nextThreshold = config.treasurySlotThresholds.find((t) => t > treasuryNow)
@@ -820,7 +1512,7 @@ export function scoreRuinsRewardOption(
     notes.push(`資金が行動枠の閾値 ${nextThreshold} に届く`)
   }
   // 資金: 自力開拓接続数が閾値を満たしており、この報酬で経済勝利の目標資金に届く。
-  const econTreasuryTarget = getEconomicVictoryTreasury(config, player)
+  const econTreasuryTarget = getEconomicVictoryTreasury(config, player, faction)
   if (
     treasury > 0 &&
     treasuryNow < econTreasuryTarget &&
@@ -837,7 +1529,7 @@ export function scoreRuinsRewardOption(
     const owned = SPREADABLE_TECHS.filter((t) => myTechs.includes(t)).length
     const reachable = TECH_IDS.filter((t) => !myTechs.includes(t) && (t !== "Medieval" || owned >= config.medievalRequiredTechs))
     const newlyReached = reachable.filter((t) => {
-      const cost = getTechCost(config, t, player)
+      const cost = getTechCost(config, t, player, faction)
       return scienceNow < cost && scienceNow + science >= cost
     })
     if (newlyReached.includes("Medieval")) {

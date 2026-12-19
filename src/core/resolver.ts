@@ -6,16 +6,27 @@ import {
   applyAutoHeal,
   collectStableProduction,
   getEffectiveFacilityCost,
-  getEffectiveMeleeAttackPower,
   getEffectiveRecruitCost,
   grantFirstArrivalIncome,
   resetHarvestedForNewTurn,
 } from "./economy.ts"
-import type { Science, Treasury } from "./economy.ts"
+import type { EconomyEffects, Science, Treasury } from "./economy.ts"
+import {
+  archetypeOf,
+  connectedEmpireSources,
+  factionSources,
+  factionSourcesWithScope,
+  ownTileSources,
+  unitSources,
+} from "./effect-sources.ts"
+import { resolveCombatDamageBreakdown, resolveRoadThreshold } from "./effects.ts"
+import type { CombatSide, EffectSource } from "./effects.ts"
+import { resolveDefaultArchetype } from "./extension-types.ts"
 import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
 import { syncFogState } from "./observation.ts"
 import { rollPercent } from "./rng.ts"
-import { applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool } from "./ruins.ts"
+import { applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool, ruinsOptionFromDefinition } from "./ruins.ts"
+import type { RuinsEmblemContext } from "./ruins.ts"
 import { getEconomicVictoryTreasury, getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
@@ -23,6 +34,7 @@ import type {
   FacilityType,
   PendingRuinsChoice,
   PlayerId,
+  RuinsRewardOption,
   TechId,
   TileId,
   TileState,
@@ -100,6 +112,8 @@ export function freezeState(state: EngineState): EngineState {
   deepFreeze(state.fog)
   deepFreeze(state.pendingRuinsChoices)
   if (state.tileFirstOwner !== undefined) deepFreeze(state.tileFirstOwner)
+  if (state.factionEmblems !== undefined) deepFreeze(state.factionEmblems)
+  if (state.civilizationIds !== undefined) deepFreeze(state.civilizationIds)
   return Object.freeze(state)
 }
 
@@ -189,17 +203,52 @@ class EventLog implements EventSink {
   }
 }
 
-/** 実際の進入だけが通行回数を +1 する（#7）。閾値に達したら道路にする。 */
-function entered(tiles: TileTable, tileId: TileId, config: RuleConfig, log: EventLog): Record<TileId, TileState> {
+/**
+ * 実際の進入だけが通行回数を +1 する（#7）。閾値（基礎 roadThreshold を、そのマスのタイル種の RoadThresholdOverride で
+ * L2 上書きしたもの、下限 1）に達したら道路にする。
+ */
+function entered(state: EngineState, tiles: TileTable, tileId: TileId, log: EventLog): Record<TileId, TileState> {
   const prev = tiles[tileId]
   const traffic = prev.traffic + 1
-  const hasRoad = traffic >= config.roadThreshold
+  const hasRoad = traffic >= resolveRoadThreshold(state.config.roadThreshold, ownTileSources(prev, state)).value
   if (hasRoad && !prev.hasRoad) log.push({ kind: "RoadBuilt", tileId, newTraffic: traffic })
   return { ...tiles, [tileId]: { ...prev, traffic, hasRoad } }
 }
 
 function supplyOf(state: EngineState, tiles: TileTable, units: UnitTable): EngineState["connectedTiles"] {
   return recomputeAllSupply(state.board.graph, tiles, units, state.board.capitals)
+}
+
+// ---- 効果の発生元（M14） ----
+
+const NO_EFFECTS: EconomyEffects = Object.freeze({})
+
+/** 経済計算へ渡す効果の文脈。従来の状態（rulesetDef・紋章・文明なし）は空で、旧挙動と同一の互換経路を通す。 */
+function effectsFor(state: EngineState, player: PlayerId): EconomyEffects {
+  if (state.rulesetDef === undefined && state.factionEmblems === undefined && state.civilizationIds === undefined) return NO_EFFECTS
+  return {
+    ...(state.rulesetDef !== undefined ? { rulesetDef: state.rulesetDef } : {}),
+    factionSources: factionSources(state, player),
+    recordSourceKind: state.rulesetDef !== undefined,
+  }
+}
+
+/** 勝利閾値（VictoryThresholdMod）に効く勢力の発生元。 */
+const victorySources = (state: EngineState, player: PlayerId): readonly EffectSource[] => factionSources(state, player)
+
+/** 戦闘の片側: 足元のタイル（scope tile）・接続領（connectedEmpire）・勢力・ユニット種の発生元。 */
+function combatSide(state: EngineState, unit: TurnUnit): CombatSide {
+  const tile = state.tiles[unit.pos]
+  return {
+    sources: [
+      ...(tile === undefined ? [] : ownTileSources(tile, state)),
+      ...connectedEmpireSources(state.tiles, state.connectedTiles[unit.owner], state),
+      ...factionSourcesWithScope(factionSources(state, unit.owner), ["faction", "connectedEmpire"]),
+      ...unitSources(state, unit.archetypeId),
+    ],
+    stationedAtTurnStart: unit.pos === unit.stationedAtTurnStart,
+    standingFeature: tile !== undefined && tile.terrain === "Land" ? tile.feature : null,
+  }
 }
 
 // ---- 技術（M4b） ----
@@ -234,7 +283,7 @@ export function resolveStepMove(state: EngineState, unitId: UnitId, toTile: Tile
   const unit = state.units[unitId]
   const moved = enteredUnit(unit, toTile, unit.mp - 1)
   log.push({ kind: "UnitStepped", unitId, owner: unit.owner, from: unit.pos, to: toTile, newTraffic: state.tiles[toTile].traffic + 1 })
-  const tiles = entered(state.tiles, toTile, state.config, log)
+  const tiles = entered(state, state.tiles, toTile, log)
   const units = { ...state.units, [unitId]: moved }
   const nextScoutFirstStepUnitId =
     state.config.playerScoutVisionMode[unit.owner] === "first_step_once" && state.scoutFirstStepUnitId == null
@@ -263,22 +312,24 @@ export function resolveStepMove(state: EngineState, unitId: UnitId, toTile: Tile
 export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTile: TileId): Resolution {
   const { config } = state
   const log = new EventLog(state.nextSeq, state.turn)
-  const { graph } = state.board
   const attacker = state.units[unitId]
   const defender = unitAt(state, targetTile) as TurnUnit
-  // 先制ダメージ（formal firstStrikeDamage）: ATK ＋ 丘 ＋ クリティカル − 森 − 防衛施設、最低 1。反撃は常に ATK。
-  const hillBonus =
-    attacker.pos === attacker.stationedAtTurnStart && graph.getLandFeature(attacker.pos) === "Hill" ? config.hillAttackBonus : 0
+  // 先制ダメージ（formal firstStrikeDamage）: 4 レイヤー解決（ATK ＋ 丘(駐留) ＋ 接続・勢力の攻撃修飾 ＋ クリティカル
+  // − 森 − 防衛施設 − 防御修飾、最低 1）。反撃は ATK ＋ melee_all・CounterAtkMod − 全戦闘の防御修飾（森・防衛施設は効かない）。
   const critRoll = rollPercent(state.rngState, config.critRatePercent)
   const isCritical = critRoll.hit && config.critBonusDamage > 0
   const critBonus = isCritical ? config.critBonusDamage : 0
-  const forestReduction =
-    graph.getTerrain(targetTile) === "Land" && graph.getLandFeature(targetTile) === "Forest" ? config.forestDefenseReduction : 0
-  const defenseReduction = state.tiles[targetTile].facilities.includes("Defense") ? config.defenseFacilityReduction : 0
-  const attackerPower = getEffectiveMeleeAttackPower(state, attacker.owner)
-  const defenderPower = getEffectiveMeleeAttackPower(state, defender.owner)
-  const firstStrikeDamage = Math.max(1, attackerPower + hillBonus + critBonus - forestReduction - defenseReduction)
+  const attackerSide = combatSide(state, attacker)
+  const defenderSide = combatSide(state, defender)
+  const first = resolveCombatDamageBreakdown({ strike: "melee_first", basePower: config.attackPower, attacker: attackerSide, defender: defenderSide, critBonus })
+  const firstStrikeDamage = first.value
+  const hillBonus = first.terrainAttackBonus
+  const forestReduction = first.terrainDefenseReduction
+  const defenseReduction = first.facilityDefenseReduction
   const killed = defender.hp <= firstStrikeDamage
+  const defenderPower = killed
+    ? 0
+    : resolveCombatDamageBreakdown({ strike: "melee_counter", basePower: config.attackPower, attacker: defenderSide, defender: attackerSide }).value
   const attackerHp = killed ? attacker.hp : attacker.hp - defenderPower
   const attackerDied = attackerHp <= 0
 
@@ -308,7 +359,7 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
   } else if (attackerDied) {
     log.push({ kind: "UnitDefeated", unitId, owner: attacker.owner, atTile: attacker.pos, cause: "MeleeCounter" })
   }
-  const tiles = killed ? entered(state.tiles, targetTile, config, log) : state.tiles
+  const tiles = killed ? entered(state, state.tiles, targetTile, log) : state.tiles
   const units = { ...state.units, [unitId]: nextAttacker, [defender.id]: nextDefender }
   // 撃破数は倒した側に数える（先制撃破は攻撃側、反撃撃破は防衛側、M3-03）。
   const victor = killed ? attacker.owner : attackerDied ? defender.owner : null
@@ -339,21 +390,24 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
 export function resolveRangedAttack(state: EngineState, unitId: UnitId, targetTile: TileId): Resolution {
   const { config } = state
   const log = new EventLog(state.nextSeq, state.turn)
-  const { graph } = state.board
   const attacker = state.units[unitId]
   const defender = unitAt(state, targetTile) as TurnUnit
-  const isForest = (tile: TileId): boolean => graph.getTerrain(tile) === "Land" && graph.getLandFeature(tile) === "Forest"
-  const hasDefense = (tile: TileId): boolean => state.tiles[tile].facilities.includes("Defense")
-  const hillBonus =
-    attacker.pos === attacker.stationedAtTurnStart && graph.getLandFeature(attacker.pos) === "Hill" ? config.hillAttackBonus : 0
-  const forestReduction = isForest(targetTile) ? config.forestDefenseReduction : 0
-  const defenseReduction = hasDefense(targetTile) ? config.defenseFacilityReduction : 0
-  const firstStrikeDamage = Math.max(1, config.rangedAttackPower + hillBonus - forestReduction - defenseReduction)
+  const attackerSide = combatSide(state, attacker)
+  const defenderSide = combatSide(state, defender)
+  const first = resolveCombatDamageBreakdown({ strike: "ranged_first", basePower: config.rangedAttackPower, attacker: attackerSide, defender: defenderSide })
+  const firstStrikeDamage = first.value
+  const hillBonus = first.terrainAttackBonus
+  const forestReduction = first.terrainDefenseReduction
+  const defenseReduction = first.facilityDefenseReduction
   const killed = defender.hp <= firstStrikeDamage
-  const countered = !killed && hasDefense(targetTile)
-  const attackerForestReduction = countered && isForest(attacker.pos) ? config.forestDefenseReduction : 0
-  const attackerDefenseReduction = countered && hasDefense(attacker.pos) ? config.defenseFacilityReduction : 0
-  const counterDamage = countered ? Math.max(1, config.rangedCounterPower - attackerForestReduction - attackerDefenseReduction) : 0
+  // 長距離反撃は、目標が生き残り目標マスに防衛施設があるときだけ（M4b-05）。
+  const countered = !killed && state.tiles[targetTile].facilities.includes("Defense")
+  const counter = countered
+    ? resolveCombatDamageBreakdown({ strike: "ranged_counter", basePower: config.rangedCounterPower, attacker: defenderSide, defender: attackerSide })
+    : null
+  const attackerForestReduction = counter?.terrainDefenseReduction ?? 0
+  const attackerDefenseReduction = counter?.facilityDefenseReduction ?? 0
+  const counterDamage = counter?.value ?? 0
   const attackerHp = attacker.hp - counterDamage
   const attackerDied = attackerHp <= 0
 
@@ -408,7 +462,7 @@ export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution 
   const { config } = state
   const log = new EventLog(state.nextSeq, state.turn)
   const p = state.activePlayer
-  const cost = getTechCost(config, tech, p)
+  const cost = getTechCost(config, tech, p, victorySources(state, p))
   const newScience = state.science[p] - cost
   const science = { ...state.science, [p]: newScience }
   const techs: TechTable = { ...state.techs, [p]: withTech(state.techs[p], tech) }
@@ -573,6 +627,7 @@ export function resolveRecruitUnit(state: EngineState, targetTile?: TileId): Res
     visitedThisTurn: [spawnTile],
     stationedAtTurnStart: spawnTile,
     newlyRecruited: true,
+    ...(state.rulesetDef !== undefined ? { archetypeId: resolveDefaultArchetype(state.rulesetDef).id } : {}),
   }
   const units = { ...state.units, [unitId]: fresh }
   const cost = getEffectiveRecruitCost(state, p)
@@ -617,6 +672,11 @@ interface CaptureResult extends Captured {
  */
 function captureStations(state: EngineState, player: PlayerId, log: EventLog): CaptureResult {
   const { config } = state
+  const effects = effectsFor(state, player)
+  let pool: readonly RuinsRewardOption[] | null = null
+  const ruinsPool = (): readonly RuinsRewardOption[] =>
+    (pool ??= state.rulesetDef !== undefined ? state.rulesetDef.ruinsPool.map(ruinsOptionFromDefinition) : getRuinsRewardPool(config))
+  let units: UnitTable = state.units
   let tiles: TileTable = state.tiles
   let treasury: Treasury = state.treasury
   let science: Science = state.science
@@ -650,7 +710,7 @@ function captureStations(state: EngineState, player: PlayerId, log: EventLog): C
     }
     if (prev.feature === "Ruins" && !prev.ruinsExplored) {
       if (config.ruinsChoiceEnabled) {
-        const drawn = drawRuinsCandidates(getRuinsRewardPool(config), config.ruinsCandidateCount, rngState)
+        const drawn = drawRuinsCandidates(ruinsPool(), config.ruinsCandidateCount, rngState)
         rngState = drawn.nextRngState
         const candidates = drawn.candidates
         pending.push({ unitId: id, tileId: unit.pos, candidates })
@@ -673,14 +733,24 @@ function captureStations(state: EngineState, player: PlayerId, log: EventLog): C
       }
     }
     tiles = { ...tiles, [unit.pos]: next }
-    const granted = grantFirstArrivalIncome(tiles, unit.pos, id, player, treasury, config, log, science)
+    const granted = grantFirstArrivalIncome(tiles, unit.pos, id, player, treasury, config, log, science, effects)
     tiles = granted.tiles
     treasury = granted.treasury
     science = granted.science ?? science
+    // M14 CaptureHeal: その部隊が新たに自軍領へ変えた陸マス（中立・敵領奪取を問わず）で1回だけ回復する（上限 maxHp、0連鎖）。
+    const captureHeal = archetypeOf(state, unit.archetypeId)?.effects.reduce(
+      (sum, e) => (e.kind === "CaptureHeal" ? sum + Math.max(0, e.amount) : sum),
+      0,
+    ) ?? 0
+    const healed = Math.min(config.initialHp, unit.hp + captureHeal)
+    if (healed > unit.hp) {
+      units = { ...units, [id]: { ...unit, hp: healed } }
+      log.push({ kind: "UnitAutoHealed", unitId: id, owner: unit.owner, tileId: unit.pos, amount: healed - unit.hp, newHp: healed, sourceKind: "capture_heal" })
+    }
   }
   return {
     tiles,
-    units: state.units,
+    units,
     treasury,
     science,
     exploredRuinsCount,
@@ -769,6 +839,7 @@ export function resolveEndPlayerTurn(state: EngineState): Resolution {
       state: commitState({
         ...state,
         phase: "RuinsRewardChoice",
+        units: captured.units,
         tiles: captured.tiles,
         treasury: captured.treasury,
         science: captured.science,
@@ -792,7 +863,12 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
   const log = new EventLog(state.nextSeq, state.turn)
   const [head, ...rest] = state.pendingRuinsChoices
   const option = head.candidates[choiceIndex]
-  const applied = applyRuinsRewardOption(state, p, head.unitId, option, config)
+  const emblemContext: RuinsEmblemContext | undefined =
+    state.factionEmblems !== undefined || state.rulesetDef !== undefined
+      ? { factionEmblems: state.factionEmblems ?? { A: [], B: [] }, fallback: state.rulesetDef?.emblemOverflowFallback ?? [] }
+      : undefined
+  const applied = applyRuinsRewardOption(state, p, head.unitId, option, config, emblemContext)
+  const factionEmblems = applied.factionEmblems !== undefined ? { factionEmblems: applied.factionEmblems } : {}
   const tiles: TileTable = { ...state.tiles, [head.tileId]: { ...state.tiles[head.tileId], ruinsExplored: true } }
   const exploredRuinsCount = { ...state.exploredRuinsCount, [p]: state.exploredRuinsCount[p] + 1 }
   log.push({
@@ -805,11 +881,14 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
     newTreasury: applied.treasury[p],
     newScience: applied.science[p],
     rewardId: option.id,
+    ...(applied.applied.emblemGranted != null ? { emblemGranted: applied.applied.emblemGranted } : {}),
+    ...(applied.applied.fallbackApplied === true ? { fallbackApplied: true } : {}),
   })
   if (rest.length > 0) {
     return {
       state: commitState({
         ...state,
+        ...factionEmblems,
         units: applied.units,
         tiles,
         treasury: applied.treasury,
@@ -829,7 +908,7 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
     exploredRuinsCount,
     ...(state.tileFirstOwner !== undefined ? { tileFirstOwner: state.tileFirstOwner } : {}),
   }
-  return finalizeEndPlayerTurn(state, captured, log)
+  return finalizeEndPlayerTurn({ ...state, ...factionEmblems }, captured, log)
 }
 
 function economicConnectedTiles(
@@ -850,7 +929,7 @@ function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typ
   const reasonOf = (p: PlayerId): "ScienceVictory" | "EconomicVictory" | null => {
     if (state.techs[p].includes("Medieval")) return "ScienceVictory"
     const lockMet = p === "A" && config.roundEndEconomicLockIn && state.roundEndLockedEconA === true
-    if (lockMet || (econTiles[p].length >= config.economicVictoryTiles && s.treasury[p] >= getEconomicVictoryTreasury(config, p))) {
+    if (lockMet || (econTiles[p].length >= config.economicVictoryTiles && s.treasury[p] >= getEconomicVictoryTreasury(config, p, victorySources(state, p)))) {
       return "EconomicVictory"
     }
     return null
@@ -863,8 +942,8 @@ function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typ
   if (config.roundEndSimultaneousDraw) return { status: "Finished", winner: "Draw", victoryReason: "Draw" }
   const scienceForVp = config.roundEndRefundScienceVp
     ? {
-        A: s.science.A + (state.techs.A.includes("Medieval") ? getTechCost(config, "Medieval", "A") : 0),
-        B: s.science.B + (state.techs.B.includes("Medieval") ? getTechCost(config, "Medieval", "B") : 0),
+        A: s.science.A + (state.techs.A.includes("Medieval") ? getTechCost(config, "Medieval", "A", victorySources(state, "A")) : 0),
+        B: s.science.B + (state.techs.B.includes("Medieval") ? getTechCost(config, "Medieval", "B", victorySources(state, "B")) : 0),
       }
     : s.science
   const vp = computeVpBreakdown(s.tiles, s.connectedTiles, s.treasury, state.defeatedEnemyCount, config, {
@@ -902,10 +981,11 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
     captured.science,
     state.board.capitals[activePlayer],
     hasTech(state, activePlayer, "Domestic"),
+    effectsFor(state, activePlayer),
   )
   const science = produced.science ?? captured.science
   // ⑤
-  const units = applyAutoHeal(captured.units, connectedTiles, activePlayer, config, log, produced.tiles)
+  const units = applyAutoHeal(captured.units, connectedTiles, activePlayer, config, log, produced.tiles, effectsFor(state, activePlayer))
   const settled: Settled = {
     tiles: produced.tiles,
     treasury: produced.treasury,
@@ -921,7 +1001,8 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
     if (activePlayer === "A") {
       if (config.roundEndEconomicLockIn) {
         const econTiles = economicConnectedTiles(connectedTiles, config, captured.tileFirstOwner)
-        nextLockedEconA = econTiles.A.length >= config.economicVictoryTiles && produced.treasury.A >= getEconomicVictoryTreasury(config, "A")
+        nextLockedEconA =
+          econTiles.A.length >= config.economicVictoryTiles && produced.treasury.A >= getEconomicVictoryTreasury(config, "A", victorySources(state, "A"))
       }
     } else {
       const roundEnd = evaluateRoundEndVictory(state, settled)
@@ -929,7 +1010,10 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
       nextLockedEconA = undefined
     }
   } else {
-    const economic = evaluateEconomicVictory(economicConnectedTiles(connectedTiles, config, captured.tileFirstOwner), produced.treasury, config)
+    const economic = evaluateEconomicVictory(economicConnectedTiles(connectedTiles, config, captured.tileFirstOwner), produced.treasury, config, {
+      A: victorySources(state, "A"),
+      B: victorySources(state, "B"),
+    })
     if (economic.status === "Finished") return finish(state, settled, economic, log)
   }
   // ⑦

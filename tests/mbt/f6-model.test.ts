@@ -11,6 +11,7 @@ import {
   unlockTech,
 } from "../../src/core/engine.ts"
 import type { CommandResult, EngineState } from "../../src/core/engine.ts"
+import type { GameEvent } from "../../src/core/events.ts"
 import { DEFAULT_RULE_CONFIG, M5A_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { TILE_VISIBILITIES } from "../../src/core/observation.ts"
 import type { PlayerObservation } from "../../src/core/observation.ts"
@@ -161,6 +162,28 @@ describe("F6 の状態射影（観測18項目＋ explored・snapshots・observat
     expect(() => projectF6Observation(s, "A", lost)).toThrow(/snapshot/)
   })
 
+  it("f6ResourceSlotIdProjectionTest: Visible / Explored の資源マスの resourceSlotId は、そのマスの既知スロットと一致しなければ射影エラー（M14-A1-m2）", () => {
+    const s = init(false)
+    const base = projectObservation(s, "A")
+    const resources = Object.values(base.tiles).filter((t) => t.visibility !== "Unexplored" && t.feature === "Resource")
+    expect(resources.length).toBeGreaterThan(0)
+    // 正しい射影は通る。
+    expect(() => projectF6Observation(s, "A", base)).not.toThrow()
+    const target = resources[0]
+    expect(target.resourceSlotId).toEqual(expect.any(String))
+    const withSlot = (slot: unknown): PlayerObservation =>
+      ({ ...base, tiles: { ...base.tiles, [target.id]: { ...target, resourceSlotId: slot } } }) as PlayerObservation
+    // 別マスのスロット ID・空文字・null を明示した値は不一致で射影エラー。
+    const other = resources.find((r) => r.resourceSlotId !== target.resourceSlotId)?.resourceSlotId ?? "iron_atk_wrong_tile"
+    for (const wrong of [other, "", "grain_other", null]) {
+      expect(() => projectF6Observation(s, "A", withSlot(wrong)), String(wrong)).toThrow(/既知スロット/)
+    }
+    // 省略は情報を増やさないので許す（F6 の変異ヘルパーは観測マスを作り直す）。
+    const { resourceSlotId: _omit, ...withoutSlot } = target
+    const omitted = { ...base, tiles: { ...base.tiles, [target.id]: withoutSlot } } as PlayerObservation
+    expect(() => projectF6Observation(s, "A", omitted)).not.toThrow()
+  })
+
   it("f6RecruitFlagHiddenProjectionTest: 霧ありの進行中、視界外（Unexplored / Explored）の敵部隊の newlyRecruited は null 必須で、真偽値なら漏洩として射影エラー（M5a-T04-fix1 S01）", () => {
     const s = init()
     const base = projectObservation(s, "A")
@@ -256,5 +279,128 @@ describe("イベントフィルタの漏れ検査（projectEventsForPlayer）", 
     const after2 = (unlocked as { state: EngineState }).state
     expect(f6EventLeaks(unlocked.events, unlocked.events, "A", before, after2, exp(before), exp(after2)).join("\n")).toMatch(/TechUnlocked/)
     expect(f6EventLeaks(unlocked.events, [], "B", before, after2, exp(before), exp(after2)).join("\n")).toMatch(/自軍/)
+  })
+
+  it("f6PublicSeqContractTest: 霧ありの進行中は可視イベントだけの 0 始まりの seq を必須とし、生の seq・内容の書き換え・順序の入れ替えを検出する（M14-A1-M1）", () => {
+    let s = ok(unlockTech(init(), "Combat"))
+    s = ok(endPlayerTurn(s))
+    const before = s
+    const ended = CORE_F6_ENGINE.endPlayerTurn(before)
+    expect(ended.ok).toBe(true)
+    const after = (ended as { state: EngineState }).state
+    const exp = (st: EngineState) => projectF6EngineState(st)
+    expect(ended.events[0].seq).toBeGreaterThan(0)
+    for (const p of ["A", "B"] as const) {
+      const kept = projectEventsForPlayer(ended.events, p, before, after)
+      expect(kept.length).toBeGreaterThan(1)
+      expect(kept.map((e) => e.seq)).toEqual(kept.map((_, i) => i))
+      expect(f6EventLeaks(ended.events, kept, p, before, after, exp(before), exp(after))).toEqual([])
+      // 選別・内容は正しくても生の seq を残せば漏れ。
+      const raw = kept.map((e) => ended.events.find((o) => o.kind === e.kind && JSON.stringify({ ...o, seq: 0 }) === JSON.stringify({ ...e, seq: 0 })) ?? e)
+      expect(f6EventLeaks(ended.events, raw, p, before, after, exp(before), exp(after)).join("\n")).toMatch(/公開 seq/)
+      // 連番は正しくても順序を入れ替えれば検出する。
+      const swapped = [kept[1], kept[0], ...kept.slice(2)].map((e, i) => ({ ...e, seq: i }))
+      expect(f6EventLeaks(ended.events, swapped, p, before, after, exp(before), exp(after)).join("\n")).toMatch(/順序/)
+      // 連番は正しくても内容（ターン）を書き換えれば検出する。
+      const edited = kept.map((e, i) => (i === 0 ? { ...e, turn: e.turn + 1 } : e))
+      expect(f6EventLeaks(ended.events, edited, p, before, after, exp(before), exp(after)).join("\n")).toMatch(/書き換えた/)
+    }
+    // God・霧なし・決着後は元の seq のまま。
+    expect(projectEventsForPlayer(ended.events, "God", before, after)).toEqual(ended.events)
+  })
+
+  describe("f6OpponentHealContractTest: 相手の回復は部隊ごとの合計1件だけを期待し、段階の追加・合計量の差し替え・欠落を検出する（M14-A1-M1）", () => {
+    // B の手番終了で B0・B1 が回復する盤面を、A の視界内（B1 はマス 2、B0 はマス 7）へ置き直す。B1 は森相当の2段階回復
+    // （接続回復 +2 → 地形再生 +1、合計 +3）、B0 は1段階回復（+1）の生イベント列を組み立てる（生の並びは B1 → B0）。
+    const scenario = () => {
+      let s = ok(unlockTech(init(), "Combat"))
+      s = ok(endPlayerTurn(s))
+      const place = (st: EngineState, hp: Record<string, number>): EngineState => ({
+        ...st,
+        units: {
+          ...st.units,
+          B0: { ...st.units["B0"], pos: 7, hp: hp["B0"] },
+          B1: { ...st.units["B1"], pos: 2, hp: hp["B1"] },
+        },
+      })
+      const before = place(s, { B0: 2, B1: 1 })
+      const ended = CORE_F6_ENGINE.endPlayerTurn(before)
+      expect(ended.ok).toBe(true)
+      const after = place((ended as { state: EngineState }).state, { B0: 3, B1: 4 })
+      const base = ended.events.filter((e) => e.kind !== "UnitAutoHealed")
+      const at = base.findIndex((e) => e.kind === "PlayerTurnEnded")
+      const seq0 = ended.events[0].seq
+      const heals: GameEvent[] = [
+        { kind: "UnitAutoHealed", unitId: "B1", owner: "B", tileId: 2, amount: 2, newHp: 3, sourceKind: "connected_heal", seq: 0, turn: before.turn },
+        { kind: "UnitAutoHealed", unitId: "B1", owner: "B", tileId: 2, amount: 1, newHp: 4, sourceKind: "terrain_regenerate", seq: 0, turn: before.turn },
+        { kind: "UnitAutoHealed", unitId: "B0", owner: "B", tileId: 7, amount: 1, newHp: 3, seq: 0, turn: before.turn },
+      ]
+      const events = [...base.slice(0, at), ...heals, ...base.slice(at)].map((e, i) => ({ ...e, seq: seq0 + i }) as GameEvent)
+      const exp = (st: EngineState) => projectF6EngineState(st)
+      const kept = projectEventsForPlayer(events, "A", before, after)
+      const leaks = (shown: readonly GameEvent[]) =>
+        f6EventLeaks(events, shown.map((e, i) => ({ ...e, seq: i }) as GameEvent), "A", before, after, exp(before), exp(after))
+      return { events, kept, leaks }
+    }
+    const healsOf = (es: readonly GameEvent[]) => es.filter((e) => e.kind === "UnitAutoHealed")
+
+    it("正しいフィルタ: B0・B1 とも合計1件（段階なし・部隊 ID 順・B1 は合計 +3）で、漏れなし", () => {
+      const { kept, leaks } = scenario()
+      expect(healsOf(kept)).toEqual([
+        expect.objectContaining({ unitId: "B0", amount: 1, newHp: 3 }),
+        expect.objectContaining({ unitId: "B1", amount: 3, newHp: 4 }),
+      ])
+      expect(healsOf(kept).some((e) => "sourceKind" in e)).toBe(false)
+      expect(leaks(kept)).toEqual([])
+      // 並びを生の順（B1 → B0）へ戻すと部隊 ID 順の違反として検出する。
+      const i0 = kept.findIndex((e) => e.kind === "UnitAutoHealed" && e.unitId === "B0")
+      const i1 = kept.findIndex((e) => e.kind === "UnitAutoHealed" && e.unitId === "B1")
+      const swapped = kept.map((e, i) => (i === i0 ? kept[i1] : i === i1 ? kept[i0] : e))
+      expect(leaks(swapped).join("\n")).toMatch(/順序/)
+    })
+
+    it("Sol 1: sourceKind を消した中間回復（B1 の接続回復 +2 → HP 3）を追加すると、件数過剰として検出する", () => {
+      const { kept, leaks } = scenario()
+      const at = kept.findIndex((e) => e.kind === "UnitAutoHealed" && e.unitId === "B1")
+      const stage: GameEvent = { kind: "UnitAutoHealed", unitId: "B1", owner: "B", tileId: 2, amount: 2, newHp: 3, seq: 0, turn: kept[at].turn }
+      const tampered = [...kept.slice(0, at), stage, ...kept.slice(at)]
+      expect(tampered.some((e) => "sourceKind" in e)).toBe(false)
+      const problems = leaks(tampered)
+      expect(problems).not.toEqual([])
+      expect(problems.join("\n")).toMatch(/B1|回復/)
+    })
+
+    it("Sol 2: 合計回復 +3 を最終段階の +1 へ差し替えると、合計量の不一致として検出する", () => {
+      const { kept, leaks } = scenario()
+      const tampered = kept.map((e) => (e.kind === "UnitAutoHealed" && e.unitId === "B1" ? ({ ...e, amount: 1 } as GameEvent) : e))
+      const problems = leaks(tampered)
+      expect(problems).not.toEqual([])
+      expect(problems.join("\n")).toMatch(/書き換えた|合計量/)
+    })
+
+    it("Sol 3: 可視の集約回復（B1）を削除すると、欠落として検出する", () => {
+      const { kept, leaks } = scenario()
+      const tampered = kept.filter((e) => !(e.kind === "UnitAutoHealed" && e.unitId === "B1"))
+      expect(tampered.length).toBe(kept.length - 1)
+      const problems = leaks(tampered)
+      expect(problems).not.toEqual([])
+      expect(problems.join("\n")).toMatch(/欠落|伏せた/)
+    })
+
+    it("Sol 4: 相手の集約回復2件（部隊 ID 順）を TurnAdvanced の後ろ、または先行する可視イベントの前へ動かすと、順序違反として検出する", () => {
+      const { kept, leaks } = scenario()
+      const isHeal = (e: GameEvent) => e.kind === "UnitAutoHealed"
+      const heals = kept.filter(isHeal)
+      expect(heals.length).toBe(2)
+      const rest = kept.filter((e) => !isHeal(e))
+      const turnAt = rest.findIndex((e) => e.kind === "TurnAdvanced")
+      expect(turnAt).toBeGreaterThanOrEqual(0)
+      // 後ろへ: TurnAdvanced の後ろへ回復2件を移す。
+      expect(leaks([...rest.slice(0, turnAt + 1), ...heals, ...rest.slice(turnAt + 1)]).join("\n")).toMatch(/順序/)
+      // 前へ: 元は先行する可視イベントの後ろにある回復2件を、先頭へ移す。
+      const firstHeal = kept.findIndex(isHeal)
+      expect(firstHeal).toBeGreaterThan(0)
+      expect(leaks([...heals, ...rest]).join("\n")).toMatch(/順序/)
+    })
   })
 })

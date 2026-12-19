@@ -1,5 +1,7 @@
 // 試作パラメータ。ロジック側にマジックナンバーを直書きせず、ここから受け取る。
 // HP と攻撃力は2倍整数スケール（HP4＝表示2、攻撃2＝表示1、決定 #8）。
+import { resolveVictoryThresholdBreakdown } from "./effects.ts"
+import type { EffectSource, LayeredResolution } from "./effects.ts"
 import { TECH_IDS } from "./types.ts"
 import type { FacilityType, PlayerId, TechId, TileId } from "./types.ts"
 
@@ -329,7 +331,10 @@ export const M3_RULE_CONFIG: RuleConfig = Object.freeze({
 })
 
 /** 施設種別ごとの建設コスト。 */
-export function getFacilityCost(config: RuleConfig, facility: FacilityType): number {
+export function getFacilityCost(
+  config: Pick<RuleConfig, "economicFacilityCost" | "scienceFacilityCost" | "defenseFacilityCost">,
+  facility: FacilityType,
+): number {
   switch (facility) {
     case "Economic":
       return config.economicFacilityCost
@@ -340,8 +345,33 @@ export function getFacilityCost(config: RuleConfig, facility: FacilityType): num
   }
 }
 
-/** 技術ごとの習得コスト（player 指定時は M9 の勢力別中世コスト割引を反映）。 */
-export function getTechCost(config: RuleConfig, tech: TechId, player?: PlayerId): number {
+/** 旧 M9 の勢力別割引（RuleConfig の数値）を文明由来の VictoryThresholdMod として表す（stackKey は M10 文明の写像と同じ）。 */
+function legacyDiscountSources(
+  target: "econTreasury" | "finalTechCost",
+  discount: number,
+): readonly EffectSource[] {
+  if (discount === 0) return []
+  return [
+    {
+      sourceKind: "civ",
+      sourceId: "civ:config",
+      labelKey: "civ.config",
+      effects: [{ kind: "VictoryThresholdMod", target, delta: -discount, stackKey: target === "econTreasury" ? "civ_economic" : "civ_science" }],
+    },
+  ]
+}
+
+/**
+ * 技術ごとの習得コスト（player 指定時は M9 の勢力別中世コスト割引を反映）。中世は VictoryThresholdMod(finalTechCost) を
+ * 4 レイヤーで解決し、下限 0（L4）。extraSources は島の文明・紋章の発生元。
+ */
+export function getTechCost(
+  config: Pick<RuleConfig, "combatTechCost" | "navigationTechCost" | "domesticTechCost" | "medievalTechCost"> &
+    Partial<Pick<RuleConfig, "playerMedievalCostDiscount">>,
+  tech: TechId,
+  player?: PlayerId,
+  extraSources: readonly EffectSource[] = [],
+): number {
   switch (tech) {
     case "Combat":
       return config.combatTechCost
@@ -351,17 +381,29 @@ export function getTechCost(config: RuleConfig, tech: TechId, player?: PlayerId)
       return config.domesticTechCost
     case "Medieval": {
       const discount = player === undefined ? 0 : (config.playerMedievalCostDiscount?.[player] ?? 0)
-      return Math.max(0, config.medievalTechCost - discount)
+      const sources = player === undefined ? [] : [...legacyDiscountSources("finalTechCost", discount), ...extraSources]
+      return resolveVictoryThresholdBreakdown({ target: "finalTechCost", base: config.medievalTechCost, sources }).value
     }
   }
 }
 
-/** 勢力ごとの経済勝利に必要な国庫閾値（M9 の勢力別割引を反映、下限 0）。 */
+/** 勢力ごとの経済勝利に必要な国庫閾値（M9 の勢力別割引と島の文明・紋章の VictoryThresholdMod を 4 レイヤーで反映、下限 0）。 */
 export function getEconomicVictoryTreasury(
   config: Pick<RuleConfig, "economicVictoryTreasury"> & Partial<Pick<RuleConfig, "playerEconomicTreasuryDiscount">>,
   player: PlayerId,
+  extraSources: readonly EffectSource[] = [],
 ): number {
-  return Math.max(0, config.economicVictoryTreasury - (config.playerEconomicTreasuryDiscount?.[player] ?? 0))
+  return getEconomicVictoryTreasuryBreakdown(config, player, extraSources).value
+}
+
+/** getEconomicVictoryTreasury の内訳つき版（HUD・テスト用）。 */
+export function getEconomicVictoryTreasuryBreakdown(
+  config: Pick<RuleConfig, "economicVictoryTreasury"> & Partial<Pick<RuleConfig, "playerEconomicTreasuryDiscount">>,
+  player: PlayerId,
+  extraSources: readonly EffectSource[] = [],
+): LayeredResolution {
+  const sources = [...legacyDiscountSources("econTreasury", config.playerEconomicTreasuryDiscount?.[player] ?? 0), ...extraSources]
+  return resolveVictoryThresholdBreakdown({ target: "econTreasury", base: config.economicVictoryTreasury, sources })
 }
 
 const POSITIVE_INTEGER_KEYS = [
@@ -606,3 +648,5 @@ export function createRuleConfig(overrides: Partial<RuleConfig> = {}): RuleConfi
   writable.playerInitialTechs = normalizePlayerInitialTechs(merged.playerInitialTechs)
   return Object.freeze(merged)
 }
+
+export { buildRulesetFromRuleConfig } from "./islands/classic-compat.ts"

@@ -6,6 +6,7 @@ import {
   serializeAudioSettings,
 } from "./effects.ts"
 import type { AudioSettings, SoundCueId } from "./effects.ts"
+import type { AudioPresetId } from "./flavors/index.ts"
 
 export const AUDIO_STORAGE_KEY = "10turn4x.m12.audio.v1"
 
@@ -47,6 +48,9 @@ export interface StorageLike {
 }
 
 export interface AudioEngine {
+  /** 島の BGM/SE プリセットを切り替える（音階・音色・間隔）。再生中の BGM は新しいプリセットで鳴らし直す。 */
+  setAudioPreset(preset: AudioPresetId): void
+  getAudioPreset(): AudioPresetId
   unlock(): void
   getSettings(): AudioSettings
   updateSettings(patch: Partial<AudioSettings>): AudioSettings
@@ -170,9 +174,79 @@ const CUE_RECIPES: Readonly<Record<SoundCueId, readonly ToneStep[]>> = {
   reject: [{ freq: 185, endFreq: 145, delay: 0, duration: 0.1, type: "square", gain: 0.12 }],
 }
 
-// 古代地中海風 D ドリア旋法リラ・フレーズ（D4-F4-A4-C5-A4-G4-E4-D4）
-const BGM_LYRE_NOTES_HZ = [293.66, 349.23, 440, 523.25, 440, 392, 329.63, 293.66] as const
-const BGM_STEP_MS = 650
+/** 島ごとの BGM・SE の音づくり。mediterranean が従来の音（互換）。 */
+interface PresetProfile {
+  readonly bgmNotes: readonly number[]
+  readonly bgmStepMs: number
+  readonly bgmType: OscillatorType
+  readonly bgmGain: number
+  readonly bassHz: number
+  readonly bassType: OscillatorType
+  /** SE の周波数倍率。 */
+  readonly pitchScale: number
+  /** SE の波形差し替え（未指定の波形は元のまま）。 */
+  readonly timbreMap: Readonly<Partial<Record<OscillatorType, OscillatorType>>>
+}
+
+const profile = (p: PresetProfile): PresetProfile => Object.freeze(p)
+
+export const AUDIO_PRESET_PROFILES: Readonly<Record<AudioPresetId, PresetProfile>> = Object.freeze({
+  // 古代地中海風 D ドリア旋法リラ・フレーズ（D4-F4-A4-C5-A4-G4-E4-D4）
+  mediterranean: profile({
+    bgmNotes: [293.66, 349.23, 440, 523.25, 440, 392, 329.63, 293.66],
+    bgmStepMs: 650,
+    bgmType: "triangle",
+    bgmGain: 0.14,
+    bassHz: 146.83,
+    bassType: "sine",
+    pitchScale: 1,
+    timbreMap: {},
+  }),
+  // 白亜の星海: 高く澄んだリディア五音（G4-A4-D5-E5-G5-E5-D5-A4）。丸い正弦波でゆったり。
+  astral: profile({
+    bgmNotes: [392, 440, 587.33, 659.25, 783.99, 659.25, 587.33, 440],
+    bgmStepMs: 820,
+    bgmType: "sine",
+    bgmGain: 0.13,
+    bassHz: 196,
+    bassType: "sine",
+    pitchScale: 1.26,
+    timbreMap: { sawtooth: "triangle", square: "sine" },
+  }),
+  // 黒煙の歯車: 低いハ短調の行進（C3-Eb3-A3-C4…）。矩形波・鋸歯波の無骨な音。
+  ferro: profile({
+    bgmNotes: [130.81, 155.56, 196, 261.63, 196, 174.61, 155.56, 130.81],
+    bgmStepMs: 520,
+    bgmType: "square",
+    bgmGain: 0.07,
+    bassHz: 65.41,
+    bassType: "sawtooth",
+    pitchScale: 0.75,
+    timbreMap: { sine: "square", triangle: "sawtooth" },
+  }),
+  // 胞子回廊: 全音音階の揺らぐ旋律（C4-D4-E4-F#4-G#4-F#4-E4-D4）。柔らかな正弦波。
+  spore: profile({
+    bgmNotes: [261.63, 293.66, 329.63, 369.99, 415.3, 369.99, 329.63, 293.66],
+    bgmStepMs: 720,
+    bgmType: "sine",
+    bgmGain: 0.15,
+    bassHz: 130.81,
+    bassType: "triangle",
+    pitchScale: 1.12,
+    timbreMap: { sawtooth: "sine", square: "triangle" },
+  }),
+})
+
+/** プリセットを SE のステップへ適用する（mediterranean は恒等）。 */
+function applyPreset(step: ToneStep, profile: PresetProfile): ToneStep {
+  if (profile.pitchScale === 1 && Object.keys(profile.timbreMap).length === 0) return step
+  return {
+    ...step,
+    freq: step.freq * profile.pitchScale,
+    ...(step.endFreq === undefined ? {} : { endFreq: step.endFreq * profile.pitchScale }),
+    type: profile.timbreMap[step.type] ?? step.type,
+  }
+}
 
 export function createAudioEngine(deps: CreateAudioEngineDeps = {}): AudioEngine {
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage
@@ -185,6 +259,7 @@ export function createAudioEngine(deps: CreateAudioEngineDeps = {}): AudioEngine
   let bgmTimer: ReturnType<typeof setInterval> | null = null
   let bgmStepIndex = 0
   let disposed = false
+  let preset: AudioPresetId = "mediterranean"
 
   function scheduleTone(step: ToneStep, masterVolume: number): void {
     if (ctx === null || ctx.state === "closed" || masterVolume <= 0) return
@@ -221,12 +296,14 @@ export function createAudioEngine(deps: CreateAudioEngineDeps = {}): AudioEngine
     if (ctx === null || ctx.state !== "running" || settings.muted || !settings.bgmEnabled || settings.bgmVolume <= 0 || pageHidden) {
       return
     }
-    const freq = BGM_LYRE_NOTES_HZ[bgmStepIndex % BGM_LYRE_NOTES_HZ.length] ?? 293.66
-    scheduleTone({ freq, delay: 0, duration: 0.42, type: "triangle", gain: 0.14 }, settings.bgmVolume)
+    const profile = AUDIO_PRESET_PROFILES[preset]
+    const notes = profile.bgmNotes
+    const freq = notes[bgmStepIndex % notes.length] ?? 293.66
+    scheduleTone({ freq, delay: 0, duration: 0.42, type: profile.bgmType, gain: profile.bgmGain }, settings.bgmVolume)
     if (bgmStepIndex % 4 === 0) {
-      scheduleTone({ freq: 146.83, delay: 0, duration: 1.4, type: "sine", gain: 0.1 }, settings.bgmVolume)
+      scheduleTone({ freq: profile.bassHz, delay: 0, duration: 1.4, type: profile.bassType, gain: 0.1 }, settings.bgmVolume)
     }
-    bgmStepIndex = (bgmStepIndex + 1) % BGM_LYRE_NOTES_HZ.length
+    bgmStepIndex = (bgmStepIndex + 1) % notes.length
   }
 
   function syncBgm(): void {
@@ -236,7 +313,7 @@ export function createAudioEngine(deps: CreateAudioEngineDeps = {}): AudioEngine
     }
     if (bgmTimer !== null) return
     playBgmBeat()
-    bgmTimer = setInterval(playBgmBeat, BGM_STEP_MS)
+    bgmTimer = setInterval(playBgmBeat, AUDIO_PRESET_PROFILES[preset].bgmStepMs)
   }
 
   function unlock(): void {
@@ -258,7 +335,8 @@ export function createAudioEngine(deps: CreateAudioEngineDeps = {}): AudioEngine
   function playCue(cue: SoundCueId): void {
     if (disposed || !unlocked || ctx === null || settings.muted || settings.seVolume <= 0 || pageHidden) return
     const recipe = CUE_RECIPES[cue]
-    for (const step of recipe) scheduleTone(step, settings.seVolume)
+    const profile = AUDIO_PRESET_PROFILES[preset]
+    for (const step of recipe) scheduleTone(applyPreset(step, profile), settings.seVolume)
   }
 
   function playCues(cues: readonly SoundCueId[]): void {
@@ -273,6 +351,15 @@ export function createAudioEngine(deps: CreateAudioEngineDeps = {}): AudioEngine
     saveSettings(storage, settings)
     syncBgm()
     return settings
+  }
+
+  function setAudioPreset(next: AudioPresetId): void {
+    if (next === preset || !Object.hasOwn(AUDIO_PRESET_PROFILES, next)) return
+    preset = next
+    bgmStepIndex = 0
+    // 再生中の BGM は新しい音階・間隔で鳴らし直す。
+    stopBgm()
+    syncBgm()
   }
 
   function setPageHidden(hidden: boolean): void {
@@ -294,6 +381,8 @@ export function createAudioEngine(deps: CreateAudioEngineDeps = {}): AudioEngine
   }
 
   return {
+    setAudioPreset,
+    getAudioPreset: () => preset,
     unlock,
     getSettings: () => settings,
     updateSettings,

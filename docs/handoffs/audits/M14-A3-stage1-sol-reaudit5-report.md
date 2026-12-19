@@ -1,0 +1,9 @@
+Verdict: APPROVE
+
+**M14-A3 Stage 1 第5回再監査**で、第4回の残件3点はすべて解消しました。`29ca374..86e9933` の統合差分を承認します。
+
+1. **指標Bの測定条件**。仕様 §3.2 と `M14-D10` は、未選択 State B を `1259×800` で **66.58%**、`1100×800` で **70.65%** と明記しています。両値とも保存されたSVG矩形からの再計算と一致しました。[仕様 §3.2](/Users/aoitan/workspace/100apps/10-turn-4x/docs/spec/ux-redesign-and-wireframes.md:142) · [M14-D10](/Users/aoitan/workspace/100apps/10-turn-4x/docs/decisions/decision-log.md:480)
+2. **1100×800 の離間値**。State C のトースト右端は `12 + 136 = 148`。ドック左端 `230` との水平離間は **`+82.00px`**、上下離間は `650 − 608 = +42.00px`、左端ヘクス `#0/#12/#24` との水平離間は `256.45 − 148 = +108.45px` です。State B の `854×728 / 880,000` も **70.65%** と一致しました。[実測矩形](/Users/aoitan/workspace/100apps/10-turn-4x/docs/handoffs/reports/m14-ux-redesign-verification.md:59)
+3. **最新PNGの紐付け**。報告書111行目は `6fc7cc1` の `165314ab/final_step_12.png` を参照しています。保存PNGは `1024×745` に縮小されていますが、`1100×800` の記録と配置が一致します。`901×800` のPNGとともに、ドックとトーストの同時表示、全36ヘクスの非遮蔽を目視で確認しました。幅 `136px` とトーストの `bottom: 192px` は保存矩形とCSSで照合しました。[報告書の証跡欄](/Users/aoitan/workspace/100apps/10-turn-4x/docs/handoffs/reports/m14-ux-redesign-verification.md:111) · [1100px PNG](/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/165314ab-ffc5-4d49-9164-bb17380c9bda/final_step_12.png) · [901px PNG](/Users/aoitan/.gemini/antigravity/brain/b9911f2e-dd03-4cc9-8f56-4d1225369df8/browser_evidence/139264f3-d473-49f8-ab4c-112e1a536b92/final_step_22.png) · [CSS](/Users/aoitan/workspace/100apps/10-turn-4x/index.html:358)
+
+**統合監査**。`6fc7cc1..86e9933` の差分は `docs/` の3ファイルのみで、コード・CSS・テストの変更は0件でした。統合範囲の指定保護パスは差分なし。`git diff --check 29ca374..86e9933` と指定の `tsc --noEmit --incremental false` は終了コード `0` でした。ビルドとVitest 106ファイル・3,563テストの通過は `6fc7cc1` の保存記録に基づきます。ブラウザ確認には保存PNGを使用しました。[検証記録](/Users/aoitan/workspace/100apps/10-turn-4x/docs/handoffs/reports/m14-ux-redesign-verification.md:103)

@@ -1,0 +1,105 @@
+// 互換アーカイブ島『古典地中海（M10 基準）』。既存 src/web/flavor.ts の文言を島定義の枠へ束ねる（flavor.ts は後方互換のためそのまま残す）。
+import type { PlayerId, VictoryReason, Winner } from "../../core/types.ts"
+import { CIVILIZATION_FLAVOR, FACILITY_FLAVOR, RUINS_FLAVOR, RULE_GUIDE_SECTIONS, TECH_FLAVOR, formatVictoryEpilogue as formatClassicEpilogue } from "../flavor.ts"
+import type { IslandFlavorDefinition, VictoryEpilogueText } from "./types.ts"
+
+const label = (name: string, shortLabel: string, emblem: string, desc: string) => Object.freeze({ name, shortLabel, emblem, desc })
+
+export const CLASSIC_MEDITERRANEAN_FLAVOR: IslandFlavorDefinition = Object.freeze({
+  islandId: "classic_mediterranean",
+  title: "古典地中海（M10基準）",
+  englishTitle: "Classic Mediterranean",
+  tagline: "回帰・比較用の互換アーカイブ。5文明の王道バランス戦。",
+  badge: "🏛",
+  featureTags: ["互換ベースライン", "M10ルール", "霧と遺跡三択"],
+  ruleSummary: "M3〜M10 の検証済みルールそのまま。島ごとの差分はなし。",
+  estimatedTime: "10ターン / 約5分",
+  themeTokens: Object.freeze({
+    bg: "#f4efe3",
+    bgDeep: "#e6dfcd",
+    card: "#fffaf0",
+    card2: "#f3ead6",
+    accent: "#8a5a1b",
+    accentBright: "#b7791f",
+    border: "#cdbf9f",
+    text: "#1c1917",
+    muted: "#6b6252",
+    seaFrame: "#bae6fd",
+    danger: "#b91c1c",
+    colorScheme: "light",
+  }),
+  boardPalette: Object.freeze({
+    terrain: Object.freeze({
+      Plain: "#d9f0b8",
+      Forest: "#8fd19e",
+      Hill: "#deb887",
+      Resource: "#f4e285",
+      ResourceIron: "#c7d6e3",
+      ResourceOre: "#c7d2fe",
+      Ruins: "#dfd3f2",
+      RuinsExplored: "#dcd8cc",
+      Sea: "#bae6fd",
+      Mountain: "#cbd5e1",
+    }),
+    memoryFill: Object.freeze({
+      Plain: "#d2dec1",
+      Forest: "#9abaa2",
+      Hill: "#c9b194",
+      Resource: "#e3dcb6",
+      ResourceIron: "#cbd3db",
+      ResourceOre: "#cdd3ec",
+      Ruins: "#d9d3e3",
+      RuinsExplored: "#d6d4cd",
+      Sea: "#d3dfe6",
+      Mountain: "#cfd2d6",
+    }),
+  }),
+  terrainLabels: Object.freeze({
+    Land: label("陸", "陸", "⛰", "歩いて渡れる陸地。"),
+    Sea: label("海", "海", "〜", "航海技術があれば進入でき、2回通ると航路になる。"),
+    Mountain: label("山", "山", "▲", "進入できない山。"),
+  }),
+  featureLabels: Object.freeze({
+    Plain: label("平地", "陸", "🌾", "特徴のない陸地。"),
+    Forest: label("森", "森", "♣", "防御時に先制ダメージ-1。"),
+    Hill: label("丘", "丘", "△", "動かず滞在すると先制・射撃+1。"),
+    Resource: label("資源", "資源", "◆", "接続すると資金・科学の恩恵がある。"),
+    Ruins: label("遺跡", "遺跡", "☆", "初領有で部族報酬の3候補から1つを選べる。"),
+    RuinsExplored: label("遺跡（探索済み）", "遺跡済", "☆", "報酬を受け取った遺跡。"),
+  }),
+  resourceLabels: Object.freeze({
+    Resource: label("穀倉", "◆資源", "🌾", "接続すると毎ターン資金が増える。"),
+    grain: label("穀倉", "◆資源", "🌾", "先着資金・安定資金の恩恵。"),
+    ore1: label("鉱石", "◈鉱石", "◈", "先着科学+1・安定科学+1"),
+    ore2: label("鉱石+", "◈鉱石", "◈", "安定科学 接続+2 / 飛地+1"),
+    ore_front: label("鉱石", "◈鉱石", "◈", "先着科学+2・安定科学+1"),
+    iron_recruit: label("鉄(徴兵)", "⚒鉄", "⚒", "接続で徴兵費-2・資金+1"),
+    iron_recruit_0t: label("鉄", "⚒鉄", "⚒", "接続で徴兵費-2"),
+    iron_heal: label("鉄(回復)", "⚒鉄", "⚒", "接続で自動回復+1・資金+1"),
+    iron_heal_0t: label("鉄(回復)", "⚒鉄", "⚒", "接続で自動回復+1"),
+    iron_atk: label("鉄(攻撃)", "⚒鉄", "⚒", "接続で近接攻撃力+1"),
+    iron_fac_0t: label("鉄(建設)", "⚒鉄", "⚒", "接続で施設建設費-2"),
+    iron_rec_sci: label("鉄・鉱", "⚒鉄", "⚒", "接続で徴兵費-2・接続科学+1"),
+  }),
+  facilityLabels: Object.freeze({
+    Economic: Object.freeze({ title: FACILITY_FLAVOR.Economic.title, shortLabel: "経", tacticalNote: FACILITY_FLAVOR.Economic.tacticalNote }),
+    Science: Object.freeze({ title: FACILITY_FLAVOR.Science.title, shortLabel: "科", tacticalNote: FACILITY_FLAVOR.Science.tacticalNote }),
+    Defense: Object.freeze({ title: FACILITY_FLAVOR.Defense.title, shortLabel: "防", tacticalNote: FACILITY_FLAVOR.Defense.tacticalNote }),
+  }),
+  techLabels: Object.freeze({
+    Combat: Object.freeze({ title: "戦闘", ...TECH_FLAVOR.Combat }),
+    Navigation: Object.freeze({ title: "航海", ...TECH_FLAVOR.Navigation }),
+    Domestic: Object.freeze({ title: "内政", ...TECH_FLAVOR.Domestic }),
+    Medieval: Object.freeze({ title: "中世", ...TECH_FLAVOR.Medieval }),
+  }),
+  civilizations: CIVILIZATION_FLAVOR,
+  ruins: RUINS_FLAVOR,
+  emblems: Object.freeze({}),
+  ruleGuideSections: RULE_GUIDE_SECTIONS,
+  formatVictoryEpilogue: (winner: Winner, reason: VictoryReason, civs: Readonly<Record<PlayerId, string>>): VictoryEpilogueText =>
+    formatClassicEpilogue(winner, reason, {
+      A: (civs.A in CIVILIZATION_FLAVOR ? civs.A : "none") as keyof typeof CIVILIZATION_FLAVOR,
+      B: (civs.B in CIVILIZATION_FLAVOR ? civs.B : "none") as keyof typeof CIVILIZATION_FLAVOR,
+    }),
+  audioPreset: "mediterranean",
+})

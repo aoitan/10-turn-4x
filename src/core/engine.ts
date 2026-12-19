@@ -8,13 +8,18 @@
 //     { ok: false, state（入力そのもの）, reason, events: [] } で返す。UI と MBT はこれで分岐する。
 //   - 「進行中であるはず」の前提を表明したい呼び出し側は assertPlaying を使う（決着後・手番外は例外）。
 //   - 盤面プリセットの不整合など、プログラムの誤りは RangeError を投げる。
+import { factionSources } from "./effect-sources.ts"
+import type { FirstStepScoutSpec, LayeredResolution } from "./effects.ts"
 import type { GameEvent } from "./events.ts"
-import { getBoardPreset } from "./map-graph.ts"
-import type { BoardPreset } from "./map-graph.ts"
+import { DEFAULT_RESOURCE_SLOT_ID, computeDefinitionRevision, resolveDefaultArchetype } from "./extension-types.ts"
+import type { CoreIslandManifest, InitialUnitId, ReplayRecord, ScenarioDefinition } from "./extension-types.ts"
+import { scenarioRoadThreshold, validateCoreIslandManifest } from "./island-validator.ts"
+import { buildCustomGraph, buildHexGrid, getBoardPreset } from "./map-graph.ts"
+import type { BoardPreset, MapGraph } from "./map-graph.ts"
 import { createInitialFogState } from "./observation.ts"
 import { initRngState } from "./rng.ts"
-import { DEFAULT_RULE_CONFIG, createRuleConfig } from "./ruleset.ts"
-import type { RuleConfig } from "./ruleset.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasuryBreakdown } from "./ruleset.ts"
+import type { RuleConfig, ScoutVisionMode } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import {
   freezeState,
@@ -145,9 +150,12 @@ export {
   computeVisibleTiles,
   createInitialFogState,
   isEventObservableBy,
+  isFogMaskedView,
+  projectEventBatchForViewer,
   projectEventForViewer,
   projectEventsForPlayer,
   projectObservation,
+  renumberVisibleSeq,
   snapshotOfTile,
   syncFogState,
 } from "./observation.ts"
@@ -382,4 +390,174 @@ export function applyCommand(state: EngineState, command: UnitCommand): CommandR
     case "ChooseRuinsReward":
       return chooseRuinsReward(state, command.choiceIndex)
   }
+}
+
+// ---- M14: 島（CoreIslandManifest）からの初期状態・経済勝利閾値・リプレイ ----
+
+/** 島の対局開始オプション。civA / civB は ruleset.civilizations のキー。rngSeed 省略時は baseConfig.rngSeed。 */
+export interface IslandStartOptions {
+  readonly civA: string
+  readonly civB: string
+  readonly rngSeed?: number
+}
+
+const ISLAND_DEFAULT_BOARD_LABEL: BoardId = "grid6x6_hex"
+
+function buildScenarioGraph(scenario: ScenarioDefinition): MapGraph {
+  const g = scenario.graph
+  if (g.kind === "hex") {
+    return buildHexGrid({
+      rows: g.rows,
+      cols: g.cols,
+      offset: g.offset,
+      terrain: g.terrain,
+      ...(g.landFeatures !== undefined ? { landFeatures: g.landFeatures } : {}),
+    })
+  }
+  const edges: (readonly [TileId, TileId])[] = []
+  for (const [key, neighbors] of Object.entries(g.adjacency)) {
+    const a = Number(key)
+    for (const b of neighbors) if (a < b) edges.push([a, b])
+  }
+  return buildCustomGraph({
+    terrain: g.terrain,
+    edges,
+    ...(g.landFeatures !== undefined ? { landFeatures: g.landFeatures } : {}),
+    ...(g.layout !== undefined ? { layout: g.layout } : {}),
+  })
+}
+
+function buildScenarioBoard(scenario: ScenarioDefinition, boardId: BoardId): BoardPreset {
+  const graph = buildScenarioGraph(scenario)
+  const owners = new Map<TileId, PlayerId>()
+  for (const player of PLAYER_IDS) for (const t of scenario.initialOwners?.[player] ?? []) owners.set(t, player)
+  const initialOwners = new Map<TileId, PlayerId | null>(graph.tileIds.map((t) => [t, owners.get(t) ?? null]))
+  const initialUnits: Record<UnitId, TileId> = {}
+  for (const id of UNIT_IDS) {
+    const pos = scenario.initialUnits[id as InitialUnitId]
+    if (pos === undefined) throw new RangeError(`Scenario ${scenario.id} に初期部隊 ${id} の位置がない`)
+    initialUnits[id] = pos
+  }
+  return { boardId, label: scenario.id, graph, capitals: scenario.capitals, initialOwners, initialUnits, mirrorMap: null }
+}
+
+/**
+ * 島マニフェストから初期状態を作る（M14-WP1）。マニフェストを検証し、Ruleset の既定アーキタイプ・技術メタデータ・
+ * 文明の InitialTech を RuleConfig へ写して createInitialState を通したうえで、初期道路・資源スロット・アーキタイプ・
+ * 空の紋章・島メタデータを載せ、補給と霧を再計算する。InitialTech は techFirstUnlockedTurn = null（伝播させない）。
+ * 文明のその他の効果は civilizationIds 経由で効果解決時に参照する（config へは写さない）。
+ */
+export function createInitialStateFromIsland(manifest: CoreIslandManifest, options: IslandStartOptions): EngineState {
+  validateCoreIslandManifest(manifest)
+  const { ruleset, scenario } = manifest
+  const civA = ruleset.civilizations[options.civA]
+  const civB = ruleset.civilizations[options.civB]
+  if (civA === undefined) throw new RangeError(`未知の文明 ID（A）: ${options.civA}`)
+  if (civB === undefined) throw new RangeError(`未知の文明 ID（B）: ${options.civB}`)
+  const initialTechsOf = (effects: typeof civA.effects): TechId[] =>
+    TECH_IDS.filter((t) => effects.some((e) => e.kind === "InitialTech" && e.tech === t))
+  // FirstStepScout は偵察視界モード（RuleConfig.playerScoutVisionMode）へ写す。視界計算はこのモードだけを参照する。
+  const scoutModeOf = (effects: typeof civA.effects, fallback: ScoutVisionMode): ScoutVisionMode =>
+    effects.find((e): e is FirstStepScoutSpec => e.kind === "FirstStepScout")?.mode ?? fallback
+  const archetype = resolveDefaultArchetype(ruleset)
+  const base = ruleset.baseConfig
+  const config = createRuleConfig({
+    ...base,
+    initialHp: archetype.maxHp,
+    attackPower: archetype.attackPower,
+    moveLimit: archetype.moveLimit,
+    rangedAttackPower: archetype.rangedAttackPower,
+    rangedCounterPower: archetype.rangedCounterPower,
+    recruitCost: archetype.recruitCost,
+    combatTechCost: ruleset.techOverrides.costs.Combat,
+    navigationTechCost: ruleset.techOverrides.costs.Navigation,
+    domesticTechCost: ruleset.techOverrides.costs.Domestic,
+    medievalTechCost: ruleset.techOverrides.costs.Medieval,
+    medievalRequiredTechs: ruleset.techOverrides.medievalRequiredTechs,
+    techSpreadDelayTurns: ruleset.techOverrides.spreadDelayTurns,
+    playerInitialTechs: {
+      A: TECH_IDS.filter((t) => base.playerInitialTechs.A.includes(t) || initialTechsOf(civA.effects).includes(t)),
+      B: TECH_IDS.filter((t) => base.playerInitialTechs.B.includes(t) || initialTechsOf(civB.effects).includes(t)),
+    },
+    playerScoutVisionMode: {
+      A: scoutModeOf(civA.effects, base.playerScoutVisionMode.A),
+      B: scoutModeOf(civB.effects, base.playerScoutVisionMode.B),
+    },
+    rngSeed: options.rngSeed ?? base.rngSeed,
+  })
+  const board = buildScenarioBoard(scenario, scenario.boardLabel ?? ISLAND_DEFAULT_BOARD_LABEL)
+  const initial = createInitialState(board.boardId, config, board)
+
+  const roads = new Map(scenario.initialRoads.map((r) => [r.tileId, r.traffic]))
+  // M14-A1-M2: 初期道路の開通は、移動時と同じ実効道路閾値で判定する（検証済みなので常に true だが、不整合を構造的に作らない）。
+  const roadOpen = (t: TileId, traffic: number): boolean => traffic >= scenarioRoadThreshold(scenario, ruleset, config, t)
+  const tiles = Object.fromEntries(
+    Object.values(initial.tiles).map((tile): [TileId, TileState] => {
+      const resourceSlotId =
+        tile.terrain === "Land" && tile.feature === "Resource" ? (scenario.resourceSlots[tile.id] ?? DEFAULT_RESOURCE_SLOT_ID) : null
+      const traffic = roads.get(tile.id)
+      return [tile.id, { ...tile, resourceSlotId, ...(traffic !== undefined ? { hasRoad: roadOpen(tile.id, traffic), traffic } : {}) }]
+    }),
+  ) as Record<TileId, TileState>
+  const units = Object.fromEntries(
+    Object.values(initial.units).map((u): [UnitId, TurnUnit] => [u.id, { ...u, archetypeId: archetype.id }]),
+  ) as Record<UnitId, TurnUnit>
+  return freezeState({
+    ...initial,
+    tiles,
+    units,
+    connectedTiles: recomputeAllSupply(board.graph, tiles, units, board.capitals),
+    fog: createInitialFogState(board, tiles, units, initial.status, config),
+    factionEmblems: { A: [], B: [] },
+    rulesetDef: ruleset,
+    islandId: manifest.islandId,
+    scenarioId: scenario.id,
+    civilizationIds: { A: civA.id, B: civB.id },
+  })
+}
+
+/**
+ * 勢力の経済勝利に必要な資金（VictoryThresholdMod の内訳つき、L4 >= 0）。
+ * 手番末の判定（resolver）と同じ発生元（旧 RuleConfig の勢力別割引＋文明・紋章）を使う。
+ */
+export function resolveEconomicVictoryTreasuryFor(state: EngineState, player: PlayerId): LayeredResolution {
+  return getEconomicVictoryTreasuryBreakdown(state.config, player, factionSources(state, player))
+}
+
+export interface ReplayResult {
+  /** 最終状態（commands をすべて適用した後）。 */
+  readonly state: EngineState
+  /** 初期状態を含む状態列（長さ commands.length + 1）。 */
+  readonly states: readonly EngineState[]
+}
+
+/**
+ * ReplayRecord を再生する（B-03）。islandId から手元の島を引き、ID と改訂ハッシュ（内容から再計算）を照合し、
+ * record.rngSeed を baseConfig.rngSeed より優先して初期化したうえで、EndPlayerTurn を含むコマンド列を順に適用する。
+ * 不一致・拒否されるコマンドは RangeError。接頭辞だけを渡せば途中状態を再構成できる。
+ */
+export function replayRecord(record: ReplayRecord, resolveIsland: (islandId: string) => CoreIslandManifest): ReplayResult {
+  if (record.schemaVersion !== 1) throw new RangeError(`未対応の ReplayRecord.schemaVersion: ${String(record.schemaVersion)}`)
+  const manifest = resolveIsland(record.islandId)
+  if (manifest.islandId !== record.islandId) throw new RangeError(`islandId 不一致: ${record.islandId} / ${manifest.islandId}`)
+  const { ruleset, scenario } = manifest
+  if (ruleset.id !== record.rulesetId) throw new RangeError(`rulesetId 不一致: ${record.rulesetId} / ${ruleset.id}`)
+  if (scenario.id !== record.scenarioId) throw new RangeError(`scenarioId 不一致: ${record.scenarioId} / ${scenario.id}`)
+  const rulesetRevision = computeDefinitionRevision(ruleset)
+  if (rulesetRevision !== record.rulesetRevision) {
+    throw new RangeError(`rulesetRevision 不一致: ${record.rulesetRevision} / ${rulesetRevision}`)
+  }
+  const scenarioRevision = computeDefinitionRevision(scenario)
+  if (scenarioRevision !== record.scenarioRevision) {
+    throw new RangeError(`scenarioRevision 不一致: ${record.scenarioRevision} / ${scenarioRevision}`)
+  }
+  let state = createInitialStateFromIsland(manifest, { civA: record.civA, civB: record.civB, rngSeed: record.rngSeed })
+  const states: EngineState[] = [state]
+  record.commands.forEach((command, i) => {
+    const r = command.kind === "EndPlayerTurn" ? endPlayerTurn(state) : applyCommand(state, command)
+    if (!r.ok) throw new RangeError(`リプレイ ${i} 手目 ${command.kind} が拒否された: ${r.reason}${r.detail !== undefined ? `（${r.detail}）` : ""}`)
+    state = r.state
+    states.push(state)
+  })
+  return { state, states: Object.freeze(states) }
 }

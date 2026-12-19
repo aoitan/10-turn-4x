@@ -1,5 +1,6 @@
 // 勝敗判定（M3-05）。手番終了時に ③首都陥落 → ⑥経済勝利 → ⑦10T の正式 VP 決着 の順で使う。
 // 引き分けは勝者 Draw・理由 Draw にそろえる（首都の同時陥落・経済の同時達成・VP の完全同点）。
+import type { EffectSource } from "./effects.ts"
 import { getEconomicVictoryTreasury } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import { countConnectedAndEnclave } from "./supply.ts"
@@ -80,9 +81,11 @@ export function evaluateEconomicVictory(
   connectedTiles: ConnectedTiles,
   treasury: Treasury,
   config: Pick<RuleConfig, "economicVictoryTiles" | "economicVictoryTreasury"> & Partial<Pick<RuleConfig, "playerEconomicTreasuryDiscount">>,
+  /** M14: 勢力ごとの VictoryThresholdMod の発生元（島の文明・紋章）。 */
+  thresholdSources?: Readonly<Record<PlayerId, readonly EffectSource[]>>,
 ): VictoryOutcome {
   const met = (p: PlayerId): boolean =>
-    connectedTiles[p].length >= config.economicVictoryTiles && treasury[p] >= getEconomicVictoryTreasury(config, p)
+    connectedTiles[p].length >= config.economicVictoryTiles && treasury[p] >= getEconomicVictoryTreasury(config, p, thresholdSources?.[p])
   const aMet = met("A")
   const bMet = met("B")
   if (aMet && bMet) return { status: "Finished", winner: "Draw", victoryReason: "Draw" }

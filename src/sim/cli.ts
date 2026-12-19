@@ -3,16 +3,18 @@
 //   [--variants <json-path>]（カスタム条件の配列 { id, label, description?, group?, fogEnabled?, configOverrides }。基準が先頭に付く）
 //   [--mcts-games <n>] [--noisy-games <n>] [--ismcts-games <n>] [--iterations <n>] [--rollout-steps <n>] [--seed <n>] [--search-seed <n>] [--out <path>]
 //   [--profile <p> | --profile-a <p> --profile-b <p>]（noisy-heuristic・ismcts に有効。p は balanced|aggressive|science|economic）
+//   [--island <islandId> [--civ-a <civId>] [--civ-b <civId>]]（M14: 島マニフェストで対局。文明の既定は島の Ruleset の先頭の文明）
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { AI_PROFILES } from "../core/ai.ts"
 import type { AiProfile } from "../core/ai.ts"
+import { ISLAND_IDS, getCoreIslandManifest } from "../core/islands/index.ts"
 import { SIM_BOARD_IDS } from "./experimental-boards.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
 import { formatBalanceSweepMarkdown } from "./report.ts"
 import { BALANCE_SWEEP_VARIANTS, DEFAULT_SWEEP_OPTIONS, SWEEP_GROUP_IDS, parseSweepVariants, runBalanceSweep } from "./sweep.ts"
 import type { BalanceSweepOptions } from "./sweep.ts"
-import type { RuleSweepVariant, SweepGroupId } from "./types.ts"
+import type { RuleSweepVariant, SimIslandSpec, SweepGroupId } from "./types.ts"
 
 interface CliArgs {
   readonly options: BalanceSweepOptions
@@ -66,6 +68,9 @@ function parseArgs(argv: readonly string[]): CliArgs {
   let profileA: AiProfile | undefined
   let profileB: AiProfile | undefined
   let searchSeed: number | undefined
+  let islandId: string | undefined
+  let civA: string | undefined
+  let civB: string | undefined
   let out: string | null = null
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
@@ -119,6 +124,18 @@ function parseArgs(argv: readonly string[]): CliArgs {
       case "--profile-b":
         profileB = parseProfile(flag, value)
         break
+      case "--island":
+        if (!ISLAND_IDS.includes(value as (typeof ISLAND_IDS)[number])) fail(`--island が不正: ${String(value)}（${ISLAND_IDS.join(", ")}）`)
+        islandId = value
+        break
+      case "--civ-a":
+        if (value === undefined) fail("--civ-a には文明 ID が必要")
+        civA = value
+        break
+      case "--civ-b":
+        if (value === undefined) fail("--civ-b には文明 ID が必要")
+        civB = value
+        break
       case "--out":
         if (value === undefined) fail("--out にはパスが必要")
         out = value
@@ -134,8 +151,36 @@ function parseArgs(argv: readonly string[]): CliArgs {
     const known = variants ?? BALANCE_SWEEP_VARIANTS
     if (!known.some((v) => v.id === variantId)) fail(`--variant が不正: ${variantId}`)
   }
+  let island: SimIslandSpec | undefined
+  if (islandId === undefined) {
+    if (civA !== undefined || civB !== undefined) fail("--civ-a / --civ-b は --island と一緒に指定する")
+  } else {
+    const manifest = getCoreIslandManifest(islandId)
+    const civIds = Object.keys(manifest.ruleset.civilizations)
+    for (const [flag, civ] of [["--civ-a", civA], ["--civ-b", civB]] as const) {
+      if (civ !== undefined && !civIds.includes(civ)) fail(`${flag} が不正: ${civ}（${civIds.join(", ")}）`)
+    }
+    island = { manifest, civA: civA ?? civIds[0], civB: civB ?? civIds[0] }
+    boardId = (manifest.scenario.boardLabel ?? boardId) as SimBoardId
+  }
   return {
-    options: { boardId, group, variantId, variants, variantsPath, mctsGames, noisyGames, ismctsGames, iterations, rolloutSteps, baseSeed, profileA, profileB, searchSeed },
+    options: {
+      boardId,
+      ...(island !== undefined ? { island } : {}),
+      group,
+      variantId,
+      variants,
+      variantsPath,
+      mctsGames,
+      noisyGames,
+      ismctsGames,
+      iterations,
+      rolloutSteps,
+      baseSeed,
+      profileA,
+      profileB,
+      searchSeed,
+    },
     out,
   }
 }

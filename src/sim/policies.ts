@@ -6,8 +6,10 @@
 import type { AiCommand, AiDecision, AiDecisionContext, AiProfile } from "../core/ai.ts"
 import { rankAiCandidates } from "../core/ai.ts"
 import { stepAiPlayer } from "../core/ai-runner.ts"
-import { createInitialState } from "../core/engine.ts"
+import { createInitialState, createInitialStateFromIsland } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
+import { computeDefinitionRevision } from "../core/extension-types.ts"
+import type { ReplayRecord } from "../core/extension-types.ts"
 import { initRngState, nextRngUint32 } from "../core/rng.ts"
 import type { BoardId, PlayerId, UnitId } from "../core/types.ts"
 import { applyAiCommand, createVariantConfig } from "./actions.ts"
@@ -19,7 +21,7 @@ import { decideImperfectMctsCommand } from "./ismcts.ts"
 import type { IsmctsOptions } from "./ismcts.ts"
 import { decideMctsCommand } from "./mcts.ts"
 import type { MctsOptions } from "./mcts.ts"
-import type { InfoRegime, RuleSweepVariant, SimMatchDecisionStats, SimMatchResult, SimPolicyName } from "./types.ts"
+import type { InfoRegime, RuleSweepVariant, SimIslandSpec, SimMatchDecisionStats, SimMatchResult, SimPolicyName } from "./types.ts"
 
 /** 1 局の総コマンド数の上限。超えたら手番終了・遺跡報酬 0 番だけで決着まで進めて停止を保証する。 */
 export const MAX_TOTAL_STEPS = 320
@@ -71,7 +73,13 @@ export function decideNoisyHeuristicCommand(
 }
 
 export interface PlaySimMatchOptions {
-  readonly boardId: SimBoardId
+  /** 盤面（island 指定時は省略可。省略時は島のシナリオの盤面ラベル）。 */
+  readonly boardId?: SimBoardId
+  /**
+   * M14: 島マニフェストで始める（createInitialStateFromIsland、実局 rngSeed = seed）。指定時は variant.configOverrides・fogEnabled を
+   * 使わず島の Ruleset の設定に従う（variant は結果の識別用）。未指定なら従来どおり boardId ＋ variant。
+   */
+  readonly island?: SimIslandSpec
   readonly variant: RuleSweepVariant
   /** 実局の rngSeed（ゲーム内の乱数）。探索乱数の元にはしない（ismcts は searchSeed か固定マスター）。 */
   readonly seed: number
@@ -80,6 +88,12 @@ export interface PlaySimMatchOptions {
    * （実局 seed と探索の乱数を分離する比較実験用）。未指定なら ismcts 対局は固定の DEFAULT_ISMCTS_SEARCH_SEED、ismcts 無しなら seed から導出（HEAD 互換の単一ストリーム）。
    */
   readonly searchSeed?: number
+  /**
+   * M14-A2: true なら独立ストリーム時（ismcts 対局または searchSeed 指定時）に A/B の探索ストリームのマスクを入れ替える
+   * （A 席が B 用マスク、B 席が A 用マスク）。同一 seed で席を交換した対局が、同じ席の対局と同一の乱数割当にならないようにする。
+   * 省略時・false 時は従来と同一。単一ストリーム（independentStreams でない）時は効果を持たない。
+   */
+  readonly swapSearchStreams?: boolean
   readonly policyA: SimPolicyName
   readonly policyB: SimPolicyName
   readonly profileA?: AiProfile
@@ -94,6 +108,36 @@ export interface PlaySimMatchOptions {
   readonly maxTotalSteps?: number
   /** 実験: 初期状態を書き換える（文明ボーナスなど勢力ごとの初期差の試算用）。replayMatchCommands にも同じ関数を渡すと完全に再現できる。 */
   readonly transformInitialState?: (state: EngineState) => EngineState
+}
+
+/** 対局の初期状態（島指定なら createInitialStateFromIsland、そうでなければ従来の盤面＋条件）。 */
+function createSimInitialState(boardId: SimBoardId | undefined, variant: RuleSweepVariant, seed: number, island: SimIslandSpec | undefined): EngineState {
+  if (island !== undefined) return createInitialStateFromIsland(island.manifest, { civA: island.civA, civB: island.civB, rngSeed: seed })
+  if (boardId === undefined) throw new RangeError("boardId か island のどちらかが必要")
+  const config = createVariantConfig(variant.configOverrides, variant.fogEnabled, seed)
+  return createInitialState(boardId as BoardId, config, getSimBoardPreset(boardId))
+}
+
+/**
+ * 島マニフェストで始めた対局の結果を ReplayRecord（B-03）にする。replayRecord(record, getCoreIslandManifest) で同じ終局状態を再生できる。
+ * 島指定でない結果は RangeError。
+ */
+export function toSimReplayRecord(result: SimMatchResult, island: SimIslandSpec): ReplayRecord {
+  if (result.islandId === undefined || result.islandId !== island.manifest.islandId) {
+    throw new RangeError(`島の対局結果ではない、または islandId が一致しない: ${String(result.islandId)}`)
+  }
+  return {
+    schemaVersion: 1,
+    islandId: island.manifest.islandId,
+    rulesetId: island.manifest.ruleset.id,
+    rulesetRevision: computeDefinitionRevision(island.manifest.ruleset),
+    scenarioId: island.manifest.scenario.id,
+    scenarioRevision: computeDefinitionRevision(island.manifest.scenario),
+    civA: island.civA,
+    civB: island.civB,
+    rngSeed: result.seed,
+    commands: [...result.commands],
+  }
 }
 
 /** A/B の探索乱数ストリーム。互いに独立で、一方の再試行・非公開行動が他方の系列に影響しない。 */
@@ -133,10 +177,11 @@ function closingCommand(state: EngineState): AiCommand {
  * そうでなければ霧設定に従う観測のみ。
  */
 export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
-  const { boardId, variant, seed, policyA, policyB } = options
-  const config = createVariantConfig(variant.configOverrides, variant.fogEnabled, seed)
+  const { variant, seed, policyA, policyB, island } = options
   const maxTotal = options.maxTotalSteps ?? MAX_TOTAL_STEPS
-  let state = createInitialState(boardId as BoardId, config, getSimBoardPreset(boardId))
+  let state = createSimInitialState(options.boardId, variant, seed, island)
+  const boardId: SimBoardId = options.boardId ?? (state.boardId as SimBoardId)
+  const fogEnabled = island !== undefined ? state.config.fogEnabled : variant.fogEnabled
   if (options.transformInitialState) state = options.transformInitialState(state)
   const commands: AiCommand[] = []
   // 独立ストリーム: ismcts を含む対局、または searchSeed 指定時。それ以外は HEAD と同じ単一ストリーム（A 側を両席で共有）。
@@ -144,9 +189,10 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
   const independentStreams = usesIsmcts || options.searchSeed !== undefined
   // ismcts を含む対局は searchSeed 省略時も対局 seed を混ぜず、固定の探索マスターを使う。
   const streamSeed = options.searchSeed ?? (usesIsmcts ? DEFAULT_ISMCTS_SEARCH_SEED : seed)
+  const swapStreams = independentStreams && options.swapSearchStreams === true
   const aiRng: Record<PlayerId, number> = {
-    A: initRngState((streamSeed ^ AI_STREAM_MASK_A) >>> 0),
-    B: independentStreams ? initRngState((streamSeed ^ AI_STREAM_MASK_B) >>> 0) : 0,
+    A: initRngState((streamSeed ^ (swapStreams ? AI_STREAM_MASK_B : AI_STREAM_MASK_A)) >>> 0),
+    B: independentStreams ? initRngState((streamSeed ^ (swapStreams ? AI_STREAM_MASK_A : AI_STREAM_MASK_B)) >>> 0) : 0,
   }
   const streamOf = (player: PlayerId): PlayerId => (independentStreams ? player : "A")
   const drawSeed = (player: PlayerId): number => {
@@ -306,15 +352,16 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
   return {
     seed,
     boardId,
+    ...(island !== undefined ? { islandId: island.manifest.islandId, civA: island.civA, civB: island.civB } : {}),
     variantId: variant.id,
     configOverrides: variant.configOverrides,
-    fogEnabled: variant.fogEnabled,
+    fogEnabled,
     infoRegime:
       policyA === "mcts-fullinfo" || policyB === "mcts-fullinfo"
         ? "full_info_ignores_fog"
         : policyB === "ismcts" && policyA !== "ismcts"
-          ? resolvePolicyInfoRegime(policyB, variant.fogEnabled)
-          : resolvePolicyInfoRegime(policyA, variant.fogEnabled),
+          ? resolvePolicyInfoRegime(policyB, fogEnabled)
+          : resolvePolicyInfoRegime(policyA, fogEnabled),
     policyA,
     policyB,
     winner: state.winner,
@@ -335,7 +382,7 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     ...(options.searchSeed !== undefined ? { searchSeed: options.searchSeed } : {}),
     ...(options.collectStats === true
       ? {
-          seatInfoRegimes: { A: resolvePolicyInfoRegime(policyA, variant.fogEnabled), B: resolvePolicyInfoRegime(policyB, variant.fogEnabled) },
+          seatInfoRegimes: { A: resolvePolicyInfoRegime(policyA, fogEnabled), B: resolvePolicyInfoRegime(policyB, fogEnabled) },
           forcedClosingSteps,
           decisionStats: toDecisionStats(stats),
         }

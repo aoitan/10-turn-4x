@@ -4,16 +4,43 @@ import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
 import { getEconomicVictoryTreasury } from "../core/engine.ts"
 import type { EngineState, ResourceVariant } from "../core/engine.ts"
 import type { BoardZoom } from "./controller.ts"
+import { factionSources } from "../core/effect-sources.ts"
+import type { BreakdownEntry, EffectSource, EffectSpec, FactionEmblem } from "../core/effects.ts"
 import { projectObservation } from "../core/observation.ts"
-import type { ObservationViewer } from "../core/observation.ts"
+import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
+import { ISLAND_FLAVORS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
+import { RUINS_FLAVOR } from "./flavor.ts"
+import type { RuinsFlavor } from "./flavor.ts"
 import { CLASSIC_RUINS_OPTION_ID, getRuinsRewardPool } from "../core/ruins.ts"
 import type { CommandRejectionReason, FacilityType, PendingRuinsChoice, PlayerId, RuinsRewardOption, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
 import { PLAYER_IDS } from "../core/types.ts"
 
-const RUINS_REWARD_LABELS: Readonly<Record<string, string>> = Object.fromEntries([
-  [CLASSIC_RUINS_OPTION_ID, "古代の遺物"],
+/** 遺跡報酬IDの日本語名称。全島のフレーバー（tribeTitle）と旧プール（tribe_*）を網羅する。 */
+export const RUINS_REWARD_LABELS: Readonly<Record<string, string>> = Object.fromEntries([
+  ...Object.values(ISLAND_FLAVORS).flatMap((island) => Object.entries(island.ruins).map(([id, f]) => [id, f.tribeTitle] as const)),
+  ...Object.entries(RUINS_FLAVOR).map(([id, f]) => [id, f.tribeTitle] as const),
   ...getRuinsRewardPool({ ruinsExploreTreasury: 0, ruinsExploreScience: 0, ruinsTribePoolEnabled: true }).map((o) => [o.id, o.label] as const),
+  [CLASSIC_RUINS_OPTION_ID, "古代の遺物"],
 ])
+
+/** 遺跡報酬IDのフレーバー（島指定を優先 → 全島 → 旧辞書）。 */
+export function resolveRuinsFlavor(rewardId: string, islandId?: string | null): RuinsFlavor | undefined {
+  if (isFlavorIslandId(islandId) && Object.hasOwn(getIslandFlavor(islandId).ruins, rewardId)) return getIslandFlavor(islandId).ruins[rewardId]
+  for (const island of Object.values(ISLAND_FLAVORS)) {
+    if (Object.hasOwn(island.ruins, rewardId)) return island.ruins[rewardId]
+  }
+  return Object.hasOwn(RUINS_FLAVOR, rewardId) ? RUINS_FLAVOR[rewardId] : undefined
+}
+
+/** 遺跡候補の表示名。labelKey（`xxx.ruins.yyy`）や生の rewardId は返さない。 */
+export function formatRuinsOptionLabel(option: { readonly id: string; readonly label: string }, islandId?: string | null): string {
+  if (option.label !== "" && !option.label.includes(".")) return option.label
+  return (
+    resolveRuinsFlavor(option.id, islandId)?.tribeTitle ??
+    (Object.hasOwn(RUINS_REWARD_LABELS, option.id) ? RUINS_REWARD_LABELS[option.id] : undefined) ??
+    "遺跡の恵み"
+  )
+}
 
 /** 想定外の値が来たら実行時にも例外にする。switch の網羅を型で保証するために使う。 */
 export function assertNever(value: never): never {
@@ -314,14 +341,17 @@ export function formatEventMessage(event: GameEvent): string {
     case "RecruitMisfired":
       return `徴兵不発: ${formatPlayer(event.player)}の配置先がなく、資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}）`
     case "RuinsExplored": {
-      const rewardLabel =
+      const rewardName =
         event.rewardId === undefined
-          ? ""
-          : `・報酬${event.rewardId}${Object.hasOwn(RUINS_REWARD_LABELS, event.rewardId) ? `（${RUINS_REWARD_LABELS[event.rewardId]}）` : ""}`
+          ? undefined
+          : (Object.hasOwn(RUINS_REWARD_LABELS, event.rewardId)
+              ? RUINS_REWARD_LABELS[event.rewardId]
+              : resolveRuinsFlavor(event.rewardId)?.tribeTitle)
+      const rewardLabel = rewardName === undefined ? "" : `・報酬:${rewardName}`
       return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${rewardLabel}）`
     }
     case "RuinsRewardOffered":
-      return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${c.label} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
+      return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${formatRuinsOptionLabel(c)} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
     case "RangedCombatResolved": {
       const mods = [
         ...(event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),
@@ -454,6 +484,8 @@ export type SystemMessage =
   | { readonly kind: "FogModeChanged"; readonly enabled: boolean; readonly label: string }
   | { readonly kind: "MatchModeChanged"; readonly mode: MatchModeId }
   | { readonly kind: "CivilizationChanged"; readonly player: PlayerId; readonly civName: string; readonly label: string }
+  | { readonly kind: "IslandSelected"; readonly label: string }
+  | { readonly kind: "IslandMatchStarted"; readonly label: string }
 
 /** 対戦モードの ID（controller.ts の MatchMode と同じ値。循環 import を避けて文字列で持つ）。 */
 export type MatchModeId = "human-vs-human" | "human-vs-ai" | "ai-vs-human" | "ai-vs-ai"
@@ -470,6 +502,8 @@ const AI_PROFILE_LABEL: Readonly<Record<string, string>> = {
   aggressive: "攻撃重視",
   science: "科学重視",
   economic: "経済重視",
+  naval: "海路奇襲",
+  naval_hybrid: "海路＋陸路拡張",
 }
 
 export function formatMatchModeLabel(mode: MatchModeId): string {
@@ -516,6 +550,10 @@ export function formatSystemMessage(message: SystemMessage): string {
         : `戦場の霧を切って（全公開）、盤面「${message.label}」を最初から始める`
     case "CivilizationChanged":
       return `${formatPlayer(message.player)}の文明を「${message.civName}」にして、盤面「${message.label}」を最初から始める`
+    case "IslandSelected":
+      return `島「${message.label}」を選んだ（文明は無印へ戻した）`
+    case "IslandMatchStarted":
+      return `島「${message.label}」で出陣した。最初から始める`
     default:
       return assertNever(message)
   }
@@ -546,7 +584,7 @@ export function formatGameStatusSummary(state: EngineState, viewer: ObservationV
       if (!eco.shown) continue
       const locked = p === "A" && obs.roundEndLockedEconA === true
       const econCount = obs.economicConnectedCounts[p] ?? eco.connectedTiles.length
-      if (locked || (econCount >= state.config.economicVictoryTiles && eco.treasury >= getEconomicVictoryTreasury(state.config, p))) {
+      if (locked || (econCount >= state.config.economicVictoryTiles && eco.treasury >= getEconomicVictoryTreasury(state.config, p, observedFactionSourcesOf(state, obs, p)))) {
         pendingRoundEnd.push(`${p}:経済`)
       }
     }
@@ -633,4 +671,117 @@ export const formatResearchButtonLabel = (cost: number): string => `追加研究
 export function formatBoardZoomStatus(zoom: BoardZoom, effectivePercent?: number): string {
   if (zoom !== "fit") return `縮尺: ${zoom}%`
   return effectivePercent === undefined ? "縮尺: 全体フィット" : `縮尺: 全体フィット（約${effectivePercent}%）`
+}
+
+// ---- 島フレーバー参照の文言ヘルパー（M14-WP6）。既存の formatXxx は互換のためそのまま残す。 ----
+
+const flavorOf = (islandId: string | null | undefined) => getIslandFlavor(isFlavorIslandId(islandId) ? islandId : "classic_mediterranean")
+
+/**
+ * 観測者から見える勢力 player の効果発生元（文明＋観測できる紋章）。自軍の紋章は常に、相手の紋章は公開されているときだけ含める。
+ * 島の状態（rulesetDef あり）だけが文明効果を持つ。互換経路では空。真状態の紋章（factionEmblems）は読まない。
+ */
+export function observedFactionSourcesOf(state: EngineState, obs: PlayerObservation, player: PlayerId): EffectSource[] {
+  if (state.rulesetDef === undefined) return []
+  const own = obs.viewer === "God" ? player === "A" : player === obs.viewer
+  const emblems: readonly FactionEmblem[] = own ? obs.ownEmblems : (obs.opponentEmblems ?? [])
+  return factionSources(
+    { config: state.config, rulesetDef: state.rulesetDef, civilizationIds: state.civilizationIds, factionEmblems: { A: [], B: [] } },
+    player,
+    emblems,
+  )
+}
+
+/** 島の技術名（戦闘・航海・内政・終端）。島未指定は互換の「戦闘・航海・内政・中世」。 */
+export function formatIslandTechName(islandId: string | null | undefined, tech: TechId): string {
+  return flavorOf(islandId).techLabels[tech].title
+}
+
+/** 島の施設名。 */
+export function formatIslandFacilityName(islandId: string | null | undefined, facility: FacilityType): string {
+  return flavorOf(islandId).facilityLabels[facility].title
+}
+
+/** 島の資源スロット名。未知のスロットは「資源」。 */
+export function formatResourceSlotName(islandId: string | null | undefined, slotId: string | null | undefined): string {
+  if (slotId === null || slotId === undefined) return "資源"
+  return flavorOf(islandId).resourceLabels[slotId]?.name ?? "資源"
+}
+
+/** 島の資源スロットの効果説明。 */
+export function formatResourceSlotDesc(islandId: string | null | undefined, slotId: string | null | undefined): string {
+  if (slotId === null || slotId === undefined) return ""
+  return flavorOf(islandId).resourceLabels[slotId]?.desc ?? ""
+}
+
+/** 永続紋章名。未知の紋章 ID は ID のまま。 */
+export function formatEmblemName(islandId: string | null | undefined, emblemId: string): string {
+  const label = flavorOf(islandId).emblems[emblemId]
+  return label === undefined ? emblemId : `${label.emblem}${label.title}`
+}
+
+const KEYWORD_ABILITY_TEXT: Readonly<Record<string, (e: EffectSpec) => string | null>> = {
+  TerrainRegenerate: (e) => (e.kind === "TerrainRegenerate" ? `${e.feature === "Forest" ? "森" : e.feature === "Hill" ? "丘" : "地形"}再生+${e.amount}` : null),
+  CaptureHeal: (e) => (e.kind === "CaptureHeal" ? `領有回復+${e.amount}` : null),
+  IgnoreTerrainDefense: (e) => (e.kind === "IgnoreTerrainDefense" ? `地形防御無視${e.amount}` : null),
+  FirstStepScout: () => "初動偵察",
+  InitialTech: (e) => (e.kind === "InitialTech" ? `初期技術:${formatTechName(e.tech)}` : null),
+  CombatAtkMod: (e) => (e.kind === "CombatAtkMod" ? `攻撃+${e.delta}` : null),
+  CombatDefMod: (e) => (e.kind === "CombatDefMod" ? `防御+${e.delta}` : null),
+  AutoHealMod: (e) => (e.kind === "AutoHealMod" ? `回復+${e.delta}` : null),
+}
+
+/** 部隊のキーワード能力・常在効果の短い表記（コンテキストドックのチップ用）。表示できない効果は null。 */
+export function formatKeywordAbility(effect: EffectSpec): string | null {
+  return KEYWORD_ABILITY_TEXT[effect.kind]?.(effect) ?? null
+}
+
+const BREAKDOWN_LAYER_TEXT: Readonly<Record<BreakdownEntry["layer"], string>> = { 1: "基礎", 2: "上書き", 3: "修飾", 4: "下限" }
+const BREAKDOWN_SOURCE_TEXT: Readonly<Record<string, string>> = {
+  base: "基礎値",
+  terrain: "地形",
+  feature: "特徴",
+  resource: "資源",
+  facility: "施設",
+  unit: "部隊",
+  civ: "文明",
+  emblem: "紋章",
+  tech: "技術",
+  clamp: "下限",
+}
+const BREAKDOWN_STATUS_TEXT: Readonly<Record<string, string>> = { suppressed: "（非累積で無効）", overridden: "（上書きされた）", clamped: "（下限で補正）" }
+
+/** BreakdownEntry の発生元名。島の資源・紋章・文明は島フレーバーの名称へ、それ以外は labelKey の末尾を使う。 */
+function breakdownSourceName(entry: BreakdownEntry, islandId: string | null | undefined): string {
+  const flavor = flavorOf(islandId)
+  const tail = entry.labelKey.split(".").at(-1) ?? entry.labelKey
+  const id = entry.sourceId.split(":")
+  const key = id.length >= 3 ? (id[2] ?? tail) : (id[1] ?? tail)
+  if (entry.sourceKind === "resource") return flavor.resourceLabels[key]?.name ?? flavor.resourceLabels[tail]?.name ?? "資源"
+  if (entry.sourceKind === "emblem") {
+    const label = flavor.emblems[key]
+    return label === undefined ? `紋章(${key})` : `${label.emblem}${label.title}`
+  }
+  if (entry.sourceKind === "civ") return flavor.civilizations[key]?.title ?? "文明"
+  if (entry.sourceKind === "facility") {
+    const f = (["Economic", "Science", "Defense"] as const).find((name) => entry.sourceId.includes(name) || entry.labelKey.includes(name.toLowerCase()))
+    return f === undefined ? "施設" : flavor.facilityLabels[f].title
+  }
+  if (entry.sourceKind === "feature" || entry.sourceKind === "terrain") {
+    const f = (["Forest", "Hill", "Plain", "Resource", "Ruins"] as const).find((name) => entry.sourceId.includes(name) || entry.labelKey.includes(name))
+    return f === undefined ? BREAKDOWN_SOURCE_TEXT[entry.sourceKind] ?? entry.sourceKind : flavor.featureLabels[f].name
+  }
+  return BREAKDOWN_SOURCE_TEXT[entry.sourceKind] ?? entry.sourceKind
+}
+
+/** BreakdownEntry の1行表示。例: 「修飾 星晶鉱 -1」「基礎 基礎値 +3」。 */
+export function formatBreakdownEntry(entry: BreakdownEntry, islandId?: string | null): string {
+  const sign = entry.delta > 0 ? `+${entry.delta}` : String(entry.delta)
+  const status = entry.status === undefined || entry.status === "applied" ? "" : (BREAKDOWN_STATUS_TEXT[entry.status] ?? "")
+  return `${BREAKDOWN_LAYER_TEXT[entry.layer]} ${breakdownSourceName(entry, islandId)} ${sign}${status}`
+}
+
+/** BreakdownEntry 列の表示行（適用外の項目も理由つきで残す）。 */
+export function formatBreakdownLines(entries: readonly BreakdownEntry[], islandId?: string | null): readonly string[] {
+  return entries.map((entry) => formatBreakdownEntry(entry, islandId))
 }

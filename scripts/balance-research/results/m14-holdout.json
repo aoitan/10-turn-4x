@@ -1,0 +1,1680 @@
+{
+  "gamesPath": "scripts/balance-research/results/m14-holdout-games.jsonl",
+  "gamesSha256": "9935866c04315702386c5894b16f921ee588b29fd31620871add401e5e846d56",
+  "args": {
+    "phase": "holdout",
+    "islands": [
+      "ferro_cogs",
+      "spore_veins"
+    ],
+    "cells": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "n1": 400,
+    "n2": 2000,
+    "n3": 2000,
+    "n4": 60,
+    "mctsIterations": 40,
+    "patch": {
+      "ferro_cogs": null,
+      "spore_veins": null
+    },
+    "patchPath": null,
+    "out": "/tmp/m14-v3-repro.md",
+    "json": "scripts/balance-research/results/m14-holdout.json",
+    "gamesOut": "scripts/balance-research/results/m14-holdout-games.jsonl",
+    "jobs": 8,
+    "paritySeeds": 8,
+    "seedOffset": 0
+  },
+  "seedRanges": {
+    "search": {
+      "name": "探索",
+      "start": 20271500,
+      "span": 5000
+    },
+    "retiredHoldoutV1": {
+      "name": "廃止ホールドアウト v1",
+      "start": 20291500,
+      "span": 5000
+    },
+    "retiredHoldoutV2": {
+      "name": "廃止ホールドアウト v2",
+      "start": 20331500,
+      "span": 5000
+    },
+    "holdout": {
+      "name": "ホールドアウト v3",
+      "start": 20351500,
+      "span": 5000
+    },
+    "parity": {
+      "name": "パリティ",
+      "start": 20311500,
+      "span": 1000
+    },
+    "m10Saved": {
+      "name": "M10 保存実績",
+      "start": 20261400,
+      "span": 300
+    }
+  },
+  "salts": {
+    "search": 1587856385,
+    "retiredHoldoutV1": 67227879,
+    "retiredHoldoutV2": 67227881,
+    "holdout": 67227883,
+    "parity": 31249
+  },
+  "elapsedSec": 3488.7,
+  "reports": [
+    {
+      "island": "ferro_cogs",
+      "rulesetRevision": "22ecad9b",
+      "scenarioRevision": "80501872",
+      "patch": null,
+      "cells": [
+        {
+          "def": {
+            "cell": 1,
+            "key": "cell1",
+            "label": "セル1 mcts-fullinfo ミラー（無印・席交換）",
+            "x": {
+              "policy": "mcts-fullinfo",
+              "civ": "ferro_none"
+            },
+            "y": {
+              "policy": "mcts-fullinfo",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "full_info_ignores_fog",
+              "y": "full_info_ignores_fog"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.5075,
+            "sd": 0.5005698507087664,
+            "ciLo": 0.45844415463054083,
+            "ciHi": 0.556555845369459,
+            "seatAScore": 0.4725,
+            "seatASd": 0.4998684037350547,
+            "seatACiLo": 0.4235128964339646,
+            "seatACiHi": 0.5214871035660353,
+            "winsX": 203,
+            "winsY": 197,
+            "winsA": 189,
+            "winsB": 211,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "CapitalFall": 147,
+              "ScienceVictory": 106,
+              "EconomicVictory": 132,
+              "VpVictory": 15
+            },
+            "meanTurns": 7.1775,
+            "meanTurnsByReason": {
+              "CapitalFall": 4.816326530612245,
+              "ScienceVictory": 8.122641509433961,
+              "EconomicVictory": 8.727272727272727,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=full_info_ignores_fog/B=full_info_ignores_fog/fog=true": 400
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20351699,
+              "count": 200
+            },
+            "xSeatCounts": {
+              "A": 200,
+              "B": 200
+            },
+            "totalGames": 400
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "full_info_ignores_fog / full_info_ignores_fog",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 400",
+              "value": "400/400",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（200 seed）",
+              "value": "200（A 200 / B 200）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 400",
+              "value": "A 200 / B 200",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 45.0〜55.0%",
+              "value": "47.3%",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 95%CI ⊂ [35%, 65%]",
+              "value": "[42.4%, 52.1%]",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 12%（全決着局分母）",
+              "value": "36.8%",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 15%（即時3種計分母）",
+              "value": "38.2%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 12%（全決着局分母）",
+              "value": "26.5%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 15%（即時3種計分母）",
+              "value": "27.5%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 12%（全決着局分母）",
+              "value": "33.0%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 15%（即時3種計分母）",
+              "value": "34.3%",
+              "pass": true
+            },
+            {
+              "name": "VpVictory + Draw <= 40%",
+              "value": "3.8%",
+              "pass": true
+            },
+            {
+              "name": "平均決着ターン 6.5〜9.5T",
+              "value": "7.18",
+              "pass": true
+            },
+            {
+              "name": "5分類（CapitalFall・ScienceVictory・EconomicVictory・VpVictory・Draw）合算 === 400",
+              "value": "400/400",
+              "pass": true
+            },
+            {
+              "name": "決着理由が5分類のみ",
+              "value": "5分類のみ",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 2,
+            "key": "cell2",
+            "label": "セル2 noisy-heuristic ミラー（無印・霧ON・席交換）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.5205,
+            "sd": 0.4994541793184104,
+            "ciLo": 0.4986104554665942,
+            "ciHi": 0.5423895445334057,
+            "seatAScore": 0.511,
+            "seatASd": 0.49975381633207616,
+            "seatACiLo": 0.48909732329546407,
+            "seatACiHi": 0.532902676704536,
+            "winsX": 1040,
+            "winsY": 958,
+            "winsA": 1021,
+            "winsB": 977,
+            "draws": 2,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 941,
+              "VpVictory": 717,
+              "CapitalFall": 203,
+              "EconomicVictory": 137,
+              "Draw": 2
+            },
+            "meanTurns": 9.2545,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.658873538788523,
+              "VpVictory": 10,
+              "CapitalFall": 4.369458128078818,
+              "EconomicVictory": 9.802919708029197,
+              "Draw": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 500",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 45.0〜55.0%",
+              "value": "51.1%",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 95%CI ⊂ [35%, 65%]",
+              "value": "[48.9%, 53.3%]",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-military",
+            "label": "セル3 noisy-heuristic ferro_military vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_military"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.51675,
+            "sd": 0.4994688900082153,
+            "ciLo": 0.4948598107421872,
+            "ciHi": 0.5386401892578129,
+            "seatAScore": 0.52525,
+            "seatASd": 0.4991112035375861,
+            "seatACiLo": 0.5033754870429412,
+            "seatACiHi": 0.5471245129570588,
+            "winsX": 1032,
+            "winsY": 965,
+            "winsA": 1049,
+            "winsB": 948,
+            "draws": 3,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 989,
+              "EconomicVictory": 113,
+              "CapitalFall": 185,
+              "VpVictory": 710,
+              "Draw": 3
+            },
+            "meanTurns": 9.326,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.667340748230536,
+              "EconomicVictory": 9.823008849557523,
+              "CapitalFall": 4.6,
+              "VpVictory": 10,
+              "Draw": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "51.7%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-economic",
+            "label": "セル3 noisy-heuristic ferro_economic vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_economic"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.529,
+            "sd": 0.4990325808585765,
+            "ciLo": 0.507128932833776,
+            "ciHi": 0.550871067166224,
+            "seatAScore": 0.5115,
+            "seatASd": 0.49974255503274545,
+            "seatACiLo": 0.48959781684366804,
+            "seatACiHi": 0.5334021831563318,
+            "winsX": 1057,
+            "winsY": 941,
+            "winsA": 1022,
+            "winsB": 976,
+            "draws": 2,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 924,
+              "VpVictory": 685,
+              "CapitalFall": 205,
+              "EconomicVictory": 184,
+              "Draw": 2
+            },
+            "meanTurns": 9.249,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.653679653679653,
+              "VpVictory": 10,
+              "CapitalFall": 4.419512195121952,
+              "EconomicVictory": 9.793478260869565,
+              "Draw": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "52.9%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-science",
+            "label": "セル3 noisy-heuristic ferro_science vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_science"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.54925,
+            "sd": 0.4973158946278813,
+            "ciLo": 0.5274541699250903,
+            "ciHi": 0.5710458300749097,
+            "seatAScore": 0.51325,
+            "seatASd": 0.4995740431730914,
+            "seatACiLo": 0.49135520220154283,
+            "seatACiHi": 0.5351447977984571,
+            "winsX": 1097,
+            "winsY": 900,
+            "winsA": 1025,
+            "winsB": 972,
+            "draws": 3,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 1016,
+              "VpVictory": 651,
+              "CapitalFall": 203,
+              "EconomicVictory": 127,
+              "Draw": 3
+            },
+            "meanTurns": 9.227,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.62992125984252,
+              "VpVictory": 10,
+              "CapitalFall": 4.369458128078818,
+              "EconomicVictory": 9.78740157480315,
+              "Draw": 10
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "54.9%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-scout",
+            "label": "セル3 noisy-heuristic ferro_scout vs ferro_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_scout"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.52,
+            "sd": 0.4997247866888416,
+            "ciLo": 0.4980985955756745,
+            "ciHi": 0.5419014044243256,
+            "seatAScore": 0.52,
+            "seatASd": 0.49972478668884157,
+            "seatACiLo": 0.49809859557567454,
+            "seatACiHi": 0.5419014044243256,
+            "winsX": 1040,
+            "winsY": 960,
+            "winsA": 1040,
+            "winsB": 960,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 1069,
+              "CapitalFall": 222,
+              "VpVictory": 597,
+              "EconomicVictory": 112
+            },
+            "meanTurns": 9.1305,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9.605238540692236,
+              "CapitalFall": 4.162162162162162,
+              "VpVictory": 10,
+              "EconomicVictory": 9.8125
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "52.0%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 4,
+            "key": "cell4",
+            "label": "セル4 ismcts vs noisy-heuristic（無印・霧ON）",
+            "x": {
+              "policy": "ismcts",
+              "civ": "ferro_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "ferro_none"
+            },
+            "paired": true,
+            "n": 60,
+            "expectedInfoRegime": {
+              "x": "imperfect_info_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 60,
+            "s": 0.6166666666666667,
+            "sd": 0.49030141772790015,
+            "ciLo": 0.4926032906018399,
+            "ciHi": 0.7407300427314936,
+            "seatAScore": 0.55,
+            "seatASd": 0.5016920522135441,
+            "seatACiLo": 0.42305439574101844,
+            "seatACiHi": 0.6769456042589816,
+            "winsX": 37,
+            "winsY": 23,
+            "winsA": 33,
+            "winsB": 27,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "ScienceVictory": 29,
+              "CapitalFall": 22,
+              "EconomicVictory": 3,
+              "VpVictory": 6
+            },
+            "meanTurns": 7.6,
+            "meanTurnsByReason": {
+              "ScienceVictory": 9,
+              "CapitalFall": 4.954545454545454,
+              "EconomicVictory": 8.666666666666666,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=imperfect_info_fog_on/B=observation_only_fog_on/fog=true": 30,
+              "A=observation_only_fog_on/B=imperfect_info_fog_on/fog=true": 30
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20351529,
+              "count": 30
+            },
+            "xSeatCounts": {
+              "A": 30,
+              "B": 30
+            },
+            "totalGames": 60
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "imperfect_info_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 60",
+              "value": "60/60",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（30 seed）",
+              "value": "30（A 30 / B 30）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 60",
+              "value": "A 30 / B 30",
+              "pass": true
+            },
+            {
+              "name": "N >= 40",
+              "value": "60",
+              "pass": true
+            },
+            {
+              "name": "ismcts スコア >= 50.0%（点推定）",
+              "value": "61.7%",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "mech": {
+        "games": 10460,
+        "decisive": 10450,
+        "winsWithBridgeStep": 6048,
+        "winsWithBridgeConnected": 4495,
+        "bridgeStepsPerGame": 2.6008604206500956,
+        "gamesWithCaptureHeal": 0,
+        "gamesWithTerrainRegen": 0,
+        "winsWithCaptureHeal": 0,
+        "winsWithTerrainRegen": 0,
+        "emblemsGranted": 0,
+        "emblemFallbacks": 0,
+        "gamesWithEmblem3": 0,
+        "winsWithEmblem3": 0,
+        "example": {
+          "bridgeWin": "cell1 seed 20351500（x=A席）: 勝者 A CapitalFall 3T"
+        }
+      }
+    },
+    {
+      "island": "spore_veins",
+      "rulesetRevision": "0d43cae7",
+      "scenarioRevision": "ef7e9c24",
+      "patch": null,
+      "cells": [
+        {
+          "def": {
+            "cell": 1,
+            "key": "cell1",
+            "label": "セル1 mcts-fullinfo ミラー（無印・席交換）",
+            "x": {
+              "policy": "mcts-fullinfo",
+              "civ": "spore_none"
+            },
+            "y": {
+              "policy": "mcts-fullinfo",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 400,
+            "expectedInfoRegime": {
+              "x": "full_info_ignores_fog",
+              "y": "full_info_ignores_fog"
+            }
+          },
+          "stats": {
+            "n": 400,
+            "s": 0.49625,
+            "sd": 0.49998590205688703,
+            "ciLo": 0.4472513815984251,
+            "ciHi": 0.5452486184015749,
+            "seatAScore": 0.45125,
+            "seatASd": 0.49761177759676145,
+            "seatACiLo": 0.4024840457955174,
+            "seatACiHi": 0.5000159542044826,
+            "winsX": 198,
+            "winsY": 201,
+            "winsA": 180,
+            "winsB": 219,
+            "draws": 1,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "EconomicVictory": 188,
+              "CapitalFall": 106,
+              "ScienceVictory": 105,
+              "Draw": 1
+            },
+            "meanTurns": 6.8275,
+            "meanTurnsByReason": {
+              "EconomicVictory": 7.340425531914893,
+              "CapitalFall": 5.367924528301887,
+              "ScienceVictory": 7.380952380952381,
+              "Draw": 7
+            },
+            "infoRegimes": {
+              "A=full_info_ignores_fog/B=full_info_ignores_fog/fog=true": 400
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20351699,
+              "count": 200
+            },
+            "xSeatCounts": {
+              "A": 200,
+              "B": 200
+            },
+            "totalGames": 400
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "full_info_ignores_fog / full_info_ignores_fog",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 400",
+              "value": "400/400",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（200 seed）",
+              "value": "200（A 200 / B 200）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 400",
+              "value": "A 200 / B 200",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "400",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 45.0〜55.0%",
+              "value": "45.1%",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 95%CI ⊂ [35%, 65%]",
+              "value": "[40.2%, 50.0%]",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 12%（全決着局分母）",
+              "value": "26.5%",
+              "pass": true
+            },
+            {
+              "name": "CapitalFall >= 15%（即時3種計分母）",
+              "value": "26.6%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 12%（全決着局分母）",
+              "value": "26.3%",
+              "pass": true
+            },
+            {
+              "name": "ScienceVictory >= 15%（即時3種計分母）",
+              "value": "26.3%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 12%（全決着局分母）",
+              "value": "47.0%",
+              "pass": true
+            },
+            {
+              "name": "EconomicVictory >= 15%（即時3種計分母）",
+              "value": "47.1%",
+              "pass": true
+            },
+            {
+              "name": "VpVictory + Draw <= 40%",
+              "value": "0.3%",
+              "pass": true
+            },
+            {
+              "name": "平均決着ターン 6〜9T",
+              "value": "6.83",
+              "pass": true
+            },
+            {
+              "name": "5分類（CapitalFall・ScienceVictory・EconomicVictory・VpVictory・Draw）合算 === 400",
+              "value": "400/400",
+              "pass": true
+            },
+            {
+              "name": "決着理由が5分類のみ",
+              "value": "5分類のみ",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 2,
+            "key": "cell2",
+            "label": "セル2 noisy-heuristic ミラー（無印・霧ON・席交換）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.493,
+            "sd": 0.4998258826396187,
+            "ciLo": 0.471094164850278,
+            "ciHi": 0.514905835149722,
+            "seatAScore": 0.511,
+            "seatASd": 0.4997538163320763,
+            "seatACiLo": 0.48909732329546407,
+            "seatACiHi": 0.532902676704536,
+            "winsX": 985,
+            "winsY": 1013,
+            "winsA": 1021,
+            "winsB": 977,
+            "draws": 2,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 253,
+              "EconomicVictory": 636,
+              "ScienceVictory": 859,
+              "CapitalFall": 250,
+              "Draw": 2
+            },
+            "meanTurns": 8.7625,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "EconomicVictory": 8.861635220125786,
+              "ScienceVictory": 9.433061699650757,
+              "CapitalFall": 4.948,
+              "Draw": 9.5
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 500",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 45.0〜55.0%",
+              "value": "51.1%",
+              "pass": true
+            },
+            {
+              "name": "A席スコア 95%CI ⊂ [35%, 65%]",
+              "value": "[48.9%, 53.3%]",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-military",
+            "label": "セル3 noisy-heuristic spore_military vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_military"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.51075,
+            "sd": 0.49988436631868954,
+            "ciLo": 0.4888416016900313,
+            "ciHi": 0.5326583983099688,
+            "seatAScore": 0.50625,
+            "seatASd": 0.4999609164314602,
+            "seatACiLo": 0.4843382467334168,
+            "seatACiHi": 0.5281617532665832,
+            "winsX": 1021,
+            "winsY": 978,
+            "winsA": 1012,
+            "winsB": 987,
+            "draws": 1,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 260,
+              "EconomicVictory": 599,
+              "ScienceVictory": 889,
+              "CapitalFall": 251,
+              "Draw": 1
+            },
+            "meanTurns": 8.779,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "EconomicVictory": 8.854757929883139,
+              "ScienceVictory": 9.444319460067492,
+              "CapitalFall": 4.9760956175298805,
+              "Draw": 9
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "51.1%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-economic",
+            "label": "セル3 noisy-heuristic spore_economic vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_economic"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.496,
+            "sd": 0.4998589095582148,
+            "ciLo": 0.4740927173817507,
+            "ciHi": 0.5179072826182494,
+            "seatAScore": 0.514,
+            "seatASd": 0.4996787362092954,
+            "seatACiLo": 0.49210061382692666,
+            "seatACiHi": 0.5358993861730733,
+            "winsX": 991,
+            "winsY": 1007,
+            "winsA": 1027,
+            "winsB": 971,
+            "draws": 2,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 247,
+              "EconomicVictory": 672,
+              "ScienceVictory": 830,
+              "CapitalFall": 249,
+              "Draw": 2
+            },
+            "meanTurns": 8.727,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "EconomicVictory": 8.797619047619047,
+              "ScienceVictory": 9.428915662650603,
+              "CapitalFall": 4.927710843373494,
+              "Draw": 9.5
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "49.6%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-science",
+            "label": "セル3 noisy-heuristic spore_science vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_science"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.52075,
+            "sd": 0.49931863278723876,
+            "ciLo": 0.4988663960552474,
+            "ciHi": 0.5426336039447527,
+            "seatAScore": 0.50575,
+            "seatASd": 0.499716715647921,
+            "seatACiLo": 0.483848949304639,
+            "seatACiHi": 0.527651050695361,
+            "winsX": 1040,
+            "winsY": 957,
+            "winsA": 1010,
+            "winsB": 987,
+            "draws": 3,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 203,
+              "EconomicVictory": 598,
+              "ScienceVictory": 946,
+              "CapitalFall": 250,
+              "Draw": 3
+            },
+            "meanTurns": 8.7145,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "EconomicVictory": 8.822742474916389,
+              "ScienceVictory": 9.362579281183933,
+              "CapitalFall": 4.948,
+              "Draw": 9.666666666666666
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "52.1%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 3,
+            "key": "cell3-scout",
+            "label": "セル3 noisy-heuristic spore_scout vs spore_none（霧ON）",
+            "x": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_scout"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 2000,
+            "expectedInfoRegime": {
+              "x": "observation_only_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 2000,
+            "s": 0.4845,
+            "sd": 0.49988467904725725,
+            "ciLo": 0.4625915879840975,
+            "ciHi": 0.5064084120159025,
+            "seatAScore": 0.5075,
+            "seatASd": 0.5000687796615544,
+            "seatACiLo": 0.4855835194189274,
+            "seatACiHi": 0.5294164805810725,
+            "winsX": 969,
+            "winsY": 1031,
+            "winsA": 1015,
+            "winsB": 985,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "VpVictory": 252,
+              "ScienceVictory": 869,
+              "CapitalFall": 262,
+              "EconomicVictory": 617
+            },
+            "meanTurns": 8.7235,
+            "meanTurnsByReason": {
+              "VpVictory": 10,
+              "ScienceVictory": 9.44994246260069,
+              "CapitalFall": 4.782442748091603,
+              "EconomicVictory": 8.852512155591572
+            },
+            "infoRegimes": {
+              "A=observation_only_fog_on/B=observation_only_fog_on/fog=true": 2000
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20352499,
+              "count": 1000
+            },
+            "xSeatCounts": {
+              "A": 1000,
+              "B": 1000
+            },
+            "totalGames": 2000
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "observation_only_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 2000",
+              "value": "2000/2000",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（1000 seed）",
+              "value": "1000（A 1000 / B 1000）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 2000",
+              "value": "A 1000 / B 1000",
+              "pass": true
+            },
+            {
+              "name": "N >= 100",
+              "value": "2000",
+              "pass": true
+            },
+            {
+              "name": "特化文明スコア 45.0〜55.0%（点推定）",
+              "value": "48.4%",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "def": {
+            "cell": 4,
+            "key": "cell4",
+            "label": "セル4 ismcts vs noisy-heuristic（無印・霧ON）",
+            "x": {
+              "policy": "ismcts",
+              "civ": "spore_none"
+            },
+            "y": {
+              "policy": "noisy-heuristic",
+              "civ": "spore_none"
+            },
+            "paired": true,
+            "n": 60,
+            "expectedInfoRegime": {
+              "x": "imperfect_info_fog_on",
+              "y": "observation_only_fog_on"
+            }
+          },
+          "stats": {
+            "n": 60,
+            "s": 0.7833333333333333,
+            "sd": 0.415450201656585,
+            "ciLo": 0.6782099281366282,
+            "ciHi": 0.8884567385300385,
+            "seatAScore": 0.55,
+            "seatASd": 0.501692052213544,
+            "seatACiLo": 0.42305439574101844,
+            "seatACiHi": 0.6769456042589816,
+            "winsX": 47,
+            "winsY": 13,
+            "winsA": 33,
+            "winsB": 27,
+            "draws": 0,
+            "forcedCloseCount": 0,
+            "reasons": {
+              "EconomicVictory": 18,
+              "ScienceVictory": 29,
+              "CapitalFall": 8,
+              "VpVictory": 5
+            },
+            "meanTurns": 7.916666666666667,
+            "meanTurnsByReason": {
+              "EconomicVictory": 8.222222222222221,
+              "ScienceVictory": 8.310344827586206,
+              "CapitalFall": 4.5,
+              "VpVictory": 10
+            },
+            "infoRegimes": {
+              "A=imperfect_info_fog_on/B=observation_only_fog_on/fog=true": 30,
+              "A=observation_only_fog_on/B=imperfect_info_fog_on/fog=true": 30
+            },
+            "seeds": {
+              "min": 20351500,
+              "max": 20351529,
+              "count": 30
+            },
+            "xSeatCounts": {
+              "A": 30,
+              "B": 30
+            },
+            "totalGames": 60
+          },
+          "checks": [
+            {
+              "name": "InfoRegime・fogEnabled=true が全局で期待どおり",
+              "value": "imperfect_info_fog_on / observation_only_fog_on",
+              "pass": true
+            },
+            {
+              "name": "forcedCloseCount === 0",
+              "value": "0",
+              "pass": true
+            },
+            {
+              "name": "通常決着 N === 60",
+              "value": "60/60",
+              "pass": true
+            },
+            {
+              "name": "実局 seed 重複なし・席対一致（30 seed）",
+              "value": "30（A 30 / B 30）",
+              "pass": true
+            },
+            {
+              "name": "席交換 x=A 局数 === x=B 局数、合計 === 60",
+              "value": "A 30 / B 30",
+              "pass": true
+            },
+            {
+              "name": "N >= 40",
+              "value": "60",
+              "pass": true
+            },
+            {
+              "name": "ismcts スコア >= 50.0%（点推定）",
+              "value": "78.3%",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "mech": {
+        "games": 10460,
+        "decisive": 10451,
+        "winsWithBridgeStep": 0,
+        "winsWithBridgeConnected": 0,
+        "bridgeStepsPerGame": 0,
+        "gamesWithCaptureHeal": 9501,
+        "gamesWithTerrainRegen": 4065,
+        "winsWithCaptureHeal": 8851,
+        "winsWithTerrainRegen": 2360,
+        "emblemsGranted": 23060,
+        "emblemFallbacks": 4887,
+        "gamesWithEmblem3": 53,
+        "winsWithEmblem3": 44,
+        "example": {
+          "regenWin": "cell1 seed 20351573（x=A席）: 勝者 A EconomicVictory 7T",
+          "emblem3": "cell1 seed 20351545（x=A席）: 勝者 B EconomicVictory 7T"
+        }
+      }
+    }
+  ]
+}

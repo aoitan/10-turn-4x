@@ -23,16 +23,16 @@ const read = (path: string): string => readFileSync(new URL(`../../${path}`, imp
 const ZOOM_IDS = ["zoom-fit", "zoom-out", "zoom-reset", "zoom-in"] as const
 
 describe("縮尺状態と段階遷移（M6b-01）", () => {
-  it("既定値と段階", () => {
-    expect(DEFAULT_BOARD_ZOOM).toBe(100)
+  it("既定値と段階（M14-WP6: デスクトップ・モバイルとも盤面全体フィット fit を既定にした）", () => {
+    expect(DEFAULT_BOARD_ZOOM).toBe("fit")
     expect([...BOARD_ZOOM_PERCENTS]).toEqual([50, 75, 100, 125, 150])
-    expect(createAppState().boardZoom).toBe(100)
-    expect(createAppState({ boardZoom: "fit" }).boardZoom).toBe("fit")
+    expect(createAppState().boardZoom).toBe("fit")
+    expect(createAppState({ boardZoom: 100 }).boardZoom).toBe(100)
   })
 
   it("setBoardZoom は同一値で同一参照、変更時は game を変えない", () => {
     const app = createAppState()
-    expect(setBoardZoom(app, 100)).toBe(app)
+    expect(setBoardZoom(app, "fit")).toBe(app)
     const next = setBoardZoom(app, 150)
     expect(next.boardZoom).toBe(150)
     expect(next.game).toBe(app.game)
@@ -95,7 +95,9 @@ describe("SVG 表示幅（M6b-02）", () => {
     const app = createAppState("grid3x3_hex")
     const { width } = computeBoardLayout(app.game.board.graph)
     const base = computeBoardBaseWidth(width)
-    const def = renderBoardSvg(buildBoardView(app))
+    // 既定は fit。100% は明示したときだけ最小表示幅を持つ。
+    expect(renderBoardSvg(buildBoardView(app))).toContain('data-zoom="fit"')
+    const def = renderBoardSvg(buildBoardView(setBoardZoom(app, 100)))
     expect(def).toMatch(/style="min-width:(\d+)px"/)
     expect(def).toContain(`style="min-width:${base}px" `)
     expect(def).toContain('data-zoom="100"')
@@ -136,12 +138,12 @@ describe("スクロール補正・フォーカス・文言（M6b-03）", () => {
     expect(bad.scrollLeft).toBe(0)
   })
 
-  it("FOCUS_ORDER に縮尺ボタンが重複なく入り index.html の順と一致する", () => {
+  it("FOCUS_ORDER に縮尺ボタンが重複なく入り index.html の順と一致する（縮尺4ボタンは連続し、設定メニューの「やり直す」の直後）", () => {
     for (const id of ZOOM_IDS) expect(FOCUS_ORDER).toContain(id)
     expect(new Set(FOCUS_ORDER).size).toBe(FOCUS_ORDER.length)
     const order = [...FOCUS_ORDER]
     expect(order.indexOf("zoom-fit")).toBe(order.indexOf("restart") + 1)
-    expect(order.indexOf("zoom-in")).toBe(order.indexOf("tile") - 1)
+    expect(order.slice(order.indexOf("zoom-fit"), order.indexOf("zoom-fit") + 4)).toEqual([...ZOOM_IDS])
     const html = read("index.html")
     const positions = FOCUS_ORDER.filter((id) => id !== "tile").map((id) => html.indexOf(`id="${id}"`))
     expect(positions.every((p) => p >= 0)).toBe(true)
@@ -174,13 +176,12 @@ describe("index.html / main.ts 配線（M6b-03）", () => {
 
   it("DOM とスタイル", () => {
     for (const id of [...ZOOM_IDS, "zoom-status"]) expect(html, id).toContain(`id="${id}"`)
-    for (const s of ["board-header", "board-zoom", "--board-svg-width"]) expect(html, s).toContain(s)
-    const mainBody = html.slice(html.indexOf("<main>"), html.indexOf("</main>"))
-    expect(mainBody.match(/<section\b/g)?.length).toBe(5)
-    expect(html).toMatch(/<h1>[^<]*10ターン4X[^<]*<\/h1>/)
-    const board = mainBody.slice(mainBody.indexOf('class="board-section"'), mainBody.indexOf('class="turn-section"'))
-    expect(board).toContain("zoom-fit")
-    expect(board).toContain('id="board"')
+    for (const s of ["board-zoom", "--board-svg-width", "--fit-w", "--fit-h"]) expect(html, s).toContain(s)
+    // 縮尺ボタンは下端バー（デスクトップは盤面左下のフローティング）にあり、盤面ステージの前に置く。
+    expect(html).toMatch(/<h1\b[^>]*>[^<]*10ターン4X[^<]*<\/h1>/)
+    const bar = html.slice(html.indexOf('id="bottom-action-bar"'), html.indexOf("</nav>"))
+    for (const id of [...ZOOM_IDS, "zoom-status"]) expect(bar, id).toContain(`id="${id}"`)
+    expect(html).toMatch(/<div id="board" class="fit-mode" data-zoom="fit"><\/div>/)
     const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])
     expect(new Set(ids).size).toBe(ids.length)
     expect(html).toContain("data:image/svg+xml")
