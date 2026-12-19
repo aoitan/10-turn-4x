@@ -15,7 +15,8 @@
 
 | ドキュメント | 内容 |
 | --- | --- |
-| [`docs/spec/`](docs/spec/) | ゲームデザイン仕様（v0.2スナップショット、v0.3草案、仕様と検証の対応表、次期M14+仕様4本） |
+| [`docs/spec/current-rules.md`](docs/spec/current-rules.md) | 現行ルールの仕様。ルールを知りたいときはこれを読む |
+| [`docs/spec/`](docs/spec/) | その他の仕様（v0.2スナップショット、v0.3草案、仕様と検証の対応表、次期M14+仕様4本） |
 | [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md) | 設計判断の記録（M1〜M14+） |
 | [`docs/decisions/open-questions.md`](docs/decisions/open-questions.md) | 未確定論点・実験待ち項目の追跡台帳 |
 | [`docs/m14-extension-roadmap.md`](docs/m14-extension-roadmap.md) | 次期 M14+ 依存関係ロードマップ・受け入れ条件・監査計画 |

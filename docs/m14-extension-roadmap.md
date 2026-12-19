@@ -67,7 +67,7 @@ flowchart TD
 このセッションの会話履歴を知らない実装エージェントは、**必ず以下の順**で一次資料を読んでから作業を開始すること。
 
 1. **現行仕様の正本（M10–M13 Stage 0）**：
-   - [`docs/spec/game-design-v0.3-draft.md`](spec/game-design-v0.3-draft.md)
+   - [`docs/spec/current-rules.md`](spec/current-rules.md)（現行ルール。2026-12-20 に v0.3 草案から差し替え）
    - [`docs/decisions/decision-log.md`](decisions/decision-log.md)（特に §§18–24）
    - [`docs/spec/v3-traceability.md`](spec/v3-traceability.md)
 2. **M14+ 次期設計仕様（今回策定した正本群）**：
