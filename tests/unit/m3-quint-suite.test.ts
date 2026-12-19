@@ -207,8 +207,9 @@ describe("formal-jvm: Apalache の終了待機と TLC の直列化（偽物で�
 describe("formal-jvm: 実プロセスでの停止待機", () => {
   // 準備完了の行を出し、SIGTERM を受けてから 300ms 後に終わる偽の Apalache サーバー。
   const FAKE = [
-    "console.log('The Apalache server is running on port 8822. Press Ctrl-C to stop.')",
+    // 準備完了の直後に届く SIGTERM を取りこぼさないよう、先にハンドラーを登録する
     "process.on('SIGTERM', () => setTimeout(() => process.exit(143), 300))",
+    "console.log('The Apalache server is running on port 8822. Press Ctrl-C to stop.')",
     "setInterval(() => {}, 1000)",
   ].join(";")
 
@@ -225,7 +226,7 @@ describe("formal-jvm: 実プロセスでの停止待機", () => {
     const tmp = mkdtempSync(join(tmpdir(), "m3-suite-test-"))
     try {
       const big = "x".repeat(200_000)
-      const result = await execAsync(process.execPath, ["-e", `process.stdout.write(${JSON.stringify(big)});console.error("warn");process.exit(0)`], { stdoutFile: join(tmp, "out.txt") })
+      const result = await execAsync(process.execPath, ["-e", `process.stdout.write("x".repeat(${big.length}));console.error("warn");process.exit(0)`], { stdoutFile: join(tmp, "out.txt") })
       expect(result.status).toBe(0)
       expect(result.stdout).toBe(big)
       expect(result.out).toContain("warn")

@@ -23,7 +23,7 @@
 
 ## 変更と完了条件
 
-コードの変更は共通で `npm run typecheck`・`npm run build`・`npm test` を通す。CI は型検査とビルドしか見ない。
+コードの変更は共通で `npm run typecheck`・`npm run build`・`npm test` を通す。CI も同じ3つを実行する。TLC・Apalache による網羅検査（`quint:verify:*`）は CI に含まれない。
 
 | 変えるもの | 追加で必要なこと |
 | --- | --- |
@@ -33,7 +33,7 @@
 | 数値バランス | `npm run sim:balance` か [`scripts/balance-research/`](scripts/balance-research/README.md) で測る。霧を守る AI と全情報 MCTS の結果を混ぜず、情報前提・シード・局数を添えて残す |
 | 画像 | `asset-request` スキルを使う |
 
-- `quint:verify:all` は M3 分だけを検証する。`quint:check` は F9 を含まず、`npm test` は F9 のトレースを生成しない。
+- `quint:verify:all` は全スイートを直列に実行するので1時間以上かかる。普段は変更に対応するスイートだけを選ぶ（例: `npm run quint:verify:all -- m8a f9`）。形式検証のスイートは同時に実行しない。
 - 実行しなかった検証は、理由とともに報告する。
 - ユーザーから直接頼まれた作業は、Neon の計画を待たずに進める。重要な設計判断だけユーザーに確認する。
 
