@@ -21,6 +21,7 @@ import type { PlayerId, Terrain, TileId } from "../../src/core/types.ts"
 import { playSimMatch } from "../../src/sim/policies.ts"
 import { BALANCE_SWEEP_VARIANTS, runBalanceSweep } from "../../src/sim/sweep.ts"
 import { createAppState, setAiProfile } from "../../src/web/controller.ts"
+import { formatNavalHybridAbMarkdown, runNavalHybridAb } from "../../scripts/balance-research/naval-hybrid-ab.ts"
 import { craftB } from "./helpers/m4b-craft.ts"
 import type { PatchB } from "./helpers/m4b-craft.ts"
 
@@ -522,5 +523,33 @@ describe("naval_hybrid: 即時勝利・決定論・霧非漏洩・3 島および
       expect(res.victoryReason, islandId).not.toBe("None")
       expect(res.totalCommands, islandId).toBeGreaterThan(0)
     }
+  })
+
+  it("A/B 比較スクリプト（naval-hybrid-ab.ts）が霧あり観測専用で席交換集計と Markdown 出力を正しく生成する", () => {
+    const report = runNavalHybridAb({
+      islands: ["astral_sanctuary"],
+      opponents: ["balanced"],
+      seeds: 1,
+      baseSeed: 20261220,
+      policy: "noisy-heuristic",
+    })
+    expect(report.infoRegime).toBe("observation_only_fog_on")
+    expect(report.islands).toHaveLength(1)
+    const island = report.islands[0]
+    expect(island.vsOpponents).toHaveLength(1)
+
+    for (const summary of [island.vsOpponents[0].naval, island.vsOpponents[0].hybrid, island.direct]) {
+      expect(summary.games).toBe(2)
+      expect(summary.wins + summary.draws + summary.losses).toBe(2)
+      expect(summary.seatAWins + summary.seatBWins).toBe(summary.wins)
+      const reasonTotal = Object.values(summary.reasons).reduce((a, b) => a + b, 0)
+      expect(reasonTotal).toBe(2)
+      expect(summary.avgConnectedTiles).toBeGreaterThan(0)
+    }
+
+    const md = formatNavalHybridAbMarkdown(report)
+    expect(md).toContain("情報前提: 観測のみ（霧あり遵守・非チート）（`observation_only_fog_on`）")
+    expect(md).toContain("`astral_sanctuary`")
+    expect(md).toContain("`naval_hybrid`")
   })
 })
