@@ -2,7 +2,8 @@
 
 このファイルは、「形式モデルで何が証明され、どの仕様に対応し、どこがまだテストのみ／未実装なのか」を1枚で逆引き・正引きするための索引です。
 
-- 仕様草案：[`docs/spec/game-design-v0.3-draft.md`](game-design-v0.3-draft.md)
+- 現行ルール：[`docs/spec/current-rules.md`](current-rules.md)
+- 仕様草案（経緯の記録）：[`docs/spec/game-design-v0.3-draft.md`](game-design-v0.3-draft.md)
 - 設計判断：[`docs/decisions/decision-log.md`](../decisions/decision-log.md)（§6 `V3-01`〜`V3-10`、`ADR-V3-M1-01`）
 - 未決事項：[`docs/decisions/open-questions.md`](../decisions/open-questions.md)（§5 `V3-Q1`〜`V3-Q4`）
 - 検証実測：[`docs/handoffs/reports/v3-verification.md`](../handoffs/reports/v3-verification.md)

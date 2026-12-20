@@ -3,7 +3,8 @@
 > [!NOTE]
 > **本書の位置づけ（ステータス区分）**
 > 本書は 2026-12-13 の設計合意（[`decision-log.md`](../decisions/decision-log.md) §24 `M14-D01`・`M14-D02`）に基づく **採択済み次期設計仕様（未実装）** です。
-> - **採択済み現行仕様（実装済み）**：[`game-design-v0.3-draft.md`](game-design-v0.3-draft.md)＋[`decision-log.md`](../decisions/decision-log.md) §§6–23（`M10_RULE_CONFIG`＋M11–M13 Stage 0）。
+> - **現行ルール（3島を含む）**：[`current-rules.md`](current-rules.md)。
+> - **本書の策定時点の仕様**：[`game-design-v0.3-draft.md`](game-design-v0.3-draft.md)＋[`decision-log.md`](../decisions/decision-log.md) §§6–23（`M10_RULE_CONFIG`＋M11–M13 Stage 0）。
 > - **採択済み次期設計（本書）**：群島・浮島の正式フレーバー定義、不変コアと可変領域、5層＋`IslandManifest`、2ステップ導入、新規3島の設計仕様。
 > - **WP-5 で確定したパラメータ**：島2・島3の数値パラメータおよび勝利閾値は、`src/sim/` の二段階バランス検証（探索 → 未接触ホールドアウト）で確定した（[`open-questions.md`](../decisions/open-questions.md) §6 `M14-Q01`, `M14-Q02` クローズ、[`decision-log.md`](../decisions/decision-log.md) §25）。
 > - **未採択構想（スコープ外）**：島間移動、群島全体の戦略マップ、島を跨ぐ連戦・引き継ぎ、別島の文明・ユニットの混在対戦。

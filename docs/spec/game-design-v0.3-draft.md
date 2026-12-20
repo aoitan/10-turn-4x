@@ -8,6 +8,8 @@
   - 未決事項一覧：[`docs/decisions/open-questions.md`](../decisions/open-questions.md)（§3・§5）
 
 > [!IMPORTANT]
+> **現行のルールは [`current-rules.md`](current-rules.md) を参照。** 本書は経緯を残すための記録で、§2 などに古い数値と規則を含む。
+>
 > 本書は M2 プレイ確認ゲートでの方針転換（同時プロット制 → Civ タイプ交互逐次ターン制・ヘクス一本化）を反映した **v0.3 草案** である。v0.2 正本は改変せず残している。
 
 > [!NOTE]

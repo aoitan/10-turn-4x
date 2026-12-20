@@ -1,6 +1,6 @@
 # 用語集（v0.3 ヘクス・逐次ターン ルール確認版 / M4b 技術・追加研究・長距離攻撃 / M5a 戦場の霧 / M5b AI 対戦）
 
-正本は `docs/spec/game-design-v0.3-draft.md` と `docs/decisions/decision-log.md`（§6 `V3-01`〜`V3-10`、§7 `M3-01`〜`M3-06`、§8 `M4a-01`〜`M4a-09`）。M3 の計画は `docs/m3-supply-economy-plan.md`、M4a の計画は `docs/m4a-domestic-terrain-plan.md`、M4b の計画は `docs/m4b-tech-ranged-plan.md`（決定は §9 `M4b-01`〜`M4b-07`）。
+現行のルールと数値は [`docs/spec/current-rules.md`](spec/current-rules.md) を正とする。この用語集には、書いた時点の古い数値が残っている項目がある（例：攻撃力）。決定の記録は `docs/decisions/decision-log.md`（§6 `V3-01`〜`V3-10`、§7 `M3-01`〜`M3-06`、§8 `M4a-01`〜`M4a-09`）。M3 の計画は `docs/m3-supply-economy-plan.md`、M4a の計画は `docs/m4a-domestic-terrain-plan.md`、M4b の計画は `docs/m4b-tech-ranged-plan.md`（決定は §9 `M4b-01`〜`M4b-07`）。
 画面とログの文言はこの用語に合わせる。文体は「事実だけを短く」。数値は試作パラメータで、確定値ではない。
 
 ## 基本

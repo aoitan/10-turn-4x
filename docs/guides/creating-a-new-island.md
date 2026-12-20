@@ -15,6 +15,7 @@
 | **Asset Pack** | 13必須スロット＋任意地形PNG・`anchor`/`bounds`/`camera` | `public/assets/packs/<id>/` + `src/web/asset-pack.ts` | 静的マップ登録のみ |
 
 正本仕様：
+- 現行ルール：`docs/spec/current-rules.md`（島を追加・変更したら §10 と §11 も更新する。`tests/unit/current-rules-doc.test.ts` が版の一致を確かめる）
 - 拡張アーキテクチャと18効果一覧：`docs/spec/extension-architecture-and-effects.md`
 - アセット仕様：`docs/spec/asset-production-spec.md`
 - 盤面主役 UX 仕様：`docs/spec/ux-redesign-and-wireframes.md`
