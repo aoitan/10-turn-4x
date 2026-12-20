@@ -68,7 +68,7 @@ npm run check:toolchain
 | `npm run formal:simulate` | 8遷移のシミュレーションとITF生成 |
 | `npm run formal:apalache` | 不変条件を8遷移まで有界検査 |
 | `npm run formal:tlc` | 4つの到達可能状態を網羅検査 |
-| `npm test` | 全モデルの固定シードの MBT トレースと smoke・poc の ITF を再生成してから、Vitest と fast-check を実行 |
+| `npm test` | 全モデルの固定シードの MBT トレースと smoke・poc の ITF を再生成してから、Vitest と fast-check を実行。CI では、モデルや生成スクリプトが変わらない限りトレースをキャッシュから使う |
 | `npm run mbt:traces` | `formal/f0_mvp_integrated.qnt`（`f0_mvp_main`）の `--mbt` トレースを固定シード 20261128 で50本生成し `artifacts/m3-traces` に置く（`npm test` の前に自動実行） |
 | `npm run mbt:fresh` | 固定シードに加え、毎回変わるシードで50本を `artifacts/m3-fresh-traces` に生成し、エンジンと照合（`F0_SEED` で再現できる） |
 | `npm run typecheck` | TypeScriptの型検査 |
