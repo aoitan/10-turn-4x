@@ -27,6 +27,8 @@ export interface AiStepOptions {
   readonly blockedUnexploredTiles?: readonly TileId[]
   /** 判断関数の差し替え（テスト用。既定は decideAiCommand）。 */
   readonly decide?: AiDecideFn
+  /** 手番の勢力の同点崩しの塩（AiDecisionContext.tieBreakSalt。aiTieBreakSaltOf で作る）。省略時は従来のタイル番号順。 */
+  readonly tieBreakSalt?: number
 }
 
 /** 拒否された AI の手と理由。 */
@@ -54,6 +56,8 @@ export interface AiTurnOptions {
   readonly profile?: AiProfile
   readonly maxSteps?: number
   readonly decide?: AiDecideFn
+  /** 手番の勢力の同点崩しの塩（AiStepOptions.tieBreakSalt）。 */
+  readonly tieBreakSalt?: number
 }
 
 export interface AiTurnOutcome {
@@ -82,6 +86,8 @@ export interface AiMatchOptions {
   readonly island?: AiMatchIslandOptions
   /** 勢力ごとの判断関数の差し替え（既定は decideAiCommand）。 */
   readonly decide?: Partial<Record<PlayerId, AiDecideFn>>
+  /** 勢力ごとの同点崩しの塩（AiStepOptions.tieBreakSalt）。省略した勢力は従来のタイル番号順。 */
+  readonly tieBreakSalts?: Partial<Record<PlayerId, number>>
 }
 
 export interface AiMatchResult {
@@ -97,6 +103,17 @@ export interface AiMatchResult {
 }
 
 // ---- コンテキスト ----
+
+/**
+ * 対局の元シードから勢力ごとの同点崩しの塩を作る（AI を動かす側の補助。AI 自身は rngSeed を読まない）。
+ * 同じ対局・同じ勢力には常に同じ塩を返すので、局単位の決定性は保たれる。ゲーム内の乱数列（rngState）は消費しない。
+ */
+export function aiTieBreakSaltOf(matchSeed: number, player: PlayerId): number {
+  let h = (matchSeed ^ (player === "A" ? 0x51ed270b : 0x2f9be6cd)) >>> 0
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0
+  return (h ^ (h >>> 16)) >>> 0
+}
 
 const topologyCache = new WeakMap<BoardPreset, AiBoardTopology>()
 const publicConfigCache = new WeakMap<RuleConfig, PublicRuleConfig>()
@@ -139,6 +156,7 @@ export function buildAiDecisionContext(
   state: EngineState,
   player: PlayerId = state.activePlayer,
   blockedUnexploredTiles: readonly TileId[] = [],
+  tieBreakSalt?: number,
 ): AiDecisionContext {
   const ownUnits: Record<UnitId, AiOwnUnitDetail> = {}
   for (const id of sortedUnitIds(state.units)) {
@@ -165,6 +183,7 @@ export function buildAiDecisionContext(
     ...(state.rulesetDef !== undefined ? { ruleset: publicRulesetOf(state.rulesetDef) } : {}),
     ...(state.civilizationIds !== undefined ? { civilizationIds: { A: state.civilizationIds.A, B: state.civilizationIds.B } } : {}),
     blockedUnexploredTiles: [...blockedUnexploredTiles],
+    ...(tieBreakSalt !== undefined ? { tieBreakSalt } : {}),
   }
 }
 
@@ -200,7 +219,7 @@ export function stepAiPlayer(state: EngineState, options: AiStepOptions = {}): A
   const rejections: AiRejection[] = []
   const attempts = state.board.graph.tileIds.length + 1
   for (let i = 0; i < attempts; i++) {
-    const context = buildAiDecisionContext(state, state.activePlayer, blocked)
+    const context = buildAiDecisionContext(state, state.activePlayer, blocked, options.tieBreakSalt)
     const decision = decide(context, profile)
     const { command } = decision
     const result = applyAiCommand(state, command)
@@ -266,7 +285,12 @@ export function runAiTurn(state: EngineState, options: AiTurnOptions = {}): AiTu
   let current = state
   let blocked: readonly TileId[] = []
   while (sameTurn(current) && steps.length < maxSteps) {
-    const outcome = stepAiPlayer(current, { profile: options.profile, blockedUnexploredTiles: blocked, decide: options.decide })
+    const outcome = stepAiPlayer(current, {
+      profile: options.profile,
+      blockedUnexploredTiles: blocked,
+      decide: options.decide,
+      ...(options.tieBreakSalt !== undefined ? { tieBreakSalt: options.tieBreakSalt } : {}),
+    })
     steps.push(outcome)
     if (!outcome.advanced) break
     current = outcome.state
@@ -317,7 +341,13 @@ export function simulateAiMatch(options: AiMatchOptions = {}): AiMatchResult {
       state = result.state
     } else {
       const profile = options.profiles?.[player] ?? "balanced"
-      const step = stepAiPlayer(state, { profile, blockedUnexploredTiles: blocked, decide: options.decide?.[player] })
+      const salt = options.tieBreakSalts?.[player]
+      const step = stepAiPlayer(state, {
+        profile,
+        blockedUnexploredTiles: blocked,
+        decide: options.decide?.[player],
+        ...(salt !== undefined ? { tieBreakSalt: salt } : {}),
+      })
       if (step.decision !== null) decisions.push(step.decision)
       rejections.push(...step.rejections)
       if (step.fallback) fallbacks += 1

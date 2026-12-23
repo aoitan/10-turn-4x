@@ -5,7 +5,7 @@
 // HEAD と同じ単一ストリーム（seed ^ 0x9e3779b9）を維持し、既存の棋譜・掃引結果を変えない。
 import type { AiCommand, AiDecision, AiDecisionContext, AiProfile } from "../core/ai.ts"
 import { rankAiCandidates } from "../core/ai.ts"
-import { stepAiPlayer } from "../core/ai-runner.ts"
+import { aiTieBreakSaltOf, stepAiPlayer } from "../core/ai-runner.ts"
 import { createInitialState, createInitialStateFromIsland } from "../core/engine.ts"
 import type { EngineState } from "../core/engine.ts"
 import { computeDefinitionRevision } from "../core/extension-types.ts"
@@ -106,6 +106,12 @@ export interface PlaySimMatchOptions {
   /** true なら decisionStats・seatInfoRegimes・forcedClosingSteps を結果に含める。 */
   readonly collectStats?: boolean
   readonly maxTotalSteps?: number
+  /**
+   * true なら heuristic 席に、対局 seed から作った勢力ごとの同点崩しの塩（aiTieBreakSaltOf）を渡す。同点の手のマスをタイル番号の昇順でなく
+   * 塩で並べ、徴兵の出現マスを明示する。点対称の島で「盤のどちら側から始めたか」による偏りを除く（席の偏りを測るときは true にする）。
+   * 省略時・false は従来と同一（既存の棋譜・掃引結果を変えない）。noisy-heuristic・ismcts・mcts-fullinfo の席には効かない。
+   */
+  readonly heuristicTieBreakSalt?: boolean
   /** 実験: 初期状態を書き換える（文明ボーナスなど勢力ごとの初期差の試算用）。replayMatchCommands にも同じ関数を渡すと完全に再現できる。 */
   readonly transformInitialState?: (state: EngineState) => EngineState
 }
@@ -201,6 +207,10 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
     aiRng[key] = draw.nextState
     return draw.value
   }
+  // heuristic 席の同点崩しの塩（AI 自身の乱数。ゲーム内の乱数列・探索ストリームは消費しない）。heuristicTieBreakSalt のときだけ、
+  // 対局 seed から勢力ごとに作って局単位で固定する。省略時は従来の棋譜（WP-3・M10 互換島の一致・HEAD 互換）と完全一致させるため渡さない。
+  const tieBreakSaltOf = (player: PlayerId, policy: SimPolicyName): number | undefined =>
+    options.heuristicTieBreakSalt === true && policy === "heuristic" ? aiTieBreakSaltOf(seed, player) : undefined
   const stats: Record<PlayerId, SeatStats> = { A: newSeatStats(), B: newSeatStats() }
   const nowMs = options.nowMs
   let forcedClosingSteps = 0
@@ -310,10 +320,12 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
       decideInconsistent += res.inconsistentDeterminizations
       return { command: res.command, score: res.score, reason: res.reason, profile: res.profile }
     }
+    const salt = tieBreakSaltOf(player, policy)
     const out = stepAiPlayer(state, {
       profile,
       blockedUnexploredTiles: blocked,
       decide: policy === "ismcts" ? ismctsDecide : policy === "noisy-heuristic" ? noisyDecide(player) : undefined,
+      ...(salt !== undefined ? { tieBreakSalt: salt } : {}),
     })
     seat.decisions++
     seat.nodes += decideNodes

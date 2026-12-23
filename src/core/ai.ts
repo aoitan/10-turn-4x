@@ -81,6 +81,12 @@ export interface AiDecisionContext {
   readonly civilizationIds?: Readonly<Record<PlayerId, string>>
   /** この手番に踏み出して通行不能と分かった未探索マス（ランナーが記憶する）。 */
   readonly blockedUnexploredTiles?: readonly TileId[]
+  /**
+   * 同点崩しの塩（AI 自身の乱数。ゲームの状態でも rngSeed でもない）。AI を動かす側（ランナー・シミュ・画面）が対局ごと・勢力ごとに渡す。
+   * 指定すると、スコアの同じ手のマス（移動先・攻撃先・徴兵の出現マス）の順をタイル番号ではなくこの塩で決め、徴兵は出現マスを明示する。
+   * 省略時は従来どおりタイル番号の昇順で崩し、徴兵の出現マスはエンジンの既定順に任せる（既存のテスト・棋譜の互換）。
+   */
+  readonly tieBreakSalt?: number
 }
 
 /** 公開設定へ射影する（未探索の資源配置 resourceVariants と乱数シード rngSeed を取り除く）。 */
@@ -340,14 +346,48 @@ function commandKey(command: AiCommand): readonly [number, number, number, numbe
   return [kind, unit, tile, facility, tech]
 }
 
-/** スコア降順、同値ならコマンド種別 → 部隊 → マス → 施設 → 技術の昇順。 */
-function compareDecisions(x: AiDecision, y: AiDecision): number {
-  if (x.score !== y.score) return y.score - x.score
-  const kx = commandKey(x.command)
-  const ky = commandKey(y.command)
-  for (let i = 0; i < kx.length; i++) if (kx[i] !== ky[i]) return kx[i] - ky[i]
-  return 0
+/** 塩とタイル番号を混ぜた 32 bit の値（同点崩しの並び。盤の番号の振り方・対称性に依らない）。 */
+function saltedTileKey(salt: number, tile: TileId): number {
+  let h = (Math.imul((salt ^ 0x9e3779b9) >>> 0, 0x85ebca6b) ^ Math.imul((tile + 0x632be5ab) >>> 0, 0xc2b2ae35)) >>> 0
+  h ^= h >>> 16
+  h = Math.imul(h, 0x7feb352d) >>> 0
+  h ^= h >>> 15
+  h = Math.imul(h, 0x846ca68b) >>> 0
+  h ^= h >>> 16
+  return h >>> 0
 }
+
+/**
+ * スコアが同じ手のマスの並べ方。塩なしは従来どおりタイル番号の昇順。
+ * 塩ありは、塩とタイル番号を混ぜた値の順（対局・勢力ごとに決まる並び。盤の番号の振り方・対称性に依らない）。
+ */
+type TileOrder = (a: TileId, b: TileId) => number
+
+const ascendingTiles: TileOrder = (a, b) => a - b
+
+function tileOrderOf(v: View): TileOrder {
+  const salt = v.ctx.tieBreakSalt
+  if (salt === undefined) return ascendingTiles
+  return (a, b) => saltedTileKey(salt, a) - saltedTileKey(salt, b) || a - b
+}
+
+/** スコア降順、同値ならコマンド種別 → 部隊 → マス（tileOrder）→ 施設 → 技術の昇順。 */
+function compareDecisionsWith(tileOrder: TileOrder): (x: AiDecision, y: AiDecision) => number {
+  return (x, y) => {
+    if (x.score !== y.score) return y.score - x.score
+    const kx = commandKey(x.command)
+    const ky = commandKey(y.command)
+    for (let i = 0; i < kx.length; i++) {
+      if (kx[i] === ky[i]) continue
+      // マスを持たない手（-1）は従来どおり先。両方マスのときだけ tileOrder で比べる。
+      if (i === 2 && kx[i] >= 0 && ky[i] >= 0) return tileOrder(kx[i], ky[i])
+      return kx[i] - ky[i]
+    }
+    return 0
+  }
+}
+
+const compareDecisions = compareDecisionsWith(ascendingTiles)
 
 // ---- 評価 ----
 
@@ -852,7 +892,27 @@ function observedEmpireSources(v: View): EffectSource[] {
   ]
 }
 
+/**
+ * 徴兵の出現マス（塩ありのときだけ明示する）。首都が空いていれば首都（エンジンの既定と同じ）、
+ * 埋まっていれば首都に隣接する候補を同点崩しと同じ並び（tileOrderOf）で選ぶ。
+ */
+function recruitTargetTile(v: View): TileId | undefined {
+  if (v.ctx.tieBreakSalt === undefined) return undefined
+  const tiles = recruitTiles(v)
+  if (tiles.length === 0) return undefined
+  if (tiles.includes(v.myCapital)) return v.myCapital
+  return [...tiles].sort(tileOrderOf(v))[0]
+}
+
 function recruitCandidates(v: View): Scored[] {
+  const target = recruitTargetTile(v)
+  if (target === undefined) return recruitCandidatesUntargeted(v)
+  return recruitCandidatesUntargeted(v).map((s) =>
+    s.command.kind === "Recruit" ? { ...s, command: { kind: "Recruit" as const, targetTile: target } } : s,
+  )
+}
+
+function recruitCandidatesUntargeted(v: View): Scored[] {
   const effectiveRecruitCost = resolveRecruitCostBreakdown(v.config.recruitCost, observedEmpireSources(v)).value
   if (v.slots < 1 || v.treasury < effectiveRecruitCost) return []
   if (recruitTiles(v).length === 0) {
@@ -1608,7 +1668,7 @@ export function rankAiCandidates(context: AiDecisionContext, profile: AiProfile 
   }
   const decisions: AiDecision[] = scored.filter((s) => s.score > 0).map((s) => ({ ...s, profile }))
   decisions.push(end)
-  return decisions.sort(compareDecisions)
+  return decisions.sort(v.ctx.tieBreakSalt === undefined ? compareDecisions : compareDecisionsWith(tileOrderOf(v)))
 }
 
 /** 観測だけから 1 手を決める（決定論）。合法候補がなければ手番終了。遺跡報酬の選択フェーズでは ChooseRuinsReward を返す。 */
