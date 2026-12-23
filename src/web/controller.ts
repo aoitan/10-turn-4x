@@ -32,7 +32,7 @@ import {
   MAX_AI_STEPS_PER_TURN,
 } from "../core/engine.ts"
 import type { AiCommand, AiDecision, AiProfile, CivilizationId, CommandResult, EngineState, ResourceVariant } from "../core/engine.ts"
-import { publicRulesetOf } from "../core/ai-runner.ts"
+import { aiTieBreakSaltOf, publicRulesetOf } from "../core/ai-runner.ts"
 import type { BreakdownEntry, EffectSource, EffectSpec } from "../core/effects.ts"
 import type { GameEvent } from "../core/events.ts"
 import { computeDefinitionRevision, projectPublicRuleset } from "../core/extension-types.ts"
@@ -1060,7 +1060,13 @@ function applyResult(state: AppState, result: CommandResult, command?: AiCommand
 export function advanceAiStep(state: AppState): AppState {
   if (!isAiTurn(state)) return state
   const before = state.game
-  const outcome = stepAiPlayer(before, { profile: state.aiProfile, blockedUnexploredTiles: state.aiBlockedUnexplored })
+  const outcome = stepAiPlayer(before, {
+    profile: state.aiProfile,
+    blockedUnexploredTiles: state.aiBlockedUnexplored,
+    // 島の対局では、同点崩しの塩を対局の元シードから局ごとに作る（同じ対局なら同じ手順。AI 自身は rngSeed を読まない）。
+    // 従来盤面（rulesetDef なし）は従来どおりタイル番号順。
+    ...(before.rulesetDef !== undefined ? { tieBreakSalt: aiTieBreakSaltOf(before.config.rngSeed, before.activePlayer) } : {}),
+  })
   if (!outcome.advanced) return state
   const after = outcome.state
   const turnPassed = after.activePlayer !== before.activePlayer || after.turn !== before.turn

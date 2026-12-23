@@ -125,6 +125,7 @@ export type {
 } from "./ai-runner.ts"
 export {
   MAX_AI_STEPS_PER_TURN,
+  aiTieBreakSaltOf,
   buildAiDecisionContext,
   buildTopology,
   runAiTurn,

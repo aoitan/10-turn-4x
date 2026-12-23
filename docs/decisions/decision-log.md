@@ -207,6 +207,7 @@ M5a 承認（`v0.5-m5a-approved`、`84da6de`）およびオーナー承認に基
 | **M5b-04** | Web UI 対戦モード・自動進行・思考秘匿 | Web UI に対戦モード `#match-mode`（`human-vs-human` 既定 / `human-vs-ai` / `ai-vs-human` / `ai-vs-ai`）、AI プロファイル `#ai-profile`、自動進行 `#ai-auto`（既定 ON、約 250ms 間隔）、手動操作 `#ai-step` / `#ai-run-turn` を追加する。`human-vs-ai` / `ai-vs-human` で `#view-mode === "active"` の間は、AI 手番中も常に人間側視点（`A` または `B`）に固定し、相手 AI の視界・経済・秘匿ログ・内部思考理由（`decision.reason`）を画面に出さない（`God` / 決着後 / 霧 OFF / `ai-vs-ai` では AI 判断理由を表示可）。モード切替・再開始・決着時は進行中の AI 自動タイマーを確実にキャンセルする。 |
 | **M5b-05** | 形式モデル不変と TS 検証要件 | `formal/` 配下全 18 本の `.qnt` は変更しない（AI は形式モデルのルール空間上で合法手を選ぶプレイヤー役）。代わりに TS 単体および `fast-check` プロパティテストで ① AI 情報非干渉（視界外タイル・相手秘匿値を書き換えても `decideAiCommand` の結果が完全一致＋視界内の敵変化に対する正対照）、② 選択コマンドの合法性（10 ターン対局全手）、③ 全ボード・全 3 プロファイル対局の 10 ターン以内決着・無例外・無無限ループ、④ `src/core/ai.ts` の `EngineState` / `MapGraph` 非依存・純粋性を検証する。 |
 | **M5b-06** | M5b スコープ外 | 強化学習 / LLM ベース AI、`P2-UI-LAYOUT`（スマホ向け PoC レイアウト調整）、本番アート、BGM/SE は M5b に含めない。 |
+| **M5b-07** | heuristic AI の同点崩し（2026-12-23、M5b-03 の追補） | AI を動かす側が対局ごと・勢力ごとの塩（`aiTieBreakSaltOf`）を渡したときは、同点の手のマスを塩とタイル番号を混ぜた値の順で並べ、徴兵の出現マスを明示する。塩なしは従来の `TileId` 昇順。AI は `rngSeed` を読まず、同じ入力には同じ手を返す（決定性は局単位）。画面の島の対局は常に塩あり、SIM は `playSimMatch` の `heuristicTieBreakSalt: true` のときだけ。理由: 点対称の島で首都2側と33側の勝率差（astral 約15pt、spore 約32pt）がタイル番号の向きから生じていたため。 |
 
 ---
 
