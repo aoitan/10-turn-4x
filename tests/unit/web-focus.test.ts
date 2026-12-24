@@ -2,7 +2,7 @@
 // Esc で選択解除と DOM フォーカス解放が起き、その後も document のキー操作が続くことを、フェイク DOM で確かめる。
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { applyBoardKey, clickOrActivateTile, createAppState, endCurrentTurn, selectBoard, setCursorTile } from "../../src/web/controller.ts"
+import { applyBoardKey, chooseObjectiveAction, clickOrActivateTile, createAppState, endCurrentTurn, selectBoard, setCursorTile } from "../../src/web/controller.ts"
 import type { AppState } from "../../src/web/controller.ts"
 import { PointerFocusGuard, TOUCH_RELEASE_FALLBACK_MS, computeScrollToReveal, cursorTileForFocusIn, focusedTileIdOf, handleBoardKeyFocus, isBoardFocus, pickFocusFallback } from "../../src/web/focus.ts"
 import type { FocusHost, FocusTargetId } from "../../src/web/focus.ts"
@@ -119,7 +119,9 @@ describe("7×7 盤面でのフォーカス解放（M3-T04）", () => {
   it("sevenEscapeAfterFinishTest: 決着後も Esc と移動キーは例外にならずカーソルだけ動く", () => {
     const dom = fakeDom()
     let state = selectBoard(createAppState(), "grid7x7_hex")
-    for (let i = 0; i < 20; i++) state = endCurrentTurn(state)
+    for (let i = 0; i < 24 && state.game.status === "Playing"; i++) {
+      state = state.game.phase === "ObjectiveChoice" ? chooseObjectiveAction(state, 0) : endCurrentTurn(state)
+    }
     expect(state.game.status).toBe("Finished")
     expect(() => press(dom, state, "Escape")).not.toThrow()
     expect(press(dom, state, "Enter").selectedUnitId).toBeNull()

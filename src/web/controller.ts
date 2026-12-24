@@ -5,6 +5,7 @@ import {
   attackUnit,
   buildFacility,
   canBuildFacility,
+  chooseObjective,
   chooseRuinsReward,
   createInitialState,
   createInitialStateFromIsland,
@@ -52,7 +53,20 @@ import {
 import type { ObservationViewer, PlayerObservation } from "../core/observation.ts"
 import { DEFAULT_RULE_CONFIG, buildRulesetFromRuleConfig, createRuleConfig, getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "../core/ruleset.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
-import type { BoardId, FacilityType, GameStatus, PendingRuinsChoice, PlayerId, TechId, TileId, UnitId, VpBreakdown } from "../core/types.ts"
+import type {
+  BoardId,
+  FacilityType,
+  GameStatus,
+  ObjectiveCard,
+  ObjectiveProgress,
+  PendingObjectiveChoice,
+  PendingRuinsChoice,
+  PlayerId,
+  TechId,
+  TileId,
+  UnitId,
+  VpBreakdown,
+} from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS, SPREADABLE_TECHS, TECH_IDS, sortedUnitIds } from "../core/types.ts"
 import { countConnectedAndEnclave } from "../core/supply.ts"
 import { unitAt } from "../core/validation.ts"
@@ -64,6 +78,7 @@ import {
   formatAiStatusText,
   formatCommandRejection,
   formatEventMessage,
+  formatObjectiveChoicePrompt,
   formatResourceVariantEffect,
   formatResourceVariantName,
   formatRuinsChoicePrompt,
@@ -97,6 +112,8 @@ export interface LogEntry {
   readonly textByViewer?: Readonly<Partial<Record<PlayerId, string>>>
   /** このログを読んでよい勢力（isEventObservableBy の結果）。God は常に読める。拒否は実行側だけ、画面の操作の記録は両方。 */
   readonly visibleTo: readonly PlayerId[]
+  /** 決着後も本人のみ（および God）に限定して開示する秘匿ログの所有者（お題候補・捨て札など）。 */
+  readonly privateTo?: PlayerId
 }
 
 /** 画面の視点。active は手番の勢力の視点に追従し、God は全公開。 */
@@ -114,6 +131,8 @@ export interface ObservedGameEvent {
   readonly event: GameEvent
   readonly visibleTo: readonly PlayerId[]
   readonly eventByViewer: Readonly<Partial<Record<PlayerId, GameEvent>>>
+  /** 決着後も本人のみ（および God）に限定する秘匿イベントの所有者。 */
+  readonly privateTo?: PlayerId
 }
 
 /** 直前に AI が打った手（思考理由を含む。表示してよいかは visibleAiStatus が決める）。 */
@@ -204,6 +223,10 @@ export interface AvailableActions {
   readonly inRuinsChoice: boolean
   /** 選べる遺跡の候補（観測射影の pendingRuinsChoice。相手視点・霧ありの AI 手番では null）。 */
   readonly pendingRuinsChoice: PendingRuinsChoice | null
+  /** お題の選択待ちで、人間が候補を選べる（M15）。このとき通常操作はすべて無効。 */
+  readonly inObjectiveChoice: boolean
+  /** 選べるお題の候補（観測射影の pendingObjectiveChoice。相手視点・AI 手番では null）。 */
+  readonly pendingObjectiveChoice: PendingObjectiveChoice | null
 }
 
 /** 手番の勢力から見た技術1つの状態。 */
@@ -491,8 +514,35 @@ function pendingRuinsChoiceOf(app: AppState): PendingRuinsChoice | null {
 
 /** 選択フェーズ中の通常操作を止める。無制限入力テストモードはエンジンの拒否文言（WrongPhase）を確かめるため通す。 */
 function ruinsChoiceBlock(state: AppState): AppState | null {
-  if (state.uncheckedMode || pendingRuinsChoiceOf(state) === null) return null
-  return { ...state, recruiting: false, lastRejection: null, hint: { kind: "RuinsChoicePending" } }
+  if (state.uncheckedMode) return null
+  if (pendingObjectiveChoiceOf(state) !== null) {
+    return { ...state, recruiting: false, lastRejection: null, hint: { kind: "ObjectiveChoicePending" } }
+  }
+  if (pendingRuinsChoiceOf(state) !== null) {
+    return { ...state, recruiting: false, lastRejection: null, hint: { kind: "RuinsChoicePending" } }
+  }
+  return null
+}
+
+/**
+ * 人間がいまお題を選べる（M15）。観測射影（phase・pendingObjectiveChoice）だけで判定する。
+ * 相手視点・AI 手番では観測が PlayerTurn・null に正規化されるので、常に null になり何も漏れない。
+ */
+function pendingObjectiveChoiceOf(app: AppState): PendingObjectiveChoice | null {
+  if (app.game.status !== "Playing" || isReadOnlyView(app)) return null
+  const observation = observeApp(app)
+  return observation.phase === "ObjectiveChoice" ? (observation.pendingObjectiveChoice ?? null) : null
+}
+
+/** 画面に出す選択待ちのお題（モーダル用）。選べないときは null。 */
+export interface VisibleObjectiveChoice {
+  readonly pending: PendingObjectiveChoice
+  readonly prompt: string
+}
+
+export function visibleObjectiveChoice(app: AppState): VisibleObjectiveChoice | null {
+  const pending = pendingObjectiveChoiceOf(app)
+  return pending === null ? null : { pending, prompt: formatObjectiveChoicePrompt(pending) }
 }
 
 /** 画面に出す選択待ちの遺跡（パネル用）。選べないときは null。案内文は観測射影の保留から作る。 */
@@ -534,8 +584,9 @@ export function stepBoardZoom(current: BoardZoom, direction: "in" | "out", effec
 export function availableActions(state: AppState): AvailableActions {
   const { game } = state
   const pendingChoice = pendingRuinsChoiceOf(state)
-  // 遺跡報酬の選択フェーズ（行動枠0）では、候補を選ぶまで通常の操作をすべて止める。
-  const playing = game.status === "Playing" && !isReadOnlyView(state) && pendingChoice === null
+  const pendingObjective = pendingObjectiveChoiceOf(state)
+  // 遺跡報酬・お題の選択フェーズ（行動枠0）では、候補を選ぶまで通常の操作をすべて止める。
+  const playing = game.status === "Playing" && !isReadOnlyView(state) && pendingChoice === null && pendingObjective === null
   const selected = state.selectedUnitId
   const canBuild = Object.fromEntries(
     FACILITY_TYPES.map((facility) => [
@@ -588,6 +639,8 @@ export function availableActions(state: AppState): AvailableActions {
     recruitMisfireReady: affordable && recruitCandidates.length === 0,
     inRuinsChoice: pendingChoice !== null,
     pendingRuinsChoice: pendingChoice,
+    inObjectiveChoice: pendingObjective !== null,
+    pendingObjectiveChoice: pendingObjective,
   }
 }
 
@@ -967,7 +1020,9 @@ function observeEvents(events: readonly GameEvent[], before: EngineState, after:
     const visibleTo = PLAYER_IDS.filter((p) => isEventObservableBy(event, p, before, after))
     const eventByViewer: Partial<Record<PlayerId, GameEvent>> = {}
     for (const p of visibleTo) eventByViewer[p] = shown[p][cursor[p]++]
-    return { event, visibleTo, eventByViewer }
+    // お題候補・捨て札を含むイベントは決着後も本人のみ（および God）に限定する。
+    const privateTo = event.kind === "ObjectiveOffered" || event.kind === "ObjectiveChosen" ? event.player : undefined
+    return { event, visibleTo, eventByViewer, ...(privateTo !== undefined ? { privateTo } : {}) }
   })
   for (const p of PLAYER_IDS) {
     if (cursor[p] !== shown[p].length) throw new Error(`observeEvents: ${p} の可視イベント数が一致しない（${cursor[p]} / ${shown[p].length}）`)
@@ -977,7 +1032,7 @@ function observeEvents(events: readonly GameEvent[], before: EngineState, after:
 
 /** 観測済みイベント列をログ項目へ変換する。 */
 function eventEntries(observed: readonly ObservedGameEvent[]): LogEntry[] {
-  return observed.map(({ event, visibleTo, eventByViewer }) => {
+  return observed.map(({ event, visibleTo, eventByViewer, privateTo }) => {
     const textByViewer: Partial<Record<PlayerId, string>> = {}
     for (const p of visibleTo) textByViewer[p] = formatEventMessage(eventByViewer[p] ?? event)
     return {
@@ -987,6 +1042,7 @@ function eventEntries(observed: readonly ObservedGameEvent[]): LogEntry[] {
       text: formatEventMessage(event),
       textByViewer,
       visibleTo,
+      ...(privateTo !== undefined ? { privateTo } : {}),
     }
   })
 }
@@ -998,10 +1054,13 @@ function eventEntries(observed: readonly ObservedGameEvent[]): LogEntry[] {
  */
 export function visibleRecentEvents(app: AppState): readonly GameEvent[] {
   const viewer = effectiveViewer(app)
+  const allowPrivate = (e: ObservedGameEvent): boolean => viewer === "God" || e.privateTo === undefined || e.privateTo === viewer
   if (viewer === "God" || app.game.status === "Finished") {
-    return app.lastObservedEvents.map((e) => e.event)
+    return app.lastObservedEvents.filter(allowPrivate).map((e) => e.event)
   }
-  const shown = app.lastObservedEvents.filter((e) => e.visibleTo.includes(viewer)).map((e) => e.eventByViewer[viewer] ?? e.event)
+  const shown = app.lastObservedEvents
+    .filter((e) => allowPrivate(e) && e.visibleTo.includes(viewer))
+    .map((e) => e.eventByViewer[viewer] ?? e.event)
   return app.game.config.fogEnabled ? renumberVisibleSeq(shown) : shown
 }
 
@@ -1018,7 +1077,8 @@ export function logEntryTextForViewer(entry: LogEntry, viewer: ObservationViewer
 export function visibleLog(app: AppState): readonly LogEntry[] {
   const viewer = effectiveViewer(app)
   const { status } = app.game
-  const entries = viewer === "God" || status === "Finished" ? app.log : app.log.filter((entry) => entry.visibleTo.includes(viewer))
+  const allowPrivate = (entry: LogEntry): boolean => viewer === "God" || entry.privateTo === undefined || entry.privateTo === viewer
+  const entries = (viewer === "God" || status === "Finished" ? app.log : app.log.filter((entry) => entry.visibleTo.includes(viewer))).filter(allowPrivate)
   // M14-A1-M1: 霧ありの進行中は、相手向けの文言（伏せた回復段階の回復量など）を textByViewer に残さず、この視点の文言だけにする。
   const masked = viewer !== "God" && status !== "Finished" && app.game.config.fogEnabled
   return entries.map((entry) => {
@@ -1246,6 +1306,22 @@ export function chooseRuinsRewardAction(state: AppState, choiceIndex: number): A
   return viewer === "God" || viewer === settled.game.activePlayer ? { ...settled, cursorTile: firstUnitTile(settled.game, state.cursorTile) } : settled
 }
 
+/**
+ * お題の選択（M15）。提示された2枚から choiceIndex 番を選ぶ（行動枠は使わない）。
+ * 選ばなかった1枚は本人のみに見せて捨て、相手には公開しない。
+ */
+export function chooseObjectiveAction(state: AppState, choiceIndex: number): AppState {
+  if (isReadOnlyView(state)) return state
+  if (state.game.status === "Finished") return { ...state, selectedUnitId: null, recruiting: false, lastRejection: null, hint: { kind: "Locked" } }
+  if (!state.uncheckedMode) {
+    const pending = pendingObjectiveChoiceOf(state)
+    if (pending === null || !Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= pending.candidates.length) {
+      return { ...state, recruiting: false, lastRejection: null, hint: { kind: "ObjectiveChoiceInvalid" } }
+    }
+  }
+  return applyResult(state, chooseObjective(state.game, choiceIndex), { kind: "ChooseObjective", choiceIndex })
+}
+
 /** 建設する部隊: 選択中の部隊。無制限モードでは、カーソル上の部隊、なければ手番の先頭の生存部隊。 */
 function buildTarget(state: AppState): UnitId | null {
   if (state.selectedUnitId !== null) return state.selectedUnitId
@@ -1369,6 +1445,21 @@ export interface EconomyHudRow {
   readonly pendingRoundEndVictory: "ScienceVictory" | "EconomicVictory" | null
   /** 進行中は見込み、決着後は決着時の確定値。霧ありの進行中は null（非表示）。 */
   readonly vp: VpBreakdown | null
+  /** M15 お題状態（観測射影由来）。お題無効時は null。 */
+  readonly objective: ObjectiveHudInfo | null
+}
+
+/** HUD・結果画面に表示する勢力ごとのお題状態（PlayerObservation 由来）。 */
+export interface ObjectiveHudInfo {
+  readonly shown: boolean
+  readonly drawn: boolean
+  readonly chosen: ObjectiveCard | null
+  /** 選んだ本人と God のみ。決着後も相手には常に null。 */
+  readonly discarded: ObjectiveCard | null
+  readonly completed: boolean
+  readonly completedTurn: number | null
+  readonly vpBonusAwarded: number
+  readonly progress: ObjectiveProgress | null
 }
 
 export interface EconomyHud {
@@ -1403,6 +1494,40 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
       .map((tile) => [tile.id, { owner: tile.snapshot?.owner ?? null, terrain: tile.terrain, facilities: tile.snapshot?.facilities ?? [] }]),
   ) as unknown as Parameters<typeof countConnectedAndEnclave>[0]
   const roundEndActive = game.config.roundEndVictory && obs.status === "Playing"
+  const objectivesActive = game.config.objectivesEnabled || obs.ownObjective !== undefined
+  const objectiveOf = (player: PlayerId): ObjectiveHudInfo | null => {
+    if (!objectivesActive) return null
+    const raw =
+      viewer === "God"
+        ? player === "A"
+          ? obs.ownObjective
+          : obs.opponentObjective
+        : player === viewer
+          ? obs.ownObjective
+          : obs.opponentObjective
+    if (raw === null || raw === undefined) {
+      return {
+        shown: false,
+        drawn: false,
+        chosen: null,
+        discarded: null,
+        completed: false,
+        completedTurn: null,
+        vpBonusAwarded: 0,
+        progress: null,
+      }
+    }
+    return {
+      shown: true,
+      drawn: raw.drawn,
+      chosen: raw.chosen,
+      discarded: raw.discarded,
+      completed: raw.completed,
+      completedTurn: raw.completedTurn,
+      vpBonusAwarded: raw.vpBonusAwarded,
+      progress: raw.progress,
+    }
+  }
   const row = (player: PlayerId): EconomyHudRow => {
     const economy = obs.economy[player]
     const hasMedieval = obs.techs[player].includes("Medieval")
@@ -1416,6 +1541,7 @@ export function buildEconomyHud(game: EngineState, viewer: ObservationViewer = "
       remainingSlots: player === obs.activePlayer ? obs.remainingSlots : null,
       rngSeed: game.config.rngSeed,
       vp: vp === null ? null : vp[player],
+      objective: objectiveOf(player),
     }
     if (!economy.shown) {
       return {

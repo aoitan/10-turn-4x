@@ -12,7 +12,20 @@ import { ISLAND_FLAVORS, getIslandFlavor, isFlavorIslandId } from "./flavors/ind
 import { RUINS_FLAVOR } from "./flavor.ts"
 import type { RuinsFlavor } from "./flavor.ts"
 import { CLASSIC_RUINS_OPTION_ID, getRuinsRewardPool } from "../core/ruins.ts"
-import type { CommandRejectionReason, FacilityType, PendingRuinsChoice, PlayerId, RuinsRewardOption, TechId, TileId, VictoryReason, VpBreakdown, Winner } from "../core/types.ts"
+import type {
+  CommandRejectionReason,
+  FacilityType,
+  ObjectiveEvaluationTiming,
+  PendingObjectiveChoice,
+  PendingRuinsChoice,
+  PlayerId,
+  RuinsRewardOption,
+  TechId,
+  TileId,
+  VictoryReason,
+  VpBreakdown,
+  Winner,
+} from "../core/types.ts"
 import { PLAYER_IDS } from "../core/types.ts"
 
 /** 遺跡報酬IDの日本語名称。全島のフレーバー（tribeTitle）と旧プール（tribe_*）を網羅する。 */
@@ -62,6 +75,16 @@ export function formatRuinsChoicePrompt(pending: PendingRuinsChoice, player: Pla
   return `${formatPlayer(player)}の${pending.unitId}が${formatTile(pending.tileId)}の遺跡を探索した。報酬を1つ選ぶ（行動枠は使わない）`
 }
 
+/** 選択待ちのお題の案内文。 */
+export function formatObjectiveChoicePrompt(pending: PendingObjectiveChoice): string {
+  return `${formatPlayer(pending.player)}のお題を${pending.candidates.length}枚から1枚選ぶ（行動枠は使わない。選ばなかった1枚は相手に見せず捨てる）`
+}
+
+/** お題の判定タイミングの表示名。 */
+export function formatObjectiveTimingLabel(timing: ObjectiveEvaluationTiming): string {
+  return timing === "once" ? "途中達成で確定" : "決着時に判定"
+}
+
 export const formatPlayer =(player: PlayerId): string => `勢力${player}`
 export const formatTile = (tile: TileId): string => `マス${tile}`
 
@@ -95,6 +118,7 @@ const REJECTION_TEXT: Readonly<Record<CommandRejectionReason, string>> = {
   MovedBeforeRangedAttack: "歩く前の部隊だけが長距離攻撃できる",
   NotInRangedRange: "長距離攻撃の射程（距離2）外",
   InvalidRuinsChoice: "選べない遺跡報酬の候補",
+  InvalidObjectiveChoice: "選べないお題の候補",
 }
 
 /** 拒否理由の短い文言（docs/glossary.md の拒否理由の表と一致させる）。 */
@@ -129,6 +153,7 @@ export function formatRejectionReason(reason: CommandRejectionReason): string {
     case "MovedBeforeRangedAttack":
     case "NotInRangedRange":
     case "InvalidRuinsChoice":
+    case "InvalidObjectiveChoice":
       return REJECTION_TEXT[reason]
     default:
       return assertNever(reason)
@@ -220,16 +245,18 @@ export function formatVpBreakdown(vp: VpBreakdown): string {
     ...(vp.science !== 0 ? [`科学${vp.science}`] : []),
     ...(vp.ruinsExplored !== 0 ? [`遺跡${vp.ruinsExplored}`] : []),
     ...(vp.techs !== 0 ? [`技術${vp.techs}`] : []),
+    ...(vp.objectives !== undefined && vp.objectives !== 0 ? [`お題${vp.objectives}`] : []),
   ]
   const tail = extras.length === 0 ? "" : `・${extras.join("・")}`
   return `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}${tail}）`
 }
 
-/** VP の内訳を、ゼロの項目も含めて8項目すべて並べる（状態パネル用）。 */
+/** VP の内訳を、ゼロの項目も含めてすべて並べる（状態パネル用）。お題有効時はお題も表示する。 */
 export function formatVpBreakdownFull(vp: VpBreakdown): string {
+  const objectiveTail = vp.objectives === undefined ? "" : `・お題${vp.objectives}`
   return (
     `VP合計${vp.total}（接続${vp.connectedTiles}・飛地${vp.enclaveTiles}・資金${vp.treasury}・撃破${vp.defeatedEnemies}` +
-    `・施設${vp.facilities}・科学${vp.science}・遺跡${vp.ruinsExplored}・技術${vp.techs}）`
+    `・施設${vp.facilities}・科学${vp.science}・遺跡${vp.ruinsExplored}・技術${vp.techs}${objectiveTail}）`
   )
 }
 
@@ -352,6 +379,14 @@ export function formatEventMessage(event: GameEvent): string {
     }
     case "RuinsRewardOffered":
       return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${formatRuinsOptionLabel(c)} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
+    case "ObjectiveOffered":
+      return `お題提示: ${formatPlayer(event.player)}に候補${event.candidates.length}枚を提示（${event.candidates.map((c) => c.title).join("／")}）`
+    case "ObjectiveChosen": {
+      const discardText = event.discarded === null ? "" : `。非公開で捨てたお題: ${event.discarded.title}`
+      return `お題選択: ${formatPlayer(event.player)}が「${event.chosen.title}」を選択（+${event.chosen.vpBonus}VP${discardText}）`
+    }
+    case "ObjectiveCompleted":
+      return `お題達成: ${formatPlayer(event.player)}が「${event.title}」を達成（+${event.vpBonus}VP）`
     case "RangedCombatResolved": {
       const mods = [
         ...(event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),
@@ -421,6 +456,10 @@ export type UiHint =
   | { readonly kind: "RuinsChoicePending" }
   /** 遺跡報酬の候補番号が不正、または選択フェーズ外で選ぼうとした。 */
   | { readonly kind: "RuinsChoiceInvalid" }
+  /** お題の選択待ちで、盤面や通常ボタンを操作しようとした。 */
+  | { readonly kind: "ObjectiveChoicePending" }
+  /** お題の候補番号が不正、または選択フェーズ外で選ぼうとした。 */
+  | { readonly kind: "ObjectiveChoiceInvalid" }
 
 export function formatInputHint(hint: UiHint): string {
   switch (hint.kind) {
@@ -444,6 +483,10 @@ export function formatInputHint(hint: UiHint): string {
       return "遺跡の探索報酬を選んでいる最中。先に候補から1つ選ぶ（行動枠は使わない）"
     case "RuinsChoiceInvalid":
       return "選べない遺跡報酬の候補（今は選べない。確認するには無制限入力テストモード）"
+    case "ObjectiveChoicePending":
+      return "お題を選んでいる最中。先に2枚から1枚を選ぶ（行動枠は使わない）"
+    case "ObjectiveChoiceInvalid":
+      return "選べないお題の候補（今は選べない。確認するには無制限入力テストモード）"
     default:
       return assertNever(hint)
   }

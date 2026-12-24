@@ -45,7 +45,7 @@ export type BoardId = (typeof BOARD_IDS)[number]
 
 export type Terrain = "Land" | "Sea" | "Mountain"
 export type GameStatus = "Playing" | "Finished"
-export type Phase = "PlayerTurn" | "RuinsRewardChoice" | "GameOver"
+export type Phase = "PlayerTurn" | "RuinsRewardChoice" | "ObjectiveChoice" | "GameOver"
 export type Winner = "NoWinner" | "WinnerA" | "WinnerB" | "Draw"
 export type VictoryReason =
   | "None"
@@ -65,6 +65,8 @@ export interface VpBreakdown {
   readonly science: number
   readonly ruinsExplored: number
   readonly techs: number
+  /** お題達成の加算 VP（M15。objectivesEnabled=false の旧プリセット互換時は省略）。 */
+  readonly objectives?: number
   readonly total: number
 }
 
@@ -133,6 +135,80 @@ export interface PendingRuinsChoice {
   readonly candidates: readonly RuinsRewardOption[]
 }
 
+/** お題 ID（データ定義で拡張可能）。 */
+export type ObjectiveId = string
+
+/** お題の達成確定タイミング。once: 手番末で条件を満たした瞬間に確定 / atGameEnd: 決着時の手番末で判定。 */
+export type ObjectiveEvaluationTiming = "once" | "atGameEnd"
+
+/** 盤面に応じた指定マスの解決規則。 */
+export type ObjectiveTargetSpec = {
+  readonly kind: "playerTiles"
+  /** 6×6 標準盤面などで使う勢力別の明示マス。 */
+  readonly tiles: Readonly<Record<PlayerId, TileId>>
+  /** 非標準盤面用の決定論フォールバック規則。 */
+  readonly fallback: "enemyFrontLandmark" | "enemyResourceOrFront"
+}
+
+/** お題の達成条件（データ駆動）。 */
+export type ObjectiveCondition =
+  | { readonly kind: "defeatEnemies"; readonly count: number }
+  | { readonly kind: "connectTargetTile"; readonly target: ObjectiveTargetSpec }
+  | { readonly kind: "holdCapitalOrTargetTile"; readonly target: ObjectiveTargetSpec }
+  | {
+      readonly kind: "compactEmpire"
+      readonly maxOwnedLandTiles: number
+      readonly minFacilities: number
+      readonly requireOwnCapital: boolean
+    }
+
+/** お題プールの1件（データ定義）。 */
+export interface ObjectiveDefinition {
+  readonly id: ObjectiveId
+  readonly title: string
+  readonly summary: string
+  readonly timing: ObjectiveEvaluationTiming
+  readonly condition: ObjectiveCondition
+  /** 個別の上書き加算 VP。省略時は RuleConfig.objectiveVpBonus を使用。 */
+  readonly vpBonus?: number
+}
+
+/** 対局内で解決済みのお題カード1枚（勢力ごとの指定マスと加算 VP を確定済み）。 */
+export interface ObjectiveCard {
+  readonly id: ObjectiveId
+  readonly title: string
+  readonly summary: string
+  readonly timing: ObjectiveEvaluationTiming
+  readonly condition: ObjectiveCondition
+  /** 対象マスがある条件（到達・奪取）で解決されたマス ID。なければ null。 */
+  readonly targetTile: TileId | null
+  readonly vpBonus: number
+}
+
+/** お題の現在進捗（UI 表示用）。 */
+export interface ObjectiveProgress {
+  readonly satisfiedNow: boolean
+  readonly current: number
+  readonly target: number
+  readonly detail: string
+}
+
+/** 勢力1者分のお題状態。選ばなかった1枚（discarded）は本人のみ参照し、相手には見せない。 */
+export interface PlayerObjectiveState {
+  readonly drawn: boolean
+  readonly chosen: ObjectiveCard | null
+  readonly discarded: ObjectiveCard | null
+  readonly completed: boolean
+  readonly completedTurn: number | null
+  readonly vpBonusAwarded: number
+}
+
+/** T3 手番開始時のお題選択待ち（行動枠0）。 */
+export interface PendingObjectiveChoice {
+  readonly player: PlayerId
+  readonly candidates: readonly ObjectiveCard[]
+}
+
 /** UI だけが描画位置に使うメタデータ。エンジンのロジックは参照しない。 */
 export interface LayoutCoord {
   readonly x: number
@@ -152,6 +228,7 @@ export type UnitCommand =
   | { readonly kind: "UnlockTech"; readonly tech: TechId }
   | { readonly kind: "AdditionalResearch" }
   | { readonly kind: "ChooseRuinsReward"; readonly choiceIndex: number }
+  | { readonly kind: "ChooseObjective"; readonly choiceIndex: number }
 
 /** コマンドを拒否する理由。T04 の文言網羅テストの基準になる。 */
 export const COMMAND_REJECTION_REASONS = [
@@ -184,6 +261,7 @@ export const COMMAND_REJECTION_REASONS = [
   "MovedBeforeRangedAttack",
   "NotInRangedRange",
   "InvalidRuinsChoice",
+  "InvalidObjectiveChoice",
 ] as const
 export type CommandRejectionReason = (typeof COMMAND_REJECTION_REASONS)[number]
 

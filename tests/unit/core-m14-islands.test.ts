@@ -42,7 +42,7 @@ import { computeSupplyReach, recomputeAllSupply } from "../../src/core/supply.ts
 import type { BoardPreset } from "../../src/core/map-graph.ts"
 import { applyRuinsRewardOption as _unused, drawRuinsCandidates, ruinsOptionFromDefinition } from "../../src/core/ruins.ts"
 import { freezeState } from "../../src/core/resolver.ts"
-import { M10_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { M10_RULE_CONFIG, M15_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { BOARD_IDS, UNIT_IDS } from "../../src/core/types.ts"
 import type { PlayerId, TileId, UnitCommand } from "../../src/core/types.ts"
 
@@ -190,7 +190,7 @@ describe("M14-WP4 ①: 4 マニフェストの静的検証と点対称", () => {
   it("島1・classic は M10_RULE_CONFIG・M10 のユニット値と同一。島1の文明は島固有 ID・stackKey（econ -6 / sci -4）", () => {
     for (const id of ["classic_mediterranean", "astral_sanctuary"] as const) {
       const rs = CORE_ISLAND_MANIFESTS[id].ruleset
-      expect(rs.baseConfig).toEqual(M10_RULE_CONFIG)
+      expect(rs.baseConfig).toEqual(M15_RULE_CONFIG)
       expect(rs.unitArchetypes.default).toMatchObject({ maxHp: 4, attackPower: 3, moveLimit: 3, rangedAttackPower: 2, rangedCounterPower: 2, recruitCost: 8 })
     }
     const astral = CORE_ISLAND_MANIFESTS.astral_sanctuary.ruleset.civilizations
@@ -356,7 +356,13 @@ function lockstep(L0: EngineState, I0: EngineState, profile: AiProfile, tag: str
       if (!r.ok) expect(r.reason, `${at} 拒否理由`).toBe(rej.reason)
       expect(r.state, `${at} 拒否で状態不変`).toBe(I)
     }
-    const command = lo.decision?.command ?? (L.phase === "RuinsRewardChoice" ? ({ kind: "ChooseRuinsReward", choiceIndex: 0 } as const) : END)
+    const command =
+      lo.decision?.command ??
+      (L.phase === "RuinsRewardChoice"
+        ? ({ kind: "ChooseRuinsReward", choiceIndex: 0 } as const)
+        : L.phase === "ObjectiveChoice"
+          ? ({ kind: "ChooseObjective", choiceIndex: 0 } as const)
+          : END)
     const io = run(I, command)
     expect(io.ok, `${at} ok ${JSON.stringify(command)}`).toBe(lo.advanced)
     if (io.ok) expect(norm(io.events), `${at} events`).toEqual(norm(lo.events))
@@ -446,7 +452,7 @@ describe("M14-WP4 ②: classic_mediterranean / 島1 と M10_RULE_CONFIG + grid6x
 
       it("初期状態: 資源スロットが旧 defaultResourceVariants と一致し、初期道路なし・紋章空・島メタデータを持つ", () => {
         const I = createInitialStateFromIsland(manifest, { civA: civOf("none"), civB: civOf("none") })
-        const L = createInitialState("grid6x6_hex", M10_RULE_CONFIG)
+        const L = createInitialState("grid6x6_hex", M15_RULE_CONFIG)
         for (const t of L.board.graph.tileIds) {
           if (L.tiles[t].feature !== "Resource") continue
           expect(I.tiles[t].resourceSlotId, `tile ${t}`).toBe(L.config.resourceVariants[t] ?? "Resource")
@@ -460,7 +466,7 @@ describe("M14-WP4 ②: classic_mediterranean / 島1 と M10_RULE_CONFIG + grid6x
         for (const b of CIVILIZATION_IDS) {
           it(`文明 ${a} × ${b}（${PARITY_RUNS.map((r) => `seed ${r.seed}/${r.profile}`).join("、")}）`, () => {
             for (const { seed, profile } of PARITY_RUNS) {
-              const cfg = createRuleConfig({ ...applyCivilizationsToConfig(M10_RULE_CONFIG, { A: a, B: b }), rngSeed: seed })
+              const cfg = createRuleConfig({ ...applyCivilizationsToConfig(M15_RULE_CONFIG, { A: a, B: b }), rngSeed: seed })
               const L = createInitialState("grid6x6_hex", cfg)
               const I = createInitialStateFromIsland(manifest, { civA: civOf(a), civB: civOf(b), rngSeed: seed })
               const steps = lockstep(L, I, profile, `${islandId}/${a}-${b}/${seed}`)
@@ -553,22 +559,29 @@ describe("M14-WP4 ④: 全4島のパスのみ・通常コマンド・遺跡選�
       const ids = civIdsOf(manifest)
       const [none, military, economic, science, scout] = ids
 
-      it("パスのみの手番: 20回の EndPlayerTurn で10ターン完了し、VP 決着。全接頭辞が再構成できる", () => {
-        const commands: ReplayCommand[] = Array.from({ length: 20 }, () => END)
+      it("パスのみの手番: T3 のお題選択を含む22コマンドで10ターン完了し、VP 決着。全接頭辞が再構成できる", () => {
+        const obj0: ReplayCommand = { kind: "ChooseObjective", choiceIndex: 0 }
+        const commands: ReplayCommand[] = [END, END, END, END, obj0, END, obj0, ...Array.from({ length: 15 }, () => END)]
         const live = playLive(manifest, none, military, 1234, commands)
         const last = live.states[live.states.length - 1]
         expect(last.status).toBe("Finished")
         expect(last.phase).toBe("GameOver")
-        expectPrefixReconstruction(live, [0, 1, 2, 10, 19, 20], "pass")
+        expectPrefixReconstruction(live, [0, 1, 2, 10, 21, 22], "pass")
       })
 
       it("遺跡選択: 領有確定で RuinsRewardChoice に入り、選択後に手番が進む。接頭辞でも保留キュー・RNG・霧が再構成できる", () => {
+        const obj0: ReplayCommand = { kind: "ChooseObjective", choiceIndex: 0 }
         const commands: ReplayCommand[] = [
           { kind: "StepMove", unitId: "A1", toTile: 6 },
           END,
           { kind: "ChooseRuinsReward", choiceIndex: 1 },
           END,
-          ...Array.from({ length: 18 }, () => END),
+          END,
+          END,
+          obj0,
+          END,
+          obj0,
+          ...Array.from({ length: 15 }, () => END),
         ]
         const live = playLive(manifest, economic, science, 99, commands)
         expect(live.states[2].phase).toBe("RuinsRewardChoice")
@@ -707,6 +720,9 @@ describe("M14-WP4 ⑤: 島3専用小型フィクスチャ", () => {
     ]
     let pickNo = 0
     for (const [m0, m1] of rounds) {
+      if (s.phase === "ObjectiveChoice") {
+        s = mustOk(applyCommand(s, { kind: "ChooseObjective", choiceIndex: 0 }) as ReturnType<typeof endPlayerTurn>, "objA").state
+      }
       s = mustOk(applyCommand(s, m0) as ReturnType<typeof endPlayerTurn>, "move0").state
       s = mustOk(applyCommand(s, m1) as ReturnType<typeof endPlayerTurn>, "move1").state
       // 遺跡の抽選: 2遺跡 × 3候補。プールが5種（> 3）なので Mulberry32 を 3 回ずつ消費する。
@@ -739,6 +755,9 @@ describe("M14-WP4 ⑤: 島3専用小型フィクスチャ", () => {
         })
         pickNo++
         expect((s.factionEmblems?.A ?? []).length).toBeLessThanOrEqual(3)
+      }
+      if (s.phase === "ObjectiveChoice") {
+        s = mustOk(applyCommand(s, { kind: "ChooseObjective", choiceIndex: 0 }) as ReturnType<typeof endPlayerTurn>, "objB").state
       }
       expect(s.phase).toBe("PlayerTurn")
       expect(s.activePlayer).toBe("B")
@@ -778,8 +797,9 @@ describe("M14-WP4 ⑤: 島3専用小型フィクスチャ", () => {
       // カードの非紋章効果は常に適用し、代替ボーナス（資金+4・科学+4）は変換時だけ加わる
       expect(p.event.treasuryBonus, `${at} 資金`).toBe(BASE_GRANT[p.cardId].treasury + (fallback ? 4 : 0))
       expect(p.event.scienceBonus, `${at} 科学`).toBe(BASE_GRANT[p.cardId].science + (fallback ? 4 : 0))
-      // 選択（紋章処理）は Mulberry32 を消費しない
-      expect(p.rngAfter, `${at} RNG`).toBe(p.rngBefore)
+      // 選択（紋章処理）自体は Mulberry32 を消費しない（6件目直後のみ T3 B 開始のお題抽選で 2 回進む）。
+      if (i === 5) expect(p.rngAfter, `${at} RNG`).not.toBe(p.rngBefore)
+      else expect(p.rngAfter, `${at} RNG`).toBe(p.rngBefore)
     })
     expect(final.factionEmblems?.A).toHaveLength(3)
     expect(final.factionEmblems?.B).toHaveLength(0)

@@ -167,9 +167,11 @@ const newSeatStats = (): SeatStats => ({
   elapsedMs: 0,
 })
 
-/** 最後まで進める手: 遺跡報酬の選択なら候補 0 番、それ以外は手番終了。 */
+/** 最後まで進める手: 選択フェーズなら候補 0 番、それ以外は手番終了。 */
 function closingCommand(state: EngineState): AiCommand {
-  return state.phase === "RuinsRewardChoice" ? { kind: "ChooseRuinsReward", choiceIndex: 0 } : { kind: "EndPlayerTurn" }
+  if (state.phase === "RuinsRewardChoice") return { kind: "ChooseRuinsReward", choiceIndex: 0 }
+  if (state.phase === "ObjectiveChoice") return { kind: "ChooseObjective", choiceIndex: 0 }
+  return { kind: "EndPlayerTurn" }
 }
 
 /**
@@ -385,6 +387,22 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
           seatInfoRegimes: { A: resolvePolicyInfoRegime(policyA, fogEnabled), B: resolvePolicyInfoRegime(policyB, fogEnabled) },
           forcedClosingSteps,
           decisionStats: toDecisionStats(stats),
+        }
+      : {}),
+    ...(state.config.objectivesEnabled && state.objectives !== undefined
+      ? {
+          objectivesSummary: {
+            A: {
+              chosenId: state.objectives.A.chosen?.id ?? null,
+              completed: state.objectives.A.completed,
+              vp: state.vpBreakdown?.A.objectives ?? 0,
+            },
+            B: {
+              chosenId: state.objectives.B.chosen?.id ?? null,
+              completed: state.objectives.B.completed,
+              vp: state.vpBreakdown?.B.objectives ?? 0,
+            },
+          },
         }
       : {}),
   }

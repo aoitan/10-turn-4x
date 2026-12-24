@@ -125,6 +125,8 @@ function commandKey(cmd: AiCommand): string {
       return "AdditionalResearch"
     case "ChooseRuinsReward":
       return `ChooseRuinsReward:${cmd.choiceIndex}`
+    case "ChooseObjective":
+      return `ChooseObjective:${cmd.choiceIndex}`
     case "EndPlayerTurn":
       return "EndPlayerTurn"
   }
@@ -132,10 +134,17 @@ function commandKey(cmd: AiCommand): string {
 
 /** 木の枝キー。遺跡報酬は提示候補の内容が世界ごとに変わりうるので、遺跡マスと候補 ID を混ぜて別世界の「0 番」を混同しない。 */
 function edgeKeyOf(cmd: AiCommand, context: SanitizedAiDecisionContext): string {
-  if (cmd.kind !== "ChooseRuinsReward") return commandKey(cmd)
-  const head = context.observation.pendingRuinsChoice
-  const option = head?.candidates[cmd.choiceIndex]
-  return `${commandKey(cmd)}:${head?.tileId ?? "-"}:${option?.id ?? "-"}`
+  if (cmd.kind === "ChooseRuinsReward") {
+    const head = context.observation.pendingRuinsChoice
+    const option = head?.candidates[cmd.choiceIndex]
+    return `${commandKey(cmd)}:${head?.tileId ?? "-"}:${option?.id ?? "-"}`
+  }
+  if (cmd.kind === "ChooseObjective") {
+    const pending = context.observation.pendingObjectiveChoice
+    const card = pending?.candidates[cmd.choiceIndex]
+    return `${commandKey(cmd)}:${card?.id ?? "-"}`
+  }
+  return commandKey(cmd)
 }
 
 // ---- 観測上の合法手列挙 ----
@@ -167,6 +176,10 @@ export function enumerateObservationLegalCommands(
   if (obs.phase === "RuinsRewardChoice") {
     const candidates = obs.pendingRuinsChoice?.candidates ?? []
     return candidates.map((_, choiceIndex): AiCommand => ({ kind: "ChooseRuinsReward", choiceIndex }))
+  }
+  if (obs.phase === "ObjectiveChoice") {
+    const candidates = obs.pendingObjectiveChoice?.candidates ?? []
+    return candidates.map((_, choiceIndex): AiCommand => ({ kind: "ChooseObjective", choiceIndex }))
   }
   if (obs.phase !== "PlayerTurn") return []
 
@@ -382,7 +395,12 @@ function applyInSim(
     blocked[actor].add(target)
     return { state: sim, token: `blocked:${target}`, stuck: false }
   }
-  const closing: AiCommand = sim.phase === "RuinsRewardChoice" ? { kind: "ChooseRuinsReward", choiceIndex: 0 } : { kind: "EndPlayerTurn" }
+  const closing: AiCommand =
+    sim.phase === "RuinsRewardChoice"
+      ? { kind: "ChooseRuinsReward", choiceIndex: 0 }
+      : sim.phase === "ObjectiveChoice"
+        ? { kind: "ChooseObjective", choiceIndex: 0 }
+        : { kind: "EndPlayerTurn" }
   const fallback = applyAi(sim, closing, counter)
   if (!fallback.ok) return { state: sim, token: "fallback", stuck: true }
   if (fallback.state.activePlayer !== actor || fallback.state.turn !== sim.turn) blocked[actor].clear()
@@ -397,7 +415,9 @@ function applyInSim(
 function outcomeKey(token: string, sim: EngineState): string {
   const head = sim.phase === "RuinsRewardChoice" ? sim.pendingRuinsChoices[0] : undefined
   const ruins = head === undefined ? "" : `|ruins:${head.tileId}:${head.candidates.map((o) => o.id).join(",")}`
-  return `${token}|${sim.turn}|${sim.activePlayer}|${sim.phase}|${sim.status}${ruins}`
+  const objPending = sim.phase === "ObjectiveChoice" ? sim.pendingObjectiveChoice : undefined
+  const obj = objPending == null ? "" : `|obj:${objPending.player}:${objPending.candidates.map((o) => o.id).join(",")}`
+  return `${token}|${sim.turn}|${sim.activePlayer}|${sim.phase}|${sim.status}${ruins}${obj}`
 }
 
 // ---- 木 ----

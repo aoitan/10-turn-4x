@@ -6,11 +6,11 @@ import type { MapGraph } from "../core/map-graph.ts"
 import { observedResourceSlotIdOf, projectObservation } from "../core/observation.ts"
 import type { ObservationViewer, ObservedUnit, PlayerObservation } from "../core/observation.ts"
 import type { BreakdownEntry } from "../core/effects.ts"
-import type { FacilityType, LandFeature, PendingRuinsChoice, PlayerId, TileId, UnitId } from "../core/types.ts"
+import type { FacilityType, LandFeature, PendingObjectiveChoice, PendingRuinsChoice, PlayerId, TileId, UnitId } from "../core/types.ts"
 import { FACILITY_TYPES, PLAYER_IDS } from "../core/types.ts"
 import { evaluateCapitalFall } from "../core/victory.ts"
 import { DEFAULT_BOARD_ZOOM, availableActions, buildCombatPrediction, buildEconomyHud, effectiveViewer, isReadOnlyView, observeApp, predictSelectionCombat } from "./controller.ts"
-import type { AppState, BoardZoom, CombatPredictionView, EconomyHud, EconomyHudRow } from "./controller.ts"
+import type { AppState, BoardZoom, CombatPredictionView, EconomyHud, EconomyHudRow, ObjectiveHudInfo } from "./controller.ts"
 import { logicalResourceId, resolveAssetSlot, resolveAssetSlotHref, resourceFillKindOfSlot } from "./asset-pack.ts"
 import type { AssetSlotEntry } from "./asset-pack.ts"
 import { DIORAMA_THEMES, dioramaLayout, dioramaSpores, dioramaThemeOf } from "./diorama.ts"
@@ -22,6 +22,7 @@ import {
   formatBreakdownLines,
   formatEconomyProgress,
   formatKeywordAbility,
+  formatObjectiveTimingLabel,
   formatPendingRoundEndLabel,
   formatPlayer,
   formatResourceSlotDesc,
@@ -1330,6 +1331,16 @@ export function renderLegendHtml(): string {
   return `<ul class="legend">${marks}</ul><h3>キー操作</h3><ul class="legend">${keys}</ul>`
 }
 
+const formatObjectiveHudText = (obj: ObjectiveHudInfo): string => {
+  if (!obj.shown) return "非公開（霧）"
+  if (!obj.drawn || obj.chosen === null) return "未選択（T3開始時に選択）"
+  const status = obj.completed
+    ? `達成（+${obj.vpBonusAwarded}VP）`
+    : `未達成${obj.progress === null ? "" : `（${obj.progress.detail}）`}`
+  const discard = obj.discarded === null ? "" : ` ／ 捨て札: ${obj.discarded.title}`
+  return `「${obj.chosen.title}」${status}${discard}`
+}
+
 const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
   const mark = row.player === "A" ? "●" : "◆"
   const name = formatPlayer(row.player)
@@ -1366,6 +1377,8 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           return `${civFlavor.emblem} ${civFlavor.title} / ${civSpec.name}${row.civilization === "none" ? "" : `（${civSpec.shortEffect}）`}`
         })()
       : `${civFlavor.emblem} ${civFlavor.title} / ${civFlavor.tagline}`
+  const objectiveItems: readonly (readonly [string, string])[] =
+    row.objective === null ? [] : [["お題", formatObjectiveHudText(row.objective)]]
   const items: readonly (readonly [string, string])[] =
     row.shown && row.progress !== null
       ? [
@@ -1379,6 +1392,7 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           ["遺跡探索", String(row.exploredRuins)],
           ["経済勝利", `${formatEconomyProgress(row.progress)}${econAchievedNote}`],
           ...pendingItems,
+          ...objectiveItems,
           ["撃破数", String(row.defeatedEnemies)],
           ...slotItems,
           ...vpItems,
@@ -1394,6 +1408,7 @@ const hudRow = (row: EconomyHudRow, hud: EconomyHud): string => {
           ["遺跡探索", "?"],
           ["経済勝利", "?"],
           ...pendingItems,
+          ...objectiveItems,
           ["撃破数", String(row.defeatedEnemies)],
           ...slotItems,
           ...vpItems,
@@ -1446,6 +1461,51 @@ export function renderRuinsChoiceOptionsHtml(pending: PendingRuinsChoice, island
     .join("")
 }
 
+/** お題選択の候補ボタン（M15）。観測射影の pendingObjectiveChoice だけを入力にする。 */
+export function renderObjectiveChoiceOptionsHtml(pending: PendingObjectiveChoice): string {
+  return pending.candidates
+    .map((card, index) => {
+      const timing = formatObjectiveTimingLabel(card.timing)
+      return (
+        `<button type="button" class="ruins-card objective-card" data-choice-index="${index}" data-objective-id="${escapeHtml(card.id)}">` +
+        `<span class="ruins-head">選択: ${escapeHtml(card.title)}（+${card.vpBonus} VP ／ ${escapeHtml(timing)}）</span>` +
+        `<span class="ruins-story">${escapeHtml(card.summary)}</span>` +
+        `</button>`
+      )
+    })
+    .join("")
+}
+
+/** 盤面左上の自軍お題ピル表示（M15）。観測射影の ownObjective のみを使う。 */
+export function renderObjectiveBadgeHtml(app: AppState): { readonly pill: string; readonly detailHtml: string } | null {
+  if (!app.game.config.objectivesEnabled) return null
+  const obs = observeApp(app)
+  const obj = obs.ownObjective
+  if (obj === null || obj === undefined) return null
+  if (!obj.drawn || obj.chosen === null) {
+    return {
+      pill: `お題: T${app.game.config.objectiveDrawTurn}選択`,
+      detailHtml: `<p>ターン${app.game.config.objectiveDrawTurn}の開始時に${app.game.config.objectiveCandidateCount}枚から1枚を選びます（達成で +${app.game.config.objectiveVpBonus} VP）。</p>`,
+    }
+  }
+  const statusText = obj.completed
+    ? `達成 +${obj.vpBonusAwarded}VP`
+    : (obj.progress?.detail ?? "進行中")
+  const timing = formatObjectiveTimingLabel(obj.chosen.timing)
+  const discardLine =
+    obj.discarded === null
+      ? ""
+      : `<p class="note">捨てたお題（自分のみ表示）: ${escapeHtml(obj.discarded.title)}（${escapeHtml(obj.discarded.summary)}）</p>`
+  return {
+    pill: `お題: ${obj.chosen.title}（${statusText}）`,
+    detailHtml:
+      `<p><strong>${escapeHtml(obj.chosen.title)}</strong>（+${obj.chosen.vpBonus} VP ／ ${escapeHtml(timing)}）</p>` +
+      `<p>${escapeHtml(obj.chosen.summary)}</p>` +
+      `<p>状態: ${escapeHtml(obj.completed ? `達成済み（ターン${obj.completedTurn ?? "?"}確定、+${obj.vpBonusAwarded}VP）` : (obj.progress?.detail ?? "進行中"))}</p>` +
+      discardLine,
+  }
+}
+
 /** 簡易ルールガイドモーダル内のHTML（純粋文字列生成）。 */
 export function renderRuleGuideHtml(sections: readonly { readonly badge: string; readonly title: string; readonly items: readonly string[] }[] = RULE_GUIDE_SECTIONS): string {
   return sections.map(
@@ -1464,6 +1524,11 @@ export function renderResultScoresHtml(hud: EconomyHud): string {
     const techs = r.unlockedTechs.length === 0 ? "なし" : r.unlockedTechs.map(formatTechName).join("・")
     const rows: readonly (readonly [string, string])[] = [
       ["総合VP", vpTotal],
+      ...(r.vp === null || r.vp.objectives === undefined ? [] : ([["お題VP", `+${r.vp.objectives}`]] as const)),
+      ...(r.objective !== null && r.objective.shown && r.objective.chosen !== null
+        ? ([["お題", `${r.objective.chosen.title}（${r.objective.completed ? `達成 +${r.objective.vpBonusAwarded}VP` : "未達成"}）`]] as const)
+        : []),
+      ...(r.vp === null ? [] : ([["VP内訳", formatVpBreakdown(r.vp)]] as const)),
       ["接続 / 飛地", `${r.connectedTiles ?? "?"} / ${r.enclaveTiles ?? "?"}`],
       ["自力開拓", r.progress === null ? "?" : `${r.progress.connected} / ${r.progress.connectedTarget}`],
       ["所持資金", r.treasury === null ? "?" : String(r.treasury)],

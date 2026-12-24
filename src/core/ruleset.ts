@@ -148,6 +148,15 @@ export interface RuleConfig {
   readonly playerInitialTechs: Readonly<Record<PlayerId, readonly TechId[]>>
   /** M9: true かつ resourceVariants が空オブジェクトなら、盤面の defaultResourceVariants を createInitialState で適用する。 */
   readonly useBoardDefaultResourceVariants: boolean
+  // ---- M15: お題システム ----
+  /** お題システムを有効にするか（false の旧プリセットでは抽選・判定・VP 加算を行わない）。 */
+  readonly objectivesEnabled: boolean
+  /** お題を抽選・選択するターン番号（既定 3。各勢力の手番開始時に2枚引いて1枚選ぶ）。 */
+  readonly objectiveDrawTurn: number
+  /** お題抽選時に提示する候補枚数（既定 2）。 */
+  readonly objectiveCandidateCount: number
+  /** お題達成時の既定加算 VP（#9 のバランス検証で差し替えやすいパラメータ。仮値 12）。 */
+  readonly objectiveVpBonus: number
 }
 
 /** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
@@ -234,6 +243,10 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   playerScoutVisionMode: Object.freeze({ A: "standard", B: "standard" }),
   playerInitialTechs: Object.freeze({ A: Object.freeze([] as readonly TechId[]), B: Object.freeze([] as readonly TechId[]) }),
   useBoardDefaultResourceVariants: false,
+  objectivesEnabled: false,
+  objectiveDrawTurn: 3,
+  objectiveCandidateCount: 2,
+  objectiveVpBonus: 12,
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -290,14 +303,23 @@ export const M9_RULE_CONFIG: RuleConfig = Object.freeze({
   useBoardDefaultResourceVariants: true,
 })
 
-/** M10 の本番採択規則（M9 に加え、経済勝利の必要資金を 80 → 90 へ引き上げ）。 */
+/** M10 の本番採択規則（M9 に加え、経済勝利の必要資金を 80 → 90 へ引き上げ）。凍結済み。 */
 export const M10_RULE_CONFIG: RuleConfig = Object.freeze({
   ...M9_RULE_CONFIG,
   economicVictoryTreasury: 90,
 })
 
-/** 既定値（M10）。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = M10_RULE_CONFIG
+/** M15 の本番採択規則（M10 に加え、T3 お題システムを有効化。仮加算 VP = 12）。 */
+export const M15_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...M10_RULE_CONFIG,
+  objectivesEnabled: true,
+  objectiveDrawTurn: 3,
+  objectiveCandidateCount: 2,
+  objectiveVpBonus: 12,
+})
+
+/** 既定値（M15）。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = M15_RULE_CONFIG
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
 export const M3_RULE_CONFIG: RuleConfig = Object.freeze({
@@ -418,6 +440,8 @@ const POSITIVE_INTEGER_KEYS = [
   "rangedAttackPower",
   "rangedCounterPower",
   "ruinsCandidateCount",
+  "objectiveDrawTurn",
+  "objectiveCandidateCount",
 ] as const
 
 const NON_NEGATIVE_INTEGER_KEYS = [
@@ -468,6 +492,7 @@ const NON_NEGATIVE_INTEGER_KEYS = [
   "additionalResearchSuccessScience",
   "additionalResearchFumbleScience",
   "vpPerTech",
+  "objectiveVpBonus",
 ] as const
 
 const BOOLEAN_KEYS = [
@@ -484,6 +509,7 @@ const BOOLEAN_KEYS = [
   "economicExcludeCapturedTiles",
   "ruinsTribePoolEnabled",
   "useBoardDefaultResourceVariants",
+  "objectivesEnabled",
 ] as const
 
 function normalizePlayerRecord<T>(

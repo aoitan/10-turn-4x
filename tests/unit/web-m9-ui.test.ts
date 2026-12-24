@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { endPlayerTurn, projectObservation, stepUnit } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG, M10_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M10_RULE_CONFIG, M15_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { EngineState } from "../../src/core/validation.ts"
 import { LEGEND_ENTRIES, buildBoardView, renderBoardSvg, renderEconomyHudHtml, renderLegendHtml } from "../../src/web/board.ts"
 import {
@@ -47,7 +47,7 @@ describe("M9b Web UI: 既定 M9 ルール・文明設定・コスト連動", () 
     const app = createAppState()
     expect(app.boardId).toBe("grid6x6_hex")
     expect(app.baseConfig).toBe(DEFAULT_RULE_CONFIG)
-    expect(app.baseConfig).toBe(M10_RULE_CONFIG)
+    expect(app.baseConfig).toBe(M15_RULE_CONFIG)
     expect(app.civilizations).toEqual({ A: "none", B: "none" })
     expect(app.game.config.resourceVariants).toEqual({
       1: "iron_recruit_0t",

@@ -18,6 +18,7 @@ import {
   M8_RULE_CONFIG,
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
+  M15_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import { BOARD_IDS } from "../../src/core/types.ts"
@@ -90,7 +91,7 @@ describe("M8a: M5C_RULE_CONFIG と M8_RULE_CONFIG / DEFAULT_RULE_CONFIG", () => 
 
   it("M8_RULE_CONFIG（凍結済み）は M8 採択全項目と不採用フラグ既定オフを持ち、DEFAULT_RULE_CONFIG は M10_RULE_CONFIG", () => {
     expect(Object.isFrozen(M8_RULE_CONFIG)).toBe(true)
-    expect(DEFAULT_RULE_CONFIG).toBe(M10_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
     expect(M8_RULE_CONFIG).toMatchObject({
       moveLimit: 3,
       attackPower: 3,

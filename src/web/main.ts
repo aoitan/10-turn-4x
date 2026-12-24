@@ -17,6 +17,8 @@ import {
   renderEmblemsHtml,
   renderGoalStripHtml,
   renderLegendHtml,
+  renderObjectiveBadgeHtml,
+  renderObjectiveChoiceOptionsHtml,
   renderResultScoresHtml,
   renderRuleGuideHtml,
   renderRuinsChoiceOptionsHtml,
@@ -36,6 +38,7 @@ import {
   buildEconomyHud,
   buildFacilityForSelection,
   canStepBoardZoom,
+  chooseObjectiveAction,
   chooseRuinsRewardAction,
   clickOrActivateTile,
   createAppState,
@@ -70,6 +73,7 @@ import {
   visibleAiStatus,
   visibleFeedback,
   visibleLog,
+  visibleObjectiveChoice,
   visibleRecentEvents,
   visibleRuinsChoice,
 } from "./controller.ts"
@@ -153,6 +157,8 @@ const aiStatusEl = element("ai-status")
 const boardEl = element("board")
 const emblemsPillEl = element<HTMLButtonElement>("emblems-pill")
 const emblemsDetailEl = element("emblems-detail")
+const objectivePillEl = element<HTMLButtonElement>("objective-pill")
+const objectiveDetailEl = element("objective-detail")
 const hintEl = element("hint")
 const rejectionEl = element("rejection")
 const toastEl = element<HTMLButtonElement>("toast-log")
@@ -221,6 +227,10 @@ const ruinsChoicePanelEl = element("ruins-choice-panel")
 const ruinsChoicePromptEl = element("ruins-choice-prompt")
 const ruinsChoiceOptionsEl = element("ruins-choice-options")
 const ruinsEmblemsEl = element("ruins-emblems")
+const objectiveModalEl = element("objective-modal")
+const objectiveChoicePanelEl = element("objective-choice-panel")
+const objectiveChoicePromptEl = element("objective-choice-prompt")
+const objectiveChoiceOptionsEl = element("objective-choice-options")
 const guideModalEl = element("guide-modal")
 const guideBodyEl = element("guide-body")
 const resultModalEl = element("result-modal")
@@ -265,6 +275,7 @@ let civOptionsFor = ""
 let lastLogLength = 0
 let lastToastState: ToastTransitionSnapshot = { viewer: null, count: 0, lastSignature: "" }
 let lastRuinsPendingKey = ""
+let lastObjectivePendingKey = ""
 
 // AI 自動進行のタイマーは常にこの1つのハンドルだけで持つ。予約の前に必ず clearAiTimer で古いものを止める。
 let aiTimerId: number | null = null
@@ -590,8 +601,10 @@ function runButtonAction(origin: FocusTargetId, button: HTMLButtonElement, next:
   setApp(next(), false)
   if (!hadFocus || (!button.disabled && document.activeElement === button)) return
   const firstChoice = ruinsChoiceOptionsEl.querySelector<HTMLButtonElement>("button")
+  const firstObjectiveChoice = objectiveChoiceOptionsEl.querySelector<HTMLButtonElement>("button")
   const buttons: Readonly<Record<string, HTMLButtonElement>> = {
     ...(firstChoice === null ? {} : { "ruins-choice-options": firstChoice }),
+    ...(firstObjectiveChoice === null ? {} : { "objective-choice-options": firstObjectiveChoice }),
     "build-economic": buildButtons.Economic,
     "build-science": buildButtons.Science,
     "build-defense": buildButtons.Defense,
@@ -799,6 +812,7 @@ function renderGame(): void {
   goalStripEl.innerHTML = renderGoalStripHtml(app)
   economyDetailEl.innerHTML = renderEconomyHudHtml(hud)
   renderEmblems()
+  renderObjectiveStatus()
   hintEl.textContent = feedback.hint === null ? "" : formatInputHint(feedback.hint)
   rejectionEl.textContent = feedback.rejection ?? ""
   const lockedByIsland = app.islandId !== null
@@ -837,6 +851,7 @@ function renderGame(): void {
   recruitNoteEl.hidden = recruitNote === ""
   recruitButton.setAttribute("aria-pressed", String(app.recruiting))
   renderRuinsChoicePanel()
+  renderObjectiveChoicePanel()
   renderTechPanel(actions)
   renderContextDock(actions, viewer, finished)
   renderLog()
@@ -951,6 +966,36 @@ function renderEmblems(): void {
     line.textContent = `${chip.textContent ?? ""}: ${chip.title}`
     emblemsDetailEl.append(line)
   }
+}
+
+function renderObjectiveStatus(): void {
+  const badge = renderObjectiveBadgeHtml(app)
+  if (badge === null) {
+    objectivePillEl.hidden = true
+    objectiveDetailEl.hidden = true
+    objectivePillEl.setAttribute("aria-expanded", "false")
+    return
+  }
+  objectivePillEl.hidden = false
+  objectivePillEl.textContent = badge.pill
+  objectiveDetailEl.innerHTML = badge.detailHtml
+}
+
+/** お題選択モーダル（M15）。観測射影から作った候補（visibleObjectiveChoice）がある間は最優先で自動表示し、なければ隠す。 */
+function renderObjectiveChoicePanel(): void {
+  const choice = visibleObjectiveChoice(app)
+  objectiveChoicePanelEl.hidden = choice === null
+  objectiveChoicePromptEl.textContent = choice === null ? "" : choice.prompt
+  objectiveChoiceOptionsEl.innerHTML = choice === null ? "" : renderObjectiveChoiceOptionsHtml(choice.pending)
+  const key = choice === null ? "" : `${choice.pending.player}:${choice.pending.candidates.map((c) => c.id).join(",")}`
+  objectiveModalEl.hidden = choice === null
+  if (choice !== null && key !== lastObjectivePendingKey) {
+    for (const modal of [techModalEl, economyModalEl, guideModalEl, resultModalEl]) modal.hidden = true
+    logDrawerEl.hidden = true
+    const first = objectiveChoiceOptionsEl.querySelector<HTMLButtonElement>("button")
+    if (first !== null) focusAndRevealButton(first)
+  }
+  lastObjectivePendingKey = key
 }
 
 /** 遺跡報酬の選択モーダル。観測射影から作った候補（visibleRuinsChoice）がある間は最優先で自動表示し、なければ隠す。 */
@@ -1182,7 +1227,7 @@ function renderResultModal(obs: ReturnType<typeof projectObservation>): void {
     return
   }
   fillResultModal(obs)
-  if (!resultModalShownForCurrentFinish && app.screen === "playing" && ruinsModalEl.hidden) {
+  if (!resultModalShownForCurrentFinish && app.screen === "playing" && ruinsModalEl.hidden && objectiveModalEl.hidden) {
     resultModalShownForCurrentFinish = true
     openModal(resultModalEl, null)
   }
@@ -1237,9 +1282,13 @@ function moveDockFocus(backwards: boolean): boolean {
 export function handleKeyDown(event: KeyboardEvent): void {
   pointerGuard.keyDown()
   if (event.ctrlKey || event.metaKey || event.altKey) return
-  // 最優先: 遺跡三択（閉じられない）。Tab だけ循環させ、ほかの盤面キーは止める。
+  // 最優先: 遺跡三択・お題選択（閉じられない）。Tab だけ循環させ、ほかの盤面キーは止める。
   if (!ruinsModalEl.hidden) {
     if (event.key === "Tab") trapTab(ruinsModalEl, event)
+    return
+  }
+  if (!objectiveModalEl.hidden) {
+    if (event.key === "Tab") trapTab(objectiveModalEl, event)
     return
   }
   const modal = topOpenModal()
@@ -1503,6 +1552,11 @@ emblemsPillEl.addEventListener("click", () => {
   emblemsDetailEl.hidden = !open
   emblemsPillEl.setAttribute("aria-expanded", String(open))
 })
+objectivePillEl.addEventListener("click", () => {
+  const open = objectiveDetailEl.hidden
+  objectiveDetailEl.hidden = !open
+  objectivePillEl.setAttribute("aria-expanded", String(open))
+})
 
 // ---- 音響 ----
 syncAudioControls()
@@ -1606,6 +1660,17 @@ ruinsChoiceOptionsEl.addEventListener("click", (event) => {
 deselectButton.addEventListener("click", () => {
   dockPinned = false
   runButtonAction("deselect", deselectButton, () => deselectUnit(app))
+})
+// お題候補ボタンは描画のたびに作り直すので、親へ委譲する。
+objectiveChoiceOptionsEl.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-choice-index]") : null
+  if (button === null || button.disabled) return
+  const index = Number(button.getAttribute("data-choice-index"))
+  const hadFocus = document.activeElement === button
+  setApp(chooseObjectiveAction(app, index), false)
+  if (!hadFocus) return
+  if (boardEl.querySelector(`[data-tile-id="${app.cursorTile}"]`) !== null) focusAndRevealTile(app.cursorTile)
+  else focusAndRevealButton(endTurnButton.disabled ? restartButton : endTurnButton)
 })
 
 // ---- ガイド・凡例・メモ ----

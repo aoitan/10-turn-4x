@@ -13,9 +13,11 @@ import type {
   CommandRejectionReason,
   FacilityType,
   GameStatus,
+  PendingObjectiveChoice,
   PendingRuinsChoice,
   Phase,
   PlayerId,
+  PlayerObjectiveState,
   TechId,
   TileId,
   TileState,
@@ -87,6 +89,11 @@ export interface EngineState {
   readonly scenarioId?: string
   /** 勢力ごとの文明 ID（rulesetDef.civilizations のキー）。 */
   readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+  // ---- M15（お題システム。objectivesEnabled=false の旧プリセット互換では省略） ----
+  /** 勢力ごとのお題状態（選んだお題・捨てたお題・達成状態）。 */
+  readonly objectives?: Readonly<Record<PlayerId, PlayerObjectiveState>>
+  /** T3 手番開始時のお題選択待ち（ObjectiveChoice フェーズのときだけ非 null）。 */
+  readonly pendingObjectiveChoice?: PendingObjectiveChoice | null
 }
 
 export interface CommandRejection {
@@ -362,6 +369,23 @@ export function validateChooseRuinsReward(state: EngineState, choiceIndex: numbe
   if (head === undefined) return reject("InvalidRuinsChoice", "選択待ちの遺跡がない")
   if (!Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= head.candidates.length) {
     return reject("InvalidRuinsChoice", `候補 ${String(choiceIndex)} は 0〜${head.candidates.length - 1} の範囲外`)
+  }
+  return ACCEPTED
+}
+
+/**
+ * お題の選択（M15）。ObjectiveChoice フェーズでだけ受け付け、行動枠は使わない。
+ * 提示された候補の添字（0 以上の整数・候補数未満）でなければ InvalidObjectiveChoice。
+ */
+export function validateChooseObjective(state: EngineState, choiceIndex: number): CommandValidation {
+  if (isFinished(state)) return reject("GameFinished", `決着済み（${state.winner}）`)
+  if (state.phase !== "ObjectiveChoice") return reject("WrongPhase", `現在は ${state.phase}`)
+  const pending = state.pendingObjectiveChoice
+  if (pending === undefined || pending === null || pending.player !== state.activePlayer) {
+    return reject("InvalidObjectiveChoice", "選択待ちのお題がない")
+  }
+  if (!Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= pending.candidates.length) {
+    return reject("InvalidObjectiveChoice", `候補 ${String(choiceIndex)} は 0〜${pending.candidates.length - 1} の範囲外`)
   }
   return ACCEPTED
 }

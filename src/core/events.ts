@@ -2,6 +2,8 @@
 // 文言は後続の messages.ts がこのログから組み立てる。演出情報はここに入れない。
 import type {
   FacilityType,
+  ObjectiveCard,
+  ObjectiveId,
   PlayerId,
   RuinsRewardOption,
   TechId,
@@ -239,6 +241,30 @@ export interface AdditionalResearchCompletedEvent extends EventBase {
   readonly newScience: number
 }
 
+/** M15: T3 手番開始時にお題候補を提示した（本人のみ観測可）。 */
+export interface ObjectiveOfferedEvent extends EventBase {
+  readonly kind: "ObjectiveOffered"
+  readonly player: PlayerId
+  readonly candidates: readonly ObjectiveCard[]
+}
+
+/** M15: お題を1枚選び、選ばなかった1枚を本人のみに見せて捨てた（本人のみ観測可）。 */
+export interface ObjectiveChosenEvent extends EventBase {
+  readonly kind: "ObjectiveChosen"
+  readonly player: PlayerId
+  readonly chosen: ObjectiveCard
+  readonly discarded: ObjectiveCard | null
+}
+
+/** M15: 手番終了処理でお題の達成が確定した（進行中は本人のみ観測可、決着後は全公開）。 */
+export interface ObjectiveCompletedEvent extends EventBase {
+  readonly kind: "ObjectiveCompleted"
+  readonly player: PlayerId
+  readonly objectiveId: ObjectiveId
+  readonly title: string
+  readonly vpBonus: number
+}
+
 export type GameEvent =
   | UnitSteppedEvent
   | MeleeCombatResolvedEvent
@@ -260,6 +286,9 @@ export type GameEvent =
   | TechUnlockedEvent
   | TechSpreadEvent
   | AdditionalResearchCompletedEvent
+  | ObjectiveOfferedEvent
+  | ObjectiveChosenEvent
+  | ObjectiveCompletedEvent
   | GameEndedEvent
 
 /** seq と turn を除いたイベント本体（kind ごとに分配する）。解決関数はこれを EventSink へ渡す。 */
@@ -291,6 +320,9 @@ export const GAME_EVENT_KINDS = [
   "TechUnlocked",
   "TechSpread",
   "AdditionalResearchCompleted",
+  "ObjectiveOffered",
+  "ObjectiveChosen",
+  "ObjectiveCompleted",
   "GameEnded",
 ] as const satisfies readonly GameEvent["kind"][]
 

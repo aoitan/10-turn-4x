@@ -37,6 +37,10 @@ export function enumerateLegalCommands(state: EngineState): readonly AiCommand[]
     const candidates = state.pendingRuinsChoices[0]?.candidates ?? []
     return candidates.map((_, choiceIndex): AiCommand => ({ kind: "ChooseRuinsReward", choiceIndex }))
   }
+  if (state.phase === "ObjectiveChoice") {
+    const candidates = state.pendingObjectiveChoice?.candidates ?? []
+    return candidates.map((_, choiceIndex): AiCommand => ({ kind: "ChooseObjective", choiceIndex }))
+  }
   if (state.phase !== "PlayerTurn") return []
   const out: AiCommand[] = []
   for (const tech of TECH_IDS) {
@@ -85,6 +89,8 @@ export function commandKey(cmd: AiCommand): string {
       return "AdditionalResearch"
     case "ChooseRuinsReward":
       return `ChooseRuinsReward:${cmd.choiceIndex}`
+    case "ChooseObjective":
+      return `ChooseObjective:${cmd.choiceIndex}`
     case "EndPlayerTurn":
       return "EndPlayerTurn"
   }
@@ -109,6 +115,8 @@ export function formatCommandShort(cmd: AiCommand): string {
       return "追加研究"
     case "ChooseRuinsReward":
       return `遺跡報酬#${cmd.choiceIndex}`
+    case "ChooseObjective":
+      return `お題選択#${cmd.choiceIndex}`
     case "EndPlayerTurn":
       return "手番終了"
   }

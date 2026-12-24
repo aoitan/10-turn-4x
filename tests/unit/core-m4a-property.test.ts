@@ -270,6 +270,7 @@ function mirrorCommand(s: EngineState, c: Command): Command {
     case "UnlockTech":
     case "AdditionalResearch":
     case "ChooseRuinsReward":
+    case "ChooseObjective":
       return c
   }
 }

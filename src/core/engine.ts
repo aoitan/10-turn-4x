@@ -17,6 +17,7 @@ import { scenarioRoadThreshold, validateCoreIslandManifest } from "./island-vali
 import { buildCustomGraph, buildHexGrid, getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset, MapGraph } from "./map-graph.ts"
 import { createInitialFogState } from "./observation.ts"
+import { createInitialObjectivesState, drawObjectiveCandidates, getObjectivePool } from "./objectives.ts"
 import { initRngState } from "./rng.ts"
 import { DEFAULT_RULE_CONFIG, createRuleConfig, getEconomicVictoryTreasuryBreakdown } from "./ruleset.ts"
 import type { RuleConfig, ScoutVisionMode } from "./ruleset.ts"
@@ -25,6 +26,7 @@ import {
   freezeState,
   resolveAdditionalResearch,
   resolveBuildFacility,
+  resolveChooseObjective,
   resolveChooseRuinsReward,
   resolveEndPlayerTurn,
   resolveMeleeAttack,
@@ -53,6 +55,7 @@ import {
   computeActionSlots,
   validateAdditionalResearch,
   validateBuildFacility,
+  validateChooseObjective,
   validateChooseRuinsReward,
   validateEndPlayerTurn,
   validateMeleeAttack,
@@ -106,13 +109,36 @@ export {
   M8_RULE_CONFIG,
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
+  M15_RULE_CONFIG,
   RESOURCE_VARIANTS,
   SCOUT_VISION_MODES,
   getEconomicVictoryTreasury,
   getTechCost,
 } from "./ruleset.ts"
 export type { ResourceVariant, ScoutVisionMode } from "./ruleset.ts"
-export type { PendingRuinsChoice, RuinsRewardEffects, RuinsRewardOption } from "./types.ts"
+export type {
+  ObjectiveCard,
+  ObjectiveCondition,
+  ObjectiveDefinition,
+  ObjectiveEvaluationTiming,
+  ObjectiveId,
+  ObjectiveProgress,
+  PendingObjectiveChoice,
+  PendingRuinsChoice,
+  PlayerObjectiveState,
+  RuinsRewardEffects,
+  RuinsRewardOption,
+} from "./types.ts"
+export {
+  DEFAULT_OBJECTIVE_POOL,
+  EMPTY_PLAYER_OBJECTIVE_STATE,
+  computeObjectiveVpByPlayer,
+  createInitialObjectivesState,
+  drawObjectiveCandidates,
+  evaluateObjectiveCardProgress,
+  getObjectivePool,
+  isObjectiveConditionSatisfied,
+} from "./objectives.ts"
 export type {
   AiDecideFn,
   AiMatchOptions,
@@ -138,6 +164,7 @@ export type {
   ObservationViewer,
   ObservedEconomy,
   ObservedEconomyView,
+  ObservedObjectiveState,
   ObservedTile,
   ObservedUnit,
   PlayerObservation,
@@ -170,6 +197,7 @@ export {
   hasTech,
   validateAdditionalResearch,
   validateBuildFacility,
+  validateChooseObjective,
   validateChooseRuinsReward,
   validateEndPlayerTurn,
   validateMeleeAttack,
@@ -291,13 +319,34 @@ export function createInitialState(
   const tileFirstOwner: Record<TileId, PlayerId> | undefined = effectiveConfig.economicExcludeCapturedTiles
     ? Object.fromEntries([...board.initialOwners.entries()].filter((entry): entry is [TileId, PlayerId] => entry[1] !== null))
     : undefined
+  let rngState = initRngState(effectiveConfig.rngSeed)
+  let initialPhase: Phase = "PlayerTurn"
+  let initialObjectives: EngineState["objectives"] = undefined
+  let initialPendingObjectiveChoice: EngineState["pendingObjectiveChoice"] = undefined
+  if (effectiveConfig.objectivesEnabled) {
+    initialObjectives = createInitialObjectivesState()
+    initialPendingObjectiveChoice = null
+    if (effectiveConfig.objectiveDrawTurn === 1) {
+      const drawn = drawObjectiveCandidates(
+        getObjectivePool(effectiveConfig),
+        effectiveConfig.objectiveCandidateCount,
+        rngState,
+        board,
+        "A",
+        effectiveConfig,
+      )
+      rngState = drawn.nextRngState
+      initialPendingObjectiveChoice = { player: "A", candidates: drawn.candidates }
+      initialPhase = "ObjectiveChoice"
+    }
+  }
   return freezeState({
     boardId,
     board,
     config: effectiveConfig,
     turn: 1,
     activePlayer: "A",
-    phase: "PlayerTurn",
+    phase: initialPhase,
     remainingSlots: slots,
     maxSlotsThisTurn: slots,
     status,
@@ -309,7 +358,7 @@ export function createInitialState(
     science: { A: effectiveConfig.initialScience, B: effectiveConfig.initialScience },
     exploredRuinsCount: { A: 0, B: 0 },
     nextUnitSeq: { A: 2, B: 2 },
-    rngState: initRngState(effectiveConfig.rngSeed),
+    rngState,
     connectedTiles: recomputeAllSupply(board.graph, tiles, units, board.capitals),
     defeatedEnemyCount: { A: 0, B: 0 },
     vpBreakdown: null,
@@ -321,6 +370,8 @@ export function createInitialState(
     nextSeq: 0,
     fog: createInitialFogState(board, tiles, units, status, effectiveConfig),
     pendingRuinsChoices: Object.freeze([]),
+    ...(initialObjectives !== undefined ? { objectives: initialObjectives } : {}),
+    ...(initialPendingObjectiveChoice !== undefined ? { pendingObjectiveChoice: initialPendingObjectiveChoice } : {}),
     ...(tileFirstOwner !== undefined ? { tileFirstOwner } : {}),
   })
 }
@@ -370,6 +421,11 @@ export function chooseRuinsReward(state: EngineState, choiceIndex: number): Comm
   return run(state, validateChooseRuinsReward(state, choiceIndex), () => resolveChooseRuinsReward(state, choiceIndex))
 }
 
+/** お題の選択（M15。行動枠0）。T3 手番開始時の候補 choiceIndex を選び、残りの1枚を本人のみに見せて捨てる。 */
+export function chooseObjective(state: EngineState, choiceIndex: number): CommandResult {
+  return run(state, validateChooseObjective(state, choiceIndex), () => resolveChooseObjective(state, choiceIndex))
+}
+
 /** UnitCommand を各操作に振り分ける。 */
 export function applyCommand(state: EngineState, command: UnitCommand): CommandResult {
   switch (command.kind) {
@@ -389,6 +445,8 @@ export function applyCommand(state: EngineState, command: UnitCommand): CommandR
       return additionalResearch(state)
     case "ChooseRuinsReward":
       return chooseRuinsReward(state, command.choiceIndex)
+    case "ChooseObjective":
+      return chooseObjective(state, command.choiceIndex)
   }
 }
 

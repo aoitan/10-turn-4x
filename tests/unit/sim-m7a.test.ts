@@ -342,9 +342,11 @@ describe("既存対局の HEAD 互換・計測（M13-A01 fix1 / M2・M4・m2）"
     ["noisy-heuristic", "noisy-heuristic", 20261205, "WinnerA", "CapitalFall", 84, 74, 6, 69, 3924303894],
     ["noisy-heuristic", "mcts-fullinfo", 20261206, "WinnerA", "EconomicVictory", 208, 170, 7, 99, 241262458],
   ]
+  // HEAD 互換フィクスチャは M15 お題導入前（objectivesEnabled: false）の単一乱数ストリームを検証する。
+  const HEAD_COMPAT_VARIANT = { ...BASELINE, configOverrides: { ...BASELINE.configOverrides, objectivesEnabled: false } }
   for (const [a, b, seed, winner, reason, vpA, vpB, turns, total, hash] of HEAD_FIXTURES) {
     it(`headCompatTest: ${a} vs ${b}（seed ${seed}）は HEAD と棋譜・結果が完全一致（単一乱数ストリーム維持）`, () => {
-      const r = playSimMatch({ boardId: "grid7x7_hex", variant: BASELINE, seed, policyA: a, policyB: b, mctsOptions: { iterations: 2, maxRolloutSteps: 3 } })
+      const r = playSimMatch({ boardId: "grid7x7_hex", variant: HEAD_COMPAT_VARIANT, seed, policyA: a, policyB: b, mctsOptions: { iterations: 2, maxRolloutSteps: 3 } })
       expect([r.winner, r.victoryReason, r.vpA, r.vpB, r.turns, r.totalCommands]).toEqual([winner, reason, vpA, vpB, turns, total])
       expect(fnv(JSON.stringify(r.commands))).toBe(hash)
     }, 60_000)

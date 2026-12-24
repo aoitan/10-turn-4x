@@ -169,3 +169,15 @@ M4a〜M5c（形式モデル `F4`〜`F7`）に続き、M8（`M8_RULE_CONFIG` = `D
 | **4X UXサーベイ ＆ 盤面主役UX** | 設計確定・未実装 | 6系統4Xサーベイ、3案ワイヤーフレーム比較（案1採択：`1280×800` 81–88%占有）、タイル記号化、`BreakdownEntry` ドック、既存UIテスト移行方針 | [`ux-redesign-and-wireframes.md`](ux-redesign-and-wireframes.md) |
 | **アセット制作仕様 ＆ 素材一覧** | 設計確定・未実装（外部ブロッカーあり） | 稼働中ファクトリー制約実測、ボドゲ寄せトップビュー＋投影非依存契約、共通化 vs 自由度、4ステージパイプライン、`art/` と `public/` 分離、3島48スロット一覧 | [`asset-production-spec.md`](asset-production-spec.md) |
 | **ロードマップ・受入条件・監査計画** | 設計確定・未実装 | 4並列トラック・`WP-0`〜`WP-8`、ハンドオフガイド、16定量受け入れゲート、独立監査ゲート `M14-A1`〜`M14-A3` | [`m14-extension-roadmap.md`](../m14-extension-roadmap.md) |
+
+---
+
+## 12. M15 お題システム（`F10`）
+
+出典: [`docs/decisions/decision-log.md`](../decisions/decision-log.md)（§25 `M15-D01`〜`M15-D04`）・[`docs/spec/current-rules.md`](current-rules.md)（§2・§3・§9・§11・§12）。
+
+| 要件 ID | 内容 | 状況 | 根拠（コード・テスト・検証結果） |
+|---|---|---|---|
+| `M15-01` (コア・AI・シム) | 仮4枚のお題定義、T3 手番開始時の独立2枚抽選・1枚選択・非公開捨て札、`once`/`atGameEnd` 手番終了評価、VP 内訳・科学/経済タイブレーク算入、AI・Determinize・ISMCTS 対応 | 実装済み（検証中） | [`src/core/objectives.ts`](../../src/core/objectives.ts), [`src/core/observation.ts`](../../src/core/observation.ts), [`src/core/resolver.ts`](../../src/core/resolver.ts), [`src/core/victory.ts`](../../src/core/victory.ts), [`src/core/ai.ts`](../../src/core/ai.ts), [`src/sim/determinize.ts`](../../src/sim/determinize.ts) |
+| `M15-02` (Web UI) | T3 お題選択モーダル、自軍お題ピル/詳細（非公開捨て札含む）、両国比較・結果画面のお題 VP 表示、`privateTo` による決着後ログ秘匿 | 実装済み（検証中） | [`index.html`](../../index.html), [`src/web/controller.ts`](../../src/web/controller.ts), [`src/web/board.ts`](../../src/web/board.ts), [`src/web/messages.ts`](../../src/web/messages.ts), [`src/web/main.ts`](../../src/web/main.ts) |
+| `F10` (形式検証・MBT) | `f10_choice`（選択遷移・独立抽選・行動枠0）・`f10_fog`（進行中霧非干渉・決着後捨て札非公開）・`f10_vp_tiebreak`（`once` 単調性・VP 加算・同時達成タイブレーク逆転） | 作成・検証中 | [`formal/f10_objectives.qnt`](../../formal/f10_objectives.qnt), [`formal/witnesses/f10_witnesses.qnt`](../../formal/witnesses/f10_witnesses.qnt), [`tests/mbt/f10-conformance.test.ts`](../../tests/mbt/f10-conformance.test.ts) |

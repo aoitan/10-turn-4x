@@ -172,14 +172,19 @@ export function buildAiDecisionContext(
 
 const NO_EVENTS: readonly GameEvent[] = Object.freeze([])
 
-/** AI が手を打てる状態か（進行中の手番か、その手番の遺跡報酬の選択フェーズ）。 */
+/** AI が手を打てる状態か（進行中の手番か、遺跡報酬・お題の選択フェーズ）。 */
 function isPlaying(state: EngineState): boolean {
-  return state.status === "Playing" && (state.phase === "PlayerTurn" || state.phase === "RuinsRewardChoice")
+  return (
+    state.status === "Playing" &&
+    (state.phase === "PlayerTurn" || state.phase === "RuinsRewardChoice" || state.phase === "ObjectiveChoice")
+  )
 }
 
-/** 手番を確実に進める既定の手: 選択フェーズなら候補 0 番の選択（M5c-04）、手番中なら手番終了。 */
+/** 手番を確実に進める既定の手: 選択フェーズなら候補 0 番の選択、手番中なら手番終了。 */
 function closingCommand(state: EngineState): AiCommand {
-  return state.phase === "RuinsRewardChoice" ? { kind: "ChooseRuinsReward", choiceIndex: 0 } : { kind: "EndPlayerTurn" }
+  if (state.phase === "RuinsRewardChoice") return { kind: "ChooseRuinsReward", choiceIndex: 0 }
+  if (state.phase === "ObjectiveChoice") return { kind: "ChooseObjective", choiceIndex: 0 }
+  return { kind: "EndPlayerTurn" }
 }
 
 function applyAiCommand(state: EngineState, command: AiCommand): CommandResult {

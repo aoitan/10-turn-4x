@@ -32,6 +32,7 @@ import { buildCustomGraph } from "../core/map-graph.ts"
 import type { BoardPreset } from "../core/map-graph.ts"
 import { computeVisibleTiles, observedResourceSlotIdOf, projectObservation, snapshotOfTile } from "../core/observation.ts"
 import type { FogPlayerMemory, FogState, PlayerObservation, TileSnapshot } from "../core/observation.ts"
+import { EMPTY_PLAYER_OBJECTIVE_STATE, drawObjectiveCandidates, getObjectivePool } from "../core/objectives.ts"
 import { freezeState } from "../core/resolver.ts"
 import { nextRngUint32 } from "../core/rng.ts"
 import { RESOURCE_VARIANTS, createRuleConfig, getEconomicVictoryTreasury } from "../core/ruleset.ts"
@@ -39,8 +40,10 @@ import type { ResourceVariant, RuleConfig } from "../core/ruleset.ts"
 import { computeConnectedTiles, computeSupplyReach, recomputeAllSupply } from "../core/supply.ts"
 import type {
   LandFeature,
+  PendingObjectiveChoice,
   PendingRuinsChoice,
   PlayerId,
+  PlayerObjectiveState,
   TechId,
   Terrain,
   TileId,
@@ -778,6 +781,59 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     }
   }
 
+  // M15: お題状態（objectivesEnabled のときのみ構築。無効時は乱数を消費せず省略して従来系列を維持する）。
+  let objectiveFields: Partial<EngineState> = {}
+  if (config.objectivesEnabled || obs.ownObjective !== undefined) {
+    const cloneObjectiveState = (src: PlayerObjectiveState | null | undefined): PlayerObjectiveState =>
+      src === null || src === undefined
+        ? EMPTY_PLAYER_OBJECTIVE_STATE
+        : {
+            drawn: src.drawn,
+            chosen: src.chosen === null ? null : { ...src.chosen },
+            discarded: src.discarded === null ? null : { ...src.discarded },
+            completed: src.completed,
+            completedTurn: src.completedTurn,
+            vpBonusAwarded: src.vpBonusAwarded,
+          }
+    const ownObj = cloneObjectiveState(obs.ownObjective)
+    let foeObj: PlayerObjectiveState
+    if (obs.opponentObjective !== null && obs.opponentObjective !== undefined) {
+      foeObj = cloneObjectiveState(obs.opponentObjective)
+    } else {
+      const foeAlreadyDrawn =
+        obs.turn > config.objectiveDrawTurn ||
+        (obs.turn === config.objectiveDrawTurn && q === "A" && obs.activePlayer === "B")
+      if (foeAlreadyDrawn) {
+        const drawn = drawObjectiveCandidates(getObjectivePool(), config.objectiveCandidateCount, rng.state, board, q, config)
+        rng.state = drawn.nextRngState
+        const pickIdx = drawn.candidates.length > 0 ? randInt(rng, drawn.candidates.length) : 0
+        const chosen = drawn.candidates[pickIdx] ?? null
+        const discarded = drawn.candidates.find((_, i) => i !== pickIdx) ?? null
+        foeObj = {
+          drawn: true,
+          chosen: chosen === null ? null : { ...chosen },
+          discarded: discarded === null ? null : { ...discarded },
+          completed: false,
+          completedTurn: null,
+          vpBonusAwarded: 0,
+        }
+      } else {
+        foeObj = EMPTY_PLAYER_OBJECTIVE_STATE
+      }
+    }
+    const pendingObjectiveChoice: PendingObjectiveChoice | null =
+      obs.phase === "ObjectiveChoice" && obs.pendingObjectiveChoice !== null && obs.pendingObjectiveChoice !== undefined
+        ? {
+            player: obs.pendingObjectiveChoice.player,
+            candidates: obs.pendingObjectiveChoice.candidates.map((c) => ({ ...c })),
+          }
+        : null
+    objectiveFields = {
+      objectives: { [p]: ownObj, [q]: foeObj } as Record<PlayerId, PlayerObjectiveState>,
+      pendingObjectiveChoice,
+    }
+  }
+
   const state: EngineState = freezeState({
     boardId: topo.boardId,
     board,
@@ -809,6 +865,7 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
     ...(tileFirstOwner !== undefined ? { tileFirstOwner } : {}),
     ...(scoutFirstStepUnitId !== null ? { scoutFirstStepUnitId } : {}),
     ...islandFields,
+    ...objectiveFields,
   })
   return { state, config, sampledVariants, sampledSeed }
 }
@@ -1078,6 +1135,9 @@ function collectObservationMismatches(
   eq("techFirstUnlockedTurn", projected.techFirstUnlockedTurn, obs.techFirstUnlockedTurn)
   eq("defeatedEnemyCount", projected.defeatedEnemyCount, obs.defeatedEnemyCount)
   eq("pendingRuinsChoice", projected.pendingRuinsChoice, obs.pendingRuinsChoice)
+  eq("pendingObjectiveChoice", projected.pendingObjectiveChoice, obs.pendingObjectiveChoice)
+  eq("ownObjective", projected.ownObjective, obs.ownObjective)
+  eq("opponentObjective", projected.opponentObjective, obs.opponentObjective)
   eq("roundEndLockedEconA", projected.roundEndLockedEconA, obs.roundEndLockedEconA)
 
   // 自軍部隊の手番中の詳細。
@@ -1162,14 +1222,18 @@ function collectObservationMismatches(
     if (!(state.nextUnitSeq[who] > maxIdx)) out.push(`nextUnitSeq[${who}]=${state.nextUnitSeq[who]} が最大番号 ${maxIdx} 以下`)
   }
 
-  // フェーズと遺跡キュー。
+  // フェーズと遺跡キュー・お題選択。
   const pendingNonEmpty = state.pendingRuinsChoices.length > 0
   if (pendingNonEmpty !== (state.phase === "RuinsRewardChoice")) {
     out.push(`phase=${state.phase} と pendingRuinsChoices.length=${state.pendingRuinsChoices.length} が不整合`)
   }
+  const hasPendingObjective = state.pendingObjectiveChoice !== null && state.pendingObjectiveChoice !== undefined
+  if (hasPendingObjective !== (state.phase === "ObjectiveChoice")) {
+    out.push(`phase=${state.phase} と pendingObjectiveChoice=${String(hasPendingObjective)} が不整合`)
+  }
 
-  // 補給（通常手番は両席とも再計算と一致、遺跡選択中は観測値を保留）。
-  if (state.status === "Playing" && state.phase === "PlayerTurn") {
+  // 補給（通常手番・お題選択開始時は両席とも再計算と一致、遺跡選択中は観測値を保留）。
+  if (state.status === "Playing" && (state.phase === "PlayerTurn" || state.phase === "ObjectiveChoice")) {
     const supply = recomputeAllSupply(graph, state.tiles, state.units, state.board.capitals)
     for (const who of PLAYER_IDS) eq(`connectedTiles[${who}]（再計算）`, [...supply[who]], [...state.connectedTiles[who]])
   }

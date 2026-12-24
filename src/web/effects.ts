@@ -150,6 +150,9 @@ function eventToCues(event: GameEvent): readonly FxCue[] {
     case "FacilityDestroyed":
     case "RecruitMisfired":
     case "AdditionalResearchCompleted":
+    case "ObjectiveOffered":
+    case "ObjectiveChosen":
+    case "ObjectiveCompleted":
       return []
   }
 }
@@ -212,6 +215,7 @@ function eventToSound(event: GameEvent): SoundCueId | null {
     case "UnitStepped":
       return "step"
     case "AdditionalResearchCompleted":
+    case "ObjectiveCompleted":
       return "tech"
     case "RecruitMisfired":
     case "FirstArrivalIncomeGranted":
@@ -221,6 +225,8 @@ function eventToSound(event: GameEvent): SoundCueId | null {
     case "PlayerTurnEnded":
     case "StableProductionCollected":
     case "FacilityDestroyed":
+    case "ObjectiveOffered":
+    case "ObjectiveChosen":
       return null
   }
 }

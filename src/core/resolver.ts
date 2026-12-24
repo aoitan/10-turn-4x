@@ -24,6 +24,14 @@ import type { CombatSide, EffectSource } from "./effects.ts"
 import { resolveDefaultArchetype } from "./extension-types.ts"
 import type { EventSink, GameEvent, GameEventBody } from "./events.ts"
 import { syncFogState } from "./observation.ts"
+import {
+  computeObjectiveVpByPlayer,
+  createInitialObjectivesState,
+  drawObjectiveCandidates,
+  getObjectivePool,
+  isObjectiveConditionSatisfied,
+} from "./objectives.ts"
+import type { ObjectiveEvaluationSnapshot } from "./objectives.ts"
 import { rollPercent } from "./rng.ts"
 import { applyRuinsRewardOption, drawRuinsCandidates, getRuinsRewardPool, ruinsOptionFromDefinition } from "./ruins.ts"
 import type { RuinsEmblemContext } from "./ruins.ts"
@@ -32,8 +40,10 @@ import type { RuleConfig } from "./ruleset.ts"
 import { recomputeAllSupply } from "./supply.ts"
 import type {
   FacilityType,
+  PendingObjectiveChoice,
   PendingRuinsChoice,
   PlayerId,
+  PlayerObjectiveState,
   RuinsRewardOption,
   TechId,
   TileId,
@@ -114,6 +124,8 @@ export function freezeState(state: EngineState): EngineState {
   if (state.tileFirstOwner !== undefined) deepFreeze(state.tileFirstOwner)
   if (state.factionEmblems !== undefined) deepFreeze(state.factionEmblems)
   if (state.civilizationIds !== undefined) deepFreeze(state.civilizationIds)
+  if (state.objectives !== undefined) deepFreeze(state.objectives)
+  if (state.pendingObjectiveChoice !== undefined && state.pendingObjectiveChoice !== null) deepFreeze(state.pendingObjectiveChoice)
   return Object.freeze(state)
 }
 
@@ -474,10 +486,19 @@ export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution 
   log.push({ kind: "TechUnlocked", player: p, tech, cost, newScience, capitalDefenseGranted: grant.granted })
 
   if (tech === "Medieval" && !config.roundEndVictory) {
+    const finalObjectives = evaluateObjectivesAtTurnEnd(
+      state.objectives,
+      { tiles, connectedTiles: state.connectedTiles, defeatedEnemyCount: state.defeatedEnemyCount, capitals: state.board.capitals },
+      state.turn,
+      true,
+      log,
+      config.objectivesEnabled,
+    )
     const vpBreakdown = computeVpBreakdown(tiles, state.connectedTiles, state.treasury, state.defeatedEnemyCount, config, {
       science,
       exploredRuinsCount: state.exploredRuinsCount,
       techs,
+      ...(config.objectivesEnabled ? { objectives: computeObjectiveVpByPlayer(finalObjectives) } : {}),
     })
     const winner = p === "A" ? "WinnerA" : "WinnerB"
     log.push({
@@ -504,6 +525,7 @@ export function resolveUnlockTech(state: EngineState, tech: TechId): Resolution 
         techs,
         techFirstUnlockedTurn,
         vpBreakdown,
+        ...(finalObjectives !== undefined ? { objectives: finalObjectives, pendingObjectiveChoice: null } : {}),
         nextSeq: log.nextSeq,
       }),
       events: Object.freeze(log.events),
@@ -773,18 +795,63 @@ interface Settled {
   readonly exploredRuinsCount: EngineState["exploredRuinsCount"]
   readonly connectedTiles: EngineState["connectedTiles"]
   readonly tileFirstOwner?: Readonly<Record<TileId, PlayerId>>
+  readonly objectives?: EngineState["objectives"]
+}
+
+/**
+ * 手番終了時のお題達成判定（M15）。
+ * includeAtGameEnd=false は timing==="once"（撃破・到達）のみ判定し、達成時にロックイン。
+ * includeAtGameEnd=true は timing==="atGameEnd"（奪取・少数精鋭）も含めて確定する。
+ */
+function evaluateObjectivesAtTurnEnd(
+  objectives: EngineState["objectives"],
+  snapshot: ObjectiveEvaluationSnapshot,
+  turn: number,
+  includeAtGameEnd: boolean,
+  log: EventLog,
+  enabled: boolean,
+): EngineState["objectives"] {
+  if (!enabled || objectives === undefined) return objectives
+  let next: Record<PlayerId, PlayerObjectiveState> | null = null
+  for (const p of PLAYER_IDS) {
+    const entry = objectives[p]
+    if (entry.chosen === null || entry.completed) continue
+    if (entry.chosen.timing === "atGameEnd" && !includeAtGameEnd) continue
+    if (!isObjectiveConditionSatisfied(entry.chosen, snapshot, p)) continue
+    if (next === null) next = { A: objectives.A, B: objectives.B }
+    next[p] = {
+      ...entry,
+      completed: true,
+      completedTurn: turn,
+      vpBonusAwarded: entry.chosen.vpBonus,
+    }
+    log.push({
+      kind: "ObjectiveCompleted",
+      player: p,
+      objectiveId: entry.chosen.id,
+      title: entry.chosen.title,
+      vpBonus: entry.chosen.vpBonus,
+    })
+  }
+  return next ?? objectives
 }
 
 /** 決着: 手番・ターンは進めず、収穫済みも解除せず、全部隊を手番外の状態にそろえる。VP 内訳は決着時点で必ず算出する。 */
 function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, log: EventLog): Resolution {
   const { tiles, treasury, science, exploredRuinsCount, connectedTiles } = settled
+  const finalObjectives = settled.objectives ?? state.objectives
   const vpBreakdown: Readonly<Record<PlayerId, VpBreakdown>> = computeVpBreakdown(
     tiles,
     connectedTiles,
     treasury,
     state.defeatedEnemyCount,
     state.config,
-    { science, exploredRuinsCount, techs: state.techs },
+    {
+      science,
+      exploredRuinsCount,
+      techs: state.techs,
+      ...(state.config.objectivesEnabled ? { objectives: computeObjectiveVpByPlayer(finalObjectives) } : {}),
+    },
   )
   log.push({ kind: "PlayerTurnEnded", player: state.activePlayer })
   log.push({
@@ -813,6 +880,7 @@ function finish(state: EngineState, settled: Settled, outcome: VictoryOutcome, l
       connectedTiles,
       vpBreakdown,
       pendingRuinsChoices: NO_PENDING,
+      ...(finalObjectives !== undefined ? { objectives: finalObjectives, pendingObjectiveChoice: null } : {}),
       ...(settled.tileFirstOwner !== undefined ? { tileFirstOwner: settled.tileFirstOwner } : {}),
       ...(state.roundEndLockedEconA !== undefined ? { roundEndLockedEconA: undefined } : {}),
       nextSeq: log.nextSeq,
@@ -911,6 +979,46 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
   return finalizeEndPlayerTurn({ ...state, ...factionEmblems }, captured, log)
 }
 
+/**
+ * お題の選択（M15）。行動枠は使わない。2枚候補から1枚を選び、選ばなかった1枚を本人のみに見せて捨て札にし、
+ * PlayerTurn へ戻る。
+ */
+export function resolveChooseObjective(state: EngineState, choiceIndex: number): Resolution {
+  const p = state.activePlayer
+  const log = new EventLog(state.nextSeq, state.turn)
+  const pending = state.pendingObjectiveChoice as PendingObjectiveChoice
+  const chosen = pending.candidates[choiceIndex]
+  const discarded = pending.candidates.find((_, i) => i !== choiceIndex) ?? null
+  const baseObjectives = state.objectives ?? createInitialObjectivesState()
+  const objectives: Readonly<Record<PlayerId, PlayerObjectiveState>> = {
+    ...baseObjectives,
+    [p]: {
+      drawn: true,
+      chosen,
+      discarded,
+      completed: false,
+      completedTurn: null,
+      vpBonusAwarded: 0,
+    },
+  }
+  log.push({
+    kind: "ObjectiveChosen",
+    player: p,
+    chosen,
+    discarded,
+  })
+  return {
+    state: commitState({
+      ...state,
+      phase: "PlayerTurn",
+      objectives,
+      pendingObjectiveChoice: null,
+      nextSeq: log.nextSeq,
+    }),
+    events: Object.freeze(log.events),
+  }
+}
+
 function economicConnectedTiles(
   connectedTiles: Settled["connectedTiles"],
   config: RuleConfig,
@@ -950,6 +1058,16 @@ function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typ
     science: scienceForVp,
     exploredRuinsCount: s.exploredRuinsCount,
     techs: state.techs,
+    ...(config.objectivesEnabled
+      ? {
+          objectives: computeObjectiveVpByPlayer(s.objectives, {
+            tiles: s.tiles,
+            connectedTiles: s.connectedTiles,
+            defeatedEnemyCount: state.defeatedEnemyCount,
+            capitals: state.board.capitals,
+          }),
+        }
+      : {}),
   })
   if (vp.A.total > vp.B.total) return { status: "Finished", winner: "WinnerA", victoryReason: ra }
   if (vp.B.total > vp.A.total) return { status: "Finished", winner: "WinnerB", victoryReason: rb }
@@ -958,7 +1076,7 @@ function evaluateRoundEndVictory(state: EngineState, s: Settled): ReturnType<typ
 
 /**
  * 手番終了の ②〜⑧（①の結果 captured を受け取る）。手番終了と最後の遺跡報酬の選択の両方から呼ぶ。
- * phase は PlayerTurn（交代）か GameOver（決着）に戻り、選択待ちは空になる。
+ * phase は PlayerTurn（交代・または T3 お題抽選時は ObjectiveChoice）か GameOver（決着）に戻り、選択待ちは空になる。
  */
 function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: EventLog): Resolution {
   const { config, activePlayer, turn } = state
@@ -968,7 +1086,15 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
   const deferCapital = config.roundEndCapitalFall && activePlayer === "A"
   const capital = deferCapital ? { status: "Playing" as const } : evaluateCapitalFall(captured.tiles, state.board.capitals)
   if (capital.status === "Finished") {
-    return finish(state, { ...captured, connectedTiles }, capital, log)
+    const finalObjectives = evaluateObjectivesAtTurnEnd(
+      state.objectives,
+      { tiles: captured.tiles, connectedTiles, defeatedEnemyCount: state.defeatedEnemyCount, capitals: state.board.capitals },
+      turn,
+      true,
+      log,
+      config.objectivesEnabled,
+    )
+    return finish(state, { ...captured, connectedTiles, objectives: finalObjectives }, capital, log)
   }
   // ④
   const produced = collectStableProduction(
@@ -986,6 +1112,21 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
   const science = produced.science ?? captured.science
   // ⑤
   const units = applyAutoHeal(captured.units, connectedTiles, activePlayer, config, log, produced.tiles, effectsFor(state, activePlayer))
+  const objectiveSnapshot: ObjectiveEvaluationSnapshot = {
+    tiles: produced.tiles,
+    connectedTiles,
+    defeatedEnemyCount: state.defeatedEnemyCount,
+    capitals: state.board.capitals,
+  }
+  // ⑤.5（M15: 手番終了時のお題達成判定・途中達成型 once を確定）
+  const objectivesAfterOnce = evaluateObjectivesAtTurnEnd(
+    state.objectives,
+    objectiveSnapshot,
+    turn,
+    false,
+    log,
+    config.objectivesEnabled,
+  )
   const settled: Settled = {
     tiles: produced.tiles,
     treasury: produced.treasury,
@@ -993,6 +1134,7 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
     exploredRuinsCount: captured.exploredRuinsCount,
     units,
     connectedTiles,
+    objectives: objectivesAfterOnce,
     ...(captured.tileFirstOwner !== undefined ? { tileFirstOwner: captured.tileFirstOwner } : {}),
   }
   let nextLockedEconA: boolean | undefined = state.roundEndLockedEconA
@@ -1006,7 +1148,17 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
       }
     } else {
       const roundEnd = evaluateRoundEndVictory(state, settled)
-      if (roundEnd.status === "Finished") return finish(state, settled, roundEnd, log)
+      if (roundEnd.status === "Finished") {
+        const finalObjectives = evaluateObjectivesAtTurnEnd(
+          objectivesAfterOnce,
+          objectiveSnapshot,
+          turn,
+          true,
+          log,
+          config.objectivesEnabled,
+        )
+        return finish(state, { ...settled, objectives: finalObjectives }, roundEnd, log)
+      }
       nextLockedEconA = undefined
     }
   } else {
@@ -1014,20 +1166,45 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
       A: victorySources(state, "A"),
       B: victorySources(state, "B"),
     })
-    if (economic.status === "Finished") return finish(state, settled, economic, log)
+    if (economic.status === "Finished") {
+      const finalObjectives = evaluateObjectivesAtTurnEnd(
+        objectivesAfterOnce,
+        objectiveSnapshot,
+        turn,
+        true,
+        log,
+        config.objectivesEnabled,
+      )
+      return finish(state, { ...settled, objectives: finalObjectives }, economic, log)
+    }
   }
   // ⑦
-  const vp = evaluateTurnLimitVp(
-    produced.tiles,
-    connectedTiles,
-    produced.treasury,
-    state.defeatedEnemyCount,
-    activePlayer,
-    turn,
-    config,
-    { science, exploredRuinsCount: captured.exploredRuinsCount, techs: state.techs },
-  )
-  if (vp.status === "Finished") return finish(state, settled, vp, log)
+  if (activePlayer === "B" && turn >= config.maxTurns) {
+    const finalObjectives = evaluateObjectivesAtTurnEnd(
+      objectivesAfterOnce,
+      objectiveSnapshot,
+      turn,
+      true,
+      log,
+      config.objectivesEnabled,
+    )
+    const vp = evaluateTurnLimitVp(
+      produced.tiles,
+      connectedTiles,
+      produced.treasury,
+      state.defeatedEnemyCount,
+      activePlayer,
+      turn,
+      config,
+      {
+        science,
+        exploredRuinsCount: captured.exploredRuinsCount,
+        techs: state.techs,
+        ...(config.objectivesEnabled ? { objectives: computeObjectiveVpByPlayer(finalObjectives) } : {}),
+      },
+    )
+    if (vp.status === "Finished") return finish(state, { ...settled, objectives: finalObjectives }, vp, log)
+  }
 
   // ⑧
   log.push({ kind: "PlayerTurnEnded", player: activePlayer })
@@ -1055,6 +1232,29 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
   }
   // 次の勢力の行動枠上限は、その時点の所持金から固定する（D-05）。
   const nextSlots = computeActionSlots(produced.treasury[nextPlayer], config)
+  let nextPhase: EngineState["phase"] = "PlayerTurn"
+  let nextRngState = state.rngState
+  let nextPendingObjectiveChoice: PendingObjectiveChoice | null | undefined =
+    state.objectives !== undefined || config.objectivesEnabled ? null : undefined
+  let nextObjectives = objectivesAfterOnce
+  if (config.objectivesEnabled && nextTurn === config.objectiveDrawTurn) {
+    const ensured = nextObjectives ?? createInitialObjectivesState()
+    nextObjectives = ensured
+    if (!ensured[nextPlayer].drawn) {
+      const drawn = drawObjectiveCandidates(
+        getObjectivePool(config),
+        config.objectiveCandidateCount,
+        nextRngState,
+        state.board,
+        nextPlayer,
+        config,
+      )
+      nextRngState = drawn.nextRngState
+      nextPendingObjectiveChoice = { player: nextPlayer, candidates: drawn.candidates }
+      nextPhase = "ObjectiveChoice"
+      log.push({ kind: "ObjectiveOffered", player: nextPlayer, candidates: drawn.candidates })
+    }
+  }
   const nextBase = { ...state }
   delete (nextBase as { scoutFirstStepUnitId?: UnitId | null }).scoutFirstStepUnitId
   return {
@@ -1062,9 +1262,10 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
       ...nextBase,
       turn: nextTurn,
       activePlayer: nextPlayer,
-      phase: "PlayerTurn",
+      phase: nextPhase,
       remainingSlots: nextSlots,
       maxSlotsThisTurn: nextSlots,
+      rngState: nextRngState,
       units: mapUnits(units, (unit) => (unit.owner === nextPlayer ? startUnit(unit, config) : restUnit(unit))),
       tiles,
       treasury: produced.treasury,
@@ -1073,6 +1274,8 @@ function finalizeEndPlayerTurn(state: EngineState, captured: Captured, log: Even
       exploredRuinsCount: captured.exploredRuinsCount,
       connectedTiles,
       pendingRuinsChoices: NO_PENDING,
+      ...(nextObjectives !== undefined ? { objectives: nextObjectives } : {}),
+      ...(nextPendingObjectiveChoice !== undefined ? { pendingObjectiveChoice: nextPendingObjectiveChoice } : {}),
       ...(captured.tileFirstOwner !== undefined ? { tileFirstOwner: captured.tileFirstOwner } : {}),
       ...(nextLockedEconA !== undefined ? { roundEndLockedEconA: nextLockedEconA } : state.roundEndLockedEconA !== undefined ? { roundEndLockedEconA: undefined } : {}),
       nextSeq: log.nextSeq,

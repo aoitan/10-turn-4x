@@ -15,7 +15,7 @@ import type { EngineState } from "../../src/core/engine.ts"
 import { computeFnv1a32Hex, facilitySpecId, featureSpecId, projectPublicRuleset } from "../../src/core/extension-types.ts"
 import type { CoreIslandManifest, PublicRulesetView } from "../../src/core/extension-types.ts"
 import { ASTRAL_CIVILIZATION_OF_CLASSIC } from "../../src/core/islands/astral-sanctuary.ts"
-import { M10_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M10_RULE_CONFIG, M15_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { createVariantConfig } from "../../src/sim/actions.ts"
 import { getSimBoardPreset } from "../../src/sim/experimental-boards.ts"
 import { getCoreIslandManifest } from "../../src/core/islands/index.ts"
@@ -574,28 +574,29 @@ describe("M14-WP3: 従来盤面（M3〜M10 プリセット・BOARD_IDS）の AI�
   }
 
   it("heuristic（4 プロファイル × 2 盤面 × 資源バリアント有無）の棋譜が WP-3 前と完全一致する", () => {
-    // HEAD 4d60bcc（WP-3 着手前）に存在した 4 プロファイルの棋譜のみをゴールデン照合する。
+    // HEAD 4d60bcc（WP-3 着手前・M15 お題導入前）に存在した 4 プロファイルの棋譜のみをゴールデン照合する。
     for (const profile of ["balanced", "aggressive", "science", "economic"] as const) {
       for (const boardId of ["grid7x7_hex", "grid6x6_hex"] as const) {
-        const r = simulateAiMatch({ boardId, profiles: { A: profile, B: profile } })
+        const r = simulateAiMatch({ boardId, profiles: { A: profile, B: profile }, config: { objectivesEnabled: false } })
         expect(digest(r.decisions.map((d) => d.command)), `sim:${boardId}:${profile}`).toBe(GOLDEN[`sim:${boardId}:${profile}`])
-        const rv = simulateAiMatch({ boardId, profiles: { A: profile, B: "balanced" }, config: { useBoardDefaultResourceVariants: true } })
+        const rv = simulateAiMatch({ boardId, profiles: { A: profile, B: "balanced" }, config: { useBoardDefaultResourceVariants: true, objectivesEnabled: false } })
         expect(digest(rv.decisions.map((d) => d.command)), `simrv:${boardId}:${profile}`).toBe(GOLDEN[`simrv:${boardId}:${profile}`])
       }
     }
   })
 
   it("noisy-heuristic・ismcts の SIM 対局の棋譜が WP-3 前と完全一致する", () => {
+    const legacyBaseline = { ...BASELINE, configOverrides: { ...BASELINE.configOverrides, objectivesEnabled: false } }
     for (const seed of [11, 12]) {
-      const n = playSimMatch({ boardId: "grid6x6_hex", variant: BASELINE, seed, policyA: "noisy-heuristic", policyB: "noisy-heuristic", profileA: "science", profileB: "economic" })
+      const n = playSimMatch({ boardId: "grid6x6_hex", variant: legacyBaseline, seed, policyA: "noisy-heuristic", policyB: "noisy-heuristic", profileA: "science", profileB: "economic" })
       expect(digest(n.commands), `noisy:${seed}`).toBe(GOLDEN[`noisy:${seed}`])
       expect(n.islandId).toBeUndefined()
     }
-    const i = playSimMatch({ boardId: "grid6x6_hex", variant: BASELINE, seed: 5, policyA: "ismcts", policyB: "heuristic", ismctsOptions: FAST_ISMCTS, maxTotalSteps: 60 })
+    const i = playSimMatch({ boardId: "grid6x6_hex", variant: legacyBaseline, seed: 5, policyA: "ismcts", policyB: "heuristic", ismctsOptions: FAST_ISMCTS, maxTotalSteps: 60 })
     expect(digest(i.commands)).toBe(GOLDEN["ismcts:5"])
     const i2 = playSimMatch({
       boardId: "grid6x6_hex",
-      variant: { ...BASELINE, configOverrides: { useBoardDefaultResourceVariants: true } },
+      variant: { ...legacyBaseline, configOverrides: { ...legacyBaseline.configOverrides, useBoardDefaultResourceVariants: true } },
       seed: 6,
       policyA: "heuristic",
       policyB: "ismcts",
@@ -634,7 +635,7 @@ describe("M14-A2: hasExtendedScoringEffects と M10 互換島の採点一致", (
   const legacyState = (a: CivilizationId, b: CivilizationId, seed: number): EngineState =>
     createInitialState(
       "grid6x6_hex",
-      createVariantConfig(applyCivilizationsToConfig(M10_RULE_CONFIG, { A: a, B: b }), true, seed),
+      createVariantConfig(applyCivilizationsToConfig(M15_RULE_CONFIG, { A: a, B: b }), true, seed),
       getSimBoardPreset("grid6x6_hex"),
     )
   const islandState = (m: CoreIslandManifest, civA: string, civB: string, seed: number): EngineState =>
@@ -699,7 +700,7 @@ describe("M14-A2: hasExtendedScoringEffects と M10 互換島の採点一致", (
           for (const policy of ["heuristic", "noisy-heuristic"] as const) {
             const seed = 40 + k
             const common = { seed, policyA: policy, policyB: policy, profileA: profile, profileB: other, ...(policy === "noisy-heuristic" ? { searchSeed: 900 + k } : {}) }
-            const legacy = playSimMatch({ ...common, boardId: "grid6x6_hex", variant: { ...BASELINE, configOverrides: applyCivilizationsToConfig(M10_RULE_CONFIG, { A: civ, B: "none" }) } })
+            const legacy = playSimMatch({ ...common, boardId: "grid6x6_hex", variant: { ...BASELINE, configOverrides: applyCivilizationsToConfig(M15_RULE_CONFIG, { A: civ, B: "none" }) } })
             const island = playSimMatch({ ...common, island: { manifest: m(islandId), civA: civOf(civ), civB: civOf("none") }, variant: islandVariant })
             expect(comparable(island), `${islandId} ${policy} ${civ} ${profile}/${other}`).toEqual(comparable(legacy))
           }

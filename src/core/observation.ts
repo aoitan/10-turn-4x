@@ -16,15 +16,20 @@ import type { CombatDamageResolution, CombatSide, CombatStrike, EffectSource, Ef
 import type { GameEvent } from "./events.ts"
 import { resolveDefaultArchetype } from "./extension-types.ts"
 import type { PublicRulesetView } from "./extension-types.ts"
+import { evaluateObjectiveCardProgress } from "./objectives.ts"
 import type { BoardPreset, MapGraph } from "./map-graph.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type {
   FacilityType,
   GameStatus,
   LandFeature,
+  ObjectiveCard,
+  ObjectiveProgress,
+  PendingObjectiveChoice,
   PendingRuinsChoice,
   Phase,
   PlayerId,
+  PlayerObjectiveState,
   TechId,
   Terrain,
   TileId,
@@ -123,6 +128,17 @@ export interface HiddenEconomy {
 
 export type ObservedEconomyView = ObservedEconomy | HiddenEconomy
 
+/** 観測射影上のお題状態。discarded は選んだ本人（および God）にのみ開示し、相手には常に null。 */
+export interface ObservedObjectiveState {
+  readonly drawn: boolean
+  readonly chosen: ObjectiveCard | null
+  readonly discarded: ObjectiveCard | null
+  readonly completed: boolean
+  readonly completedTurn: number | null
+  readonly vpBonusAwarded: number
+  readonly progress: ObjectiveProgress | null
+}
+
 /** 勢力 viewer の観測射影（M5b の AI と UI が参照してよい情報）。 */
 export interface PlayerObservation {
   readonly viewer: ObservationViewer
@@ -170,6 +186,12 @@ export interface PlayerObservation {
   readonly ownEmblems: readonly FactionEmblem[]
   /** M14: 相手勢力の永続紋章。霧ありの進行中は秘匿（null）、霧なし・God・決着後は公開（God 視点は勢力 B）。 */
   readonly opponentEmblems: readonly FactionEmblem[] | null
+  /** M15: T3 手番開始時のお題選択待ち。本人（および God）だけ真値、相手には常に null（フェーズも PlayerTurn へ正規化）。 */
+  readonly pendingObjectiveChoice?: PendingObjectiveChoice | null
+  /** M15: 自勢力のお題状態（God 視点は勢力 A）。お題無効時は省略。 */
+  readonly ownObjective?: ObservedObjectiveState | null
+  /** M15: 相手勢力のお題状態。霧ありの進行中は null（秘匿）。公開時も相手プレイヤー視点では discarded は常に null。お題無効時は省略。 */
+  readonly opponentObjective?: ObservedObjectiveState | null
 }
 
 const HIDDEN_ECONOMY: HiddenEconomy = Object.freeze({
@@ -392,7 +414,20 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
   const slotsShown = isPublic || state.activePlayer === viewer
   // M5c-03: 霧ありの進行中、相手の選択フェーズ・候補・キューは秘匿する（手番中と区別できないよう PlayerTurn に正規化）。
   const choiceShown = isPublic || state.activePlayer === viewer
-  const phase: Phase = choiceShown || state.phase !== "RuinsRewardChoice" ? state.phase : "PlayerTurn"
+  // M15: お題候補（未選択1枚は本人のみ閲覧）は God と手番本人以外には一切開示しない。
+  const objectiveChoiceShown = viewer === "God" || state.activePlayer === viewer
+  const phase: Phase =
+    state.phase === "RuinsRewardChoice"
+      ? choiceShown
+        ? state.phase
+        : "PlayerTurn"
+      : state.phase === "ObjectiveChoice"
+        ? objectiveChoiceShown
+          ? state.phase
+          : "PlayerTurn"
+        : state.phase
+  const objectivesActive = state.config.objectivesEnabled || state.objectives !== undefined
+  const objectiveFields = objectivesActive ? projectObjectivesForViewer(state, viewer, isPublic) : {}
   return {
     viewer,
     turn: state.turn,
@@ -419,6 +454,62 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
     pendingRuinsChoice: choiceShown ? (state.pendingRuinsChoices[0] ?? null) : null,
     ownEmblems: state.factionEmblems?.[viewer === "God" ? "A" : viewer] ?? NO_EMBLEMS,
     opponentEmblems: isPublic ? (state.factionEmblems?.[viewer === "God" ? "B" : otherPlayer(viewer)] ?? NO_EMBLEMS) : null,
+    ...objectiveFields,
+  }
+}
+
+function projectObjectiveEntry(
+  state: EngineState,
+  player: PlayerId,
+  entry: PlayerObjectiveState | undefined,
+  includeDiscarded: boolean,
+): ObservedObjectiveState | null {
+  if (entry === undefined) return null
+  const progress =
+    entry.chosen === null
+      ? null
+      : evaluateObjectiveCardProgress(
+          entry.chosen,
+          {
+            tiles: state.tiles,
+            connectedTiles: state.connectedTiles,
+            defeatedEnemyCount: state.defeatedEnemyCount,
+            capitals: state.board.capitals,
+          },
+          player,
+        )
+  return {
+    drawn: entry.drawn,
+    chosen: entry.chosen,
+    discarded: includeDiscarded ? entry.discarded : null,
+    completed: entry.completed,
+    completedTurn: entry.completedTurn,
+    vpBonusAwarded: entry.vpBonusAwarded,
+    progress,
+  }
+}
+
+function projectObjectivesForViewer(
+  state: EngineState,
+  viewer: ObservationViewer,
+  isPublic: boolean,
+): {
+  readonly pendingObjectiveChoice: PendingObjectiveChoice | null
+  readonly ownObjective: ObservedObjectiveState | null
+  readonly opponentObjective: ObservedObjectiveState | null
+} {
+  const isGod = viewer === "God"
+  const ownPlayer: PlayerId = isGod ? "A" : viewer
+  const oppPlayer: PlayerId = isGod ? "B" : otherPlayer(viewer)
+  const pending = isGod || state.activePlayer === viewer ? (state.pendingObjectiveChoice ?? null) : null
+  const ownObjective = projectObjectiveEntry(state, ownPlayer, state.objectives?.[ownPlayer], true)
+  const opponentObjective = isPublic
+    ? projectObjectiveEntry(state, oppPlayer, state.objectives?.[oppPlayer], isGod)
+    : null
+  return {
+    pendingObjectiveChoice: pending,
+    ownObjective,
+    opponentObjective,
   }
 }
 
@@ -447,6 +538,10 @@ export function isEventObservableBy(
   afterState: EngineState,
 ): boolean {
   if (viewer === "God") return true
+  // M15: 候補提示と選択（捨てた1枚を含む）は選んだ本人にのみ見せる（霧オフ・決着後でも相手には渡さない）。
+  if (event.kind === "ObjectiveOffered" || event.kind === "ObjectiveChosen") {
+    return event.player === viewer
+  }
   if (!beforeState.config.fogEnabled && !afterState.config.fogEnabled) return true
   if (afterState.status === "Finished") return true
   const p = viewer
@@ -489,6 +584,7 @@ export function isEventObservableBy(
     case "RuinsExplored":
     case "RuinsRewardOffered":
     case "TechUnlocked":
+    case "ObjectiveCompleted":
       return event.player === p
   }
 }
