@@ -74,6 +74,7 @@
 | `MovedBeforeRangedAttack` | 歩く前の部隊だけが長距離攻撃できる |
 | `NotInRangedRange` | 長距離攻撃の射程（距離2）外 |
 | `InvalidRuinsChoice` | 選べない遺跡報酬の候補 |
+| `InvalidObjectiveChoice` | 選べないお題の候補 |
 
 ## 補給・経済（M3）
 
@@ -108,6 +109,9 @@ M3 の数値は試作パラメータ（`RuleConfig`、2倍整数スケール）�
 | `UnitRecruited` / `RecruitMisfired` | 徴兵・徴兵不発（M4a） |
 | `RuinsExplored` | 遺跡探索（M4a。M5c の選択式報酬では選んだ候補の ID を `報酬` として添える） |
 | `RuinsRewardOffered` | 遺跡報酬の提示（M5c。候補数と候補名。霧ありの進行中は提示を受けた勢力にだけ出す。UI パネルは M5c-T04） |
+| `ObjectiveOffered` | お題提示（M15。T3 手番開始時に2枚提示。本人のみ表示し、決着後も相手には非公開） |
+| `ObjectiveChosen` | お題選択（M15。選んだお題と非公開で捨てたお題。本人のみ表示し、決着後も相手には非公開） |
+| `ObjectiveCompleted` | お題達成（M15。達成お題と加算 VP。進行中は本人のみ、決着時は公開） |
 | `RangedCombatResolved` / `TechUnlocked` / `TechSpread` / `AdditionalResearchCompleted` | 長距離攻撃・技術取得・技術伝播・追加研究（M4b。文言は「M4b」節） |
 | `PlayerTurnEnded` / `TurnAdvanced` | 手番終了・次の手番 |
 | `GameEnded` | 決着（勝者・理由・領土数・接続領土・所持資金・VP 内訳・決め手） |

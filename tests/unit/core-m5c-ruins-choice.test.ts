@@ -44,6 +44,7 @@ import {
   M8_RULE_CONFIG,
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
+  M15_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -88,7 +89,7 @@ describe("M5c-T02: 型・設定・プール（M5c-02）", () => {
     }
     expect(M5A_RULE_CONFIG).toEqual({ ...M4B_RULE_CONFIG, fogEnabled: true, ruinsChoiceEnabled: false, ruinsCandidateCount: 1 })
     expect(M5C_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true, ruinsCandidateCount: 1 })
-    expect(DEFAULT_RULE_CONFIG).toBe(M10_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
     expect(M9_RULE_CONFIG.ruinsCandidateCount).toBe(3)
     expect(M8_RULE_CONFIG.ruinsCandidateCount).toBe(3)
     expect(Object.isFrozen(M5A_RULE_CONFIG)).toBe(true)

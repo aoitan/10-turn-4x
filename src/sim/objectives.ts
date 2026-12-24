@@ -355,6 +355,8 @@ function balancedPriority(view: PriorityView, cmd: AiCommand): number {
       return cmd.targetTile === undefined ? 12 : 40
     case "ChooseRuinsReward":
       return 10
+    case "ChooseObjective":
+      return 10
     case "AdditionalResearch":
       return 15
     case "StepMove": {
@@ -414,6 +416,8 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
           const o = ruinsOptionOf(view, cmd.choiceIndex)
           return 10 + effectAmount(o, "heal") * 3 + effectAmount(o, "treasury") * 0.5 + effectAmount(o, "science") * 0.2
         }
+        case "ChooseObjective":
+          return 10
         case "EndPlayerTurn":
           return -100
       }
@@ -451,6 +455,8 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
           const o = ruinsOptionOf(view, cmd.choiceIndex)
           return 10 + effectAmount(o, "science") * 1.5 + effectAmount(o, "treasury") * 0.3
         }
+        case "ChooseObjective":
+          return 10
         case "EndPlayerTurn":
           return -100
       }
@@ -495,6 +501,8 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
           const o = ruinsOptionOf(view, cmd.choiceIndex)
           return 10 + effectAmount(o, "treasury") * 1.5 + effectAmount(o, "science") * 0.2
         }
+        case "ChooseObjective":
+          return 10
         case "EndPlayerTurn":
           return -100
       }
@@ -522,6 +530,8 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
           const o = ruinsOptionOf(view, cmd.choiceIndex)
           return 12 + effectAmount(o, "science") * 1.4 + effectAmount(o, "treasury") * 1.0
         }
+        case "ChooseObjective":
+          return 10
         case "EndPlayerTurn":
           return -100
       }
@@ -556,6 +566,8 @@ function profilePriority(view: PriorityView, cmd: AiCommand, profile: AiProfile)
           const o = ruinsOptionOf(view, cmd.choiceIndex)
           return 12 + effectAmount(o, "science") * 1.4 + effectAmount(o, "treasury") * 1.0
         }
+        case "ChooseObjective":
+          return 10
         case "EndPlayerTurn":
           return -100
       }

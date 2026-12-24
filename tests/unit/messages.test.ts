@@ -78,6 +78,30 @@ const EVENTS: Record<GameEvent["kind"], GameEvent> = {
     unitId: "A0",
     candidates: [{ id: "classic_ruins_cache", label: "古代の遺物", effects: { treasury: 4, science: 4 } }],
   },
+  ObjectiveOffered: {
+    ...base,
+    kind: "ObjectiveOffered",
+    player: "A",
+    candidates: [
+      { id: "defeat", title: "撃破", summary: "敵部隊を2体以上撃破する", timing: "once", condition: { kind: "defeatEnemies", count: 2 }, targetTile: null, vpBonus: 12 },
+      { id: "reach", title: "到達", summary: "自首都からマス18まで補給接続する", timing: "once", condition: { kind: "connectTargetTile", target: { kind: "playerTiles", tiles: { A: 18, B: 17 }, fallback: "enemyFrontLandmark" } }, targetTile: 18, vpBonus: 12 },
+    ],
+  },
+  ObjectiveChosen: {
+    ...base,
+    kind: "ObjectiveChosen",
+    player: "A",
+    chosen: { id: "defeat", title: "撃破", summary: "敵部隊を2体以上撃破する", timing: "once", condition: { kind: "defeatEnemies", count: 2 }, targetTile: null, vpBonus: 12 },
+    discarded: { id: "reach", title: "到達", summary: "自首都からマス18まで補給接続する", timing: "once", condition: { kind: "connectTargetTile", target: { kind: "playerTiles", tiles: { A: 18, B: 17 }, fallback: "enemyFrontLandmark" } }, targetTile: 18, vpBonus: 12 },
+  },
+  ObjectiveCompleted: {
+    ...base,
+    kind: "ObjectiveCompleted",
+    player: "A",
+    objectiveId: "defeat",
+    title: "撃破",
+    vpBonus: 12,
+  },
   RangedCombatResolved: { ...base, kind: "RangedCombatResolved", attackerId: "A0", defenderId: "B0", fromTile: 3, targetTile: 9, attackerDamageDealt: 2, defenderCounterDamage: 0, attackerDied: false, defenderDied: false, hillBonus: 0, forestReduction: 0, defenseReduction: 0, attackerForestReduction: 0, attackerDefenseReduction: 0 },
   TechUnlocked: { ...base, kind: "TechUnlocked", player: "A", tech: "Combat", cost: 6, newScience: 0, capitalDefenseGranted: true },
   TechSpread: { ...base, kind: "TechSpread", player: "B", tech: "Combat", firstUnlockedTurn: 3, capitalDefenseGranted: false },
@@ -200,13 +224,13 @@ describe("formatEventMessage（8種のイベント）", () => {
 
 describe("拒否理由（29種）", () => {
   it("allReasonsTest: 29種すべてに短い日本語文言があり、互いに異なる", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(30)
     const texts = COMMAND_REJECTION_REASONS.map(formatRejectionReason)
     for (const text of texts) {
       expect(text).toMatch(/[ぁ-んァ-ン一-龥]/)
       expect(text.length).toBeLessThan(40)
     }
-    expect(new Set(texts).size).toBe(29)
+    expect(new Set(texts).size).toBe(30)
   })
 
   it("glossaryMatchTest: 文言は docs/glossary.md の拒否理由の表と一致する", () => {
@@ -470,9 +494,9 @@ describe("M4a の文言（M4a-T04）", () => {
   })
 
   it("allRejectionReasonsTest: 全29種の拒否理由が互いに異なる日本語で、画面文に変換できる", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(30)
     const texts = COMMAND_REJECTION_REASONS.map((reason) => formatRejectionReason(reason))
-    expect(new Set(texts).size).toBe(29)
+    expect(new Set(texts).size).toBe(30)
     for (const [i, reason] of COMMAND_REJECTION_REASONS.entries()) {
       expect(texts[i], reason).toMatch(/[ぁ-んァ-ヶ一-龠]/)
       expect(formatCommandRejection(reason, "詳細")).toBe(`操作を拒否: ${texts[i]}（詳細）`)
@@ -480,7 +504,7 @@ describe("M4a の文言（M4a-T04）", () => {
   })
 
   it("allEvents21Test: 全21種のイベントに、種別ごとに異なる頭の語がある", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(21)
+    expect(GAME_EVENT_KINDS).toHaveLength(24)
     const heads = GAME_EVENT_KINDS.map((kind) => formatEventMessage(EVENTS[kind]).split(/[:：]/)[0])
     expect(new Set(heads).size).toBeGreaterThanOrEqual(20)
   })

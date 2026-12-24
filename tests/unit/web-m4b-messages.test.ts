@@ -82,8 +82,8 @@ describe("用語集の M4b 網羅（M4b-T04）", () => {
   })
 
   it("glossaryAllReasonsEventsTest: 拒否理由29種（文言つき）とイベント21種が用語集にある", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
-    expect(GAME_EVENT_KINDS).toHaveLength(21)
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(30)
+    expect(GAME_EVENT_KINDS).toHaveLength(24)
     for (const r of COMMAND_REJECTION_REASONS) {
       expect(glossary, r).toContain(`\`${r}\``)
       expect(glossary, r).toContain(formatRejectionReason(r))

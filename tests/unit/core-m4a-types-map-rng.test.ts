@@ -61,8 +61,8 @@ describe("types: 定数と UnitId", () => {
   })
 
   it("COMMAND_REJECTION_REASONS は29種（M4a 20種＋M4b 8種＋M5c 1種）で、M4a の6種を含む", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
-    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(29)
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(30)
+    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(30)
     for (const reason of [
       "MovedBeforeBuild",
       "NotOwnedLandForBuild",
@@ -246,8 +246,8 @@ describe("rng: 純粋な32bit PRNG", () => {
 
 describe("events: M4a のイベント", () => {
   it("GAME_EVENT_KINDS は21種（M4b 追加4種・M5c 追加1種込み）で、M4a の新5種を含む", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(21)
-    expect(new Set(GAME_EVENT_KINDS).size).toBe(21)
+    expect(GAME_EVENT_KINDS).toHaveLength(24)
+    expect(new Set(GAME_EVENT_KINDS).size).toBe(24)
     for (const kind of ["FacilityBuilt", "FacilityDestroyed", "UnitRecruited", "RecruitMisfired", "RuinsExplored"]) {
       expect(GAME_EVENT_KINDS).toContain(kind)
     }

@@ -10,12 +10,14 @@ type TileTable = Readonly<Record<TileId, TileState>>
 type ConnectedTiles = Readonly<Record<PlayerId, readonly TileId[]>>
 type Treasury = Readonly<Record<PlayerId, number>>
 
-/** VP の M4a・M4b 加点に使う勢力ごとの値（省略時は 0）。 */
+/** VP の M4a・M4b・M15 加点に使う勢力ごとの値（省略時は 0）。 */
 export interface VpExtras {
   readonly science: Readonly<Record<PlayerId, number>>
   readonly exploredRuinsCount: Readonly<Record<PlayerId, number>>
   /** 取得技術（M4b-06。中世も含む）。省略時は 0 個。 */
   readonly techs?: Readonly<Record<PlayerId, readonly TechId[]>>
+  /** お題達成の加算 VP（M15）。指定時または objectivesEnabled=true 時に VpBreakdown.objectives へ出力する。 */
+  readonly objectives?: Readonly<Record<PlayerId, number | { readonly vpBonusAwarded: number }>>
 }
 
 const NO_EXTRAS: VpExtras = Object.freeze({
@@ -24,7 +26,7 @@ const NO_EXTRAS: VpExtras = Object.freeze({
 })
 
 type VpConfig = Pick<RuleConfig, "vpPerConnectedTile" | "vpPerEnclaveTile" | "vpPerTreasury" | "vpPerDefeat"> &
-  Partial<Pick<RuleConfig, "vpPerFacility" | "vpPerScience" | "vpPerRuins" | "vpPerTech">>
+  Partial<Pick<RuleConfig, "vpPerFacility" | "vpPerScience" | "vpPerRuins" | "vpPerTech" | "objectivesEnabled">>
 
 /** 勢力が領有する陸マスの施設の数（formal facilitiesOf）。 */
 export function countOwnedFacilities(tiles: TileTable, player: PlayerId): number {
@@ -109,6 +111,9 @@ export function computeVpBreakdown(
 ): Readonly<Record<PlayerId, VpBreakdown>> {
   const of = (p: PlayerId): VpBreakdown => {
     const { connected, enclave } = countConnectedAndEnclave(tiles, connectedTiles[p], p)
+    const includeObjectives = extras.objectives !== undefined || config.objectivesEnabled === true
+    const rawObjective = extras.objectives?.[p]
+    const objectivesVp = typeof rawObjective === "number" ? rawObjective : (rawObjective?.vpBonusAwarded ?? 0)
     const breakdown = {
       connectedTiles: connected * config.vpPerConnectedTile,
       enclaveTiles: enclave * config.vpPerEnclaveTile,
@@ -118,6 +123,7 @@ export function computeVpBreakdown(
       science: extras.science[p] * (config.vpPerScience ?? 0),
       ruinsExplored: extras.exploredRuinsCount[p] * (config.vpPerRuins ?? 0),
       techs: (extras.techs?.[p].length ?? 0) * (config.vpPerTech ?? 0),
+      ...(includeObjectives ? { objectives: objectivesVp } : {}),
     }
     const total =
       breakdown.connectedTiles +
@@ -127,7 +133,8 @@ export function computeVpBreakdown(
       breakdown.facilities +
       breakdown.science +
       breakdown.ruinsExplored +
-      breakdown.techs
+      breakdown.techs +
+      (includeObjectives ? objectivesVp : 0)
     return { ...breakdown, total }
   }
   return { A: of("A"), B: of("B") }

@@ -9,7 +9,7 @@ import type {
   UnitArchetypeDefinition,
 } from "../extension-types.ts"
 import { DEFAULT_UNIT_ARCHETYPE_ID, facilitySpecId, featureSpecId } from "../extension-types.ts"
-import { M10_RULE_CONFIG, createRuleConfig } from "../ruleset.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../ruleset.ts"
 import { buildLegacyTileSpecs, buildRulesetFromRuleConfig } from "./classic-compat.ts"
 import {
   GRID6X6_CAPITALS,
@@ -27,7 +27,7 @@ export const SPORE_VEINS_RULESET_ID = "spore_veins_v1"
 export const SPORE_VEINS_SCENARIO_ID = "spore_veins_6x6"
 
 const baseConfig = createRuleConfig({
-  ...M10_RULE_CONFIG,
+  ...DEFAULT_RULE_CONFIG,
   // M14-Q02（WP-5）: 森の1回道路化で接続が速く、M10 の 8 接続・資金 90 では全情報 MCTS ミラーの経済勝利が後手 B に偏る。
   // 接続 9・資金 100 で同一 seed の対比較で A 席 +2〜3pt（探索 2 スライス）。
   economicVictoryTiles: 9,

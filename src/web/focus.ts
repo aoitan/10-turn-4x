@@ -58,6 +58,7 @@ export type FocusTargetId =
   | "deselect"
   | "end-turn"
   | "ruins-choice-options"
+  | "objective-choice-options"
   | "tile"
   | "restart"
   | "zoom-fit"
@@ -110,6 +111,7 @@ export const FOCUS_ORDER = [
   "tech-medieval",
   "additional-research",
   "ruins-choice-options",
+  "objective-choice-options",
   "match-mode",
   "ai-profile",
   "view-mode",
@@ -140,8 +142,8 @@ export function pickFocusFallback(origin: FocusTargetId, isEnabled: (id: FocusTa
     : isResearchOrigin(origin)
     ? [...TECH_FOCUS_IDS, "additional-research", "end-turn", "tile", "restart"]
     : origin === "end-turn"
-      ? ["ruins-choice-options", "tile", "end-turn", "restart"]
-      : origin === "deselect" || origin === "ruins-choice-options"
+      ? ["ruins-choice-options", "objective-choice-options", "tile", "end-turn", "restart"]
+      : origin === "deselect" || origin === "ruins-choice-options" || origin === "objective-choice-options"
       ? ["tile", "end-turn", "restart"]
       : [...BUILD_IDS, "recruit", "end-turn", "tile", "restart"]
   const found = order.find((id) => id !== origin && (id === "tile" ? tileAvailable : id === "restart" || isEnabled(id)))

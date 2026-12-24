@@ -32,7 +32,7 @@ import type { PublicRuleConfig, PublicRulesetView } from "./extension-types.ts"
 import { predictObservedMeleeCombat, predictObservedRangedCombat } from "./observation.ts"
 import type { ObservedCombatOptions, ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
 import { M10_RULE_CONFIG, getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
-import type { BoardId, FacilityType, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
+import type { BoardId, FacilityType, ObjectiveCard, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
 
 // ---- 型 ----
@@ -1645,6 +1645,135 @@ function decideRuinsChoice(context: AiDecisionContext, profile: AiProfile): AiDe
   return { command: { kind: "ChooseRuinsReward", choiceIndex: best.choiceIndex }, score: best.score, reason: best.reason, profile }
 }
 
+/** 位相グラフ上の最短距離（ホップ数）。地形は使わない非チート距離。 */
+function topologyHopDistance(topology: AiBoardTopology, fromTiles: readonly TileId[], goal: TileId): number {
+  if (fromTiles.includes(goal)) return 0
+  const visited = new Set<TileId>(fromTiles)
+  let frontier: TileId[] = [...fromTiles]
+  let dist = 0
+  while (frontier.length > 0) {
+    dist += 1
+    const next: TileId[] = []
+    for (const t of frontier) {
+      for (const n of topology.neighborsByTile[t] ?? []) {
+        if (n === goal) return dist
+        if (!visited.has(n)) {
+          visited.add(n)
+          next.push(n)
+        }
+      }
+    }
+    frontier = next
+  }
+  return 99
+}
+
+/** お題候補1枚の達成しやすさを観測だけから評価する（非チート・決定論）。 */
+export function scoreObjectiveCard(
+  card: ObjectiveCard,
+  context: AiDecisionContext,
+  profile: AiProfile = "balanced",
+): { readonly score: number; readonly reason: string } {
+  const obs = context.observation
+  const p = context.player
+  const enemy = otherPlayer(p)
+  const unitPositions = Object.values(context.ownUnits)
+    .filter((u) => u.hp > 0)
+    .map((u) => u.pos)
+  const ownEconomy = obs.economy[p]
+  const connected = ownEconomy.shown ? ownEconomy.connectedTiles : [context.topology.capitals[p]]
+  const baseVpWeight = Math.max(1, card.vpBonus)
+  const cond = card.condition
+
+  switch (cond.kind) {
+    case "defeatEnemies": {
+      const defeats = obs.defeatedEnemyCount[p]
+      const remaining = Math.max(0, cond.count - defeats)
+      const visibleEnemies = Object.values(obs.units).filter((u) => u.owner === enemy && u.hp > 0)
+      const minEnemyDist =
+        visibleEnemies.length === 0 || unitPositions.length === 0
+          ? 6
+          : Math.min(...visibleEnemies.map((u) => topologyHopDistance(context.topology, unitPositions, u.pos)))
+      const profileBonus = profile === "aggressive" ? 14 : profile === "balanced" ? 4 : 0
+      const score = baseVpWeight * 3 + (remaining === 0 ? 120 : defeats * 30 - remaining * 12) + Math.max(0, 6 - minEnemyDist) * 4 + profileBonus
+      return { score, reason: `お題「${card.title}」を撃破見込みで評価（現在${defeats}/${cond.count}体）` }
+    }
+    case "connectTargetTile": {
+      const target = card.targetTile
+      if (target === null) return { score: baseVpWeight, reason: `お題「${card.title}」を標準評価` }
+      if (connected.includes(target)) {
+        return { score: baseVpWeight * 3 + 120, reason: `お題「${card.title}」はマス${target}へ接続済み` }
+      }
+      const distConn = topologyHopDistance(context.topology, connected, target)
+      const distUnit = unitPositions.length > 0 ? topologyHopDistance(context.topology, unitPositions, target) : distConn
+      const profileBonus = profile === "economic" || profile === "naval" || profile === "naval_hybrid" ? 8 : 2
+      const score = baseVpWeight * 3 + Math.max(0, 8 - distConn) * 8 + Math.max(0, 6 - distUnit) * 5 + profileBonus
+      return { score, reason: `お題「${card.title}」はマス${target}まで距離${distConn}` }
+    }
+    case "holdCapitalOrTargetTile": {
+      const target = card.targetTile
+      const enemyCap = context.topology.capitals[enemy]
+      const targetTileState = target !== null ? obs.tiles[target] : undefined
+      const ownsTarget = targetTileState?.snapshot?.owner === p
+      const ownsEnemyCap = obs.tiles[enemyCap]?.snapshot?.owner === p
+      if (ownsTarget || ownsEnemyCap) {
+        return { score: baseVpWeight * 3 + 80, reason: `お題「${card.title}」の対象マスを保有中` }
+      }
+      const goal = target ?? enemyCap
+      const distConn = topologyHopDistance(context.topology, connected, goal)
+      const distUnit = unitPositions.length > 0 ? topologyHopDistance(context.topology, unitPositions, goal) : distConn
+      const profileBonus = profile === "aggressive" ? 10 : 0
+      const score = baseVpWeight * 3 + Math.max(0, 8 - distConn) * 6 + Math.max(0, 6 - distUnit) * 6 + profileBonus
+      return { score, reason: `お題「${card.title}」の対象マス${goal}まで距離${distUnit}` }
+    }
+    case "compactEmpire": {
+      let ownedLand = 0
+      let facilities = 0
+      for (const tile of Object.values(obs.tiles)) {
+        if (tile.visibility !== "Unexplored" && tile.terrain === "Land" && tile.snapshot?.owner === p) {
+          ownedLand += 1
+          facilities += tile.snapshot.facilities.length
+        }
+      }
+      const over = ownedLand - cond.maxOwnedLandTiles
+      const profileBonus = profile === "science" ? 12 : profile === "economic" ? -8 : 0
+      const score =
+        over > 0
+          ? baseVpWeight - over * 35 + facilities * 6
+          : baseVpWeight * 3 + (cond.maxOwnedLandTiles - ownedLand) * 5 + facilities * 16 + profileBonus
+      return { score, reason: `お題「${card.title}」を領土${ownedLand}/${cond.maxOwnedLandTiles}・施設${facilities}/${cond.minFacilities}で評価` }
+    }
+  }
+}
+
+/** お題選択フェーズ（ObjectiveChoice）で、観測に載った2候補から達成しやすい1枚を選ぶ。 */
+function decideObjectiveChoice(context: AiDecisionContext, profile: AiProfile): AiDecision {
+  const pending = context.observation.pendingObjectiveChoice
+  if (pending === undefined || pending === null || pending.candidates.length === 0) {
+    return {
+      command: { kind: "ChooseObjective", choiceIndex: 0 },
+      score: 0,
+      reason: "お題候補が観測できないので 0 番を選ぶ",
+      profile,
+    }
+  }
+  let bestIndex = 0
+  let bestEval = scoreObjectiveCard(pending.candidates[0], context, profile)
+  for (let i = 1; i < pending.candidates.length; i++) {
+    const ev = scoreObjectiveCard(pending.candidates[i], context, profile)
+    if (ev.score > bestEval.score) {
+      bestIndex = i
+      bestEval = ev
+    }
+  }
+  return {
+    command: { kind: "ChooseObjective", choiceIndex: bestIndex },
+    score: bestEval.score,
+    reason: bestEval.reason,
+    profile,
+  }
+}
+
 const END_TURN: Scored = { command: { kind: "EndPlayerTurn" }, score: 0, reason: "有益な手がないので手番を終える" }
 
 /**
@@ -1658,6 +1787,7 @@ export function rankAiCandidates(context: AiDecisionContext, profile: AiProfile 
     return [{ ...end, reason: "自分の手番ではない" }]
   }
   if (obs.phase === "RuinsRewardChoice") return [decideRuinsChoice(context, profile)]
+  if (obs.phase === "ObjectiveChoice") return [decideObjectiveChoice(context, profile)]
   const v = buildView(context, profile)
   const scored: Scored[] = [...techCandidates(v), ...researchCandidates(v), ...recruitCandidates(v)]
   const unitIds = Object.keys(context.ownUnits).sort((x, y) => unitIndex(x) - unitIndex(y) || (x < y ? -1 : x > y ? 1 : 0))

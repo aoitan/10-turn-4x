@@ -17,6 +17,7 @@ export const QUINT_SUITES = Object.freeze({
   m5c: "run-m5c-quint-suite.mjs",
   m8a: "run-m8a-quint-suite.mjs",
   f9: "run-m14-f9-quint-suite.mjs",
+  f10: "run-f10-quint-suite.mjs",
 })
 
 /** @param {string[]} argv @returns {string[]} */

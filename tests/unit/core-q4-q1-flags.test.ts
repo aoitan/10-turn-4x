@@ -16,6 +16,7 @@ import {
   M8_RULE_CONFIG,
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
+  M15_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -50,7 +51,7 @@ describe("既定値と境界検証（Q4/Q1 フラグ）", () => {
     expect(M8_RULE_CONFIG.economicExcludeCapturedTiles).toBe(true)
     expect(M8_RULE_CONFIG.roundEndSimultaneousDraw).toBe(false)
     expect(M9_RULE_CONFIG).not.toBe(M10_RULE_CONFIG)
-    expect(DEFAULT_RULE_CONFIG).toBe(M10_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
   })
 
   for (const flag of Q4_Q1_FLAGS) {

@@ -15,6 +15,7 @@ import {
   applyBoardKey,
   availableActions,
   buildFacilityForSelection,
+  chooseObjectiveAction,
   configForState,
   toggleSeaPassable,
   triggerRecruit,
@@ -45,7 +46,9 @@ const app4x5 = (): AppState => createAppState("grid4x5_hex")
 
 function finish(app: AppState): AppState {
   let s = app
-  for (let i = 0; i < 20; i++) s = endCurrentTurn(s)
+  for (let i = 0; i < 24 && s.game.status === "Playing"; i++) {
+    s = s.game.phase === "ObjectiveChoice" ? chooseObjectiveAction(s, 0) : endCurrentTurn(s)
+  }
   return s
 }
 

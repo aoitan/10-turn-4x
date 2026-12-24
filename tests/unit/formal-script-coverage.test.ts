@@ -26,7 +26,8 @@ describe("検証コマンドの網羅", () => {
   it("スイートは名前で絞れ、不明な名前は拒否する", () => {
     expect(selectSuites([])).toEqual(Object.keys(QUINT_SUITES))
     expect(selectSuites(["f9"])).toEqual(["f9"])
-    expect(() => selectSuites(["f10"])).toThrow(RangeError)
+    expect(selectSuites(["f10"])).toEqual(["f10"])
+    expect(() => selectSuites(["f99"])).toThrow(RangeError)
   })
 
   it("途中のスイートが不合格・異常終了でも残りを続け、結果を残す", () => {

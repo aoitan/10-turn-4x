@@ -223,6 +223,7 @@ describe("M4b のランダム操作列の不変条件", () => {
       for (let seed = 0; seed < 150; seed++) {
         const choices = Array.from({ length: 160 }, (_, i) => (seed % 6 === 0 && i % 7 === 6 ? -1 : ((seed * 7919 + i * 104729) >>> 3) % 997))
         const config = createRuleConfig({
+          ...M5A_RULE_CONFIG,
           initialTreasury: 8 + (seed % 23),
           initialScience: 6 + (seed % 15),
           maxTurns: 4 + (seed % 4),
@@ -290,6 +291,7 @@ function mirrorCommand(s: EngineState, c: Command): Command {
     case "UnlockTech":
     case "AdditionalResearch":
     case "ChooseRuinsReward":
+    case "ChooseObjective":
       return c
     case "StepMove":
       return { ...c, unitId: swapUnit(c.unitId), toTile: mirror.get(c.toTile) as number }

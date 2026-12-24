@@ -4,7 +4,7 @@
 import type { AiCommand, AiProfile } from "../core/ai.ts"
 import type { CoreIslandManifest } from "../core/extension-types.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
-import type { PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
+import type { ObjectiveId, PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
 
 export const INFO_REGIMES = ["full_info_ignores_fog", "observation_only_fog_on", "observation_only_fog_off", "imperfect_info_fog_on"] as const
@@ -110,6 +110,17 @@ export interface SimMatchResult {
   /** 強制終了ループで打った手の数（collectStats 指定時のみ）。 */
   readonly forcedClosingSteps?: number
   readonly decisionStats?: SimMatchDecisionStats
+  /** M15: お題システム有効時のみ、勢力ごとの選んだお題・達成有無・加算 VP。 */
+  readonly objectivesSummary?: Readonly<
+    Record<
+      PlayerId,
+      {
+        readonly chosenId: ObjectiveId | null
+        readonly completed: boolean
+        readonly vp: number
+      }
+    >
+  >
 }
 
 export type ReplayKind = "shortest-win" | "largest-vp-gap" | "notable-win-reason"

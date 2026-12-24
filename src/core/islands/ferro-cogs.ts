@@ -10,7 +10,7 @@ import type {
   UnitArchetypeDefinition,
 } from "../extension-types.ts"
 import { DEFAULT_UNIT_ARCHETYPE_ID, facilitySpecId, featureSpecId } from "../extension-types.ts"
-import { M10_RULE_CONFIG, createRuleConfig } from "../ruleset.ts"
+import { DEFAULT_RULE_CONFIG, createRuleConfig } from "../ruleset.ts"
 import type { Terrain } from "../types.ts"
 import { buildLegacyTileSpecs, buildRulesetFromRuleConfig } from "./classic-compat.ts"
 import {
@@ -45,7 +45,7 @@ const UNIT = Object.freeze({
 })
 
 const baseConfig = createRuleConfig({
-  ...M10_RULE_CONFIG,
+  ...DEFAULT_RULE_CONFIG,
   ...UNIT,
   // 高速インフラ・低コスト建設（通常 6/6/6・産出 2/2）
   roadThreshold: 1,

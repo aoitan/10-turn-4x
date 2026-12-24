@@ -240,7 +240,7 @@ describe("真の未知状態改変不変（Ground-Truth Tamper Invariance）", (
   }
   tampers.all = (s, p) => Object.entries(tampers).reduce((acc, [name, f]) => (name === "all" ? acc : f(acc, p)), s)
 
-  const VARIANT = { roundEndVictory: true, roundEndEconomicLockIn: true }
+  const VARIANT = { roundEndVictory: true, roundEndEconomicLockIn: true, objectivesEnabled: false }
   const scenarios: { name: string; state: EngineState }[] = []
   for (const seed of [11, 12]) {
     const mid = advance(initial(seed, VARIANT), 40)
@@ -554,7 +554,7 @@ describe("決定論・時間予算・範囲検査", () => {
 
 describe("4 プロファイル直交性", () => {
   it("profilesRunTest: ismcts と mcts-fullinfo の双方で 4 プロファイルが動く", () => {
-    const s = advance(initial(111), 30)
+    const s = advance(initial(111, { objectivesEnabled: false }), 30)
     const ctx = buildAiDecisionContext(s, s.activePlayer)
     for (const profile of AI_PROFILES) {
       const r = decideImperfectMctsCommand(ctx, { ...FAST, rngSeed: 3, profile })
@@ -575,7 +575,7 @@ describe("4 プロファイル直交性", () => {
   }, 60000)
 
   it("profileDifferentiationTest: profile 指定で評価・優先度が実際に変わる（economic と science/aggressive は同一でない）", () => {
-    const s = advance(initial(131), 40)
+    const s = advance(initial(131, { objectivesEnabled: false }), 40)
     const ctx = buildAiDecisionContext(s, s.activePlayer)
     const trace = (profile: AiProfile): string =>
       JSON.stringify(

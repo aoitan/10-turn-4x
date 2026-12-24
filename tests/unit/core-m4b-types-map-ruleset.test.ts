@@ -13,6 +13,7 @@ import {
   M8_RULE_CONFIG,
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
+  M15_RULE_CONFIG,
   createRuleConfig,
   getTechCost,
 } from "../../src/core/ruleset.ts"
@@ -26,8 +27,8 @@ describe("types: 技術と拒否理由", () => {
   })
 
   it("COMMAND_REJECTION_REASONS は重複なしの29種（M5c 込み）で、M4b の8種を含む", () => {
-    expect(COMMAND_REJECTION_REASONS).toHaveLength(29)
-    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(29)
+    expect(COMMAND_REJECTION_REASONS).toHaveLength(30)
+    expect(new Set(COMMAND_REJECTION_REASONS).size).toBe(30)
     for (const reason of [
       "TechDisabled", "TechAlreadyUnlocked", "TechPrerequisiteNotMet", "InsufficientScience",
       "DefenseTechRequired", "RangedTechRequired", "MovedBeforeRangedAttack", "NotInRangedRange",
@@ -49,8 +50,8 @@ describe("types: 技術と拒否理由", () => {
 
 describe("events: M4b のイベント", () => {
   it("GAME_EVENT_KINDS は21種（M5c 込み）で新4種を含む", () => {
-    expect(GAME_EVENT_KINDS).toHaveLength(21)
-    expect(new Set(GAME_EVENT_KINDS).size).toBe(21)
+    expect(GAME_EVENT_KINDS).toHaveLength(24)
+    expect(new Set(GAME_EVENT_KINDS).size).toBe(24)
     for (const kind of ["RangedCombatResolved", "TechUnlocked", "TechSpread", "AdditionalResearchCompleted"]) {
       expect(GAME_EVENT_KINDS).toContain(kind)
     }
@@ -92,7 +93,7 @@ describe("ruleset: M4b 設定", () => {
     expect(Object.isFrozen(M4B_RULE_CONFIG)).toBe(true)
     expect(M5A_RULE_CONFIG).toEqual({ ...M4B_RULE_CONFIG, fogEnabled: true })
     expect(M5C_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true })
-    expect(DEFAULT_RULE_CONFIG).toBe(M10_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
     expect(M9_RULE_CONFIG).not.toBe(M10_RULE_CONFIG)
     expect(M8_RULE_CONFIG).not.toBe(M9_RULE_CONFIG)
     expect(Object.isFrozen(DEFAULT_RULE_CONFIG)).toBe(true)

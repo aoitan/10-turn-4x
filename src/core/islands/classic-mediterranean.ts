@@ -3,7 +3,7 @@
 // 島1（astral-sanctuary.ts）・島2・島3 が共有する 6×6 点対称の骨格データと、改訂ハッシュ封印の補助もここに置く。
 import { computeDefinitionRevision } from "../extension-types.ts"
 import type { CivilizationDefinition, CoreIslandManifest, RulesetDefinition, ScenarioDefinition } from "../extension-types.ts"
-import { M10_RULE_CONFIG } from "../ruleset.ts"
+import { DEFAULT_RULE_CONFIG } from "../ruleset.ts"
 import type { LandFeature, Terrain, TileId } from "../types.ts"
 import { CLASSIC_CIVILIZATION_DEFINITIONS, buildRulesetFromRuleConfig } from "./classic-compat.ts"
 
@@ -92,7 +92,7 @@ export function buildM10EquivalentRuleset(
   id: string,
   civilizations: Readonly<Record<string, CivilizationDefinition>> = CLASSIC_CIVILIZATION_DEFINITIONS,
 ): RulesetDefinition {
-  const { revision: _revision, ...body } = buildRulesetFromRuleConfig(M10_RULE_CONFIG)
+  const { revision: _revision, ...body } = buildRulesetFromRuleConfig(DEFAULT_RULE_CONFIG)
   return sealRuleset({ ...body, id, civilizations })
 }
 

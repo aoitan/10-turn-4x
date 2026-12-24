@@ -257,8 +257,13 @@ describe("AI の1手・1手番の進行とログ（M5b-T02）", () => {
     expect(finished.game.status).toBe("Finished")
     for (const view of ["A", "B", "God"] as const) {
       const entries = visibleLog(setViewMode(finished, view))
-      expect(entries.length).toBe(finished.log.length)
-      expect(entries.map((e) => e.text)).toEqual(finished.log.map((e) => e.text))
+      // 決着後も、お題候補・捨て札ログ（privateTo）だけは本人のみ（および God）に限定される。
+      const expected = finished.log.filter((e) => view === "God" || e.privateTo === undefined || e.privateTo === view)
+      expect(entries.length).toBe(expected.length)
+      expect(entries.map((e) => e.text)).toEqual(expected.map((e) => e.text))
+      if (view !== "God") {
+        expect(entries.some((e) => e.privateTo !== undefined && e.privateTo !== view)).toBe(false)
+      }
     }
   })
 

@@ -245,13 +245,14 @@
       /* 盤面上のフローティング要素 */
       #stage-top { position: absolute; z-index: 8; top: 10px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(420px, calc(100% - 24px)); pointer-events: none; }
       #stage-top > * { pointer-events: auto; }
-      #emblems-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 2px 10px; border-radius: 999px; background: var(--card); border-color: var(--accent); }
+      #emblems-pill, #objective-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 2px 10px; border-radius: 999px; background: var(--card); border-color: var(--accent); font-size: 12px; }
+      #objective-pill { border-style: solid; text-align: left; }
       .emblem-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
       .emblem-chip, .keyword-chip { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent-bright); background: rgba(0, 0, 0, 0.2); white-space: nowrap; }
       .keyword-chip { border-color: var(--line-strong); color: var(--text); }
       .emblem-chip[data-side="opponent"] { border-style: dashed; border-color: var(--b); color: var(--text); }
-      #emblems-detail { padding: 8px 10px; font-size: 12px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4); }
-      #emblems-detail p { margin: 0 0 4px; }
+      #emblems-detail, #objective-detail { padding: 8px 10px; font-size: 12px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4); }
+      #emblems-detail p, #objective-detail p { margin: 0 0 4px; }
       #hint { font-size: 13px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
       #hint:empty, #rejection:empty { display: none; }
       #rejection { font-size: 13px; color: #fff; background: var(--danger); border-radius: 10px; padding: 6px 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
@@ -355,7 +356,7 @@
       .ruins-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; width: 100%; min-height: 56px; padding: 10px 12px; }
       .ruins-head { font-weight: bold; }
       .ruins-story { font-size: 12px; color: var(--muted); }
-      #ruins-choice-options { display: grid; gap: 8px; margin-top: 10px; }
+      #ruins-choice-options, #objective-choice-options { display: grid; gap: 8px; margin-top: 10px; }
       #ruins-emblems { margin-top: 12px; font-size: 12px; color: var(--muted); }
       ::-webkit-scrollbar { width: 10px; height: 10px; }
       ::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.35); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
@@ -717,6 +718,8 @@
         <div id="stage-top">
           <button id="emblems-pill" type="button" aria-expanded="false" aria-controls="emblems-detail" aria-label="紋章" hidden></button>
           <div id="emblems-detail" hidden></div>
+          <button id="objective-pill" type="button" aria-expanded="false" aria-controls="objective-detail" aria-label="お題" hidden></button>
+          <div id="objective-detail" hidden></div>
           <p id="ai-status" role="status" aria-live="polite"></p>
           <p id="hint" role="status" aria-live="polite"></p>
           <p id="rejection" role="alert"></p>
@@ -783,6 +786,18 @@
             <p id="ruins-choice-prompt" role="status" aria-live="polite"></p>
             <div id="ruins-choice-options" role="group" aria-labelledby="ruins-choice-title"></div>
             <div id="ruins-emblems"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- お題選択（ObjectiveChoice 中は最優先で自動表示） -->
+      <div id="objective-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="objective-choice-title" hidden>
+        <div class="overlay-card">
+          <div id="objective-choice-panel" role="region" aria-labelledby="objective-choice-title" hidden>
+            <h2 id="objective-choice-title" class="overlay-title">お題を選択（2枚から1枚）</h2>
+            <p id="objective-choice-prompt" role="status" aria-live="polite"></p>
+            <div id="objective-choice-options" role="group" aria-labelledby="objective-choice-title"></div>
+            <p class="note">選ばなかった1枚はあなただけが見て捨てられ、相手には公開されません。</p>
           </div>
         </div>
       </div>

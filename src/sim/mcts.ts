@@ -117,6 +117,8 @@ export function commandPriority(state: EngineState, cmd: AiCommand): number {
       return cmd.targetTile === undefined ? 12 : 40
     case "ChooseRuinsReward":
       return 10
+    case "ChooseObjective":
+      return 10
     case "AdditionalResearch":
       return 15
     case "StepMove": {
