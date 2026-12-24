@@ -6,31 +6,50 @@
 <title>プロジェクト状況</title>
 <style>
   :root {
-    color-scheme: light;
-    --paper: #f7f8f5;
-    --white: #fff;
-    --ink: #172a28;
-    --muted: #465b56;
-    --line: #d6dfda;
-    --accent: #14574c;
-    --link: #14574c;
+    color-scheme: dark;
+    --paper: #091315;
+    --surface: #101e22;
+    --surface-2: #16282d;
+    --ink: #e8f1ef;
+    --muted: #95afa8;
+    --line: rgba(186, 224, 214, 0.14);
+    --line-strong: rgba(186, 224, 214, 0.28);
+    --accent: #2dd4bf;
+    --link: #5eead4;
+    --link-hover: #99f6e4;
+    --focus: #38bdf8;
+    --edge: #567d74;
     font: 16px/1.65 "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
   }
 
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--paper); color: var(--ink); }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1000px 520px at 18% -8%, rgba(45, 212, 191, 0.08), transparent 60%),
+      var(--paper);
+    color: var(--ink);
+  }
   a { color: var(--link); text-underline-offset: .19em; }
-  a:focus-visible, button:focus-visible { outline: 3px solid #056ac3; outline-offset: 4px; }
+  a:hover { color: var(--link-hover); }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
   button { font: inherit; }
   p, h1, h2, h3 { margin: 0; }
   p + p { margin-top: .55rem; }
   h2 { font-size: clamp(1.4rem, 3vw, 1.8rem); letter-spacing: -.025em; }
-  code { font-size: .9em; overflow-wrap: anywhere; }
+  code {
+    font-size: .9em;
+    overflow-wrap: anywhere;
+    background: rgba(148, 210, 198, 0.12);
+    padding: .08em .36em;
+    border-radius: .3rem;
+  }
 
   .frame { width: min(100% - 3rem, 72rem); margin: auto; }
   .hero {
-    color: #f9fffc;
-    background: linear-gradient(110deg, #143b34, #1c5244);
+    color: #f2fbf8;
+    background: linear-gradient(125deg, #0b2626 0%, #103a38 55%, #0d232b 100%);
+    border-bottom: 1px solid var(--line);
     padding-block: clamp(2.1rem, 7vw, 4.4rem) 2rem;
   }
   .hero h1 {
@@ -39,31 +58,57 @@
     line-height: 1.12;
     margin: .35rem 0 .75rem;
   }
-  .hero .subtitle { font-size: clamp(1.08rem, 2vw, 1.3rem); max-width: 46rem; }
-  .hero .detail, .hero .meta, .hero a { color: #dbede5; }
-  .hero .detail { max-width: 52rem; margin-top: .65rem; }
+  .hero .subtitle { font-size: clamp(1.08rem, 2vw, 1.3rem); max-width: 48rem; }
+  .hero .detail, .hero .meta, .hero a { color: #c7e5dc; }
+  .hero a:hover { color: #f2fbf8; }
+  .hero .detail { max-width: 54rem; margin-top: .65rem; }
   .hero .meta { margin-top: 1.15rem; font-size: .86rem; }
-  .eyebrow { font-size: .8rem; font-weight: 650; color: #dbede5; }
+  .eyebrow { font-size: .8rem; font-weight: 650; color: var(--link); letter-spacing: .04em; }
 
-  nav { background: var(--white); border-bottom: 1px solid var(--line); }
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(10, 21, 24, 0.88);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
   nav .frame { display: flex; gap: .4rem 1.6rem; flex-wrap: wrap; padding-block: .55rem; }
   nav a { font-size: .88rem; font-weight: 650; padding: .35rem 0; text-decoration: none; }
   nav a:hover { text-decoration: underline; }
   main { padding-bottom: 3rem; }
-  section { margin-top: 2.4rem; scroll-margin-top: 1rem; }
+  section { margin-top: 2.4rem; scroll-margin-top: 3.5rem; }
   .section-intro { color: var(--muted); margin: .25rem 0 1rem; }
   .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; margin-top: 1.45rem; }
-  .metric, .panel, .table-wrap { background: var(--white); border: 1px solid var(--line); border-radius: .85rem; }
+  .metric, .panel, .table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: .85rem; }
   .metric { padding: 1rem 1.15rem; min-width: 0; }
   .metric h3 { font-size: .85rem; font-weight: 650; color: var(--muted); }
-  .metric .number { margin: .12rem 0; font-size: clamp(1.55rem, 4vw, 2.45rem); font-weight: 750; line-height: 1.25; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+  .metric .number {
+    margin: .12rem 0;
+    font-size: clamp(1.55rem, 4vw, 2.45rem);
+    font-weight: 750;
+    line-height: 1.25;
+    letter-spacing: -.055em;
+    font-variant-numeric: tabular-nums;
+    color: #f2fbf8;
+  }
   .metric .note { font-size: .8rem; color: var(--muted); }
 
-  .done { --state: #256446; --state-bg: #eaf4ed; }
-  .waiting { --state: #27598c; --state-bg: #eaf3ff; }
-  .blocking { --state: #8b4b16; --state-bg: #fff0dc; }
-  .todo { --state: #465550; --state-bg: #eef1ef; }
-  .badge { display: inline-flex; align-items: center; gap: .32rem; color: var(--state); background: var(--state-bg); padding: .11rem .52rem; border-radius: 1rem; font-size: .73rem; font-weight: 700; }
+  .done { --state: #34d399; --state-bg: rgba(52, 211, 153, 0.14); --state-surface: #112925; }
+  .waiting { --state: #60a5fa; --state-bg: rgba(96, 165, 250, 0.15); --state-surface: #122436; }
+  .blocking { --state: #fbbf24; --state-bg: rgba(251, 191, 36, 0.16); --state-surface: #282315; }
+  .todo { --state: #94a3b8; --state-bg: rgba(148, 163, 184, 0.14); --state-surface: #1a242c; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: .32rem;
+    color: var(--state);
+    background: var(--state-bg);
+    padding: .11rem .52rem;
+    border-radius: 1rem;
+    font-size: .73rem;
+    font-weight: 700;
+  }
   .badge::before { content: ""; width: .38rem; height: .38rem; border-radius: 50%; background: var(--state); }
   .legend { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .9rem; }
   .graph-panel { padding: clamp(.8rem, 2.7vw, 1.55rem); }
@@ -73,7 +118,7 @@
   .node {
     display: block;
     text-align: left;
-    background: var(--white);
+    background: var(--surface-2);
     border: 1px solid var(--line);
     border-top: 3px solid var(--state);
     border-radius: .65rem;
@@ -81,13 +126,14 @@
     padding: .72rem .8rem;
     cursor: pointer;
     min-width: 0;
+    transition: background-color .15s ease, border-color .15s ease;
   }
-  .node:hover, .node[aria-pressed="true"] { background: var(--state-bg); border-color: var(--state); }
+  .node:hover, .node[aria-pressed="true"] { background: var(--state-surface); border-color: var(--state); }
   .node strong { display: block; font-size: .95rem; line-height: 1.42; margin: .28rem 0; overflow-wrap: anywhere; }
   .node small { display: block; font-size: .77rem; color: var(--muted); }
   .node .mobile-deps { display: none; margin-top: .4rem; }
   .task-detail { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-  .task-detail h3 { font-size: 1.05rem; margin-bottom: .2rem; }
+  .task-detail h3 { font-size: 1.05rem; margin-bottom: .2rem; color: #f2fbf8; }
   .task-detail .relations { margin-top: .35rem; font-size: .84rem; color: var(--muted); }
   .sources { display: flex; flex-wrap: wrap; gap: .15rem .85rem; margin-top: .5rem; font-size: .83rem; }
 
@@ -95,19 +141,20 @@
   table { width: 100%; border-collapse: collapse; text-align: left; }
   caption { text-align: left; font-size: .83rem; color: var(--muted); padding: .75rem 1rem; caption-side: bottom; }
   th, td { vertical-align: top; padding: .75rem .95rem; border-bottom: 1px solid var(--line); }
-  thead th { background: #edf2ee; font-size: .82rem; color: var(--muted); }
+  thead th { background: var(--surface-2); font-size: .82rem; color: var(--muted); }
+  tbody tr:hover { background: rgba(94, 234, 212, 0.03); }
   tbody tr:last-child > * { border-bottom: 0; }
-  tbody th { font-size: .88rem; }
+  tbody th { font-size: .88rem; color: #f2fbf8; }
   tbody td { font-size: .86rem; }
   .decision-table th:first-child { width: 27%; }
   .decision-table th:nth-child(2) { width: 30%; }
   .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
   .spec-grid .panel { padding: 1rem 1.2rem; }
-  .spec-grid h3 { font-size: 1rem; }
+  .spec-grid h3 { font-size: 1rem; color: #f2fbf8; }
   .records, .verification { margin: .55rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
   .records li + li, .verification li + li { margin-top: .65rem; }
   .verification { margin-top: 1rem; }
-  .verification strong { margin-right: .35rem; }
+  .verification strong { margin-right: .35rem; color: #f2fbf8; }
 
   @media (max-width: 52rem) {
     .graph canvas { display: none; }
@@ -197,63 +244,70 @@
 <script type="application/json" id="report-data">
 {
   "project": "10ターン4X",
-  "asOf": "2026-12-13（JST）",
-  "revision": "ae66c0d",
-  "revisionUrl": "https://github.com/aoitan/10-turn-4x/commit/ae66c0d1ed2d4d0fd189e367eb4c15bf3dc785ef",
-  "summary": "古代編は1局通して遊べる。霧下AIの研究基盤とアセットファクトリー連携はmainに統合済み。",
-  "focus": "次は群島フレーバーと拡張タッチポイントの仕様化。盤面UXは既存4Xの調査を起点に、表示領域と操作の優先順位を詰める。",
+  "asOf": "2026-12-20（JST）",
+  "branch": "m14",
+  "revision": "b18b99b",
+  "revisionUrl": "https://github.com/aoitan/10-turn-4x/commit/b18b99b9d7ffc505300eedc9d7b10b17ab8fecf6",
+  "prLabel": "PR #13",
+  "prUrl": "https://github.com/aoitan/10-turn-4x/pull/13",
+  "summary": "M14 群島拡張（3島・18効果・F9形式検証・濃色ジオラマUX・39必須アセット）と海路AI A/B基盤が完成し、m14ブランチのPR #13で統合待ち。",
+  "focus": "直近はPR #13のレビュー・main統合が最優先。統合後は海路ハイブリッドAIの数値調整、トップダウン実アセット差し替え、霧下MCTSのWeb採用可否へ進む。",
   "metrics": [
-    {"label": "リポジトリ内ファイル", "value": "641", "note": "手元の差分込み・ドットパス除外"},
-    {"label": "実装の物理行数", "value": "15,089", "note": "src/ のTypeScript 36ファイル"},
-    {"label": "Vitest 通過", "value": "3,149", "note": "手元の作業ツリー・97ファイル"},
-    {"label": "F8 検査の到達状態", "value": "28,522", "note": "ラウンド末判定の縮約モデル・重複除外"}
+    {"label": "リポジトリ内ファイル", "value": "865", "note": "m14 追跡済み・ドットパス除外（PNG 84件含む）"},
+    {"label": "実装の物理行数", "value": "22,853", "note": "src/ のTypeScript 56ファイル"},
+    {"label": "Vitest 通過", "value": "3,745", "note": "b18b99b 時点・112ファイル（全件通過）"},
+    {"label": "F9 検査の到達状態", "value": "2,039,769", "note": "TLC 11モデル網羅・queued=0・変異18/18検知"}
   ],
-  "selectedTask": "extension-spec",
+  "selectedTask": "pr-merge",
   "tasks": [
-    {"id": "base", "title": "M0〜M12 古代編", "status": "done", "short": "対戦・バランス・UI・音響", "detail": "6×6の1対1を軸に、セットアップから勝敗表示まで実装済み。M10で経済勝利と偵察文明を調整した。", "dependsOn": [], "sources": [{"label": "M10〜M12バックログ", "href": "../m10-m12-backlog.md"}]},
+    {"id": "base", "title": "M0〜M12 古代編", "status": "done", "short": "対戦・バランス・UI・音響", "detail": "6×6の1対1を軸に、セットアップから勝敗表示まで実装済み。M10で経済勝利と偵察文明を調整し、クラシック基準として凍結した。", "dependsOn": [], "sources": [{"label": "M10〜M12バックログ", "href": "../m10-m12-backlog.md"}]},
+    {"id": "factory", "title": "アセットファクトリー連携", "status": "done", "short": "MCP設定と依頼手順", "detail": "アセット生成の依頼手順とMCP設定を整備。M14の3島・39必須アセット量産と品質審査に活用済み。", "dependsOn": [], "sources": [{"label": "アセット制作レポート", "href": "../handoffs/reports/m14-asset-production-report.md"}]},
     {"id": "m13", "title": "M13 霧下MCTS Stage 0", "status": "done", "short": "オフライン研究基盤", "detail": "SO-ISMCTS、比較ランナー、4目的関数を導入。最終再監査を通過し、a5643b5で統合された。", "dependsOn": ["base"], "sources": [{"label": "再監査報告", "href": "../handoffs/audits/M13-A01-reaudit3-sol-report.md"}, {"label": "M13コミット", "href": "https://github.com/aoitan/10-turn-4x/commit/a5643b503643b4f7c820aaeb64ea12f9ca9454c4"}]},
-    {"id": "factory", "title": "アセットファクトリー連携", "status": "done", "short": "MCP設定と依頼手順", "detail": "アセット生成の依頼手順とMCP設定をae66c0dで統合。個別素材の見え方は試作品で確認する。", "dependsOn": [], "sources": []},
-    {"id": "layout", "title": "濃色UIと資源スプライト", "status": "waiting", "short": "手元に差分あり・実機確認待ち", "detail": "index.htmlとboard.tsに差分があり、穀物・鉄・鉱石の素材が手元にある。スマホでの表示領域、資源の見分けやすさ、操作導線の確認が残る。", "dependsOn": ["base", "factory"], "sources": [{"label": "盤面描画", "href": "../../src/web/board.ts"}]},
-    {"id": "compare", "title": "強さと待ち時間の追加計測", "status": "todo", "short": "席交換・複数シード・端末別", "detail": "予備比較は各4局。対ヒューリスティックで40反復は4勝、10 ms予算は2勝。勝率とスマホの1手番待ち時間の分布を測る。", "dependsOn": ["m13"], "sources": [{"label": "M13比較結果", "href": "M13-imperfect-mcts-comparison.md"}]},
-    {"id": "extension-spec", "title": "群島と拡張範囲を仕様化", "status": "blocking", "short": "素材・マップ・ユニットルール", "detail": "群島と島ごとの違いを言語化し、差し替える素材・盤面・ユニットルールを決める。既存の不変条件と、追加の形式検証をどこに置くかも論点。", "dependsOn": ["base"], "sources": [{"label": "既存仕様と検証の対応", "href": "../spec/v3-traceability.md"}]},
-    {"id": "ux-survey", "title": "既存4Xの盤面UX調査", "status": "todo", "short": "情報表示と操作の整理", "detail": "画面占有、情報のレイヤー、主要操作へのアクセスを調べる。手元の実機確認と並行して進められる。", "dependsOn": [], "sources": []},
-    {"id": "ux", "title": "盤面を大きく見せるUX", "status": "todo", "short": "スマホとPCのレイアウト案", "detail": "既存4Xの調査結果と手元の実機確認を踏まえ、情報と操作の置き方を試作する。", "dependsOn": ["layout", "ux-survey"], "sources": []},
-    {"id": "web-ai", "title": "Webの強AIに採用するか", "status": "blocking", "short": "待ち時間と難易度を判断", "detail": "実機の待ち時間と複数シードでの成績で判断する。採用する場合は非同期化・難易度の見せ方が後続。", "dependsOn": ["compare"], "sources": []},
-    {"id": "flavors", "title": "3フレーバーの切替試作", "status": "todo", "short": "フレーバーごとの素材を試す", "detail": "仕様が固まったら、各フレーバーの素材を生成し、セットアップから盤面まで切り替えられる試作を確認する。", "dependsOn": ["extension-spec", "factory"], "sources": []}
+    {"id": "m14-core", "title": "M14 コア拡張とF9形式検証", "status": "done", "short": "3島・18効果・TLC 11モデル", "detail": "島スキーマと18種の効果プリミティブを実装し、アストラル聖域・歯車の鉄島・胞子の菌脈（およびクラシック互換）を追加。F9のTLC 11モデルすべてqueued=0、29/29証人通過、18/18意図変異を検知した。", "dependsOn": ["base"], "sources": [{"label": "F9形式検証レポート", "href": "../handoffs/reports/m14-f9-verification.md"}, {"label": "仕様と検証の対応", "href": "../spec/v3-traceability.md"}]},
+    {"id": "m14-ux-assets", "title": "M14 濃色ジオラマUXと3島素材", "status": "done", "short": "Option A HUD・84 PNG登録", "detail": "盤面を大きく見せるOption A濃色ジオラマグラスHUDへ刷新。全3島の必須39スロット＋探索済み遺跡3件の42スロット（84 PNG）を登録・描画対応した。", "dependsOn": ["base", "factory"], "sources": [{"label": "UX再設計検証", "href": "../handoffs/reports/m14-ux-redesign-verification.md"}, {"label": "アセット制作レポート", "href": "../handoffs/reports/m14-asset-production-report.md"}]},
+    {"id": "compare", "title": "霧下MCTSの追加計測", "status": "todo", "short": "席交換・複数シード・端末別", "detail": "予備比較は各4局。対ヒューリスティックで40反復は4勝、10 ms予算は2勝。複数シードでの勝率とスマホの1手番待ち時間の分布を測る。", "dependsOn": ["m13"], "sources": [{"label": "M13比較結果", "href": "M13-imperfect-mcts-comparison.md"}]},
+    {"id": "m14-balance", "title": "M14 3島バランス検証と独立監査", "status": "done", "short": "全ゲートAPPROVE・3島計測", "detail": "M14-A0〜M14-A3（Stage 1・Stage 2）の独立監査をGPT-6.2 Sol・GPT-6 Lunaで全ゲート通過。3島のバランス計測と島制作ガイドの整備まで完了した。", "dependsOn": ["m14-core"], "sources": [{"label": "M14進捗・監査サマリ", "href": "../handoffs/m14-goal-progress.md"}, {"label": "3島バランス報告", "href": "M14-islands-balance-report.md"}]},
+    {"id": "naval-ai", "title": "海路AIと陸海ハイブリッドA/B", "status": "done", "short": "naval / naval_hybrid 比較", "detail": "全軍海路突撃（naval）に加え、2体以上のときに1体を隘路経由の陸路拡張へ回すnaval_hybridを実装（新規14テスト通過）。霧あり3島A/B（各N=40）で対balanced勝率がアストラル聖域32.5%→47.5%、歯車の鉄島27.5%→42.5%へ改善し、平均VPも全島で上昇した。", "dependsOn": ["m14-core"], "sources": [{"label": "naval_hybrid テスト", "href": "../../tests/unit/core-naval-hybrid-ai.test.ts"}, {"label": "b18b99b コミット", "href": "https://github.com/aoitan/10-turn-4x/commit/b18b99b9d7ffc505300eedc9d7b10b17ab8fecf6"}]},
+    {"id": "web-ai", "title": "Webの強AIに採用するか", "status": "blocking", "short": "待ち時間と難易度を判断", "detail": "実機の待ち時間と複数シードでの成績で判断する。採用する場合は非同期化・難易度の見せ方が後続となる。", "dependsOn": ["compare"], "sources": []},
+    {"id": "pr-merge", "title": "PR #13 のレビューとmain統合", "status": "waiting", "short": "m14 → main（確認待ち）", "detail": "M14全体と海路ハイブリッドAIを含むm14ブランチをPR #13としてオープン済み。型チェック・ビルド・Vitest 3,745件は通過済みで、レビュー・実機確認・mainマージ待ち。", "dependsOn": ["m14-balance", "m14-ux-assets", "naval-ai"], "sources": [{"label": "PR #13", "href": "https://github.com/aoitan/10-turn-4x/pull/13"}, {"label": "M14進捗・監査サマリ", "href": "../handoffs/m14-goal-progress.md"}]},
+    {"id": "naval-tuning", "title": "陸海ハイブリッドAIの最適化", "status": "todo", "short": "島別調整・Web選択肢化", "detail": "3島A/Bで対economic勝率低下や島別の直接対決差（胞子の菌脈48.8%・歯車の鉄島47.5%）が見えた。隘路判定・配分比の微調整と、Web対戦への露出を検討する。", "dependsOn": ["pr-merge"], "sources": []},
+    {"id": "topdown-assets", "title": "トップダウン実アセット反映", "status": "blocking", "short": "実素材の差し替えと視覚QA", "detail": "3島の必須39スロット＋探索済み遺跡3件の登録は完了。残るプレースホルダーや視認性課題のある実アセット差し替えと実機QAを進める。", "dependsOn": ["pr-merge"], "sources": [{"label": "アセット制作レポート", "href": "../handoffs/reports/m14-asset-production-report.md"}]},
+    {"id": "fourth-island", "title": "第4の島・追加拡張の検討", "status": "todo", "short": "制作ガイドとF9基盤を再利用", "detail": "M14で確立した島定義・効果プリミティブ・F9形式検証パイプラインを再利用し、第4の島や新メカニクス追加の方向性を検討する。", "dependsOn": ["pr-merge"], "sources": [{"label": "島の制作ガイド", "href": "../guides/creating-a-new-island.md"}]}
   ],
-  "decisionNote": "カレンダー期限は未設定。次の作業に入るために必要な判断を示す。",
+  "decisionNote": "カレンダー期限は未設定。次のフェーズへ進むために必要な判断を示す。",
   "decisions": [
-    {"question": "群島の共通設定と島ごとの差分", "when": "3フレーバーの素材発注・試作前", "evidence": "共有する世界観と、島ごとに変えられるアート・盤面・ユニットルールの具体例。"},
-    {"question": "拡張の効果と形式検証の範囲", "when": "拡張タッチポイントの実装前", "evidence": "既存の不変条件、文明・資源のTSテスト、特殊効果の適用順と組み合わせ。"},
-    {"question": "盤面の表示領域と操作配置", "when": "既存4X調査と端末別の試作確認後", "evidence": "マップが画面に占める面積、資源・領土境界の読みやすさ、手数の多い操作へのアクセス。"},
-    {"question": "霧下AIをWebに組み込むか", "when": "複数シード比較と端末計測後、Web実装前", "evidence": "先後別の勝率、勝ち筋、1手番の待ち時間のp50／p95。"}
+    {"question": "PR #13 の main 統合と配信タイミング", "when": "PR #13 レビュー・実機確認の完了時", "evidence": "typecheck・build・Vitest 3,745件通過、M14独立監査全ゲートAPPROVE、モバイル実機での濃色ジオラマUIと3島切替の最終確認。"},
+    {"question": "陸海ハイブリッドAIの調整とWeb採用範囲", "when": "PR #13 統合後、次期AI改善に着手する前", "evidence": "霧あり3島A/B（N=40）で対balanced勝率は2島で+15pt・平均VPは全島向上した一方、対economicと直接対決（N=80）は島依存。隘路優先度や配分ルールの改善要否。"},
+    {"question": "トップダウン実アセットの差し替え優先度", "when": "追加のアセット発注・視覚QAを始める前", "evidence": "現行84 PNGの描画確認結果、スマホ画面での地形・資源・領土境界の見分けやすさ。"},
+    {"question": "霧下MCTSをWebの強AIに組み込むか", "when": "複数シード比較と端末計測後、Web実装前", "evidence": "先後別の勝率、勝ち筋、1手番待ち時間のp50／p95。"}
   ],
   "currentSpec": [
-    "2勢力の交互手番。最大10ターン、既定6×6。無印と4つの特化文明。",
-    "首都陥落は即時決着。科学・経済はB手番末に裁定。時間切れはVPで判定。",
-    "経済勝利は自力接続8マスと資金90（経済文明は84）。偵察の追加視界は手番最初の移動1歩。",
-    "Web対戦は観測ベースのヒューリスティックAI。M13の霧下MCTSはオフラインで使用。"
+    "2勢力の交互手番。最大10ターン、既定6×6。無印と4つの特化文明に加え、M14で3つの島（アストラル聖域・歯車の鉄島・胞子の菌脈）と18種の効果プリミティブを搭載。",
+    "首都陥落は即時決着。科学・経済はB手番末に裁定。時間切れはVPで判定（経済勝利は自力接続8マスと資金90、経済文明は84）。",
+    "盤面UIはOption A 濃色ジオラマグラスHUDへ刷新。全3島の39必須スロット＋探索済み遺跡3件（計42スロット・84 PNG）の描画に対応。",
+    "Web対戦は観測ベースのヒューリスティックAI。オフライン評価では海路全軍突撃（naval）と隘路1体拡張＋海路突撃（naval_hybrid）のA/B比較、およびM13霧下MCTSを利用可能。"
   ],
   "ideas": [
-    "群島フレーバーと、島ごとに異なる3つの見た目・素材セット。",
-    "アセット・盤面・ユニットルールを差し替える拡張タッチポイント。許可する効果や適用順は検討中。",
-    "盤面を大きく見せるUX。対象は画面上の表示領域と、情報・操作の配置。",
-    "LLM対戦向けDecision API、第2時代、多勢力・ランダムマップ。"
+    "naval_hybrid の島別チューニング（隘路評価・海路投入タイミング）と、Web対戦AIプロファイルへの組み込み。",
+    "トップダウン実アセットのさらなるブラッシュアップと、スマホ実機での操作導線・視認性の最終調整。",
+    "M14の島制作ガイドとF9形式検証パイプラインを再利用した、第4の島・新効果の追加。",
+    "霧下MCTSの非同期Web統合、LLM対戦向けDecision API、第2時代、多勢力・ランダムマップ。"
   ],
-  "measureNote": "物理行数は空行・コメント込み。配下の追跡済み・非無視ファイルから集計。ファイル総数はテンプレート追加前。",
+  "measureNote": "物理行数は空行・コメント込み。m14 (b18b99b) 時点の追跡済み・非無視ファイルから集計。リポジトリ総ファイル数865件には public/assets/ のPNG 84件を含む。",
   "measures": [
-    ["ゲームコア TS", "16", "5,883"],
-    ["Web TS", "9", "4,862"],
-    ["シミュレータ TS", "11", "4,344"],
-    ["テスト関連 TS", "142", "39,395"],
-    ["Quint（補助モデルを含む）", "26", "16,204"],
-    ["docs/ の Markdown", "238", "22,787"]
+    ["ゲームコア TS (src/core/)", "26", "9,644"],
+    ["Web TS (src/web/)", "19", "8,492"],
+    ["シミュレータ TS (src/sim/)", "11", "4,717"],
+    ["テスト関連 TS (tests/)", "161", "48,312"],
+    ["Quint（補助モデルを含む）", "28", "17,496"],
+    ["docs/ の Markdown", "315", "26,810"]
   ],
   "checks": [
-    {"label": "今回通過", "detail": "型チェック、配布用ビルド、Vitest 97ファイル・3,149件（既存トレースを使用）。"},
-    {"label": "ゲーム進行の状態", "detail": "通常手番・遺跡報酬選択・決着の3種類。"},
-    {"label": "モデル検査の状態", "detail": "F8のラウンド末判定の保存結果は48,686状態生成／28,522状態（重複除外）。通常6×6・10ターン全体の到達状態数は未集計。", "sources": [{"label": "F8形式検証レポート", "href": "../handoffs/reports/m8a-verification.md"}]},
-    {"label": "未確認", "detail": "現時点で配信されているコミットと、手元の濃色UI・資源スプライトの実機表示。"}
+    {"label": "今回通過（b18b99b）", "detail": "npm run typecheck、npm run build、Vitest 112ファイル・3,745件全通過。霧あり3島A/B（N=40／直接対決N=80、シード 20261220..20261259）で naval と naval_hybrid を計測済み。", "sources": [{"label": "naval_hybrid テスト", "href": "../../tests/unit/core-naval-hybrid-ai.test.ts"}]},
+    {"label": "F9 形式検証（M14）", "detail": "TLC 11モデルすべて queued=0（生成 5,639,627 状態／重複除外 2,039,769 状態）、18証人（29/29 PASS）、意図的変異テスト 18/18 検知、凍結 F0〜F8 の SHA-256 無変更を確認済み。", "sources": [{"label": "F9形式検証レポート", "href": "../handoffs/reports/m14-f9-verification.md"}]},
+    {"label": "F8 形式検証（凍結基準）", "detail": "ラウンド末判定の保存結果は 48,686 状態生成／28,522 状態（重複除外）。通常 6×6・10ターン全体の到達状態数は未集計。", "sources": [{"label": "F8形式検証レポート", "href": "../handoffs/reports/m8a-verification.md"}]},
+    {"label": "M14 独立監査", "detail": "M14-A0・A1・A2・A3（Stage 1／Stage 2）の全ゲートを GPT-6.2 Sol・GPT-6 Luna の独立監査で APPROVE（Blocker・Major 各0件）。", "sources": [{"label": "M14進捗・監査サマリ", "href": "../handoffs/m14-goal-progress.md"}]},
+    {"label": "未確認・残課題", "detail": "PR #13 の main マージと本番配信、スマホ実機での濃色ジオラマUI・3島アセット表示確認、および naval_hybrid の大規模シード検証は未実施。"}
   ]
 }
 </script>
@@ -291,7 +345,14 @@
   get('focus').textContent = report.focus;
   const revision = element(report.revisionUrl ? 'a' : 'span', report.revision);
   if (report.revisionUrl) revision.href = report.revisionUrl;
-  get('snapshot').append(report.asOf + ' · main ', revision);
+  const branch = report.branch || 'main';
+  const snapshot = get('snapshot');
+  snapshot.append(report.asOf + ' · ' + branch + ' ', revision);
+  if (report.prLabel && report.prUrl) {
+    const pr = element('a', report.prLabel);
+    pr.href = report.prUrl;
+    snapshot.append(' · ', pr);
+  }
 
   for (const metric of report.metrics) {
     const card = element('article', '', 'metric');
@@ -376,8 +437,9 @@
     canvas.style.height = graph.height + 'px';
     ctx.scale(ratio, ratio);
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = '#728d83';
-    ctx.fillStyle = '#728d83';
+    const edgeColor = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim() || '#567d74';
+    ctx.strokeStyle = edgeColor;
+    ctx.fillStyle = edgeColor;
 
     for (const task of report.tasks) {
       const destination = nodes.get(task.id).getBoundingClientRect();
