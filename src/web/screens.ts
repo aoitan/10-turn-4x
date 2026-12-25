@@ -1,8 +1,29 @@
-// M14-WP6: 2ステップ導入（Step 1 群島セレクト・Step 2 島セットアップ）の HTML を作る純粋関数。DOM・時刻・乱数に依存しない。
-// 画面への差し込みとイベント配線は main.ts が行う。入力は島フレーバー定義（純粋データ）だけ。
+// M14-WP6: 2ステップ導入（Step 1 群島セレクト・Step 2 島セットアップ）および M16（Issue #5）マイ文明・ドロップ・図鑑の HTML を作る純粋関数。
+// DOM・時刻・乱数に依存しない。画面への差し込みとイベント配線は main.ts が行う。
+import {
+  CIV_ABILITIES,
+  CIV_ABILITY_BY_ID,
+  MAX_EQUIPPED_ABILITIES,
+  MAX_INVENTORY_ABILITIES,
+  countDiscoveredCodex,
+  getEquippedAbilityIds,
+  getIslandDropBiasSummary,
+} from "../core/civ-abilities.ts"
+import type { DropVictoryReason, OwnedAbilityItem, PlayerProfile } from "../core/civ-abilities.ts"
 import { renderIslandPreviewSvg, resolveAssetSlotHref } from "./asset-pack.ts"
-import { ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, getIslandFlavor } from "./flavors/index.ts"
+import { ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import type { FlavorIslandId, IslandFlavorDefinition } from "./flavors/index.ts"
+
+const VICTORY_REASON_SHORT: Readonly<Record<DropVictoryReason, string>> = {
+  CapitalFall: "首都陥落",
+  ScienceVictory: "科学勝利",
+  EconomicVictory: "経済勝利",
+  VpVictory: "VP判定",
+}
+
+function islandTitleOf(islandId: string): string {
+  return isFlavorIslandId(islandId) ? getIslandFlavor(islandId).title : islandId
+}
 
 const MODE_ORDER = ["human-vs-ai", "human-vs-human", "ai-vs-human", "ai-vs-ai"] as const
 const MODE_PILL_LABEL: Readonly<Record<(typeof MODE_ORDER)[number], string>> = {
@@ -31,12 +52,18 @@ export function renderIslandCardHtml(islandId: FlavorIslandId, options: { readon
     badgeHref !== null
       ? `<img class="island-badge-img" src="${escapeHtml(badgeHref)}" alt="" width="24" height="24"/>`
       : escapeHtml(f.badge)
+  const biasList = getIslandDropBiasSummary(islandId)
+  const dropHintHtml =
+    biasList.length === 0
+      ? ""
+      : `<span class="island-drop-hint">落ちやすい能力: ${escapeHtml(biasList.map((a) => `${a.emblem}${a.name}`).join("・"))}</span>`
   const body =
     `<span class="island-name">${badgeHtml} ${escapeHtml(f.title)}</span>` +
     `<span class="island-en">${escapeHtml(f.englishTitle)}</span>` +
     `<span class="island-tagline">${escapeHtml(f.tagline)}</span>` +
     `<span class="island-tags">${tags}</span>` +
     `<span class="island-diff">${escapeHtml(f.ruleSummary)}</span>` +
+    dropHintHtml +
     `<span class="island-time">${escapeHtml(f.estimatedTime)}</span>` +
     `<span class="island-cta">この島で戦う ▶</span>`
   const archive = options.archive === true
@@ -83,6 +110,150 @@ export function renderMatchModePillsHtml(selectedMode: string): string {
 export function describeIslandSetupHead(islandId: FlavorIslandId): { readonly title: string; readonly sub: string } {
   const f = getIslandFlavor(islandId)
   return { title: `${f.badge} ${f.title}`, sub: `${f.englishTitle} ／ ${f.tagline} ／ ${f.ruleSummary}` }
+}
+
+/** リザルト画面のドロップ状態（1試合1回）。 */
+export type ResultDropViewState =
+  | { readonly status: "none" }
+  | { readonly status: "added"; readonly item: OwnedAbilityItem; readonly isNewToCodex: boolean; readonly equippedNow: boolean }
+  | { readonly status: "overflow"; readonly pendingItem: OwnedAbilityItem; readonly isNewToCodex: boolean }
+  | { readonly status: "resolved"; readonly item: OwnedAbilityItem; readonly kept: boolean; readonly isNewToCodex: boolean }
+
+/** Step 2: 育てる白紙の文明パネル（装備3・手持ち5・島のドロップ偏り・図鑑ボタン・島5文明切替）。 */
+export function renderMyCivPanelHtml(profile: PlayerProfile, islandId: FlavorIslandId, useCustomCiv: boolean): string {
+  const civ = profile.civilization
+  const equippedIds = getEquippedAbilityIds(profile)
+  const equippedSet = new Set(civ.equippedUids)
+  const bias = getIslandDropBiasSummary(islandId)
+  const discovered = countDiscoveredCodex(profile)
+  const biasText =
+    bias.length === 0 ? "全能力ほぼ均等（勝ち方で傾向あり）" : bias.map((a) => `${a.emblem}${a.name}`).join("・")
+  const slotsHtml = Array.from({ length: MAX_EQUIPPED_ABILITIES }, (_, i) => {
+    const uid = civ.equippedUids[i]
+    const item = uid === undefined ? undefined : civ.inventory.find((x) => x.uid === uid)
+    if (item === undefined) {
+      return `<span class="my-civ-slot empty">装備枠 ${i + 1}: 空</span>`
+    }
+    const ab = CIV_ABILITY_BY_ID[item.abilityId]
+    return `<span class="my-civ-slot filled" data-equipped-uid="${escapeHtml(item.uid)}">${escapeHtml(`${ab.emblem} ${ab.name}（${ab.shortEffect}）`)}</span>`
+  }).join("")
+  const invHtml =
+    civ.inventory.length === 0
+      ? `<p class="note" style="margin:6px 0 0;">手持ちの能力はまだありません。1人プレイで勝利すると能力が1つドロップします（最初は白紙の文明で出陣）。</p>`
+      : `<div class="my-civ-inventory" role="group" aria-label="手持ちの文明能力">` +
+        civ.inventory
+          .map((item) => {
+            const ab = CIV_ABILITY_BY_ID[item.abilityId]
+            const isEquipped = equippedSet.has(item.uid)
+            const dupBlocked = !isEquipped && equippedIds.includes(item.abilityId)
+            const fullBlocked = !isEquipped && civ.equippedUids.length >= MAX_EQUIPPED_ABILITIES
+            const disabled = !useCustomCiv || dupBlocked || fullBlocked
+            const tag = isEquipped ? "装備中" : dupBlocked ? "同能力装備中" : fullBlocked ? "枠満杯" : "クリックで装備"
+            return (
+              `<button type="button" class="civ-card ability-card${isEquipped ? " equipped" : ""}" data-ability-uid="${escapeHtml(item.uid)}" ` +
+              `aria-pressed="${isEquipped}"${disabled ? " disabled" : ""} title="${escapeHtml(ab.description)}">` +
+              `<span class="civ-card-title"><span class="civ-emblem">${escapeHtml(ab.emblem)}</span>${escapeHtml(ab.name)}</span>` +
+              `<span class="civ-card-desc">${escapeHtml(ab.shortEffect)}</span>` +
+              `<span class="civ-card-sub">${escapeHtml(`${tag} ／ ${islandTitleOf(item.obtainedIslandId)}・${VICTORY_REASON_SHORT[item.obtainedVictoryReason]}`)}</span>` +
+              `</button>`
+            )
+          })
+          .join("") +
+        `</div>`
+  return (
+    `<div class="my-civ-head">` +
+    `<strong>${escapeHtml(civ.name)}（装備 ${civ.equippedUids.length}/${MAX_EQUIPPED_ABILITIES}・手持ち ${civ.inventory.length}/${MAX_INVENTORY_ABILITIES}）</strong>` +
+    `<span class="my-civ-actions">` +
+    `<button type="button" id="setup-open-codex">図鑑（${discovered}/${CIV_ABILITIES.length}）</button>` +
+    `<button type="button" id="setup-toggle-civ-mode" aria-pressed="${useCustomCiv}">${useCustomCiv ? "島の5文明を使う" : "育てる文明に戻す"}</button>` +
+    `</span>` +
+    `</div>` +
+    `<p class="note" style="margin:4px 0 6px;">この島で落ちやすい能力: ${escapeHtml(biasText)}（勝利時のみドロップ／VP判定は汎用寄り）</p>` +
+    `<div class="my-civ-slots">${slotsHtml}</div>` +
+    invHtml
+  )
+}
+
+/** リザルト画面: 勝利時のドロップ・即装備・手持ち満杯時の破棄/入替 UI。 */
+export function renderResultDropHtml(dropState: ResultDropViewState, profile: PlayerProfile): string {
+  if (dropState.status === "none") return ""
+  const item = dropState.status === "overflow" ? dropState.pendingItem : dropState.item
+  const ab = CIV_ABILITY_BY_ID[item.abilityId]
+  const newBadge = dropState.isNewToCodex ? `<span class="drop-new-badge">図鑑 NEW!</span>` : ""
+  const origin = `${islandTitleOf(item.obtainedIslandId)} / ${VICTORY_REASON_SHORT[item.obtainedVictoryReason]}`
+  const cardHtml =
+    `<div class="result-drop-card">` +
+    `<div class="result-drop-head"><strong>🎁 獲得能力: ${escapeHtml(`${ab.emblem} ${ab.name}`)}</strong>${newBadge}</div>` +
+    `<p class="result-drop-desc">${escapeHtml(ab.shortEffect)} — ${escapeHtml(ab.description)}（${escapeHtml(origin)}）</p>` +
+    `</div>`
+  if (dropState.status === "added") {
+    const equippedIds = getEquippedAbilityIds(profile)
+    const canEquipNow =
+      !dropState.equippedNow &&
+      profile.civilization.equippedUids.length < MAX_EQUIPPED_ABILITIES &&
+      !equippedIds.includes(item.abilityId)
+    const btnHtml = dropState.equippedNow
+      ? `<span class="note">次の試合用に装備しました。</span>`
+      : canEquipNow
+        ? `<button type="button" class="primary-btn" data-drop-equip="${escapeHtml(item.uid)}">次の試合用に装備する</button>`
+        : `<span class="note">手持ちに追加しました（次の試合のセットアップで装備を入れ替えられます）。</span>`
+    return `<div class="result-drop-box"><h3>勝利ドロップ</h3>${cardHtml}<div class="result-drop-actions">${btnHtml}</div></div>`
+  }
+  if (dropState.status === "overflow") {
+    const replaceButtons = profile.civilization.inventory
+      .map((owned) => {
+        const ownedAb = CIV_ABILITY_BY_ID[owned.abilityId]
+        const eq = profile.civilization.equippedUids.includes(owned.uid) ? "［装備中］" : ""
+        return (
+          `<button type="button" class="drop-replace-btn" data-drop-replace="${escapeHtml(owned.uid)}">` +
+          `「${escapeHtml(ownedAb.emblem + ownedAb.name)}」${eq}を捨てて受け取る</button>`
+        )
+      })
+      .join("")
+    return (
+      `<div class="result-drop-box">` +
+      `<h3>勝利ドロップ（手持ち満杯 ${MAX_INVENTORY_ABILITIES}/${MAX_INVENTORY_ABILITIES}）</h3>` +
+      cardHtml +
+      `<p class="note" style="margin:6px 0;">手持ちが満杯です。捨てる能力を1つ選んでください（捨てた能力も図鑑に残ります）。</p>` +
+      `<div class="result-drop-actions">` +
+      `<button type="button" data-drop-discard-new="true">今回の「${escapeHtml(ab.name)}」を捨てる</button>` +
+      replaceButtons +
+      `</div></div>`
+    )
+  }
+  const msg = dropState.kept
+    ? `「${ab.name}」を手持ちに迎えました（捨てた能力も図鑑に残っています）。`
+    : `「${ab.name}」を捨てました（図鑑には記録済みです）。`
+  return `<div class="result-drop-box"><h3>勝利ドロップ</h3>${cardHtml}<p class="note" style="margin:6px 0 0;">${escapeHtml(msg)}</p></div>`
+}
+
+/** 図鑑モーダルの中身（全5能力: 発見済み・累計入手回数・拾った島・拾った勝ち方）。 */
+export function renderCodexModalHtml(profile: PlayerProfile): string {
+  const discovered = countDiscoveredCodex(profile)
+  const rows = CIV_ABILITIES.map((ab) => {
+    const entry = profile.civilization.codex[ab.id]
+    if (!entry.discovered) {
+      return (
+        `<div class="codex-item locked">` +
+        `<div class="codex-head"><strong>❓ 未発見</strong><span class="note">入手 0回</span></div>` +
+        `<p class="note" style="margin:4px 0 0;">1人プレイで勝利してドロップさせると解放されます。</p>` +
+        `</div>`
+      )
+    }
+    const islands = entry.foundIslands.length === 0 ? "—" : entry.foundIslands.map(islandTitleOf).join("・")
+    const victories = entry.foundVictories.length === 0 ? "—" : entry.foundVictories.map((r) => VICTORY_REASON_SHORT[r]).join("・")
+    return (
+      `<div class="codex-item discovered">` +
+      `<div class="codex-head"><strong>${escapeHtml(`${ab.emblem} ${ab.name}`)}</strong><span>入手 ${entry.obtainedCount}回</span></div>` +
+      `<p style="margin:4px 0;">${escapeHtml(ab.shortEffect)} — ${escapeHtml(ab.description)}</p>` +
+      `<p class="note" style="margin:0;">拾った島: ${escapeHtml(islands)} ／ 拾った勝ち方: ${escapeHtml(victories)}</p>` +
+      `</div>`
+    )
+  }).join("")
+  return (
+    `<p class="note" style="margin:0 0 8px;">発見 ${discovered} / ${CIV_ABILITIES.length} ｜ 累計ドロップ ${profile.civilization.totalDrops}回（捨てた能力も図鑑に残ります）</p>` +
+    `<div class="codex-list">${rows}</div>`
+  )
 }
 
 export interface ToastTransitionSnapshot {

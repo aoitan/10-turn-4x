@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInitialState, endPlayerTurn, projectObservation } from "../../src/core/engine.ts"
 import { getRuinsRewardPool } from "../../src/core/ruins.ts"
-import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG, M9_RULE_CONFIG, M10_RULE_CONFIG, M15_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG, M9_RULE_CONFIG, M10_RULE_CONFIG, M16_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import type { EngineState } from "../../src/core/validation.ts"
 import { LEGEND_ENTRIES, renderEconomyHudHtml, renderLegendHtml } from "../../src/web/board.ts"
 import { SELECTABLE_BOARDS, buildEconomyHud, createAppState } from "../../src/web/controller.ts"
@@ -35,7 +35,7 @@ describe("M8b Web UI: 既定盤面とルール設定", () => {
     const app = createAppState()
     expect(app.boardId).toBe("grid6x6_hex")
     expect(app.baseConfig).toBe(DEFAULT_RULE_CONFIG)
-    expect(app.baseConfig).toBe(M15_RULE_CONFIG)
+    expect(app.baseConfig).toBe(M16_RULE_CONFIG)
     expect(app.baseConfig).not.toBe(M9_RULE_CONFIG)
     expect(app.game.config.roundEndVictory).toBe(true)
     expect(app.game.config.economicExcludeCapturedTiles).toBe(true)

@@ -21,6 +21,7 @@
 //
 // 乱数は探索用 Mulberry32 だけを使い、時刻・IO に依存しない。盤面プリセットは引かず、公開トポロジーから仮想盤面を組み立てる。入力は書き換えない。
 import type { AiBoardTopology, AiDecisionContext, AiOwnUnitDetail } from "../core/ai.ts"
+import type { CivAbilityId } from "../core/civ-abilities.ts"
 import type { FactionEmblem, GrantFactionEmblemSpec } from "../core/effects.ts"
 import { MAX_FACTION_EMBLEMS } from "../core/effects.ts"
 import { isTileSpecPassable } from "../core/effect-sources.ts"
@@ -87,6 +88,8 @@ export interface SanitizedAiDecisionContext {
   readonly ruleset?: PublicRulesetView
   /** M14: 公開文明 ID（島の状態のみ）。 */
   readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+  /** M16（Issue #5）: 公開装備文明能力 ID。 */
+  readonly playerAbilities?: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
   /** M14: 観測で既知（Unexplored 以外）の陸マスの資源スロット ID（島の状態のみ。観測の resourceSlotId の写し）。 */
   readonly knownResourceSlots?: Readonly<Record<TileId, string>>
 }
@@ -174,6 +177,7 @@ export function sanitizeAiDecisionContext(context: AiDecisionContext | Sanitized
     blockedUnexploredTiles: Object.freeze(blocked),
     ...(context.ruleset !== undefined ? { ruleset: context.ruleset } : {}),
     ...(context.civilizationIds !== undefined ? { civilizationIds: { A: context.civilizationIds.A, B: context.civilizationIds.B } } : {}),
+    ...(context.playerAbilities !== undefined ? { playerAbilities: { A: [...context.playerAbilities.A], B: [...context.playerAbilities.B] } } : {}),
     ...(island ? { knownResourceSlots: Object.freeze(knownSlots) } : {}),
   })
 }
@@ -517,6 +521,7 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
       visitedThisTurn: [...d.visitedThisTurn],
       stationedAtTurnStart: d.stationedAtTurnStart,
       newlyRecruited: d.newlyRecruited,
+      ...((d.warPrepBonus ?? 0) > 0 ? { warPrepBonus: d.warPrepBonus } : {}),
     }
   }
   const nearCapitalQ = (t: TileId): boolean => (distFromCapital[q].get(t) ?? 99) <= 1
@@ -778,6 +783,7 @@ function buildCandidate(s: SanitizedAiDecisionContext, rng: Rng, history: Observ
       rulesetDef,
       factionEmblems: { [p]: ownEmblems, [q]: foeEmblems } as Record<PlayerId, readonly FactionEmblem[]>,
       ...(s.civilizationIds !== undefined ? { civilizationIds: { A: s.civilizationIds.A, B: s.civilizationIds.B } } : {}),
+      ...(s.playerAbilities !== undefined ? { playerAbilities: { A: [...s.playerAbilities.A], B: [...s.playerAbilities.B] } } : {}),
     }
   }
 

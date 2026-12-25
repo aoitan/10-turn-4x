@@ -1,5 +1,6 @@
 // M14: 5層＋IslandManifest のコア側データ型（Ruleset / Scenario / Manifest）・公開 Ruleset 射影・リプレイ記録・正規ハッシュ。
 // 純粋モジュール（docs/spec/extension-architecture-and-effects.md §1.3・§2）。Flavor / AssetPack は src/web 側に置き、ここでは扱わない。
+import type { CivAbilityId } from "./civ-abilities.ts"
 import type { EffectSpec, InstantEffectSpec, NonEmblemInstantEffectSpec } from "./effects.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type { BoardId, FacilityType, LandFeature, PlayerId, TechId, Terrain, TileId, UnitCommand } from "./types.ts"
@@ -167,6 +168,9 @@ export interface ReplayRecord {
   readonly scenarioRevision: string
   readonly civA: string
   readonly civB: string
+  /** M16（Issue #5）: 勢力 A/B の装備文明能力 ID（省略時は空）。 */
+  readonly abilitiesA?: readonly CivAbilityId[]
+  readonly abilitiesB?: readonly CivAbilityId[]
   /** 再生時の PRNG 初期シード。常に baseConfig.rngSeed より優先する。 */
   readonly rngSeed: number
   readonly commands: readonly ReplayCommand[]

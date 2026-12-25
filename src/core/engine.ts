@@ -8,6 +8,8 @@
 //     { ok: false, state（入力そのもの）, reason, events: [] } で返す。UI と MBT はこれで分岐する。
 //   - 「進行中であるはず」の前提を表明したい呼び出し側は assertPlaying を使う（決着後・手番外は例外）。
 //   - 盤面プリセットの不整合など、プログラムの誤りは RangeError を投げる。
+import { CIV_ABILITY_BY_ID, validatePlayerAbilities } from "./civ-abilities.ts"
+import type { CivAbilityId } from "./civ-abilities.ts"
 import { factionSources } from "./effect-sources.ts"
 import type { FirstStepScoutSpec, LayeredResolution } from "./effects.ts"
 import type { GameEvent } from "./events.ts"
@@ -91,6 +93,54 @@ export {
   civilizationOfConfig,
   getCivilizationSpec,
 } from "./civilizations.ts"
+export type {
+  AbilityCodexEntry,
+  AbilityDropRecord,
+  CivAbilityCategory,
+  CivAbilityDefinition,
+  CivAbilityId,
+  CivilizationProgress,
+  DropIslandId,
+  DropRecordOutcome,
+  DropTableEntry,
+  DropVictoryReason,
+  OwnedAbilityItem,
+  PlayerProfile,
+  ToggleEquipResult,
+} from "./civ-abilities.ts"
+export {
+  ABILITY_DROP_TABLES,
+  CIV_ABILITIES,
+  CIV_ABILITY_BY_ID,
+  CIV_ABILITY_IDS,
+  DEFAULT_CIV_NAME,
+  DROP_ISLAND_IDS,
+  DROP_VICTORY_REASONS,
+  MAX_CIV_NAME_LENGTH,
+  MAX_EQUIPPED_ABILITIES,
+  MAX_INVENTORY_ABILITIES,
+  PROFILE_SCHEMA_VERSION,
+  PROFILE_STORAGE_KEY,
+  countDiscoveredCodex,
+  createEmptyPlayerProfile,
+  getCivAbility,
+  getDropTable,
+  getEquippedAbilityIds,
+  getIslandDropBiasSummary,
+  isCivAbilityId,
+  isDropIslandId,
+  isDropVictoryReason,
+  parsePlayerProfile,
+  recordDropToProfile,
+  renameCivilization,
+  resolveOverflowDiscardNew,
+  resolveOverflowReplaceItem,
+  rollAbilityDrop,
+  sanitizeCivName,
+  serializePlayerProfile,
+  toggleEquipAbility,
+  validatePlayerAbilities,
+} from "./civ-abilities.ts"
 export type { CivilizationId, CivilizationSpec } from "./civilizations.ts"
 export {
   firstArrivalScienceOf,
@@ -110,6 +160,7 @@ export {
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
   M15_RULE_CONFIG,
+  M16_RULE_CONFIG,
   RESOURCE_VARIANTS,
   SCOUT_VISION_MODES,
   getEconomicVictoryTreasury,
@@ -456,6 +507,9 @@ export function applyCommand(state: EngineState, command: UnitCommand): CommandR
 export interface IslandStartOptions {
   readonly civA: string
   readonly civB: string
+  /** M16（Issue #5）: 勢力ごとの装備文明能力 ID（最大3・重複不可）。 */
+  readonly abilitiesA?: readonly CivAbilityId[]
+  readonly abilitiesB?: readonly CivAbilityId[]
   readonly rngSeed?: number
 }
 
@@ -512,6 +566,12 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
   const civB = ruleset.civilizations[options.civB]
   if (civA === undefined) throw new RangeError(`未知の文明 ID（A）: ${options.civA}`)
   if (civB === undefined) throw new RangeError(`未知の文明 ID（B）: ${options.civB}`)
+  const abilitiesA = validatePlayerAbilities(options.abilitiesA ?? [])
+  const abilitiesB = validatePlayerAbilities(options.abilitiesB ?? [])
+  const abilityEffectsA = abilitiesA.flatMap((id) => CIV_ABILITY_BY_ID[id].effects)
+  const abilityEffectsB = abilitiesB.flatMap((id) => CIV_ABILITY_BY_ID[id].effects)
+  const combinedEffectsA = [...civA.effects, ...abilityEffectsA]
+  const combinedEffectsB = [...civB.effects, ...abilityEffectsB]
   const initialTechsOf = (effects: typeof civA.effects): TechId[] =>
     TECH_IDS.filter((t) => effects.some((e) => e.kind === "InitialTech" && e.tech === t))
   // FirstStepScout は偵察視界モード（RuleConfig.playerScoutVisionMode）へ写す。視界計算はこのモードだけを参照する。
@@ -534,12 +594,12 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
     medievalRequiredTechs: ruleset.techOverrides.medievalRequiredTechs,
     techSpreadDelayTurns: ruleset.techOverrides.spreadDelayTurns,
     playerInitialTechs: {
-      A: TECH_IDS.filter((t) => base.playerInitialTechs.A.includes(t) || initialTechsOf(civA.effects).includes(t)),
-      B: TECH_IDS.filter((t) => base.playerInitialTechs.B.includes(t) || initialTechsOf(civB.effects).includes(t)),
+      A: TECH_IDS.filter((t) => base.playerInitialTechs.A.includes(t) || initialTechsOf(combinedEffectsA).includes(t)),
+      B: TECH_IDS.filter((t) => base.playerInitialTechs.B.includes(t) || initialTechsOf(combinedEffectsB).includes(t)),
     },
     playerScoutVisionMode: {
-      A: scoutModeOf(civA.effects, base.playerScoutVisionMode.A),
-      B: scoutModeOf(civB.effects, base.playerScoutVisionMode.B),
+      A: scoutModeOf(combinedEffectsA, base.playerScoutVisionMode.A),
+      B: scoutModeOf(combinedEffectsB, base.playerScoutVisionMode.B),
     },
     rngSeed: options.rngSeed ?? base.rngSeed,
   })
@@ -571,6 +631,7 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
     islandId: manifest.islandId,
     scenarioId: scenario.id,
     civilizationIds: { A: civA.id, B: civB.id },
+    ...(abilitiesA.length > 0 || abilitiesB.length > 0 ? { playerAbilities: { A: abilitiesA, B: abilitiesB } } : {}),
   })
 }
 
@@ -609,7 +670,13 @@ export function replayRecord(record: ReplayRecord, resolveIsland: (islandId: str
   if (scenarioRevision !== record.scenarioRevision) {
     throw new RangeError(`scenarioRevision 不一致: ${record.scenarioRevision} / ${scenarioRevision}`)
   }
-  let state = createInitialStateFromIsland(manifest, { civA: record.civA, civB: record.civB, rngSeed: record.rngSeed })
+  let state = createInitialStateFromIsland(manifest, {
+    civA: record.civA,
+    civB: record.civB,
+    ...(record.abilitiesA !== undefined && record.abilitiesA.length > 0 ? { abilitiesA: record.abilitiesA } : {}),
+    ...(record.abilitiesB !== undefined && record.abilitiesB.length > 0 ? { abilitiesB: record.abilitiesB } : {}),
+    rngSeed: record.rngSeed,
+  })
   const states: EngineState[] = [state]
   record.commands.forEach((command, i) => {
     const r = command.kind === "EndPlayerTurn" ? endPlayerTurn(state) : applyCommand(state, command)

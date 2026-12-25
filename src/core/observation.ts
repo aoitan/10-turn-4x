@@ -9,6 +9,8 @@
 //   初期探索: 両首都と初期 visibleTiles を探索済みにし、初期スナップショットを持つ（M5a-04）。
 //   同期: 毎操作の後に visibleTiles(p) を探索済みへ加え、そのマスのスナップショットを真の値で上書きする。視界外の探索済みマスは
 //     前のスナップショットを保つ（再暗転）。
+import { CIV_ABILITY_BY_ID } from "./civ-abilities.ts"
+import type { CivAbilityId } from "./civ-abilities.ts"
 import { connectedEmpireSources, factionSourcesWithScope, ownTileSources, resourceSlotIdOf, scopeOf } from "./effect-sources.ts"
 import type { EffectTile } from "./effect-sources.ts"
 import { resolveCombatDamageBreakdown } from "./effects.ts"
@@ -106,6 +108,8 @@ export interface ObservedUnit {
    * 自軍・視界内・全公開（God・霧なし・決着後）は真値。
    */
   readonly newlyRecruited: boolean | null
+  /** M16（Issue #5）: 戦支度ボーナス。自軍と全公開時のみ開示（霧あり進行中の敵部隊には一切載せない）。 */
+  readonly warPrepBonus?: number
 }
 
 /** 公開されている勢力の経済。 */
@@ -384,7 +388,15 @@ export function projectObservation(state: EngineState, viewer: ObservationViewer
     if (!alive(u)) continue
     if (isPublic || u.owner === viewer || sight.has(u.pos)) {
       const flagShown = isPublic || u.owner === viewer || visible.has(u.pos)
-      units[id] = { id, owner: u.owner, pos: u.pos, hp: u.hp, newlyRecruited: flagShown ? u.newlyRecruited : null }
+      const warPrepShown = isPublic || u.owner === viewer
+      units[id] = {
+        id,
+        owner: u.owner,
+        pos: u.pos,
+        hp: u.hp,
+        newlyRecruited: flagShown ? u.newlyRecruited : null,
+        ...(warPrepShown && (u.warPrepBonus ?? 0) > 0 ? { warPrepBonus: u.warPrepBonus } : {}),
+      }
     }
   }
 
@@ -618,7 +630,7 @@ export function projectEventForViewer(
     return {
       ...event,
       ...(targetSeen ? {} : { forestReduction: 0, defenseReduction: 0 }),
-      ...(fromSeen ? {} : { hillBonus: 0 }),
+      ...(fromSeen ? {} : { hillBonus: 0, ...(event.warPrepBonus !== undefined ? { warPrepBonus: 0 } : {}) }),
     }
   }
   const fromSeen = seen(event.fromTile)
@@ -626,7 +638,14 @@ export function projectEventForViewer(
   return {
     ...event,
     ...(targetSeen ? {} : { forestReduction: 0, defenseReduction: 0 }),
-    ...(fromSeen ? {} : { hillBonus: 0, attackerForestReduction: 0, attackerDefenseReduction: 0 }),
+    ...(fromSeen
+      ? {}
+      : {
+          hillBonus: 0,
+          attackerForestReduction: 0,
+          attackerDefenseReduction: 0,
+          ...(event.warPrepBonus !== undefined ? { warPrepBonus: 0 } : {}),
+        }),
   }
 }
 
@@ -719,6 +738,8 @@ export interface ObservedCombatOptions {
   readonly attackerStationedAtTurnStart?: boolean
   /** 公開済みの文明 ID（セットアップ時に公開）。 */
   readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+  /** 公開済みの装備文明能力 ID（M16 / Issue #5）。 */
+  readonly playerAbilities?: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
 }
 
 const COMBAT_KINDS: ReadonlySet<string> = new Set(["CombatAtkMod", "CombatDefMod", "CounterAtkMod", "IgnoreTerrainDefense"])
@@ -770,6 +791,12 @@ function observedCombatSide(
   const civId = options.civilizationIds?.[unit.owner]
   const civ = civId === undefined ? undefined : ruleset.civilizations[civId]
   if (civ !== undefined && civ.effects.length > 0) faction.push({ sourceKind: "civ", sourceId: `civ:${civ.id}`, labelKey: civ.labelKey, effects: civ.effects })
+  for (const abilityId of options.playerAbilities?.[unit.owner] ?? []) {
+    const ability = CIV_ABILITY_BY_ID[abilityId]
+    if (ability !== undefined && ability.effects.length > 0) {
+      faction.push({ sourceKind: "civ", sourceId: `ability:${ability.id}`, labelKey: ability.labelKey, effects: ability.effects })
+    }
+  }
   const own = obs.viewer === "God" ? unit.owner === "A" : unit.owner === obs.viewer
   const emblems = own ? obs.ownEmblems : obs.opponentEmblems
   if (emblems === null) {
@@ -783,6 +810,22 @@ function observedCombatSide(
   const archetype = resolveDefaultArchetype(ruleset)
   if (archetype.effects.length > 0) {
     sources.push({ sourceKind: "unit", sourceId: `unit:${archetype.id}`, labelKey: `unit.${archetype.id}`, effects: archetype.effects })
+  }
+  if ((unit.warPrepBonus ?? 0) > 0) {
+    sources.push({
+      sourceKind: "unit",
+      sourceId: `unit:${unit.id}:war_prep`,
+      labelKey: "unit.war_prep",
+      effects: [
+        {
+          kind: "CombatAtkMod",
+          delta: unit.warPrepBonus as number,
+          appliesTo: "all_first",
+          condition: "always",
+          stackKey: "unit_war_prep",
+        },
+      ],
+    })
   }
   return {
     side: { sources, stationedAtTurnStart: stationed, standingFeature: tile?.terrain === "Land" ? tile.feature : null },

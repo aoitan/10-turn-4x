@@ -21,6 +21,7 @@ const files = listWebFiles()
 /** web が import してよい src/core の公開 API（M14-WP6 §4.6）。resolver・economy・rng・ai・島データ本体などの内部実装は禁止。 */
 const CORE_PUBLIC_API: readonly string[] = [
   "ai-runner.ts",
+  "civ-abilities.ts",
   "civilizations.ts",
   "effect-sources.ts",
   "effects.ts",

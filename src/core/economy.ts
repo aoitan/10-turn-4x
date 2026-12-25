@@ -85,7 +85,7 @@ type StableConfig = Pick<RuleConfig, "connectedIncome" | "enclaveIncome"> &
 type EffectState = {
   readonly tiles: TileTable
   readonly connectedTiles: ConnectedTiles
-} & Pick<EffectContext, "rulesetDef" | "factionEmblems" | "civilizationIds">
+} & Pick<EffectContext, "rulesetDef" | "factionEmblems" | "civilizationIds" | "playerAbilities">
 
 const ctxOf = (config: Partial<RuleConfig>, effects?: Pick<EconomyEffects, "rulesetDef">): EffectContext =>
   effects?.rulesetDef === undefined ? { config } : { config, rulesetDef: effects.rulesetDef }

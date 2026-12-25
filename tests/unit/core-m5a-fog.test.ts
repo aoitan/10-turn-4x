@@ -32,6 +32,7 @@ import {
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
   M15_RULE_CONFIG,
+  M16_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -64,7 +65,7 @@ describe("M5a-T02a: fogEnabled と M4B_RULE_CONFIG（M5a-06）", () => {
     expect(M3_RULE_CONFIG.fogEnabled).toBe(false)
     expect({ ...M4B_RULE_CONFIG, fogEnabled: true, ruinsChoiceEnabled: false, ruinsCandidateCount: 1 }).toEqual(M5A_RULE_CONFIG)
     expect({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true }).toEqual(M5C_RULE_CONFIG)
-    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M16_RULE_CONFIG)
     expect(M9_RULE_CONFIG.fogEnabled).toBe(true)
     expect(M8_RULE_CONFIG.fogEnabled).toBe(true)
     expect(Object.isFrozen(M4B_RULE_CONFIG)).toBe(true)

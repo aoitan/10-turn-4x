@@ -1,6 +1,11 @@
 // 画面の状態遷移（純粋ロジック）。DOM に触れず、エンジンの公開操作だけを呼ぶ。
 // 1操作 = エンジンの1操作（stepUnit / attackUnit / endPlayerTurn）。画面は結果を描くだけ。
 import {
+  MAX_EQUIPPED_ABILITIES,
+  validatePlayerAbilities,
+} from "../core/civ-abilities.ts"
+import type { CivAbilityId } from "../core/civ-abilities.ts"
+import {
   additionalResearch,
   attackUnit,
   buildFacility,
@@ -179,6 +184,8 @@ export interface AppState {
   readonly baseConfig: RuleConfig
   /** 勢力ごとの選択文明（M9）。切り替えると同じ盤面を最初から始め直す。 */
   readonly civilizations: Readonly<Record<PlayerId, string>>
+  /** 勢力ごとの装備文明能力（M16 / Issue #5）。空なら能力なし。 */
+  readonly playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
   /** 徴兵の配置先マスを選んでいる最中（候補が2マス以上のとき）。 */
   readonly recruiting: boolean
   /** 対戦モード（既定は人間 vs 人間）。 */
@@ -341,6 +348,7 @@ function observedFactionSources(game: EngineState, obs: PlayerObservation, playe
 export interface OwnCombatInfo {
   readonly attackerStationedAtTurnStart: TileId
   readonly civilizationIds: Readonly<Record<PlayerId, string>>
+  readonly playerAbilities?: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
 }
 
 function hiddenSideCombatEffects(obs: PlayerObservation, ruleset: PublicRulesetView, owner: PlayerId): EffectSpec[] {
@@ -400,6 +408,7 @@ export function predictCombatFromObservation(
   const options = {
     attackerStationedAtTurnStart: attackerObs.pos === ownCombatInfo.attackerStationedAtTurnStart,
     civilizationIds: ownCombatInfo.civilizationIds,
+    ...(ownCombatInfo.playerAbilities !== undefined ? { playerAbilities: ownCombatInfo.playerAbilities } : {}),
   }
   const predicted =
     kind === "melee"
@@ -446,6 +455,7 @@ export function buildCombatPrediction(
   return predictCombatFromObservation(obs, publicRulesetForGame(game), kind, attackerId, targetTile, {
     attackerStationedAtTurnStart: attacker.stationedAtTurnStart,
     civilizationIds: publicCivilizationIds(game),
+    ...(game.playerAbilities !== undefined ? { playerAbilities: game.playerAbilities } : {}),
   })
 }
 
@@ -497,6 +507,8 @@ export function exportReplayRecord(app: AppState): ReplayRecord | null {
     scenarioRevision: computeDefinitionRevision(scenario),
     civA: app.civilizations.A,
     civB: app.civilizations.B,
+    ...(app.playerAbilities.A.length > 0 ? { abilitiesA: [...app.playerAbilities.A] } : {}),
+    ...(app.playerAbilities.B.length > 0 ? { abilitiesB: [...app.playerAbilities.B] } : {}),
     rngSeed: app.game.config.rngSeed,
     commands: app.replayCommands,
   }
@@ -663,6 +675,7 @@ interface StartOptions {
   readonly boardZoom: BoardZoom
   readonly baseConfig: RuleConfig
   readonly civilizations: Readonly<Record<PlayerId, string>>
+  readonly playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
   readonly aiAutoPlay: boolean
@@ -671,15 +684,24 @@ interface StartOptions {
 }
 
 /** 島の初期状態（マニフェスト由来。霧・海進入・勝利閾値などは島の Ruleset が決める）。 */
-function createIslandGame(islandId: IslandId, civilizations: Readonly<Record<PlayerId, string>>): EngineState {
-  return createInitialStateFromIsland(getCoreIslandManifest(islandId), { civA: civilizations.A, civB: civilizations.B })
+function createIslandGame(
+  islandId: IslandId,
+  civilizations: Readonly<Record<PlayerId, string>>,
+  playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>>,
+): EngineState {
+  return createInitialStateFromIsland(getCoreIslandManifest(islandId), {
+    civA: civilizations.A,
+    civB: civilizations.B,
+    ...(playerAbilities.A.length > 0 ? { abilitiesA: playerAbilities.A } : {}),
+    ...(playerAbilities.B.length > 0 ? { abilitiesB: playerAbilities.B } : {}),
+  })
 }
 
 function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEntry[]): AppState {
   const game =
     o.islandId === null
       ? createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig, o.civilizations as Readonly<Record<PlayerId, CivilizationId>>))
-      : createIslandGame(o.islandId, o.civilizations)
+      : createIslandGame(o.islandId, o.civilizations, o.playerAbilities)
   return {
     screen: o.screen,
     islandId: o.islandId,
@@ -695,6 +717,7 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
     boardZoom: o.boardZoom,
     baseConfig: o.baseConfig,
     civilizations: o.civilizations,
+    playerAbilities: o.playerAbilities,
     recruiting: false,
     matchMode: o.matchMode,
     aiProfile: o.aiProfile,
@@ -719,6 +742,7 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     boardZoom: state.boardZoom,
     baseConfig: state.baseConfig,
     civilizations: state.civilizations,
+    playerAbilities: state.playerAbilities,
     matchMode: state.matchMode,
     aiProfile: state.aiProfile,
     aiAutoPlay: state.aiAutoPlay,
@@ -743,6 +767,8 @@ export interface CreateAppOptions {
   readonly config?: RuleConfig
   /** 勢力ごとの選択文明（M9）。省略時は config から逆引き（既定は none）。島開始では島の文明 ID。 */
   readonly civilizations?: Partial<Record<PlayerId, string>>
+  /** 勢力ごとの装備文明能力（M16 / Issue #5）。 */
+  readonly playerAbilities?: Partial<Record<PlayerId, readonly CivAbilityId[]>>
   /** 島で開始する（M14-WP6）。指定すると createInitialStateFromIsland で初期化し、boardId・config は無視する。 */
   readonly islandId?: IslandId
   /** 開始時の画面段階。島指定なしの互換経路は既定 "playing"、島指定は既定 "playing"（ブラウザ起動は "archipelago" を渡す）。 */
@@ -759,6 +785,10 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       ? { A: options.civilizations?.A ?? ISLAND_NONE_CIVILIZATION[islandId], B: options.civilizations?.B ?? ISLAND_NONE_CIVILIZATION[islandId] }
       : { A: options.civilizations?.A ?? civilizationOfConfig(baseConfig, "A"), B: options.civilizations?.B ?? civilizationOfConfig(baseConfig, "B") },
   )
+  const playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>> = Object.freeze({
+    A: validatePlayerAbilities(options.playerAbilities?.A ?? []),
+    B: validatePlayerAbilities(options.playerAbilities?.B ?? []),
+  })
   return buildState(
     {
       islandId,
@@ -771,6 +801,7 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       boardZoom: options.boardZoom ?? DEFAULT_BOARD_ZOOM,
       baseConfig,
       civilizations,
+      playerAbilities,
       matchMode: options.matchMode ?? "human-vs-human",
       aiProfile: options.aiProfile ?? "balanced",
       aiAutoPlay: options.aiAutoPlay ?? true,
@@ -792,6 +823,19 @@ export function setCivilization(state: AppState, player: PlayerId, civ: string):
   const civName =
     state.islandId === null ? getCivilizationSpec(civ as CivilizationId).name : (getIslandFlavor(state.islandId).civilizations[civ]?.title ?? civ)
   return startGame(state, { civilizations }, (label) => ({ kind: "CivilizationChanged", player, civName, label }))
+}
+
+/** 勢力 player の装備文明能力（M16 / Issue #5）を更新する。最大3・重複不可。能力装備時は島の固定文明を無印へそろえる。 */
+export function setPlayerAbilities(state: AppState, player: PlayerId, abilities: readonly CivAbilityId[]): AppState {
+  const clean = validatePlayerAbilities(abilities.slice(0, MAX_EQUIPPED_ABILITIES))
+  const prev = state.playerAbilities[player]
+  const same = prev.length === clean.length && prev.every((id, i) => id === clean[i])
+  const noneCiv = state.islandId === null ? "none" : ISLAND_NONE_CIVILIZATION[state.islandId]
+  const needResetCiv = clean.length > 0 && state.civilizations[player] !== noneCiv
+  if (same && !needResetCiv) return state
+  const playerAbilities = Object.freeze({ ...state.playerAbilities, [player]: clean })
+  const civilizations = needResetCiv ? Object.freeze({ ...state.civilizations, [player]: noneCiv }) : state.civilizations
+  return startGame(state, { playerAbilities, civilizations }, (label) => ({ kind: "GameRestarted", label }))
 }
 
 /** 島の文明を無印へそろえる（島切替・やり直し用）。 */
@@ -932,7 +976,8 @@ export function describeTileDetail(
     if (!own) return { label: "部隊", value: `${seenUnit.id}（勢力${seenUnit.owner}、HP${seenUnit.hp}${seenUnit.newlyRecruited === true ? "、今ターン徴兵" : ""}）` }
     const unit = game.units[seenUnit.id]
     const state = unit.newlyRecruited ? "今ターン徴兵（行動できない）" : unit.actedThisTurn ? "行動済" : "未行動"
-    return { label: "部隊", value: `${unit.id}（勢力${unit.owner}、HP${unit.hp}、移動力${unit.mp}、${state}）` }
+    const prep = (unit.warPrepBonus ?? 0) > 0 ? `、戦支度(+${unit.warPrepBonus})` : ""
+    return { label: "部隊", value: `${unit.id}（勢力${unit.owner}、HP${unit.hp}、移動力${unit.mp}、${state}${prep}）` }
   }
   if (observed === undefined) return { title, rows: [] }
   if (observed.visibility === "Unexplored") {

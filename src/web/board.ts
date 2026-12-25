@@ -1,5 +1,6 @@
 // 盤面を SVG の文字列にする（仮アート：色＋形/記号）。DOM に触れないので、単体テストで内容を確かめられる。
 // 描画位置は MapGraph.layoutMeta だけから決める（pointy-top ヘクス）。エンジンのロジックは参照しない。
+import { CIV_ABILITY_BY_ID } from "../core/civ-abilities.ts"
 import { getAvailableAttacks, getAvailableMoves, getAvailableRangedTargets, getAvailableRecruitTiles, getCivilizationSpec, hasTech } from "../core/engine.ts"
 import type { CivilizationId, EngineState } from "../core/engine.ts"
 import type { MapGraph } from "../core/map-graph.ts"
@@ -1243,8 +1244,9 @@ export function describeSelection(game: EngineState, selected: UnitId | null, vi
   const attackVisible = attacks.filter(isVisible)
   const damage = attackVisible.length === 0 ? "" : ` 予測先制ダメージ:${attackVisible.map((t) => `#${t}=${predictFirstStrikeDamage(game, selected, t, viewer) ?? "?"}`).join(" ")}`
   const hidden = attacks.length + rangedTargets.length > attackVisible.length + rangedVisible.length ? " 視界外の標的の予測ダメージは不明（攻(?)・射(?)）" : ""
+  const prep = (unit.warPrepBonus ?? 0) > 0 ? `・戦支度(+${unit.warPrepBonus})` : ""
   return (
-    `選択中: ${unit.id}（マス${unit.pos}、HP:${unit.hp}、移動力:${unit.mp}、${unit.actedThisTurn ? "行動済" : "未行動"}）` +
+    `選択中: ${unit.id}（マス${unit.pos}、HP:${unit.hp}、移動力:${unit.mp}、${unit.actedThisTurn ? "行動済" : "未行動"}${prep}）` +
     ` 移動先:${moves.length === 0 ? "なし" : moves.map((t) => `#${t}`).join(" ")}` +
     ` 攻撃先:${attacks.length === 0 ? "なし" : attacks.map((t) => `#${t}`).join(" ")}` +
     ` 射撃先:${rangedTargets.length === 0 ? "なし" : rangedTargets.map((t) => `#${t}`).join(" ")}` +
@@ -1444,7 +1446,13 @@ export function renderEconomyHudHtml(hud: EconomyHud): string {
  * 遺跡報酬の候補ボタン（M5c-T04）。観測射影の pendingRuinsChoice だけを入力にする。
  * 候補ごとに「報酬名・効果（資金 +N・科学 +N・回復 +N）・選択」を持つ button（data-choice-index）を出す。
  */
-export function renderRuinsChoiceOptionsHtml(pending: PendingRuinsChoice, islandId?: string | null): string {
+export function renderRuinsChoiceOptionsHtml(
+  pending: PendingRuinsChoice,
+  islandId?: string | null,
+  options?: { readonly warPrepBonus?: number; readonly unitIsFullHp?: boolean },
+): string {
+  const warPrepBonus = options?.warPrepBonus ?? 0
+  const unitIsFullHp = options?.unitIsFullHp
   return pending.candidates
     .map((option, index) => {
       const flavor = resolveRuinsFlavor(option.id, islandId)
@@ -1456,7 +1464,8 @@ export function renderRuinsChoiceOptionsHtml(pending: PendingRuinsChoice, island
             ? `${flavor.emblem} ${flavor.tribeTitle}`
             : `${flavor.emblem} ${flavor.tribeTitle}（${label}）`
       const storyHtml = flavor === undefined ? "" : `<span class="ruins-story">${escapeHtml(flavor.story)}</span>`
-      return `<button type="button" class="ruins-card" data-choice-index="${index}" data-reward-id="${escapeHtml(option.id)}"><span class="ruins-head">選択: ${escapeHtml(head)}（${escapeHtml(formatRuinsOptionEffects(option))}）</span>${storyHtml}</button>`
+      const effectText = formatRuinsOptionEffects(option, warPrepBonus, unitIsFullHp)
+      return `<button type="button" class="ruins-card" data-choice-index="${index}" data-reward-id="${escapeHtml(option.id)}"><span class="ruins-head">選択: ${escapeHtml(head)}（${escapeHtml(effectText)}）</span>${storyHtml}</button>`
     })
     .join("")
 }
@@ -1678,6 +1687,15 @@ export function renderContextDockHtml(app: AppState): string {
     for (const effect of (civ === undefined ? undefined : game.rulesetDef?.civilizations[civ])?.effects ?? []) {
       const text = formatKeywordAbility(effect)
       if (text !== null) chips.push(`<span class="keyword-chip" data-source="civ">${escapeHtml(text)}</span>`)
+    }
+    for (const abilityId of game.playerAbilities?.[unit.owner] ?? []) {
+      const ability = CIV_ABILITY_BY_ID[abilityId]
+      if (ability !== undefined) {
+        chips.push(`<span class="keyword-chip" data-source="ability">${escapeHtml(`${ability.emblem}${ability.name}`)}</span>`)
+      }
+    }
+    if ((observedUnit.warPrepBonus ?? 0) > 0) {
+      chips.push(`<span class="keyword-chip" data-source="war-prep">⚔戦支度+${observedUnit.warPrepBonus}</span>`)
     }
     for (const emblem of obs.ownEmblems) {
       const label = flavor.emblems[emblem.emblemId]

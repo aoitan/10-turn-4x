@@ -157,6 +157,9 @@ export interface RuleConfig {
   readonly objectiveCandidateCount: number
   /** お題達成時の既定加算 VP（#9 のバランス検証で差し替えやすいパラメータ。仮値 12）。 */
   readonly objectiveVpBonus: number
+  // ---- M16: 戦支度（Issue #5） ----
+  /** 遺跡の回復付き報酬を満タン部隊で取ったときに付与する次攻撃（先制）ダメージ加算。0 なら従来の回復のみ。 */
+  readonly warPrepAttackBonus: number
 }
 
 /** M4a の値を保つプリセット。M4b のルール切替フラグはすべて無効（false / 0）。 */
@@ -247,6 +250,7 @@ export const M4A_RULE_CONFIG: RuleConfig = Object.freeze({
   objectiveDrawTurn: 3,
   objectiveCandidateCount: 2,
   objectiveVpBonus: 12,
+  warPrepAttackBonus: 0,
 })
 
 /** M4b の値を保つプリセット（霧なし）。M4a の値に、技術ツリー・追加研究のファンブル・内政加算・技術 VP・戦闘技術の要件を有効にしたもの。 */
@@ -309,7 +313,7 @@ export const M10_RULE_CONFIG: RuleConfig = Object.freeze({
   economicVictoryTreasury: 90,
 })
 
-/** M15 の本番採択規則（M10 に加え、T3 お題システムを有効化。仮加算 VP = 12）。 */
+/** M15 の本番採択規則（M10 に加え、T3 お題システムを有効化。仮加算 VP = 12）。凍結済み。 */
 export const M15_RULE_CONFIG: RuleConfig = Object.freeze({
   ...M10_RULE_CONFIG,
   objectivesEnabled: true,
@@ -318,8 +322,14 @@ export const M15_RULE_CONFIG: RuleConfig = Object.freeze({
   objectiveVpBonus: 12,
 })
 
-/** 既定値（M15）。 */
-export const DEFAULT_RULE_CONFIG: RuleConfig = M15_RULE_CONFIG
+/** M16 の本番採択規則（M15 に加え、遺跡の回復枠を「戦支度（満タン時は初撃+1）」へ置き換え）。 */
+export const M16_RULE_CONFIG: RuleConfig = Object.freeze({
+  ...M15_RULE_CONFIG,
+  warPrepAttackBonus: 1,
+})
+
+/** 既定値（M16）。 */
+export const DEFAULT_RULE_CONFIG: RuleConfig = M16_RULE_CONFIG
 
 /** M3 後方互換用のプリセット。M4a の追加効果をすべて無効（0）にし、行動枠は2。 */
 export const M3_RULE_CONFIG: RuleConfig = Object.freeze({
@@ -493,6 +503,7 @@ const NON_NEGATIVE_INTEGER_KEYS = [
   "additionalResearchFumbleScience",
   "vpPerTech",
   "objectiveVpBonus",
+  "warPrepAttackBonus",
 ] as const
 
 const BOOLEAN_KEYS = [

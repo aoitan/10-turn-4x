@@ -2,6 +2,7 @@
 // 情報前提（InfoRegime）と霧設定（fogEnabled）を、試合結果・掃引サマリ・抽出リプレイのすべてに持たせる。
 // 純粋な型と定数だけ。IO・時刻・乱数に依存しない。
 import type { AiCommand, AiProfile } from "../core/ai.ts"
+import type { CivAbilityId } from "../core/civ-abilities.ts"
 import type { CoreIslandManifest } from "../core/extension-types.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { ObjectiveId, PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
@@ -71,6 +72,9 @@ export interface SimIslandSpec {
   readonly manifest: CoreIslandManifest
   readonly civA: string
   readonly civB: string
+  /** M16（Issue #5）: 勢力 A/B の装備文明能力 ID（最大3）。 */
+  readonly abilitiesA?: readonly CivAbilityId[]
+  readonly abilitiesB?: readonly CivAbilityId[]
 }
 
 export interface SimMatchResult {
@@ -80,6 +84,9 @@ export interface SimMatchResult {
   readonly islandId?: string
   readonly civA?: string
   readonly civB?: string
+  /** M16（Issue #5）: 勢力 A/B の装備文明能力 ID（指定時のみ）。 */
+  readonly abilitiesA?: readonly CivAbilityId[]
+  readonly abilitiesB?: readonly CivAbilityId[]
   readonly variantId: string
   readonly configOverrides: Partial<RuleConfig>
   readonly fogEnabled: boolean

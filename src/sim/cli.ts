@@ -8,6 +8,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { AI_PROFILES } from "../core/ai.ts"
 import type { AiProfile } from "../core/ai.ts"
+import { validatePlayerAbilities } from "../core/civ-abilities.ts"
+import type { CivAbilityId } from "../core/civ-abilities.ts"
 import { ISLAND_IDS, getCoreIslandManifest } from "../core/islands/index.ts"
 import { SIM_BOARD_IDS } from "./experimental-boards.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
@@ -71,6 +73,8 @@ function parseArgs(argv: readonly string[]): CliArgs {
   let islandId: string | undefined
   let civA: string | undefined
   let civB: string | undefined
+  let abilitiesA: readonly CivAbilityId[] | undefined
+  let abilitiesB: readonly CivAbilityId[] | undefined
   let out: string | null = null
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
@@ -136,6 +140,22 @@ function parseArgs(argv: readonly string[]): CliArgs {
         if (value === undefined) fail("--civ-b には文明 ID が必要")
         civB = value
         break
+      case "--abilities-a":
+        if (value === undefined) fail("--abilities-a にはカンマ区切りの能力 ID が必要")
+        try {
+          abilitiesA = value.trim() === "" ? [] : validatePlayerAbilities(value.split(",").map((s) => s.trim()))
+        } catch (e) {
+          fail(`--abilities-a が不正: ${e instanceof Error ? e.message : String(e)}`)
+        }
+        break
+      case "--abilities-b":
+        if (value === undefined) fail("--abilities-b にはカンマ区切りの能力 ID が必要")
+        try {
+          abilitiesB = value.trim() === "" ? [] : validatePlayerAbilities(value.split(",").map((s) => s.trim()))
+        } catch (e) {
+          fail(`--abilities-b が不正: ${e instanceof Error ? e.message : String(e)}`)
+        }
+        break
       case "--out":
         if (value === undefined) fail("--out にはパスが必要")
         out = value
@@ -154,13 +174,20 @@ function parseArgs(argv: readonly string[]): CliArgs {
   let island: SimIslandSpec | undefined
   if (islandId === undefined) {
     if (civA !== undefined || civB !== undefined) fail("--civ-a / --civ-b は --island と一緒に指定する")
+    if (abilitiesA !== undefined || abilitiesB !== undefined) fail("--abilities-a / --abilities-b は --island と一緒に指定する")
   } else {
     const manifest = getCoreIslandManifest(islandId)
     const civIds = Object.keys(manifest.ruleset.civilizations)
     for (const [flag, civ] of [["--civ-a", civA], ["--civ-b", civB]] as const) {
       if (civ !== undefined && !civIds.includes(civ)) fail(`${flag} が不正: ${civ}（${civIds.join(", ")}）`)
     }
-    island = { manifest, civA: civA ?? civIds[0], civB: civB ?? civIds[0] }
+    island = {
+      manifest,
+      civA: civA ?? civIds[0],
+      civB: civB ?? civIds[0],
+      ...(abilitiesA !== undefined && abilitiesA.length > 0 ? { abilitiesA } : {}),
+      ...(abilitiesB !== undefined && abilitiesB.length > 0 ? { abilitiesB } : {}),
+    }
     boardId = (manifest.scenario.boardLabel ?? boardId) as SimBoardId
   }
   return {

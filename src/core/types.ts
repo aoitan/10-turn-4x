@@ -86,6 +86,8 @@ export interface TurnUnit {
   readonly newlyRecruited: boolean
   /** M14: ユニット種 ID（省略時は "default"。島の状態だけが持つ）。 */
   readonly archetypeId?: string
+  /** M16（Issue #5）: 戦支度ボーナス（満タンで遺跡の回復付き報酬を取ったときに付与。自分から仕掛ける最初の攻撃で発動・消費）。 */
+  readonly warPrepBonus?: number
 }
 
 export interface TileState {

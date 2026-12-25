@@ -7,6 +7,8 @@
 // 公開済みの文明、自軍の紋章（相手は公開時のみ）を発生元にし、18 効果プリミティブを汎用に評価する（資源 ID・島 ID の文字列分岐を持たない）。
 // ruleset を持たない従来（M3〜M10）の入力は、エンジンと同じく公開設定から作る互換タイル種表で解決し、M10 の評価式をそのまま保つ。
 // config は公開設定（PublicRuleConfig: 未探索の resourceVariants・rngSeed を含まない）。
+import { CIV_ABILITY_BY_ID } from "./civ-abilities.ts"
+import type { CivAbilityId } from "./civ-abilities.ts"
 import {
   connectedEmpireSources,
   factionSourcesWithScope,
@@ -53,6 +55,8 @@ export interface AiOwnUnitDetail {
   readonly visitedThisTurn: readonly TileId[]
   readonly stationedAtTurnStart: TileId
   readonly newlyRecruited: boolean
+  /** M16（Issue #5）: 自軍ユニットが保持中の戦支度ボーナス（未保持は省略）。 */
+  readonly warPrepBonus?: number
 }
 
 /** 地形・特徴を一切持たない静的位相グラフ（隣接と首都の位置だけ。どちらも公開情報）。 */
@@ -79,6 +83,8 @@ export interface AiDecisionContext {
   readonly ruleset?: PublicRulesetView
   /** M14: セットアップ時に公開される両勢力の文明 ID（ruleset.civilizations のキー）。 */
   readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+  /** M16（Issue #5）: セットアップ時に公開される装備文明能力 ID。 */
+  readonly playerAbilities?: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
   /** この手番に踏み出して通行不能と分かった未探索マス（ランナーが記憶する）。 */
   readonly blockedUnexploredTiles?: readonly TileId[]
 }
@@ -96,6 +102,12 @@ export function observedFactionSources(context: AiDecisionContext, who: PlayerId
   const civ = civId === undefined ? undefined : context.ruleset?.civilizations[civId]
   if (civ !== undefined && civ.effects.length > 0) {
     out.push({ sourceKind: "civ", sourceId: `civ:${civ.id}`, labelKey: civ.labelKey, effects: civ.effects })
+  }
+  for (const abilityId of context.playerAbilities?.[who] ?? []) {
+    const ability = CIV_ABILITY_BY_ID[abilityId]
+    if (ability !== undefined && ability.effects.length > 0) {
+      out.push({ sourceKind: "civ", sourceId: `ability:${ability.id}`, labelKey: ability.labelKey, effects: ability.effects })
+    }
   }
   const obs = context.observation
   const emblems: readonly FactionEmblem[] | null | undefined = who === context.player ? obs.ownEmblems : obs.opponentEmblems
@@ -724,7 +736,14 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     config: ctx.config,
     effectCtx,
     // M14-A2: 拡張効果のない Ruleset（M10 と等価な島）は採点だけ従来経路に戻す。効果解決（effectCtx・myFaction）は常に ctx.ruleset を使う。
-    ruleset: ctx.ruleset !== undefined && hasExtendedScoringEffects(ctx.ruleset, ctx.config, obs) ? ctx.ruleset : null,
+    // M16: playerAbilities 装備時は汎用評価経路を使う。
+    ruleset:
+      ctx.ruleset !== undefined &&
+      ((ctx.playerAbilities?.A.length ?? 0) > 0 ||
+        (ctx.playerAbilities?.B.length ?? 0) > 0 ||
+        hasExtendedScoringEffects(ctx.ruleset, ctx.config, obs))
+        ? ctx.ruleset
+        : null,
     myFaction,
     remainingTurns: Math.max(0, ctx.config.maxTurns - obs.turn + 1),
     w: WEIGHTS[profile],
@@ -1037,6 +1056,7 @@ function islandStandingValue(v: View, unit: AiOwnUnitDetail, tile: ObservedTile)
 const combatOptionsOf = (v: View, unit: AiOwnUnitDetail): ObservedCombatOptions => ({
   attackerStationedAtTurnStart: unit.pos === unit.stationedAtTurnStart,
   ...(v.ctx.civilizationIds !== undefined ? { civilizationIds: v.ctx.civilizationIds } : {}),
+  ...(v.ctx.playerAbilities !== undefined ? { playerAbilities: v.ctx.playerAbilities } : {}),
 })
 
 /** 島の状態の近接攻撃候補（観測と公開 Ruleset だけの戦闘予測 predictObservedMeleeCombat で評価）。 */
@@ -1541,16 +1561,29 @@ export function scoreRuinsRewardOption(
     }
   }
 
-  // 回復: 探索した部隊（観測上の保留の unitId）の不足 HP までだけ価値がある（1撃圏内からの脱出を加点）。
+  // 回復 / 戦支度（M16）: 負傷時は不足 HP まで回復（1撃圏内脱出を加点）。満タン時は戦支度を付与。
   if (healRequested > 0) {
     const unitId = obs.pendingRuinsChoice?.unitId
     const unit = unitId === undefined ? undefined : context.ownUnits[unitId]
-    const heal = unit === undefined ? 0 : Math.max(0, Math.min(healRequested, config.initialHp - unit.hp))
-    score += heal * w.heal
-    if (heal > 0) notes.push(`${unitId} を ${heal} 回復`)
-    if (heal > 0 && unit !== undefined && unit.hp <= config.attackPower && unit.hp + heal > config.attackPower) {
-      score += 4 * w.heal
-      notes.push("1撃圏内から回復")
+    if (unit !== undefined && unit.hp < config.initialHp) {
+      const heal = Math.max(0, Math.min(healRequested, config.initialHp - unit.hp))
+      score += heal * w.heal
+      if (heal > 0) notes.push(`${unitId} を ${heal} 回復`)
+      if (heal > 0 && unit.hp <= config.attackPower && unit.hp + heal > config.attackPower) {
+        score += 4 * w.heal
+        notes.push("1撃圏内から回復")
+      }
+    } else if (unit !== undefined && (config.warPrepAttackBonus ?? 0) > 0 && (unit.warPrepBonus ?? 0) < config.warPrepAttackBonus) {
+      const warPrepWeights: Readonly<Record<AiProfile, number>> = {
+        balanced: 3.5,
+        aggressive: 6,
+        science: 1.5,
+        economic: 1.5,
+        naval: 3.5,
+        naval_hybrid: 3.5,
+      }
+      score += warPrepWeights[profile] * config.warPrepAttackBonus
+      notes.push(`${unitId} に戦支度(+${config.warPrepAttackBonus})`)
     }
   }
 

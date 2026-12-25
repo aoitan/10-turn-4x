@@ -148,6 +148,26 @@
       .civ-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
       .civ-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px 12px; min-height: 96px; border-radius: 12px; }
       .civ-card[aria-pressed="true"] { background: linear-gradient(180deg, rgba(127, 127, 127, 0.28), rgba(127, 127, 127, 0.06)); }
+      .civ-card:disabled { opacity: .55; cursor: not-allowed; }
+      .island-drop-hint { font-size: 11px; color: var(--accent-bright); line-height: 1.35; }
+      .my-civ-panel { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+      .my-civ-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+      .my-civ-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+      .my-civ-slots { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+      .my-civ-slot { padding: 4px 8px; border-radius: 8px; font-size: 12px; border: 1px dashed var(--line); color: var(--muted); }
+      .my-civ-slot.filled { border-style: solid; border-color: var(--accent-bright); color: var(--text); background: rgba(127, 127, 127, 0.16); }
+      .my-civ-inventory { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+      .ability-card.equipped { border-color: var(--accent-bright); }
+      .result-drop-box { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--accent-bright); border-radius: 10px; background: var(--card-2); }
+      .result-drop-box h3 { margin: 0 0 6px; font-size: 14px; color: var(--accent-bright); }
+      .result-drop-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .result-drop-desc { margin: 4px 0 0; font-size: 13px; color: var(--text); }
+      .drop-new-badge { padding: 2px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--accent-bright); color: var(--primary-fg); }
+      .result-drop-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      .codex-list { display: grid; gap: 8px; }
+      .codex-item { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); }
+      .codex-item.locked { opacity: .72; }
+      .codex-head { display: flex; justify-content: space-between; gap: 8px; }
       .civ-emblem { display: inline-block; font-size: 16px; line-height: 1; vertical-align: -1px; margin-right: 3px; }
       .civ-card-title { font-family: var(--serif); font-weight: bold; font-size: 14px; line-height: 1.3; }
       .civ-card-sub { font-size: 11px; color: var(--accent); font-weight: bold; line-height: 1.35; }
@@ -599,7 +619,10 @@
       <div class="screen-inner">
         <div class="screen-head">
           <h1 id="archipelago-title" class="screen-title">10ターン4X 〜群島覇権記〜</h1>
-          <button id="archipelago-rules" type="button">ルールを見る</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="archipelago-codex" type="button">図鑑</button>
+            <button id="archipelago-rules" type="button">ルールを見る</button>
+          </div>
         </div>
         <p class="screen-sub">浮島を選ぶ。わずか10ターン（約5分）で軍事・科学・経済の覇権を競う軽量ストラテジー。</p>
         <div id="island-cards" class="island-cards" role="group" aria-label="浮島の選択"></div>
@@ -621,6 +644,10 @@
         <div class="setup-group">
           <span class="setup-label">対戦モード</span>
           <div id="setup-modes" class="mode-pill-group" role="group" aria-label="対戦モード選択"></div>
+        </div>
+        <div class="setup-group">
+          <span class="setup-label">育てる文明（装備3・手持ち5）</span>
+          <div id="my-civ-panel" class="my-civ-panel"></div>
         </div>
         <div class="setup-group">
           <span class="setup-label">あなた（勢力A）の文明</span>
@@ -835,6 +862,7 @@
           <div id="result-epilogue-box" class="result-epilogue-box">
             <p id="result-epilogue" style="margin:0;"></p>
           </div>
+          <div id="result-drop"></div>
           <div id="result-scores"></div>
           <div id="replay-section" hidden>
             <p class="note">対局記録（ReplayRecord）を書き出して再現できます。</p>
@@ -941,6 +969,16 @@
           </details>
         </div>
       </details>
+    </div>
+
+    <div id="codex-modal" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="codex-title" hidden>
+      <div class="overlay-card">
+        <div class="overlay-header">
+          <h2 id="codex-title" class="overlay-title">文明能力の図鑑</h2>
+          <button id="codex-close" type="button" class="modal-close">閉じる</button>
+        </div>
+        <div id="codex-body"></div>
+      </div>
     </div>
 
     <script type="module" src="/src/web/main.ts"></script>
