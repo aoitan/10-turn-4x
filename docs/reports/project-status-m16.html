@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プロジェクト状況</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --paper: #091315;
+    --surface: #101e22;
+    --surface-2: #16282d;
+    --ink: #e8f1ef;
+    --muted: #95afa8;
+    --line: rgba(186, 224, 214, 0.14);
+    --line-strong: rgba(186, 224, 214, 0.28);
+    --accent: #2dd4bf;
+    --link: #5eead4;
+    --link-hover: #99f6e4;
+    --focus: #38bdf8;
+    --edge: #567d74;
+    font: 16px/1.65 "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1000px 520px at 18% -8%, rgba(45, 212, 191, 0.08), transparent 60%),
+      var(--paper);
+    color: var(--ink);
+  }
+  a { color: var(--link); text-underline-offset: .19em; }
+  a:hover { color: var(--link-hover); }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+  button { font: inherit; }
+  p, h1, h2, h3 { margin: 0; }
+  p + p { margin-top: .55rem; }
+  h2 { font-size: clamp(1.4rem, 3vw, 1.8rem); letter-spacing: -.025em; }
+  code {
+    font-size: .9em;
+    overflow-wrap: anywhere;
+    background: rgba(148, 210, 198, 0.12);
+    padding: .08em .36em;
+    border-radius: .3rem;
+  }
+
+  .frame { width: min(100% - 3rem, 72rem); margin: auto; }
+  .hero {
+    color: #f2fbf8;
+    background: linear-gradient(125deg, #0b2626 0%, #103a38 55%, #0d232b 100%);
+    border-bottom: 1px solid var(--line);
+    padding-block: clamp(2.1rem, 7vw, 4.4rem) 2rem;
+  }
+  .hero h1 {
+    font-size: clamp(2.45rem, 7vw, 4.25rem);
+    letter-spacing: -.055em;
+    line-height: 1.12;
+    margin: .35rem 0 .75rem;
+  }
+  .hero .subtitle { font-size: clamp(1.08rem, 2vw, 1.3rem); max-width: 48rem; }
+  .hero .detail, .hero .meta, .hero a { color: #c7e5dc; }
+  .hero a:hover { color: #f2fbf8; }
+  .hero .detail { max-width: 54rem; margin-top: .65rem; }
+  .hero .meta { margin-top: 1.15rem; font-size: .86rem; }
+  .eyebrow { font-size: .8rem; font-weight: 650; color: var(--link); letter-spacing: .04em; }
+
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(10, 21, 24, 0.88);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav .frame { display: flex; gap: .4rem 1.6rem; flex-wrap: wrap; padding-block: .55rem; }
+  nav a { font-size: .88rem; font-weight: 650; padding: .35rem 0; text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  main { padding-bottom: 3rem; }
+  section { margin-top: 2.4rem; scroll-margin-top: 3.5rem; }
+  .section-intro { color: var(--muted); margin: .25rem 0 1rem; }
+  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; margin-top: 1.45rem; }
+  .metric, .panel, .table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: .85rem; }
+  .metric { padding: 1rem 1.15rem; min-width: 0; }
+  .metric h3 { font-size: .85rem; font-weight: 650; color: var(--muted); }
+  .metric .number {
+    margin: .12rem 0;
+    font-size: clamp(1.55rem, 4vw, 2.45rem);
+    font-weight: 750;
+    line-height: 1.25;
+    letter-spacing: -.055em;
+    font-variant-numeric: tabular-nums;
+    color: #f2fbf8;
+  }
+  .metric .note { font-size: .8rem; color: var(--muted); }
+
+  .done { --state: #34d399; --state-bg: rgba(52, 211, 153, 0.14); --state-surface: #112925; }
+  .waiting { --state: #60a5fa; --state-bg: rgba(96, 165, 250, 0.15); --state-surface: #122436; }
+  .blocking { --state: #fbbf24; --state-bg: rgba(251, 191, 36, 0.16); --state-surface: #282315; }
+  .todo { --state: #94a3b8; --state-bg: rgba(148, 163, 184, 0.14); --state-surface: #1a242c; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: .32rem;
+    color: var(--state);
+    background: var(--state-bg);
+    padding: .11rem .52rem;
+    border-radius: 1rem;
+    font-size: .73rem;
+    font-weight: 700;
+  }
+  .badge::before { content: ""; width: .38rem; height: .38rem; border-radius: 50%; background: var(--state); }
+  .legend { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .9rem; }
+  .graph-panel { padding: clamp(.8rem, 2.7vw, 1.55rem); }
+  .graph { display: flex; flex-direction: column; gap: 2rem; position: relative; isolation: isolate; padding-inline: .75rem; }
+  .graph canvas { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  .layer { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: .65rem; }
+  .node {
+    display: block;
+    text-align: left;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--state);
+    border-radius: .65rem;
+    color: var(--ink);
+    padding: .72rem .8rem;
+    cursor: pointer;
+    min-width: 0;
+    transition: background-color .15s ease, border-color .15s ease;
+  }
+  .node:hover, .node[aria-pressed="true"] { background: var(--state-surface); border-color: var(--state); }
+  .node strong { display: block; font-size: .95rem; line-height: 1.42; margin: .28rem 0; overflow-wrap: anywhere; }
+  .node small { display: block; font-size: .77rem; color: var(--muted); }
+  .node .mobile-deps { display: none; margin-top: .4rem; }
+  .task-detail { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+  .task-detail h3 { font-size: 1.05rem; margin-bottom: .2rem; color: #f2fbf8; }
+  .task-detail .relations { margin-top: .35rem; font-size: .84rem; color: var(--muted); }
+  .sources { display: flex; flex-wrap: wrap; gap: .15rem .85rem; margin-top: .5rem; font-size: .83rem; }
+
+  .table-wrap { overflow: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  caption { text-align: left; font-size: .83rem; color: var(--muted); padding: .75rem 1rem; caption-side: bottom; }
+  th, td { vertical-align: top; padding: .75rem .95rem; border-bottom: 1px solid var(--line); }
+  thead th { background: var(--surface-2); font-size: .82rem; color: var(--muted); }
+  tbody tr:hover { background: rgba(94, 234, 212, 0.03); }
+  tbody tr:last-child > * { border-bottom: 0; }
+  tbody th { font-size: .88rem; color: #f2fbf8; }
+  tbody td { font-size: .86rem; }
+  .decision-table th:first-child { width: 27%; }
+  .decision-table th:nth-child(2) { width: 30%; }
+  .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+  .spec-grid .panel { padding: 1rem 1.2rem; }
+  .spec-grid h3 { font-size: 1rem; color: #f2fbf8; }
+  .records, .verification { margin: .55rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
+  .records li + li, .verification li + li { margin-top: .65rem; }
+  .verification { margin-top: 1rem; }
+  .verification strong { margin-right: .35rem; color: #f2fbf8; }
+
+  @media (max-width: 52rem) {
+    .graph canvas { display: none; }
+    .graph { gap: .7rem; padding-inline: 0; }
+    .layer { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .node .mobile-deps { display: block; }
+  }
+  @media (max-width: 37rem) {
+    .frame { width: calc(100% - 1.5rem); }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric { padding: .75rem .85rem; }
+    .layer, .spec-grid { grid-template-columns: minmax(0, 1fr); }
+    .decision-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .decision-table tbody, .decision-table tr, .decision-table tbody th, .decision-table td { display: block; }
+    .decision-table tbody tr { padding: .8rem .95rem; border-bottom: 1px solid var(--line); }
+    .decision-table tbody tr:last-child { border-bottom: 0; }
+    .decision-table tbody th:first-child, .decision-table td { width: auto; padding: .12rem 0; border: 0; }
+    .decision-table td::before { content: attr(data-label) "　"; font-weight: 650; color: var(--muted); }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="frame">
+    <p class="eyebrow">プロジェクト状況</p>
+    <h1 id="project"></h1>
+    <p class="subtitle" id="summary"></p>
+    <p class="detail" id="focus"></p>
+    <p class="meta" id="snapshot"></p>
+  </div>
+</header>
+<nav aria-label="ページ内ナビゲーション">
+  <div class="frame">
+    <a href="#roadmap">ロードマップ</a>
+    <a href="#decisions">意思決定</a>
+    <a href="#scope">仕様と構想</a>
+    <a href="#verification">規模と検証</a>
+  </div>
+</nav>
+<main class="frame">
+  <noscript><p>このテンプレートを表示するにはJavaScriptを有効にしてください。</p></noscript>
+  <div id="metrics" class="metrics" aria-label="主要指標"></div>
+  <section id="roadmap">
+    <h2>ロードマップ</h2>
+    <p class="section-intro">矢印の先の作業は、矢印の元に依存します。項目を選ぶと詳細と根拠を表示します。</p>
+    <div class="legend" id="legend"></div>
+    <div class="panel graph-panel">
+      <div class="graph" id="graph" aria-label="作業の依存関係">
+        <canvas id="edges" aria-hidden="true"></canvas>
+      </div>
+      <div class="task-detail" id="task-detail" aria-live="polite"></div>
+    </div>
+  </section>
+  <section id="decisions">
+    <h2>意思決定</h2>
+    <p class="section-intro" id="decision-note"></p>
+    <div class="table-wrap">
+      <table class="decision-table" aria-label="未決事項と判断のタイミング">
+        <thead><tr><th scope="col">決めること</th><th scope="col">判断のタイミング</th><th scope="col">判断材料</th></tr></thead>
+        <tbody id="decision-rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="scope">
+    <h2>仕様と構想</h2>
+    <div class="spec-grid">
+      <article class="panel"><h3>現行仕様</h3><ul class="records" id="spec-current"></ul></article>
+      <article class="panel"><h3>構想・リファインメント中</h3><ul class="records" id="spec-ideas"></ul></article>
+    </div>
+  </section>
+  <section id="verification">
+    <h2>規模と検証</h2>
+    <div class="table-wrap">
+      <table>
+        <caption id="measure-note"></caption>
+        <thead><tr><th scope="col">対象</th><th scope="col">ファイル数</th><th scope="col">行数</th></tr></thead>
+        <tbody id="measure-rows"></tbody>
+      </table>
+    </div>
+    <ul class="verification" id="checks"></ul>
+  </section>
+</main>
+
+<!-- 更新時は下のJSONを差し替える。dependsOnには先行項目のidを並べる。
+     statusはdone / waiting / blocking / todo、selectedTaskは初期選択。
+     sourcesのリンクはこのHTMLからの相対パスか、httpsのURL。 -->
+<script type="application/json" id="report-data">
+{
+  "project": "10ターン4X",
+  "asOf": "2026-12-25（JST）",
+  "branch": "m16",
+  "revision": "cbb1f64",
+  "revisionUrl": "https://github.com/aoitan/10-turn-4x/commit/cbb1f644bd32d64046590f3cdb76090938d0e1d3",
+  "summary": "M14 群島拡張・PR #22（AI開始側偏り修正）・PR #23（M15 お題システムとF10形式検証）まで main に統合済み。PR #24（お題狙いAI・既定オフ）がオープン中で、新規ブランチ m16 にて Issue #5（M16 文明能力・ドロップ・戦支度）の実装・検証を完了した。",
+  "focus": "直近は m16（Issue #5）のPR作成・レビュー統合と、オープン中の PR #24 の採否判断。続いて #9 お題の点比較、#8 隘路AIの比較、#6 他人の文明（ビルド共有）、#17 実績とリーダーボード、#21 島別の海・平地アセットへ進む。",
+  "metrics": [
+    {
+      "label": "リポジトリ内ファイル",
+      "value": "890",
+      "note": "m16 cbb1f64 追跡済み・ドットパス除外・本レポート追加前（PNG 84件含む）"
+    },
+    {
+      "label": "実装の物理行数",
+      "value": "25,741",
+      "note": "src/ のTypeScript 58ファイル"
+    },
+    {
+      "label": "Vitest 通過",
+      "value": "3,793",
+      "note": "m16 cbb1f64 時点・120ファイル（全件通過）"
+    },
+    {
+      "label": "形式検証（F9 + F10）",
+      "value": "2,043,514",
+      "note": "F9 TLC 11モデル（2,039,769・変異18/18検知）＋ F10 TLC 3モデル（3,745）・全queued=0"
+    }
+  ],
+  "selectedTask": "m16-civ-abilities",
+  "tasks": [
+    {
+      "id": "base",
+      "title": "M0〜M12 古代編",
+      "status": "done",
+      "short": "対戦・バランス・UI・音響",
+      "detail": "6×6の1対1を軸に、セットアップから勝敗表示まで実装済み。M10で経済勝利と偵察文明を調整し、クラシック基準として凍結した。",
+      "dependsOn": [],
+      "sources": [
+        {
+          "label": "M10〜M12バックログ",
+          "href": "../m10-m12-backlog.md"
+        }
+      ]
+    },
+    {
+      "id": "factory",
+      "title": "アセットファクトリー連携",
+      "status": "done",
+      "short": "MCP設定と依頼手順",
+      "detail": "アセット生成の依頼手順とMCP設定を整備。M14の3島・39必須アセット量産と品質審査に活用済み。",
+      "dependsOn": [],
+      "sources": [
+        {
+          "label": "アセット制作レポート",
+          "href": "../handoffs/reports/m14-asset-production-report.md"
+        }
+      ]
+    },
+    {
+      "id": "m13",
+      "title": "M13 霧下MCTS Stage 0",
+      "status": "done",
+      "short": "オフライン研究基盤",
+      "detail": "SO-ISMCTS、比較ランナー、4目的関数を導入。最終再監査を通過し、a5643b5で統合された。",
+      "dependsOn": [
+        "base"
+      ],
+      "sources": [
+        {
+          "label": "再監査報告",
+          "href": "../handoffs/audits/M13-A01-reaudit3-sol-report.md"
+        },
+        {
+          "label": "M13コミット",
+          "href": "https://github.com/aoitan/10-turn-4x/commit/a5643b50364b4f7c820aaeb64ea12f9ca9454c4"
+        }
+      ]
+    },
+    {
+      "id": "m14-core",
+      "title": "M14 コア拡張とF9形式検証",
+      "status": "done",
+      "short": "3島・18効果・TLC 11モデル",
+      "detail": "島スキーマと18種の効果プリミティブを実装し、アストラル聖域・歯車の鉄島・胞子の菌脈（およびクラシック互換）を追加。F9のTLC 11モデルすべてqueued=0、29/29証人通過、18/18意図変異を検知した。",
+      "dependsOn": [
+        "base"
+      ],
+      "sources": [
+        {
+          "label": "F9形式検証レポート",
+          "href": "../handoffs/reports/m14-f9-verification.md"
+        },
+        {
+          "label": "仕様と検証の対応",
+          "href": "../spec/v3-traceability.md"
+        }
+      ]
+    },
+    {
+      "id": "m14-ux-assets",
+      "title": "M14 濃色ジオラマUXと3島素材",
+      "status": "done",
+      "short": "Option A HUD・84 PNG登録",
+      "detail": "盤面を大きく見せるOption A濃色ジオラマグラスHUDへ刷新。全3島の必須39スロット＋探索済み遺跡3件の42スロット（84 PNG）を登録・描画対応した。",
+      "dependsOn": [
+        "base",
+        "factory"
+      ],
+      "sources": [
+        {
+          "label": "UX再設計検証",
+          "href": "../handoffs/reports/m14-ux-redesign-verification.md"
+        },
+        {
+          "label": "アセット制作レポート",
+          "href": "../handoffs/reports/m14-asset-production-report.md"
+        }
+      ]
+    },
+    {
+      "id": "m14-balance",
+      "title": "M14 3島バランス検証と独立監査",
+      "status": "done",
+      "short": "全ゲートAPPROVE・3島計測",
+      "detail": "M14-A0〜M14-A3（Stage 1・Stage 2）の独立監査をGPT-6.2 Sol・GPT-6 Lunaで全ゲート通過。3島のバランス計測と島制作ガイドの整備まで完了した。",
+      "dependsOn": [
+        "m14-core"
+      ],
+      "sources": [
+        {
+          "label": "M14進捗・監査サマリ",
+          "href": "../handoffs/m14-goal-progress.md"
+        },
+        {
+          "label": "3島バランス報告",
+          "href": "M14-islands-balance-report.md"
+        }
+      ]
+    },
+    {
+      "id": "naval-ai",
+      "title": "海路AIと陸海ハイブリッドA/B（#3）",
+      "status": "done",
+      "short": "naval / naval_hybrid 3島比較",
+      "detail": "全軍海路突撃（naval）に加え、2体以上のときに1体を隘路経由の陸路拡張へ回すnaval_hybridと3島席交換A/B比較スクリプト（naval-hybrid-ab.ts）を実装済み。Issue #3 はクローズ済み。",
+      "dependsOn": [
+        "m14-core"
+      ],
+      "sources": [
+        {
+          "label": "naval_hybrid テスト",
+          "href": "../../tests/unit/core-naval-hybrid-ai.test.ts"
+        },
+        {
+          "label": "3島A/B比較結果",
+          "href": "../../scripts/balance-research/results/naval-hybrid-ab.md"
+        },
+        {
+          "label": "Issue #3",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/3"
+        }
+      ]
+    },
+    {
+      "id": "main-infra",
+      "title": "PR #13〜#16・#22 の main 統合",
+      "status": "done",
+      "short": "仕様一元化・CI・席偏り修正",
+      "detail": "PR #13（M14統合）、PR #14（検証対象漏れ修正・CIテスト実行）、PR #15（current-rules.md 仕様一元化と照合テスト）、PR #16（MBTトレースキャッシュ）、PR #22（heuristic AIの開始側偏りを同点崩しの塩で修正）まで main へ統合済み。",
+      "dependsOn": [
+        "m14-balance",
+        "m14-ux-assets",
+        "naval-ai"
+      ],
+      "sources": [
+        {
+          "label": "現行ルール仕様",
+          "href": "../spec/current-rules.md"
+        },
+        {
+          "label": "PR #13",
+          "href": "https://github.com/aoitan/10-turn-4x/pull/13"
+        },
+        {
+          "label": "PR #15",
+          "href": "https://github.com/aoitan/10-turn-4x/pull/15"
+        },
+        {
+          "label": "PR #16",
+          "href": "https://github.com/aoitan/10-turn-4x/pull/16"
+        },
+        {
+          "label": "PR #22",
+          "href": "https://github.com/aoitan/10-turn-4x/pull/22"
+        }
+      ]
+    },
+    {
+      "id": "m15-objectives",
+      "title": "M15 お題システムとF10形式検証（#4・PR #23）",
+      "status": "done",
+      "short": "main統合済み（PR #23）",
+      "detail": "仮4枚（撃破・到達・奪取・少数精鋭）、T3各自独立抽選で2枚から1枚選択、捨て札の永久非公開、手番末判定、仮加算12VP、タイブレークVP反映、F10 TLC 3モデル＋4証人＋MBTを実装。PR #23 として main にマージ済み、Issue #4 はクローズ済み。",
+      "dependsOn": [
+        "main-infra"
+      ],
+      "sources": [
+        {
+          "label": "PR #23",
+          "href": "https://github.com/aoitan/10-turn-4x/pull/23"
+        },
+        {
+          "label": "Issue #4",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/4"
+        },
+        {
+          "label": "F10 Quintモデル",
+          "href": "../../formal/f10_objectives.qnt"
+        },
+        {
+          "label": "M15 ユニットテスト",
+          "href": "../../tests/unit/core-m15-objectives.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "pr-24-obj-ai",
+      "title": "PR #24 お題狙いAI（既定オフ）",
+      "status": "waiting",
+      "short": "feat/objective-pursuit-ai（レビュー待ち）",
+      "detail": "heuristic AI に選んだお題を狙う評価を追加する PR #24（既定はオフ）がオープン中。レビュー・評価と統合可否の判断待ち。",
+      "dependsOn": [
+        "m15-objectives"
+      ],
+      "sources": [
+        {
+          "label": "PR #24",
+          "href": "https://github.com/aoitan/10-turn-4x/pull/24"
+        }
+      ]
+    },
+    {
+      "id": "m16-civ-abilities",
+      "title": "M16 文明能力・ドロップ・戦支度（#5）",
+      "status": "waiting",
+      "short": "m16 cbb1f64（PR作成・統合待ち）",
+      "detail": "戦支度（M16_RULE_CONFIG: warPrepAttackBonus=1、回復付き遺跡で負傷時は回復・満タン時は非累積+1を付与し次の自発攻撃で消費・霧越し秘匿）、暫定5能力、島×勝利理由別ドロップ表、図鑑、共通プロフィール保存（10turn4x.profile.v1）、育てる文明UIと既存5文明共存、sim CLIオプション（--abilities-a / --abilities-b）を実装・検証済み。",
+      "dependsOn": [
+        "m15-objectives"
+      ],
+      "sources": [
+        {
+          "label": "Issue #5",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/5"
+        },
+        {
+          "label": "文明能力モジュール",
+          "href": "../../src/core/civ-abilities.ts"
+        },
+        {
+          "label": "戦支度テスト",
+          "href": "../../tests/unit/core-issue5-war-prep.test.ts"
+        },
+        {
+          "label": "文明能力テスト",
+          "href": "../../tests/unit/core-issue5-civ-abilities.test.ts"
+        },
+        {
+          "label": "Web UIテスト",
+          "href": "../../tests/unit/web-issue5-abilities-ui.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "issue-6-share",
+      "title": "他人の文明・ビルド共有（#6）",
+      "status": "todo",
+      "short": "装備ビルドの共有導線",
+      "detail": "M16 で導入した育てる文明（装備最大3能力）のビルドを他プレイヤーと共有・対戦できるようにする拡張。m16 統合後に設計・着手。",
+      "dependsOn": [
+        "m16-civ-abilities"
+      ],
+      "sources": [
+        {
+          "label": "Issue #6",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/6"
+        }
+      ]
+    },
+    {
+      "id": "obj-vp-sweep",
+      "title": "お題の点比較（#9）",
+      "status": "todo",
+      "short": "objectiveVpBonus の候補比較",
+      "detail": "仮値 12 としている objectiveVpBonus について複数候補をシミュレーション比較し、拡張一強を緩和しつつ他戦略と均衡する本採用値を決定する。",
+      "dependsOn": [
+        "m15-objectives"
+      ],
+      "sources": [
+        {
+          "label": "Issue #9",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/9"
+        },
+        {
+          "label": "バランス研究 README",
+          "href": "../../scripts/balance-research/README.md"
+        }
+      ]
+    },
+    {
+      "id": "obj-future",
+      "title": "実績・リーダーボード（#17）／報酬連動お題（#18）",
+      "status": "todo",
+      "short": "共通プロフィール基盤を活用",
+      "detail": "M16 で導入した共通プロフィール保存（10turn4x.profile.v1・schemaVersion: 1・未知キー保持 extensions）の上に実績・リーダーボード（#17）を載せ、#9 完了後に報酬連動お題（#18）を検討する。",
+      "dependsOn": [
+        "m16-civ-abilities",
+        "obj-vp-sweep"
+      ],
+      "sources": [
+        {
+          "label": "Issue #17",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/17"
+        },
+        {
+          "label": "Issue #18",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/18"
+        },
+        {
+          "label": "決定ログ",
+          "href": "../decisions/decision-log.md"
+        }
+      ]
+    },
+    {
+      "id": "naval-tuning",
+      "title": "隘路AIの比較（#8）・席の偏り確認（#7）",
+      "status": "todo",
+      "short": "PR #22後の再確認と調整",
+      "detail": "PR #22 の同点崩しの塩修正を踏まえた席の偏り確認（#7）と、naval_hybrid の隘路通過AI比較・島別調整（#8）を進める。",
+      "dependsOn": [
+        "main-infra"
+      ],
+      "sources": [
+        {
+          "label": "Issue #7",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/7"
+        },
+        {
+          "label": "Issue #8",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/8"
+        },
+        {
+          "label": "3島A/B比較結果",
+          "href": "../../scripts/balance-research/results/naval-hybrid-ab.md"
+        }
+      ]
+    },
+    {
+      "id": "island-assets",
+      "title": "島別の海・平地アセット（#21）と見やすさ確認（#11）",
+      "status": "blocking",
+      "short": "実素材の差し替えと視覚QA",
+      "detail": "3島の基本84 PNG登録は完了。島ごとの海・平地アセット制作（#21）と、スマホ・PC各解像度での見やすさ確認（#11）を進める。",
+      "dependsOn": [
+        "main-infra"
+      ],
+      "sources": [
+        {
+          "label": "Issue #21",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/21"
+        },
+        {
+          "label": "Issue #11",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/11"
+        },
+        {
+          "label": "アセット制作レポート",
+          "href": "../handoffs/reports/m14-asset-production-report.md"
+        }
+      ]
+    },
+    {
+      "id": "map-gen",
+      "title": "盤面生成・島の型＋シード（#12）",
+      "status": "todo",
+      "short": "リプレイ性を広げる盤面生成",
+      "detail": "固定3島の構成を足場に、島の型＋シードで盤面を散らす盤面生成（#12）を検討・実装する。",
+      "dependsOn": [
+        "main-infra"
+      ],
+      "sources": [
+        {
+          "label": "Issue #12",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/12"
+        }
+      ]
+    },
+    {
+      "id": "compare",
+      "title": "霧下MCTS追加計測・LLM対戦（#10）／メタ自動対戦（#19）",
+      "status": "todo",
+      "short": "席交換・複数シード・自動対戦",
+      "detail": "M13霧下MCTSの複数シード・端末別計測に加え、意思決定モデルを対戦相手に座らせる検証（#10）と、文明能力ビルド群のメタ自動対戦（#19）を検討する。",
+      "dependsOn": [
+        "m13",
+        "m16-civ-abilities"
+      ],
+      "sources": [
+        {
+          "label": "M13比較結果",
+          "href": "M13-imperfect-mcts-comparison.md"
+        },
+        {
+          "label": "Issue #10",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/10"
+        },
+        {
+          "label": "Issue #19",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/19"
+        }
+      ]
+    },
+    {
+      "id": "web-ai",
+      "title": "Webの強AI採用可否と音の構想（#20）",
+      "status": "blocking",
+      "short": "待ち時間・難易度・音響方針",
+      "detail": "実機待ち時間と複数シード成績で強AIのWeb採用可否を判断する。あわせて音の構想（#20）を決めて次段階の体験設計へつなげる。",
+      "dependsOn": [
+        "compare"
+      ],
+      "sources": [
+        {
+          "label": "Issue #20",
+          "href": "https://github.com/aoitan/10-turn-4x/issues/20"
+        }
+      ]
+    }
+  ],
+  "decisionNote": "カレンダー期限は未設定。次のフェーズへ進むために必要な判断を示す。",
+  "decisions": [
+    {
+      "question": "m16（Issue #5）のPR作成・main統合",
+      "when": "本コミット・プッシュ後のレビュー完了時",
+      "evidence": "typecheck・build・Vitest 120ファイル/3,793件、mbt:f9:fresh 37/37、quint:verify:f9 29/29、formal:mutation:f9 18/18検知、5能力バランスシム、6×6戦支度30局、実ブラウザ確認（Step 1〜3・コンソールエラー0件）通過。"
+    },
+    {
+      "question": "PR #24（お題狙いAI・既定オフ）の採否と統合順",
+      "when": "m16 のPRレビューと並行",
+      "evidence": "PR #24 はオープン中。既定オフの挙動影響と m16 との差分コンフリクト有無。"
+    },
+    {
+      "question": "暫定5能力の素材化仕様・ドロップ率・本採用値",
+      "when": "#6 共有・#19 メタ自動対戦に着手する前",
+      "evidence": "5能力シム（astral_sanctuary・霧あり観測専用・noisy-heuristic・balanced vs balanced・席交換）で全5能力 49.0〜53.6%。素材化は未決定のため Issue #5 スコープ外。"
+    },
+    {
+      "question": "お題加算VP（objectiveVpBonus）の本採用値",
+      "when": "#9 シミュレーション比較完了時",
+      "evidence": "仮値 12 を含む複数候補を霧あり観測専用で比較した勝率・戦略多様性・先後差。"
+    },
+    {
+      "question": "島別の海・平地アセット（#21）と音の構想（#20）",
+      "when": "追加アセット制作・サウンド改修を始める前",
+      "evidence": "現行84 PNGの描画確認結果、スマホ・PCでの見やすさ確認（#11）の所見。"
+    },
+    {
+      "question": "霧下MCTS／意思決定モデル（#10）のWeb採用可否",
+      "when": "複数シード比較と端末計測後、Web実装前",
+      "evidence": "先後別の勝率、勝ち筋、1手番待ち時間のp50／p95。"
+    }
+  ],
+  "currentSpec": [
+    "2勢力の交互手番。最大10ターン、既定6×6。3つの島（アストラル聖域・歯車の鉄島・胞子の菌脈＋クラシック互換）と18種の効果プリミティブを搭載し、仕様は docs/spec/current-rules.md に一元化（照合テストをCIで実行）。",
+    "首都陥落は即時決着。科学・経済はB手番末に裁定。時間切れはVPで判定（経済勝利は自力接続8マスと資金90、経済文明は84）。PR #23（M15）のお題システム（仮4枚・T3選択・永久非公開・仮+12VP）が main 統合済み。",
+    "M16（m16ブランチ / Issue #5）で戦支度（warPrepAttackBonus=1、回復付き遺跡で負傷時は回復・HP満タン時は非累積+1を付与し次の自発攻撃で消費・霧越し秘匿）を追加。",
+    "M16 で暫定5能力（開拓の歩み・森裂きの戦術・商業特許状・星環の古書院・野戦兵站）、島×勝利理由別ドロップ表（VP判定は汎用寄り）、図鑑、共通プロフィール保存（10turn4x.profile.v1 / schemaVersion: 1 / 未知キー保持 extensions）を導入。1人プレイ既定を育てる文明（装備最大3・手持ち最大5・重複装備不可）とし、既存5文明も切替で選択可能。"
+  ],
+  "ideas": [
+    "#6 他人の文明（装備ビルドの共有）と、#19 メタの自動対戦によるビルド相性検証。",
+    "#9 お題加算VP（objectiveVpBonus）の候補比較、#18 報酬に応じたお題システム。",
+    "#17 実績とリーダーボード（10turn4x.profile.v1 の extensions に載せる想定）。",
+    "#7 席の偏り確認（PR #22後）、#8 隘路AIの比較と naval_hybrid 調整。",
+    "#12 盤面生成（島の型＋シード）、#21 島別の海・平地アセット制作、#11 見やすさ確認、#20 音の構想。",
+    "#10 意思決定モデル対戦・霧下MCTSの非同期Web統合、第2時代、多勢力。"
+  ],
+  "measureNote": "物理行数は空行・コメント込み。m16 (cbb1f64) 時点の追跡済みファイルからドットパスを除外して集計（本レポート追加前）。リポジトリ総ファイル数890件には public/assets/ のPNG 84件を含む。",
+  "measures": [
+    [
+      "ゲームコア TS (src/core/)",
+      "28",
+      "11,570"
+    ],
+    [
+      "Web TS (src/web/)",
+      "19",
+      "9,261"
+    ],
+    [
+      "シミュレータ TS (src/sim/)",
+      "11",
+      "4,910"
+    ],
+    [
+      "テスト関連 TS (tests/)",
+      "169",
+      "49,824"
+    ],
+    [
+      "Quint（補助モデルを含む）",
+      "30",
+      "18,144"
+    ],
+    [
+      "docs/ の Markdown",
+      "316",
+      "27,261"
+    ]
+  ],
+  "checks": [
+    {
+      "label": "今回通過（m16 / cbb1f64）",
+      "detail": "npm run typecheck、npm run build、Vitest 全120ファイル・3,793件通過、mbt:f9:fresh 37/37（480トレース再生）通過。",
+      "sources": [
+        {
+          "label": "戦支度テスト",
+          "href": "../../tests/unit/core-issue5-war-prep.test.ts"
+        },
+        {
+          "label": "文明能力テスト",
+          "href": "../../tests/unit/core-issue5-civ-abilities.test.ts"
+        },
+        {
+          "label": "Web UIテスト",
+          "href": "../../tests/unit/web-issue5-abilities-ui.test.ts"
+        }
+      ]
+    },
+    {
+      "label": "F9 形式検証・変異テスト（m16 / cbb1f64）",
+      "detail": "npm run quint:verify:f9 は 29/29 PASS（TLC 11モデルすべて queued=0、生成 5,639,627／重複除外 2,039,769、凍結24本 SHA-256 不一致0、SANY* 新規0）。npm run formal:mutation:f9 は変異 18/18 検出（形式11・TS 7、基準11/11成立、不一致0）。FM9 は初期状態違反として後処理で検出済み。",
+      "sources": [
+        {
+          "label": "F9形式検証レポート",
+          "href": "../handoffs/reports/m14-f9-verification.md"
+        }
+      ]
+    },
+    {
+      "label": "5能力バランスシム・戦支度6×6（m16）",
+      "detail": "前提: astral_sanctuary / observation_only_fog_on / noisy-heuristic / balanced vs balanced / seat-swapped / forced=0。pioneer_march 51.5%（N=200, seed 20262500..20262599）、forest_breaker 49.0%（N=200, seed 20263500..20263599）、guild_charter 51.7%（N=200, seed 20264500..20264599）、arcane_archive 51.5%（N=200, seed 20265500..20265599）、field_logistics 初回 56.5%（N=200, seed 20266500..20266599）→ 再計測 53.6%（N=400, seed 20270000..20270199）。戦支度6×6（aggressive vs balanced・30局・seed 20280000..20280029）: ruinsExplored=86 / warPrepGranted=48 / warPrepUsedInCombat=30。"
+    },
+    {
+      "label": "実ブラウザ確認（http://localhost:5173）",
+      "detail": "Step 1（ドロップ傾向表示・図鑑モーダル開閉・発見0/5）、Step 2（育てる文明パネル・島の5文明切替・勢力Aカードdisabled化）、Step 3（6×6盤面出陣・A1移動・行動枠3/3→2/3・ログ・詳細パネル）を確認し、コンソールエラー0件・表示崩れなし。"
+    },
+    {
+      "label": "F10 形式検証（M15 / PR #23統合済み）",
+      "detail": "TLC 3モデルすべて queued=0（重複除外状態合計 3,745）＋ 4証人＝7/7 OK、MBT 5/5、凍結F0〜F8無変更を確認済み。",
+      "sources": [
+        {
+          "label": "F10 Quintモデル",
+          "href": "../../formal/f10_objectives.qnt"
+        },
+        {
+          "label": "仕様と検証の対応",
+          "href": "../spec/v3-traceability.md"
+        }
+      ]
+    },
+    {
+      "label": "未確認・残課題",
+      "detail": "実ブラウザ Step 4（localStorage 10turn4x.profile.v1 直接操作・リロード永続化）はブラウザ環境制約のためスキップ（単体テストで検証済み）。m16 の PR 作成・main マージ、PR #24 レビュー判断、#9・#8・#7・#11・#21・#10・#20 は未完了。"
+    }
+  ]
+}
+</script>
+<script>
+  const report = JSON.parse(document.getElementById('report-data').textContent);
+  const descriptions = {
+    done: '完了',
+    waiting: '確認・統合待ち',
+    blocking: '後続を待たせている',
+    todo: '未着手',
+  };
+  const get = id => document.getElementById(id);
+
+  function element(tag, value, className) {
+    const item = document.createElement(tag);
+    if (value) item.textContent = value;
+    if (className) item.className = className;
+    return item;
+  }
+
+  function addSources(container, sources = []) {
+    if (!sources.length) return;
+    const list = element('div', '', 'sources');
+    for (const source of sources) {
+      const link = element('a', source.label);
+      link.href = source.href;
+      list.append(link);
+    }
+    container.append(list);
+  }
+
+  document.title = report.project + ' | プロジェクト状況';
+  get('project').textContent = report.project;
+  get('summary').textContent = report.summary;
+  get('focus').textContent = report.focus;
+  const revision = element(report.revisionUrl ? 'a' : 'span', report.revision);
+  if (report.revisionUrl) revision.href = report.revisionUrl;
+  const branch = report.branch || 'main';
+  const snapshot = get('snapshot');
+  snapshot.append(report.asOf + ' · ' + branch + ' ', revision);
+  if (report.prLabel && report.prUrl) {
+    const pr = element('a', report.prLabel);
+    pr.href = report.prUrl;
+    snapshot.append(' · ', pr);
+  }
+
+  for (const metric of report.metrics) {
+    const card = element('article', '', 'metric');
+    card.append(element('h3', metric.label), element('p', metric.value, 'number'), element('p', metric.note, 'note'));
+    get('metrics').append(card);
+  }
+
+  for (const [status, description] of Object.entries(descriptions)) {
+    get('legend').append(element('span', description, 'badge ' + status));
+  }
+
+  const tasks = new Map(report.tasks.map(task => [task.id, task]));
+  const nodes = new Map();
+
+  function showTask(task) {
+    for (const [id, button] of nodes) button.setAttribute('aria-pressed', id === task.id);
+    const detail = get('task-detail');
+    detail.replaceChildren(element('h3', task.title), element('p', task.detail));
+    const prerequisites = task.dependsOn.map(id => tasks.get(id).title);
+    const next = report.tasks.filter(item => item.dependsOn.includes(task.id)).map(item => item.title);
+    if (prerequisites.length) detail.append(element('p', '先行項目　' + prerequisites.join('、'), 'relations'));
+    if (next.length) detail.append(element('p', '後続項目　' + next.join('、'), 'relations'));
+    addSources(detail, task.sources);
+  }
+
+  function renderRoadmap() {
+    if (tasks.size !== report.tasks.length) throw new Error('項目IDが重複しています。');
+    const depths = new Map();
+    const visiting = new Set();
+
+    function depth(id) {
+      if (depths.has(id)) return depths.get(id);
+      if (!tasks.has(id)) throw new Error('参照先の項目が見つかりません。 ' + id);
+      if (visiting.has(id)) throw new Error('依存関係が循環しています。 ' + id);
+      visiting.add(id);
+      const level = Math.max(-1, ...tasks.get(id).dependsOn.map(depth)) + 1;
+      visiting.delete(id);
+      depths.set(id, level);
+      return level;
+    }
+
+    const groups = [];
+    for (const task of report.tasks) {
+      if (!Object.hasOwn(descriptions, task.status)) throw new Error('未定義のステータスです。 ' + task.status);
+      (groups[depth(task.id)] ??= []).push(task);
+    }
+    for (const group of groups) {
+      const row = element('div', '', 'layer');
+      for (const task of group) {
+        const button = element('button', '', 'node ' + task.status);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', 'false');
+        button.setAttribute('aria-controls', 'task-detail');
+        button.append(
+          element('span', descriptions[task.status], 'badge'),
+          element('strong', task.title),
+          element('small', task.short),
+        );
+        if (task.dependsOn.length) {
+          button.append(element('small', '先行　' + task.dependsOn.map(id => tasks.get(id).title).join('、'), 'mobile-deps'));
+        }
+        button.addEventListener('click', () => showTask(task));
+        row.append(button);
+        nodes.set(task.id, button);
+      }
+      get('graph').append(row);
+    }
+    const first = tasks.get(report.selectedTask) ?? report.tasks[0];
+    if (first) showTask(first);
+    else get('task-detail').append(element('p', 'ロードマップの項目はまだありません。'));
+  }
+
+  function drawEdges() {
+    const canvas = get('edges');
+    const graph = get('graph').getBoundingClientRect();
+    const ctx = canvas.getContext('2d');
+    const ratio = window.devicePixelRatio || 1;
+    if (!ctx || !graph.width || !graph.height || canvas.getClientRects().length === 0) return;
+    canvas.width = Math.round(graph.width * ratio);
+    canvas.height = Math.round(graph.height * ratio);
+    canvas.style.width = graph.width + 'px';
+    canvas.style.height = graph.height + 'px';
+    ctx.scale(ratio, ratio);
+    ctx.lineWidth = 1.4;
+    const edgeColor = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim() || '#567d74';
+    ctx.strokeStyle = edgeColor;
+    ctx.fillStyle = edgeColor;
+
+    for (const task of report.tasks) {
+      const destination = nodes.get(task.id).getBoundingClientRect();
+      for (const [index, dependency] of task.dependsOn.entries()) {
+        const origin = nodes.get(dependency).getBoundingClientRect();
+        const x = origin.left - graph.left + origin.width / 2;
+        const y = origin.bottom - graph.top;
+        const endX = destination.left - graph.left + destination.width * (index + 1) / (task.dependsOn.length + 1);
+        const endY = destination.top - graph.top;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        if (destination.top - origin.bottom > 45) {
+          // Route links that skip a level around the intervening row.
+          ctx.lineTo(x, y + 8);
+          ctx.lineTo(4, y + 8);
+          ctx.lineTo(4, endY - 12);
+          ctx.lineTo(endX, endY - 12);
+          ctx.lineTo(endX, endY - 5);
+        } else {
+          const middle = (y + endY) / 2;
+          ctx.bezierCurveTo(x, middle, endX, middle, endX, endY - 5);
+        }
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(endX - 3.5, endY - 6);
+        ctx.lineTo(endX + 3.5, endY - 6);
+        ctx.lineTo(endX, endY - 1);
+        ctx.fill();
+      }
+    }
+  }
+
+  try {
+    renderRoadmap();
+    new ResizeObserver(drawEdges).observe(get('graph'));
+    window.addEventListener('resize', drawEdges);
+  } catch (error) {
+    get('task-detail').textContent = error.message;
+  }
+
+  get('decision-note').textContent = report.decisionNote;
+  for (const decision of report.decisions) {
+    const row = element('tr');
+    const title = element('th', decision.question);
+    title.scope = 'row';
+    const when = element('td', decision.when);
+    const evidence = element('td', decision.evidence);
+    when.dataset.label = '判断時点';
+    evidence.dataset.label = '判断材料';
+    row.append(title, when, evidence);
+    get('decision-rows').append(row);
+  }
+
+  for (const spec of report.currentSpec) get('spec-current').append(element('li', spec));
+  for (const idea of report.ideas) get('spec-ideas').append(element('li', idea));
+
+  get('measure-note').textContent = report.measureNote;
+  for (const [area, files, lines] of report.measures) {
+    const row = element('tr');
+    const label = element('th', area);
+    label.scope = 'row';
+    row.append(label, element('td', files), element('td', lines));
+    get('measure-rows').append(row);
+  }
+  for (const check of report.checks) {
+    const row = element('li');
+    row.append(element('strong', check.label), check.detail);
+    addSources(row, check.sources);
+    get('checks').append(row);
+  }
+</script>
+</body>
+</html>
