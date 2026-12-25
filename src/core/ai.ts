@@ -32,7 +32,7 @@ import type { PublicRuleConfig, PublicRulesetView } from "./extension-types.ts"
 import { predictObservedMeleeCombat, predictObservedRangedCombat } from "./observation.ts"
 import type { ObservedCombatOptions, ObservedTile, ObservedUnit, PlayerObservation } from "./observation.ts"
 import { M10_RULE_CONFIG, getEconomicVictoryTreasury, getFacilityCost, getTechCost } from "./ruleset.ts"
-import type { BoardId, FacilityType, ObjectiveCard, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
+import type { BoardId, FacilityType, ObjectiveCard, ObjectiveCondition, PlayerId, RuinsRewardOption, TechId, TileId, UnitCommand, UnitId } from "./types.ts"
 import { FACILITY_TYPES, SPREADABLE_TECHS, TECH_IDS, otherPlayer } from "./types.ts"
 
 // ---- 型 ----
@@ -87,6 +87,12 @@ export interface AiDecisionContext {
    * 省略時は従来どおりタイル番号の昇順で崩し、徴兵の出現マスはエンジンの既定順に任せる（既存のテスト・棋譜の互換）。
    */
   readonly tieBreakSalt?: number
+  /**
+   * #4・#9: true なら、観測に載った自分のお題（ownObjective：選んだカードと進み具合）を通常の手番の評価に足す「お題を狙う AI」になる。
+   * 使うのは自勢力の観測だけ（相手のお題・霧の向こうは読まない）。省略時・false は従来どおり T3 にお題を選ぶだけで、
+   * その後の手の評価には使わない（既存のテスト・棋譜・掃引結果の互換）。お題が無効・未選択・達成済みなら true でも何も変わらない。
+   */
+  readonly pursueObjective?: boolean
 }
 
 /** 公開設定へ射影する（未探索の資源配置 resourceVariants と乱数シード rngSeed を取り除く）。 */
@@ -457,6 +463,8 @@ interface View extends Passability {
   readonly landExplorerUnitId: UnitId | null
   /** naval_hybrid 時のみ使う、陸路の未探索・未領有マスまでの陸路距離（他プロファイルは空）。 */
   readonly toLandExpansion: ReadonlyMap<TileId, number>
+  /** pursueObjective のときだけ、狙っているお題の評価材料。それ以外・お題なし・達成済みは null。 */
+  readonly objective: ObjectiveFocus | null
 }
 
 const EMPTY_DISTANCES: ReadonlyMap<TileId, number> = new Map()
@@ -786,6 +794,216 @@ function buildView(ctx: AiDecisionContext, profile: AiProfile): View {
     naval,
     landExplorerUnitId: landPlan.unitId,
     toLandExpansion: landPlan.toLandExpansion,
+    objective: buildObjectiveFocus(ctx, passable, passableLand, enemies),
+  }
+}
+
+// ---- お題を狙う評価（#4・#9。pursueObjective のときだけ） ----
+
+/** 既定の加算 VP（M15 の objectiveVpBonus）。お題の加点はカードの加算 VP をこれで割った倍率で伸縮する。 */
+const OBJECTIVE_REFERENCE_VP = 12
+
+/** お題ごとの加点（倍率 1、つまり加算 12VP のときの値）。 */
+const OBJECTIVE_BONUS = {
+  /** 撃破: 撃破できる攻撃。 */
+  defeatKill: 45,
+  /** 撃破: 倒しきれない攻撃（次の撃破の下ごしらえ）。 */
+  defeatHit: 8,
+  /** 撃破: 見えている敵部隊へ 1 歩近づく。 */
+  defeatApproach: 6,
+  /** 到達・奪取: 対象マスへ 1 歩近づく。 */
+  goalApproach: 8,
+  /** 到達: 自分の接続領土と対象マスを最短で結ぶ線上の未領有の陸を取る。 */
+  reachChain: 14,
+  /** 到達: 対象マスそのものを取る。 */
+  reachGoal: 20,
+  /** 奪取: 未保有の対象マスへ入る。 */
+  captureGoal: 35,
+  /** 奪取: 保有中の対象マスにいる部隊がそこを離れる（決着まで持ち続けるため）。 */
+  captureLeaveHeld: -15,
+  /** 奪取: 対象マスとその隣の敵部隊への攻撃。 */
+  captureDefend: 20,
+  /** 奪取: 保有中の対象マスに防衛施設を建てる。 */
+  captureDefenseFacility: 15,
+  /** 少数精鋭: 施設の数が足りないうちの建設。 */
+  eliteFacility: 25,
+  /** 少数精鋭: 自領が上限に達しているのにさらに陸を取る。 */
+  eliteOverCap: -40,
+} as const
+
+/** 狙っているお題の評価材料（自勢力の観測だけから作る）。 */
+interface ObjectiveFocus {
+  readonly title: string
+  readonly kind: ObjectiveCondition["kind"]
+  /** 加算 VP に比例する倍率（既定の 12VP で 1、0〜3 に収める）。 */
+  readonly scale: number
+  /** 撃破: 残りの撃破数。 */
+  readonly defeatsRemaining: number
+  /** 撃破: 見えている敵部隊のマスからの距離。 */
+  readonly toEnemies: ReadonlyMap<TileId, number>
+  /** 到達・奪取: 対象マス（奪取で指定マスがなければ敵首都）。 */
+  readonly goal: TileId | null
+  /** 到達・奪取: 対象マスからの距離（観測上の通行可能マス経由）。 */
+  readonly toGoal: ReadonlyMap<TileId, number>
+  /** 到達: 接続領土と対象マスを最短で結ぶ陸マス（接続済みは除く）。 */
+  readonly chain: ReadonlySet<TileId>
+  /** 奪取: 対象マスか敵首都をすでに保有しているか。 */
+  readonly goalHeld: boolean
+  /** 少数精鋭: 観測上の自領の陸マス数と施設数、条件の上限・下限。 */
+  readonly ownedLand: number
+  readonly facilities: number
+  readonly maxOwnedLand: number
+  readonly minFacilities: number
+}
+
+function buildObjectiveFocus(
+  ctx: AiDecisionContext,
+  passable: (t: TileId) => boolean,
+  passableLand: (t: TileId) => boolean,
+  enemies: readonly ObservedUnit[],
+): ObjectiveFocus | null {
+  if (ctx.pursueObjective !== true) return null
+  const own = ctx.observation.ownObjective
+  if (own === undefined || own === null || own.chosen === null || own.completed) return null
+  const card = own.chosen
+  const obs = ctx.observation
+  const me = ctx.player
+  const foe = otherPlayer(me)
+  const economy = obs.economy[me]
+  const connected: readonly TileId[] = economy.shown ? economy.connectedTiles : [ctx.topology.capitals[me]]
+  let ownedLand = 0
+  let facilities = 0
+  for (const tile of Object.values(obs.tiles)) {
+    if (tile.visibility !== "Unexplored" && tile.terrain === "Land" && tile.snapshot?.owner === me) {
+      ownedLand += 1
+      facilities += tile.snapshot.facilities.length
+    }
+  }
+  const base = {
+    title: card.title,
+    kind: card.condition.kind,
+    scale: Math.min(3, Math.max(0, card.vpBonus / OBJECTIVE_REFERENCE_VP)),
+    defeatsRemaining: 0,
+    toEnemies: EMPTY_DISTANCES,
+    goal: null,
+    toGoal: EMPTY_DISTANCES,
+    chain: new Set<TileId>(),
+    goalHeld: false,
+    ownedLand,
+    facilities,
+    maxOwnedLand: Number.POSITIVE_INFINITY,
+    minFacilities: 0,
+  }
+  const cond = card.condition
+  switch (cond.kind) {
+    case "defeatEnemies": {
+      const remaining = cond.count - obs.defeatedEnemyCount[me]
+      if (remaining <= 0) return null
+      return {
+        ...base,
+        defeatsRemaining: remaining,
+        toEnemies: multiSourceDistances(
+          ctx.topology,
+          enemies.map((e) => e.pos),
+          passable,
+        ),
+      }
+    }
+    case "connectTargetTile": {
+      const goal = card.targetTile
+      if (goal === null || connected.includes(goal)) return null
+      const fromConnected = multiSourceDistances(ctx.topology, connected, passableLand)
+      const fromGoal = distancesFrom(ctx.topology, goal, passableLand)
+      const length = fromConnected.get(goal)
+      const chain = new Set<TileId>()
+      if (length !== undefined) {
+        for (const [t, dc] of fromConnected) {
+          if (dc === 0) continue
+          if (dc + (fromGoal.get(t) ?? Number.POSITIVE_INFINITY) === length) chain.add(t)
+        }
+      }
+      return { ...base, goal, toGoal: distancesFrom(ctx.topology, goal, passable), chain }
+    }
+    case "holdCapitalOrTargetTile": {
+      const foeCapital = ctx.topology.capitals[foe]
+      const goal = card.targetTile ?? foeCapital
+      const goalHeld = obs.tiles[goal]?.snapshot?.owner === me || obs.tiles[foeCapital]?.snapshot?.owner === me
+      return { ...base, goal, goalHeld, toGoal: distancesFrom(ctx.topology, goal, passable) }
+    }
+    case "compactEmpire":
+      return { ...base, maxOwnedLand: cond.maxOwnedLandTiles, minFacilities: cond.minFacilities }
+  }
+}
+
+/** お題の加点が効いた手の理由に添える注記。 */
+function objectiveNote(v: View, bonus: number): string {
+  return v.objective !== null && bonus !== 0 ? `（お題「${v.objective.title}」）` : ""
+}
+
+/** 移動 1 歩のお題の加点（StepMove の評価に足す）。 */
+function objectiveMoveBonus(v: View, unit: AiOwnUnitDetail, toTile: TileId, tile: ObservedTile | undefined, notes: string[]): number {
+  const f = v.objective
+  if (f === null) return 0
+  const claims = tile?.terrain === "Land" && tile.snapshot?.owner !== v.me
+  const closer = (dist: ReadonlyMap<TileId, number>): number => {
+    const before = dist.get(unit.pos)
+    const after = dist.get(toTile)
+    return before === undefined || after === undefined ? 0 : before - after
+  }
+  let bonus = 0
+  switch (f.kind) {
+    case "defeatEnemies":
+      bonus = OBJECTIVE_BONUS.defeatApproach * closer(f.toEnemies)
+      break
+    case "connectTargetTile":
+      bonus = OBJECTIVE_BONUS.goalApproach * closer(f.toGoal)
+      if (claims && f.chain.has(toTile)) bonus += toTile === f.goal ? OBJECTIVE_BONUS.reachGoal : OBJECTIVE_BONUS.reachChain
+      break
+    case "holdCapitalOrTargetTile":
+      if (f.goalHeld) {
+        if (unit.pos === f.goal) bonus = OBJECTIVE_BONUS.captureLeaveHeld
+      } else {
+        bonus = OBJECTIVE_BONUS.goalApproach * closer(f.toGoal)
+        if (toTile === f.goal && tile?.snapshot?.owner !== v.me) bonus += OBJECTIVE_BONUS.captureGoal
+      }
+      break
+    case "compactEmpire":
+      if (claims && f.ownedLand + 1 > f.maxOwnedLand) bonus = OBJECTIVE_BONUS.eliteOverCap
+      break
+  }
+  const scaled = bonus * f.scale
+  if (scaled !== 0) notes.push(`お題「${f.title}」`)
+  return scaled
+}
+
+/** 攻撃（近接・射撃）のお題の加点。kills は観測上の予測で撃破できるか。 */
+function objectiveAttackBonus(v: View, target: TileId, kills: boolean): number {
+  const f = v.objective
+  if (f === null) return 0
+  switch (f.kind) {
+    case "defeatEnemies":
+      return (kills ? OBJECTIVE_BONUS.defeatKill : OBJECTIVE_BONUS.defeatHit) * f.scale
+    case "holdCapitalOrTargetTile": {
+      if (f.goal === null) return 0
+      const nearGoal = target === f.goal || neighborsIn(v.ctx.topology, f.goal).includes(target)
+      return nearGoal ? OBJECTIVE_BONUS.captureDefend * f.scale : 0
+    }
+    default:
+      return 0
+  }
+}
+
+/** 施設建設のお題の加点。 */
+function objectiveFacilityBonus(v: View, facility: FacilityType, tile: ObservedTile): number {
+  const f = v.objective
+  if (f === null) return 0
+  switch (f.kind) {
+    case "compactEmpire":
+      return f.facilities < f.minFacilities ? OBJECTIVE_BONUS.eliteFacility * f.scale : 0
+    case "holdCapitalOrTargetTile":
+      return f.goalHeld && facility === "Defense" && tile.id === f.goal ? OBJECTIVE_BONUS.captureDefenseFacility * f.scale : 0
+    default:
+      return 0
   }
 }
 
@@ -951,12 +1169,13 @@ function facilityCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     const effectiveCost = resolveFacilityCostBreakdown(getFacilityCost(v.config, facility), empire).value
     if (v.treasury < effectiveCost) continue
     const onCapital = unit.pos === v.myCapital
-    const score = facilityScore(v, facility, onCapital, tile, effectiveCost)
+    const bonus = objectiveFacilityBonus(v, facility, tile)
+    const score = facilityScore(v, facility, onCapital, tile, effectiveCost) + bonus
     if (score <= 0) continue
     out.push({
       command: { kind: "BuildFacility", unitId: unit.id, facility },
       score: round(score),
-      reason: `${unit.id} がマス ${unit.pos} に ${facility} 施設を建設`,
+      reason: `${unit.id} がマス ${unit.pos} に ${facility} 施設を建設${objectiveNote(v, bonus)}`,
     })
   }
   return out
@@ -1122,12 +1341,15 @@ function islandMeleeCandidates(v: View, ruleset: PublicRulesetView, unit: AiOwnU
     const base = kills ? 120 : 20 + 10 * damage - 8 * v.w.caution * counter
     const capture = kills && target !== undefined ? islandStandingValue(v, unit, target) : 0
     const uncertainty = pred.hasHiddenUncertainty ? 4 * v.w.caution : 0
-    const score = base * v.w.attack + guarding + (kills && hasDefense(target) ? 10 : 0) + capture - uncertainty
+    const bonus = objectiveAttackBonus(v, t, kills)
+    const score = base * v.w.attack + guarding + (kills && hasDefense(target) ? 10 : 0) + capture - uncertainty + bonus
     if (score <= 0) continue
     out.push({
       command,
       score: round(score),
-      reason: kills ? `${unit.id} がマス ${t} の敵 ${enemy.id} を撃破` : `${unit.id} がマス ${t} の敵 ${enemy.id} を攻撃（予測 ${damage}）`,
+      reason:
+        (kills ? `${unit.id} がマス ${t} の敵 ${enemy.id} を撃破` : `${unit.id} がマス ${t} の敵 ${enemy.id} を攻撃（予測 ${damage}）`) +
+        objectiveNote(v, bonus),
     })
   }
   return out
@@ -1148,12 +1370,15 @@ function islandRangedCandidates(v: View, ruleset: PublicRulesetView, unit: AiOwn
     const guarding = (v.toMyCapital.get(t) ?? Number.POSITIVE_INFINITY) <= 2 ? 30 * v.w.defend : 0
     const base = kills ? 110 : 25 + 10 * damage
     const uncertainty = pred.hasHiddenUncertainty ? 4 * v.w.caution : 0
-    const score = base * v.w.attack + guarding - 10 * counter * v.w.caution - uncertainty
+    const bonus = objectiveAttackBonus(v, t, kills)
+    const score = base * v.w.attack + guarding - 10 * counter * v.w.caution - uncertainty + bonus
     if (score <= 0) continue
     out.push({
       command: { kind: "RangedAttack", unitId: unit.id, targetTile: t },
       score: round(score),
-      reason: kills ? `${unit.id} が距離 2 の敵 ${enemy.id} を射撃で撃破` : `${unit.id} が距離 2 の敵 ${enemy.id} を射撃（予測 ${damage}）`,
+      reason:
+        (kills ? `${unit.id} が距離 2 の敵 ${enemy.id} を射撃で撃破` : `${unit.id} が距離 2 の敵 ${enemy.id} を射撃（予測 ${damage}）`) +
+        objectiveNote(v, bonus),
     })
   }
   return out
@@ -1185,12 +1410,13 @@ function meleeCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     if (dies) continue
     const guarding = (v.toMyCapital.get(t) ?? Number.POSITIVE_INFINITY) <= 2 ? 40 * v.w.defend : 0
     const base = kills ? 120 : 20 + 10 * damage - 8 * v.w.caution * v.config.attackPower
-    const score = base * v.w.attack + guarding + (kills && hasDefense(target) ? 10 : 0)
+    const bonus = objectiveAttackBonus(v, t, kills)
+    const score = base * v.w.attack + guarding + (kills && hasDefense(target) ? 10 : 0) + bonus
     if (score <= 0) continue
     out.push({
       command,
       score: round(score),
-      reason: kills ? `${unit.id} がマス ${t} の敵 ${enemy.id} を撃破` : `${unit.id} がマス ${t} の敵 ${enemy.id} を攻撃`,
+      reason: (kills ? `${unit.id} がマス ${t} の敵 ${enemy.id} を撃破` : `${unit.id} がマス ${t} の敵 ${enemy.id} を攻撃`) + objectiveNote(v, bonus),
     })
   }
   return out
@@ -1222,12 +1448,13 @@ function rangedCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     if (counter >= unit.hp) continue
     const guarding = (v.toMyCapital.get(t) ?? Number.POSITIVE_INFINITY) <= 2 ? 30 * v.w.defend : 0
     const base = kills ? 110 : 25 + 10 * damage
-    const score = base * v.w.attack + guarding - 10 * counter * v.w.caution
+    const bonus = objectiveAttackBonus(v, t, kills)
+    const score = base * v.w.attack + guarding - 10 * counter * v.w.caution + bonus
     if (score <= 0) continue
     out.push({
       command: { kind: "RangedAttack", unitId: unit.id, targetTile: t },
       score: round(score),
-      reason: kills ? `${unit.id} が距離 2 の敵 ${enemy.id} を射撃で撃破` : `${unit.id} が距離 2 の敵 ${enemy.id} を射撃`,
+      reason: (kills ? `${unit.id} が距離 2 の敵 ${enemy.id} を射撃で撃破` : `${unit.id} が距離 2 の敵 ${enemy.id} を射撃`) + objectiveNote(v, bonus),
     })
   }
   return out
@@ -1369,6 +1596,7 @@ function moveCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
       if (tile.feature === "Hill") score += 2
       score += islandStandingValue(v, unit, tile)
     }
+    score += objectiveMoveBonus(v, unit, t, tile, notes)
     // 敵首都への接近。
     const isLandExplorer = v.landExplorerUnitId === unit.id
     const distMap = isLandExplorer ? v.landToFoeCapital : v.toFoeCapital

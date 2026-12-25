@@ -112,6 +112,11 @@ export interface PlaySimMatchOptions {
    * 省略時・false は従来と同一（既存の棋譜・掃引結果を変えない）。noisy-heuristic・ismcts・mcts-fullinfo の席には効かない。
    */
   readonly heuristicTieBreakSalt?: boolean
+  /**
+   * #9: 勢力ごとに、heuristic・noisy-heuristic の席をお題を狙う AI にする（AiDecisionContext.pursueObjective）。
+   * 省略した勢力・false は従来どおりお題を選ぶだけ。ismcts・mcts-fullinfo の席には効かない。
+   */
+  readonly heuristicPursueObjective?: Partial<Record<PlayerId, boolean>>
   /** 実験: 初期状態を書き換える（文明ボーナスなど勢力ごとの初期差の試算用）。replayMatchCommands にも同じ関数を渡すと完全に再現できる。 */
   readonly transformInitialState?: (state: EngineState) => EngineState
 }
@@ -328,6 +333,7 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
       blockedUnexploredTiles: blocked,
       decide: policy === "ismcts" ? ismctsDecide : policy === "noisy-heuristic" ? noisyDecide(player) : undefined,
       ...(salt !== undefined ? { tieBreakSalt: salt } : {}),
+      ...(policy !== "ismcts" && options.heuristicPursueObjective?.[player] === true ? { pursueObjective: true } : {}),
     })
     seat.decisions++
     seat.nodes += decideNodes
