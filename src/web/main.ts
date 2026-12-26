@@ -47,6 +47,7 @@ import {
   advanceAiStep,
   advanceAiTurn,
   applyBoardKey,
+  applyCustomCivToApp,
   availableActions,
   backToArchipelago,
   buildEconomyHud,
@@ -72,7 +73,6 @@ import {
   setCivilization,
   setCursorTile,
   setMatchMode,
-  setPlayerAbilities,
   setViewMode,
   shouldScheduleAiTimer,
   startIslandMatch,
@@ -129,7 +129,9 @@ import {
 } from "./messages.ts"
 import type { WorkMemo } from "./messages.ts"
 import {
+  carryOverResultDropState,
   describeIslandSetupHead,
+  hasPendingOverflowDrop,
   renderArchiveCardsHtml,
   renderCivCardsHtml,
   renderCodexModalHtml,
@@ -330,21 +332,40 @@ function humanPlayerOfMode(mode: AppState["matchMode"]): "A" | "B" | null {
 }
 
 function syncCustomAbilitiesToApp(next: AppState): AppState {
-  const human = humanPlayerOfMode(next.matchMode)
-  if (human === null || !useCustomCiv) {
-    return setPlayerAbilities(setPlayerAbilities(next, "A", []), "B", [])
-  }
-  const other = human === "A" ? "B" : "A"
-  return setPlayerAbilities(setPlayerAbilities(next, other, []), human, getEquippedAbilityIds(playerProfile))
+  // M16-A01-M04: 育てる文明の人間側は装備0でも固定文明を無印へ戻す（applyCustomCivToApp が resetCivToNone を渡す）。
+  return applyCustomCivToApp(next, humanPlayerOfMode(next.matchMode), useCustomCiv, getEquippedAbilityIds(playerProfile))
 }
 
 function resetResultDropState(): void {
   dropAwardedForCurrentFinish = false
-  resultDropState = { status: "none" }
+  // M16-A01-m03: 満杯で未選択のドロップは、選ぶまで捨てない。
+  resultDropState = carryOverResultDropState(resultDropState)
+}
+
+/**
+ * 次の試合（出陣・再戦・やり直し）を始める前に、満杯で保留中のドロップの選択を求める（M16-A01-m03）。
+ * 保留中なら選択 UI（セットアップのパネルか結果画面）を出して true を返し、呼び出し側は開始を取りやめる。
+ */
+function blockedByPendingDrop(trigger: HTMLElement | null): boolean {
+  if (!hasPendingOverflowDrop(resultDropState)) return false
+  if (app.screen === "setup") {
+    renderSetupScreen()
+    myCivPanelEl.querySelector<HTMLElement>("#setup-pending-drop button")?.focus()
+    return true
+  }
+  fillResultModal(projectObservation(app.game, effectiveViewer(app)))
+  if (resultModalEl.hidden) openModal(resultModalEl, trigger)
+  resultDropEl.querySelector<HTMLElement>("button")?.focus()
+  return true
 }
 
 function maybeAwardVictoryDrop(obs: ReturnType<typeof projectObservation>): void {
   if (dropAwardedForCurrentFinish || obs.status !== "Finished") return
+  // 保留中の満杯ドロップがあるうちは次の試合を始められないので通常は届かない。届いても保留品を上書きしない。
+  if (hasPendingOverflowDrop(resultDropState)) {
+    dropAwardedForCurrentFinish = true
+    return
+  }
   const human = humanPlayerOfMode(app.matchMode)
   if (human === null) return
   const humanWon = (human === "A" && obs.winner === "WinnerA") || (human === "B" && obs.winner === "WinnerB")
@@ -849,7 +870,8 @@ function renderSetupScreen(): void {
   islandSetupTitleEl.textContent = head.title
   islandSetupSubEl.textContent = head.sub
   setupModesEl.innerHTML = renderMatchModePillsHtml(app.matchMode)
-  myCivPanelEl.innerHTML = renderMyCivPanelHtml(playerProfile, islandId, useCustomCiv)
+  myCivPanelEl.innerHTML = renderMyCivPanelHtml(playerProfile, islandId, useCustomCiv, resultDropState)
+  islandStartButton.disabled = hasPendingOverflowDrop(resultDropState)
   setupCivAEl.innerHTML = renderCivCardsHtml(islandId, app.civilizations.A)
   setupCivBEl.innerHTML = renderCivCardsHtml(islandId, app.civilizations.B)
   const human = humanPlayerOfMode(app.matchMode)
@@ -1341,7 +1363,8 @@ function fillResultModal(obs: ReturnType<typeof projectObservation>): void {
     resultEpilogueEl.textContent = ""
   }
   resultEpilogueBoxEl.hidden = !finished
-  resultDropEl.innerHTML = finished ? renderResultDropHtml(resultDropState, playerProfile) : ""
+  resultDropEl.innerHTML = finished || hasPendingOverflowDrop(resultDropState) ? renderResultDropHtml(resultDropState, playerProfile) : ""
+  resultRematchButton.disabled = hasPendingOverflowDrop(resultDropState)
   resultScoresEl.innerHTML = renderResultScoresHtml(buildEconomyHud(app.game, effectiveViewer(app)))
 }
 
@@ -1525,6 +1548,11 @@ for (const [player, container] of [
 myCivPanelEl.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target : null
   if (target === null) return
+  // M16-A01-m03: 保留中のドロップの破棄・入れ替えはセットアップのパネルからも選べる。
+  if (target.closest("#setup-pending-drop") !== null) {
+    handleResultDropClick(target)
+    return
+  }
   if (target.closest("#setup-open-codex") !== null) {
     openCodexModal(target.closest<HTMLElement>("#setup-open-codex"))
     return
@@ -1556,6 +1584,7 @@ setupAiProfileEl.addEventListener("change", () => {
   if (profile !== undefined) setApp(setAiProfile(app, profile), false)
 })
 islandStartButton.addEventListener("click", () => {
+  if (blockedByPendingDrop(islandStartButton)) return
   resultModalShownForCurrentFinish = false
   resetResultDropState()
   dockPinned = false
@@ -1585,6 +1614,8 @@ for (const [player, select] of [
   select.addEventListener("change", () => setApp(setCivilization(app, player, select.value)))
 }
 restartButton.addEventListener("click", () => {
+  closeSettingsMenu()
+  if (blockedByPendingDrop(restartButton)) return
   resultModalShownForCurrentFinish = false
   dockPinned = false
   clearToastAndFx()
@@ -1639,9 +1670,15 @@ codexCloseButton.addEventListener("click", () => closeModal(codexModalEl))
 codexModalEl.addEventListener("click", (event) => {
   if (event.target === codexModalEl) closeModal(codexModalEl)
 })
-resultDropEl.addEventListener("click", (event) => {
-  const target = event.target instanceof Element ? event.target : null
-  if (target === null) return
+/** ドロップの選択後に、結果画面とセットアップのパネル（保留中の再表示、M16-A01-m03）を描き直す。 */
+function refreshDropViews(): void {
+  fillResultModal(projectObservation(app.game, effectiveViewer(app)))
+  // 入れ替えで装備が変わり得るので、セットアップでは装備を対局へ反映し直す。
+  if (app.screen === "setup") setApp(syncCustomAbilitiesToApp(app), false)
+}
+
+/** 結果画面・セットアップのパネルに出るドロップ操作（装備・新規破棄・入れ替え）。処理したら true。 */
+function handleResultDropClick(target: Element): boolean {
   const equipBtn = target.closest<HTMLButtonElement>("button[data-drop-equip]")
   if (equipBtn !== null && equipBtn.dataset.dropEquip !== undefined && resultDropState.status === "added") {
     const res = toggleEquipAbility(playerProfile, equipBtn.dataset.dropEquip)
@@ -1649,9 +1686,9 @@ resultDropEl.addEventListener("click", (event) => {
       playerProfile = res.profile
       savePlayerProfile(playerProfile)
       resultDropState = { ...resultDropState, equippedNow: res.equipped }
-      fillResultModal(projectObservation(app.game, effectiveViewer(app)))
+      refreshDropViews()
     }
-    return
+    return true
   }
   const discardNewBtn = target.closest<HTMLButtonElement>("button[data-drop-discard-new]")
   if (discardNewBtn !== null && resultDropState.status === "overflow") {
@@ -1663,8 +1700,8 @@ resultDropEl.addEventListener("click", (event) => {
       kept: false,
       isNewToCodex: resultDropState.isNewToCodex,
     }
-    fillResultModal(projectObservation(app.game, effectiveViewer(app)))
-    return
+    refreshDropViews()
+    return true
   }
   const replaceBtn = target.closest<HTMLButtonElement>("button[data-drop-replace]")
   if (replaceBtn !== null && replaceBtn.dataset.dropReplace !== undefined && resultDropState.status === "overflow") {
@@ -1676,8 +1713,14 @@ resultDropEl.addEventListener("click", (event) => {
       kept: true,
       isNewToCodex: resultDropState.isNewToCodex,
     }
-    fillResultModal(projectObservation(app.game, effectiveViewer(app)))
+    refreshDropViews()
+    return true
   }
+  return false
+}
+resultDropEl.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null
+  if (target !== null) handleResultDropClick(target)
 })
 for (const [closeId, modal] of [
   ["tech-close", techModalEl],
@@ -1703,6 +1746,7 @@ openResultDevButton.addEventListener("click", () => {
 })
 resultCloseButton.addEventListener("click", () => closeModal(resultModalEl))
 resultRematchButton.addEventListener("click", () => {
+  if (blockedByPendingDrop(resultRematchButton)) return
   resultModalShownForCurrentFinish = false
   resetResultDropState()
   resultModalEl.hidden = true

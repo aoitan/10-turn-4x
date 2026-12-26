@@ -454,6 +454,9 @@ function hillBonusOf(v: View, unit: AiOwnUnitDetail): number {
   return unit.pos === unit.stationedAtTurnStart && here?.feature === "Hill" ? v.config.hillAttackBonus : 0
 }
 
+/** 自軍部隊の戦支度（M16-A01-m01）。近接・長距離の先制にだけ加わる。相手の戦支度は観測に無いので使わない。 */
+const warPrepOf = (unit: AiOwnUnitDetail): number => Math.max(0, unit.warPrepBonus ?? 0)
+
 /** 観測したマスを効果評価用のタイルへ（資源スロットは観測に載った値、未探索は特徴なし）。 */
 function effectTileOf(tile: ObservedTile): EffectTile {
   return {
@@ -1134,7 +1137,7 @@ function meleeCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     const target = tileOf(v, t)
     const forest = isForest(target) ? v.config.forestDefenseReduction : 0
     const defense = hasDefense(target) ? v.config.defenseFacilityReduction : 0
-    const damage = Math.max(1, myAttackPower + hillBonusOf(v, unit) - forest - defense)
+    const damage = Math.max(1, myAttackPower + hillBonusOf(v, unit) + warPrepOf(unit) - forest - defense)
     const kills = enemy.hp <= damage
     const command: AiCommand = { kind: "MeleeAttack", unitId: unit.id, targetTile: t }
     if (kills && t === v.foeCapital) {
@@ -1168,7 +1171,7 @@ function rangedCandidates(v: View, unit: AiOwnUnitDetail): Scored[] {
     const target = tileOf(v, t)
     const forest = isForest(target) ? v.config.forestDefenseReduction : 0
     const defense = hasDefense(target) ? v.config.defenseFacilityReduction : 0
-    const damage = Math.max(1, v.config.rangedAttackPower + hillBonusOf(v, unit) - forest - defense)
+    const damage = Math.max(1, v.config.rangedAttackPower + hillBonusOf(v, unit) + warPrepOf(unit) - forest - defense)
     const kills = enemy.hp <= damage
     const counter =
       !kills && defense > 0

@@ -119,8 +119,23 @@ export type ResultDropViewState =
   | { readonly status: "overflow"; readonly pendingItem: OwnedAbilityItem; readonly isNewToCodex: boolean }
   | { readonly status: "resolved"; readonly item: OwnedAbilityItem; readonly kept: boolean; readonly isNewToCodex: boolean }
 
+/** 手持ち満杯で破棄／入れ替えを選んでいないドロップがあるか（M16-A01-m03。選ぶまで次の試合を始めない）。 */
+export function hasPendingOverflowDrop(dropState: ResultDropViewState): boolean {
+  return dropState.status === "overflow"
+}
+
+/** 次の試合へ向けてドロップ表示を片づける。未選択の満杯ドロップ（overflow）だけは選択まで保持する（M16-A01-m03）。 */
+export function carryOverResultDropState(dropState: ResultDropViewState): ResultDropViewState {
+  return hasPendingOverflowDrop(dropState) ? dropState : { status: "none" }
+}
+
 /** Step 2: 育てる白紙の文明パネル（装備3・手持ち5・島のドロップ偏り・図鑑ボタン・島5文明切替）。 */
-export function renderMyCivPanelHtml(profile: PlayerProfile, islandId: FlavorIslandId, useCustomCiv: boolean): string {
+export function renderMyCivPanelHtml(
+  profile: PlayerProfile,
+  islandId: FlavorIslandId,
+  useCustomCiv: boolean,
+  pendingDrop: ResultDropViewState = { status: "none" },
+): string {
   const civ = profile.civilization
   const equippedIds = getEquippedAbilityIds(profile)
   const equippedSet = new Set(civ.equippedUids)
@@ -160,7 +175,15 @@ export function renderMyCivPanelHtml(profile: PlayerProfile, islandId: FlavorIsl
           })
           .join("") +
         `</div>`
+  // M16-A01-m03: 結果画面を閉じても、満杯で保留中のドロップはここで選び直せる（選ぶまで出陣ボタンは使えない）。
+  const pendingHtml = hasPendingOverflowDrop(pendingDrop)
+    ? `<div class="my-civ-pending" id="setup-pending-drop" role="group" aria-label="保留中のドロップ">` +
+      `<p class="note" style="margin:0 0 6px;"><strong>保留中のドロップを選んでください。</strong>選ぶまで次の試合は始められません。</p>` +
+      renderResultDropHtml(pendingDrop, profile) +
+      `</div>`
+    : ""
   return (
+    pendingHtml +
     `<div class="my-civ-head">` +
     `<strong>${escapeHtml(civ.name)}（装備 ${civ.equippedUids.length}/${MAX_EQUIPPED_ABILITIES}・手持ち ${civ.inventory.length}/${MAX_INVENTORY_ABILITIES}）</strong>` +
     `<span class="my-civ-actions">` +

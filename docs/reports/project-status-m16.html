@@ -244,7 +244,7 @@
 <script type="application/json" id="report-data">
 {
   "project": "10ターン4X",
-  "asOf": "2026-12-25（JST）",
+  "asOf": "2026-12-26（JST）",
   "branch": "m16",
   "revision": "cbb1f64",
   "revisionUrl": "https://github.com/aoitan/10-turn-4x/commit/cbb1f644bd32d64046590f3cdb76090938d0e1d3",
@@ -254,22 +254,22 @@
     {
       "label": "リポジトリ内ファイル",
       "value": "890",
-      "note": "m16 cbb1f64 追跡済み・ドットパス除外・本レポート追加前（PNG 84件含む）"
+      "note": "m16 cbb1f64 追跡済み基準（+ F11・監査対応作業ツリー・PNG 84件含む）"
     },
     {
       "label": "実装の物理行数",
       "value": "25,741",
-      "note": "src/ のTypeScript 58ファイル"
+      "note": "src/ のTypeScript 58ファイル（cbb1f64 基準）"
     },
     {
       "label": "Vitest 通過",
-      "value": "3,793",
-      "note": "m16 cbb1f64 時点・120ファイル（全件通過）"
+      "value": "3,817",
+      "note": "M16-A01指摘8件修正後・121ファイル（全件通過）"
     },
     {
-      "label": "形式検証（F9 + F10）",
-      "value": "2,043,514",
-      "note": "F9 TLC 11モデル（2,039,769・変異18/18検知）＋ F10 TLC 3モデル（3,745）・全queued=0"
+      "label": "形式検証（F9 + F10 + F11）",
+      "value": "2,046,281",
+      "note": "F9(2,039,769・変異18/18) + F10(3,745) + F11(2,767・5証人)・全queued=0"
     }
   ],
   "selectedTask": "m16-civ-abilities",
@@ -489,8 +489,8 @@
       "id": "m16-civ-abilities",
       "title": "M16 文明能力・ドロップ・戦支度（#5）",
       "status": "waiting",
-      "short": "m16 cbb1f64（PR作成・統合待ち）",
-      "detail": "戦支度（M16_RULE_CONFIG: warPrepAttackBonus=1、回復付き遺跡で負傷時は回復・満タン時は非累積+1を付与し次の自発攻撃で消費・霧越し秘匿）、暫定5能力、島×勝利理由別ドロップ表、図鑑、共通プロフィール保存（10turn4x.profile.v1）、育てる文明UIと既存5文明共存、sim CLIオプション（--abilities-a / --abilities-b）を実装・検証済み。",
+      "short": "m16 + F11 + 独立監査APPROVE",
+      "detail": "戦支度・暫定5能力・ドロップ・図鑑・共通プロフィール保存・育てる文明UI・sim CLI・F11（案A）を実装済み。M16-A01 本監査（Sol）の指摘8件（Major 4・Minor 4）を Claude Code（Opus）で全件修正し、再監査（Luna）で APPROVE（Blocker 0 / Major 0 / Minor 0 / Question 0）。",
       "dependsOn": [
         "m15-objectives"
       ],
@@ -504,6 +504,14 @@
           "href": "../../src/core/civ-abilities.ts"
         },
         {
+          "label": "F11 Quintモデル",
+          "href": "../../formal/f11_war_prep_and_abilities.qnt"
+        },
+        {
+          "label": "F11 MBTテスト",
+          "href": "../../tests/mbt/f11-conformance.test.ts"
+        },
+        {
           "label": "戦支度テスト",
           "href": "../../tests/unit/core-issue5-war-prep.test.ts"
         },
@@ -514,6 +522,14 @@
         {
           "label": "Web UIテスト",
           "href": "../../tests/unit/web-issue5-abilities-ui.test.ts"
+        },
+        {
+          "label": "M16-A01 本監査報告",
+          "href": "../handoffs/audits/M16-A01-sol-report.md"
+        },
+        {
+          "label": "M16-A01 再監査報告",
+          "href": "../handoffs/audits/M16-A01-reaudit1-luna-report.md"
         }
       ]
     },
@@ -689,7 +705,7 @@
     {
       "question": "m16（Issue #5）のPR作成・main統合",
       "when": "本コミット・プッシュ後のレビュー完了時",
-      "evidence": "typecheck・build・Vitest 120ファイル/3,793件、mbt:f9:fresh 37/37、quint:verify:f9 29/29、formal:mutation:f9 18/18検知、5能力バランスシム、6×6戦支度30局、実ブラウザ確認（Step 1〜3・コンソールエラー0件）通過。"
+      "evidence": "typecheck・build・Vitest 121ファイル/3,817件（pretest 全トレース生成含む）、mbt:f9:fresh 37/37、quint:verify:f11 7/7（TLC 2モデル queued=0・5証人固定一致・凍結24本不一致0・SANY*新規0）、mbt:f11:fresh 6/6、M16-A01 再監査（Luna）APPROVE（Blocker 0 / Major 0 / Minor 0 / Question 0）。"
     },
     {
       "question": "PR #24（お題狙いAI・既定オフ）の採否と統合順",
@@ -766,9 +782,13 @@
   ],
   "checks": [
     {
-      "label": "今回通過（m16 / cbb1f64）",
-      "detail": "npm run typecheck、npm run build、Vitest 全120ファイル・3,793件通過、mbt:f9:fresh 37/37（480トレース再生）通過。",
+      "label": "今回通過（m16 / cbb1f64 + F11・M16-A01修正）",
+      "detail": "npm run typecheck、npm run build、npm test 全121ファイル・3,817件通過（pretest 全トレース生成含む）、mbt:f9:fresh 37/37（480トレース再生）。",
       "sources": [
+        {
+          "label": "F11 MBTテスト",
+          "href": "../../tests/mbt/f11-conformance.test.ts"
+        },
         {
           "label": "戦支度テスト",
           "href": "../../tests/unit/core-issue5-war-prep.test.ts"
@@ -780,6 +800,38 @@
         {
           "label": "Web UIテスト",
           "href": "../../tests/unit/web-issue5-abilities-ui.test.ts"
+        }
+      ]
+    },
+    {
+      "label": "F11 形式検証・MBT（M16 案A・M16-A01修正後）",
+      "detail": "formal:typecheck:f11 / formal:test:f11（7+1本） / formal:simulate:f11 通過。npm run quint:verify:f11 は 7/7 PASS（f11-tlc-war-prep: 生成 2,459／重複除外 1,743／深さ8、f11-tlc-fog: 生成 1,536／重複除外 1,024／深さ2、すべて queued=0、W11-01〜W11-05 固定フィクスチャ一致、凍結24本 SHA-256 不一致0、SANY* 新規0）。npm run mbt:f11:fresh は 6/6 PASS（5証人＋fresh 48トレース再生）。保証範囲: 撃破終端・手番交代/1手番1攻撃・非視界攻撃元の warPrepBonus キー欠落・敵部隊可視性と戦支度表示の分離・forest_breaker 予測差。",
+      "sources": [
+        {
+          "label": "F11 Quintモデル",
+          "href": "../../formal/f11_war_prep_and_abilities.qnt"
+        },
+        {
+          "label": "F11 Witness",
+          "href": "../../formal/witnesses/f11_witnesses.qnt"
+        },
+        {
+          "label": "仕様と検証の対応",
+          "href": "../spec/v3-traceability.md"
+        }
+      ]
+    },
+    {
+      "label": "M16-A01 独立監査・再監査",
+      "detail": "Pass 1（Codex gpt-6.2-sol）: REQUEST_CHANGES（Major 4・Minor 4）→ Claude Code（Opus）で全8件を修正 → Pass 2（Codex gpt-6-luna）: APPROVE（Blocker 0 / Major 0 / Minor 0 / Question 0）。",
+      "sources": [
+        {
+          "label": "本監査報告（Sol）",
+          "href": "../handoffs/audits/M16-A01-sol-report.md"
+        },
+        {
+          "label": "再監査報告（Luna）",
+          "href": "../handoffs/audits/M16-A01-reaudit1-luna-report.md"
         }
       ]
     },

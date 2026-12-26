@@ -825,17 +825,40 @@ export function setCivilization(state: AppState, player: PlayerId, civ: string):
   return startGame(state, { civilizations }, (label) => ({ kind: "CivilizationChanged", player, civName, label }))
 }
 
-/** 勢力 player の装備文明能力（M16 / Issue #5）を更新する。最大3・重複不可。能力装備時は島の固定文明を無印へそろえる。 */
-export function setPlayerAbilities(state: AppState, player: PlayerId, abilities: readonly CivAbilityId[]): AppState {
+/**
+ * 勢力 player の装備文明能力（M16 / Issue #5）を更新する。最大3・重複不可。能力装備時は島の固定文明を無印へそろえる。
+ * options.resetCivToNone が true なら（「育てる文明」を選んだ人間側。M16-A01-M04）、装備0でも固定文明を無印へそろえる。
+ */
+export function setPlayerAbilities(
+  state: AppState,
+  player: PlayerId,
+  abilities: readonly CivAbilityId[],
+  options?: { readonly resetCivToNone?: boolean },
+): AppState {
   const clean = validatePlayerAbilities(abilities.slice(0, MAX_EQUIPPED_ABILITIES))
   const prev = state.playerAbilities[player]
   const same = prev.length === clean.length && prev.every((id, i) => id === clean[i])
   const noneCiv = state.islandId === null ? "none" : ISLAND_NONE_CIVILIZATION[state.islandId]
-  const needResetCiv = clean.length > 0 && state.civilizations[player] !== noneCiv
+  const needResetCiv = (clean.length > 0 || options?.resetCivToNone === true) && state.civilizations[player] !== noneCiv
   if (same && !needResetCiv) return state
   const playerAbilities = Object.freeze({ ...state.playerAbilities, [player]: clean })
   const civilizations = needResetCiv ? Object.freeze({ ...state.civilizations, [player]: noneCiv }) : state.civilizations
   return startGame(state, { playerAbilities, civilizations }, (label) => ({ kind: "GameRestarted", label }))
+}
+
+/**
+ * セットアップの「育てる文明」と装備を対局へ反映する（M16-A01-M04）。人間側 human が育てる文明を使うなら、装備数によらず
+ * その側の固定文明を無印へそろえてから equipped を装備する。相手側と、育てる文明を使わないときは装備だけ外し、固定文明は保つ。
+ */
+export function applyCustomCivToApp(
+  state: AppState,
+  human: PlayerId | null,
+  useCustomCiv: boolean,
+  equipped: readonly CivAbilityId[],
+): AppState {
+  if (human === null || !useCustomCiv) return setPlayerAbilities(setPlayerAbilities(state, "A", []), "B", [])
+  const other: PlayerId = human === "A" ? "B" : "A"
+  return setPlayerAbilities(setPlayerAbilities(state, other, []), human, equipped, { resetCivToNone: true })
 }
 
 /** 島の文明を無印へそろえる（島切替・やり直し用）。 */

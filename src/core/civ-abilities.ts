@@ -425,6 +425,22 @@ export type DropRecordOutcome =
     }
 
 /**
+ * 手持ち UID の連番として使える値か（M16-A01-m02）。安全整数の範囲内で、次の採番（+1）にも余裕がある正の整数だけを認める。
+ */
+export function isSafeItemSeq(n: unknown): n is number {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n < Number.MAX_SAFE_INTEGER
+}
+
+const itemUidOf = (seq: number): string => `ab_${seq}`
+
+/** used に含まれない最小の正の連番（手持ちは最大5件なので必ず小さい値で見つかる）。 */
+function smallestFreeSeq(used: ReadonlySet<string>): number {
+  let n = 1
+  while (used.has(itemUidOf(n))) n += 1
+  return n
+}
+
+/**
  * ドロップをプロフィールへ記録する。
  * - 図鑑（discovered / obtainedCount / foundIslands / foundVictories）は手持ち満杯でも必ず即座に更新する。
  * - 手持ちが MAX_INVENTORY_ABILITIES 未満ならそのまま手持ちへ追加（status: "added"）。
@@ -432,8 +448,12 @@ export type DropRecordOutcome =
  */
 export function recordDropToProfile(profile: PlayerProfile, drop: AbilityDropRecord): DropRecordOutcome {
   const civ = profile.civilization
+  const usedUids = new Set(civ.inventory.map((i) => i.uid))
+  const seq = isSafeItemSeq(civ.nextItemSeq) && !usedUids.has(itemUidOf(civ.nextItemSeq)) ? civ.nextItemSeq : smallestFreeSeq(usedUids)
+  const uid = itemUidOf(seq)
+  const nextItemSeq = isSafeItemSeq(seq + 1) ? seq + 1 : smallestFreeSeq(new Set([...usedUids, uid]))
   const item: OwnedAbilityItem = Object.freeze({
-    uid: `ab_${civ.nextItemSeq}`,
+    uid,
     abilityId: drop.abilityId,
     obtainedIslandId: drop.islandId,
     obtainedVictoryReason: drop.victoryReason,
@@ -460,7 +480,7 @@ export function recordDropToProfile(profile: PlayerProfile, drop: AbilityDropRec
       ...profile,
       civilization: Object.freeze({
         ...civ,
-        nextItemSeq: civ.nextItemSeq + 1,
+        nextItemSeq,
         inventory: Object.freeze([...civ.inventory, item]),
         codex,
         totalDrops: civ.totalDrops + 1,
@@ -472,7 +492,7 @@ export function recordDropToProfile(profile: PlayerProfile, drop: AbilityDropRec
     ...profile,
     civilization: Object.freeze({
       ...civ,
-      nextItemSeq: civ.nextItemSeq + 1,
+      nextItemSeq,
       codex,
       totalDrops: civ.totalDrops + 1,
     }),
@@ -604,7 +624,9 @@ export function parsePlayerProfile(raw: string | null | undefined): PlayerProfil
     seenUids.add(uid)
     inventory.push(Object.freeze({ uid, abilityId, obtainedIslandId: resolvedIsland, obtainedVictoryReason: resolvedReason }))
     const match = /^ab_(\d+)$/.exec(uid)
-    if (match !== null) maxSeq = Math.max(maxSeq, Number(match[1]))
+    // 数値部分が安全整数の範囲外（破損・超過）の UID は連番の基準にしない（その UID と同じ文字列は安全な連番からは作られない）。
+    const seqOfUid = match === null ? Number.NaN : Number(match[1])
+    if (isSafeItemSeq(seqOfUid)) maxSeq = Math.max(maxSeq, seqOfUid)
   }
 
   const byUid = new Map(inventory.map((i) => [i.uid, i.abilityId]))
@@ -645,8 +667,9 @@ export function parsePlayerProfile(raw: string | null | undefined): PlayerProfil
   }
 
   const rawSeq = rawCiv["nextItemSeq"]
+  // M16-A01-m02: 破損・超過した連番は、既存 UID と衝突しない安全な正の連番へ復旧する。
   const nextItemSeq =
-    typeof rawSeq === "number" && Number.isInteger(rawSeq) && rawSeq > maxSeq ? rawSeq : maxSeq + 1
+    isSafeItemSeq(rawSeq) && rawSeq > maxSeq ? rawSeq : isSafeItemSeq(maxSeq + 1) ? maxSeq + 1 : smallestFreeSeq(seenUids)
   const rawTotalDrops = rawCiv["totalDrops"]
   const totalDrops =
     typeof rawTotalDrops === "number" && Number.isInteger(rawTotalDrops) && rawTotalDrops >= 0

@@ -608,6 +608,7 @@ export function isEventObservableBy(
  *     標的のマスが操作の前後どちらでも viewer の visibleTiles にないなら、森・防衛施設の軽減（forestReduction・defenseReduction）を 0。
  *     攻撃元のマス（近接は操作前の攻撃側の位置、長距離は fromTile）が前後どちらでも visibleTiles にないなら、丘の加算 hillBonus を 0
  *     （長距離は反撃に対する攻撃側の森・防衛施設の軽減 attackerForestReduction・attackerDefenseReduction も 0）。
+ *     攻撃元が見えないときは戦支度の加算 warPrepBonus をキーごと省く（M16-A01-M01。戦支度なしの実イベントと同じキー集合にする）。
  *   入力のイベントは書き換えない。
  */
 export function projectEventForViewer(
@@ -627,25 +628,20 @@ export function projectEventForViewer(
   if (event.kind === "MeleeCombatResolved") {
     const fromSeen = seen(beforeState.units[event.attackerId]?.pos)
     if (targetSeen && fromSeen) return event
+    const { warPrepBonus: _hiddenWarPrep, ...withoutWarPrep } = event
     return {
-      ...event,
+      ...(fromSeen ? event : withoutWarPrep),
       ...(targetSeen ? {} : { forestReduction: 0, defenseReduction: 0 }),
-      ...(fromSeen ? {} : { hillBonus: 0, ...(event.warPrepBonus !== undefined ? { warPrepBonus: 0 } : {}) }),
+      ...(fromSeen ? {} : { hillBonus: 0 }),
     }
   }
   const fromSeen = seen(event.fromTile)
   if (targetSeen && fromSeen) return event
+  const { warPrepBonus: _hiddenWarPrep, ...withoutWarPrep } = event
   return {
-    ...event,
+    ...(fromSeen ? event : withoutWarPrep),
     ...(targetSeen ? {} : { forestReduction: 0, defenseReduction: 0 }),
-    ...(fromSeen
-      ? {}
-      : {
-          hillBonus: 0,
-          attackerForestReduction: 0,
-          attackerDefenseReduction: 0,
-          ...(event.warPrepBonus !== undefined ? { warPrepBonus: 0 } : {}),
-        }),
+    ...(fromSeen ? {} : { hillBonus: 0, attackerForestReduction: 0, attackerDefenseReduction: 0 }),
   }
 }
 

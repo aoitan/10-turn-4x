@@ -11,8 +11,10 @@ import {
   endPlayerTurn,
   getRuinsRewardPool,
   projectEventForViewer,
+  projectEventsForPlayer,
   projectObservation,
   rangedAttackUnit,
+  rankAiCandidates,
   scoreRuinsRewardOption,
 } from "../../src/core/engine.ts"
 import { predictCombatFromObservation, publicRulesetForGame } from "../../src/web/controller.ts"
@@ -204,34 +206,157 @@ describe("Issue #5: 戦支度（warPrepAttackBonus）", () => {
       { attackerStationedAtTurnStart: 6, civilizationIds: { A: "none", B: "none" } },
     )
     expect(predA?.firstStrike).toBe(4)
+  })
 
-    // 攻撃元マスが非視界なら projectEventForViewer が warPrepBonus を 0 にマスクする
-    const fakeEvent = {
-      seq: 1,
-      turn: 1,
-      kind: "MeleeCombatResolved" as const,
-      attackerId: "A0",
-      defenderId: "B0",
-      targetTile: 12,
-      attackerDamageDealt: 4,
-      defenderCounterDamage: 0,
-      attackerDied: false,
-      defenderDied: true,
-      attackerEntered: true,
-      warPrepBonus: 1,
+  // M16-A01-M01: 攻撃元が非視界の実戦闘イベントは、戦支度あり（平地）と戦支度なし（丘に駐留）の二世界で
+  // 与ダメージを揃えたうえで、相手視点の射影のキー集合・補正内訳が完全一致し、warPrepBonus キーを持たない。
+  describe("M16-A01-M01: 攻撃元が非視界の実戦闘イベントは warPrepBonus キーを持たない", () => {
+    const fogCfg = (extra: Parameters<typeof createRuleConfig>[0] = {}) =>
+      createRuleConfig({ critRatePercent: 0, warPrepAttackBonus: 1, fogEnabled: true, initialHp: 7, ...extra })
+
+    // B0 は移動済み（visitedThisTurn = 自マスのみ）で、B の視界は自マスと領有地の周囲だけ。攻撃元のマスは見えない。
+    function world(kind: "melee" | "ranged", withWarPrep: boolean): EngineState {
+      const cfg = fogCfg(kind === "ranged" ? { playerInitialTechs: { A: ["Combat"], B: [] } } : {})
+      const base = createInitialState("grid6x6_hex", cfg)
+      const from = kind === "melee" ? 8 : 2
+      const target = kind === "melee" ? 7 : 14
+      return freezeState({
+        ...base,
+        tiles: {
+          ...base.tiles,
+          [from]: { ...base.tiles[from], terrain: "Land", feature: withWarPrep ? "Plain" : "Hill" },
+          [target]: { ...base.tiles[target], terrain: "Land", feature: "Plain" },
+        },
+        units: {
+          ...base.units,
+          A0: {
+            ...base.units.A0,
+            pos: from,
+            hp: 7,
+            mp: 3,
+            actedThisTurn: false,
+            hasMovedThisTurn: false,
+            stationedAtTurnStart: from,
+            ...(withWarPrep ? { warPrepBonus: 1 } : {}),
+          },
+          B0: {
+            ...base.units.B0,
+            pos: target,
+            hp: 7,
+            mp: 0,
+            hasMovedThisTurn: true,
+            visitedThisTurn: [target],
+            stationedAtTurnStart: target,
+          },
+        },
+      })
     }
-    const hiddenBefore = freezeState({
-      ...createInitialState("grid6x6_hex", createRuleConfig({ fogEnabled: true, warPrepAttackBonus: 1 })),
-      units: {
-        ...createInitialState("grid6x6_hex", createRuleConfig({ fogEnabled: true, warPrepAttackBonus: 1 })).units,
-        A0: { ...next.units.A0, pos: 0 },
-        B0: { ...next.units.B0, pos: 33 },
-      },
-    })
-    const masked = projectEventForViewer(fakeEvent, "B", hiddenBefore, hiddenBefore)
-    if (masked.kind === "MeleeCombatResolved") {
-      expect(masked.warPrepBonus).toBe(0)
+
+    function projectedCombat(kind: "melee" | "ranged", withWarPrep: boolean) {
+      const before = world(kind, withWarPrep)
+      const res = kind === "melee" ? attackUnit(before, "A0", 7) : rangedAttackUnit(before, "A0", 14)
+      expect(res.ok).toBe(true)
+      if (!res.ok) throw new Error("attack failed")
+      const evKind = kind === "melee" ? "MeleeCombatResolved" : "RangedCombatResolved"
+      const real = res.events.find((e) => e.kind === evKind)!
+      const projected = projectEventsForPlayer(res.events, "B", before, res.state).find((e) => e.kind === evKind)
+      return { before, after: res.state, real, projected }
     }
+
+    for (const kind of ["melee", "ranged"] as const) {
+      it(`${kind}: 二世界の射影が完全一致し、warPrepBonus を含まない`, () => {
+        const withWp = projectedCombat(kind, true)
+        const without = projectedCombat(kind, false)
+        // 前提: 攻撃元は B から見えない、実イベントは戦支度ありだけ warPrepBonus を持ち、与ダメージは揃っている
+        const fromTile = kind === "melee" ? 8 : 2
+        expect(projectObservation(withWp.before, "B").visibleTiles).not.toContain(fromTile)
+        expect("warPrepBonus" in withWp.real).toBe(true)
+        expect("warPrepBonus" in without.real).toBe(false)
+        const dealt = (e: (typeof withWp)["real"]) =>
+          e.kind === "MeleeCombatResolved" || e.kind === "RangedCombatResolved" ? e.attackerDamageDealt : Number.NaN
+        // 近接: 基礎3+1、長距離: 基礎2+1（戦支度ありは平地の+1、なしは丘の+1）
+        expect(dealt(withWp.real)).toBe(kind === "melee" ? 4 : 3)
+        expect(dealt(without.real)).toBe(dealt(withWp.real))
+
+        expect(withWp.projected).toBeDefined()
+        expect(without.projected).toBeDefined()
+        expect("warPrepBonus" in (withWp.projected as object)).toBe(false)
+        expect("warPrepBonus" in (without.projected as object)).toBe(false)
+        expect(Object.keys(withWp.projected as object).sort()).toEqual(Object.keys(without.projected as object).sort())
+        expect(withWp.projected).toEqual(without.projected)
+        // 単体の projectEventForViewer でも同じ
+        const single = projectEventForViewer(withWp.real, "B", withWp.before, withWp.after)
+        expect("warPrepBonus" in single).toBe(false)
+        // 攻撃側本人には内訳が残る
+        const own = projectEventsForPlayer([withWp.real], "A", withWp.before, withWp.after)[0]
+        expect(own.kind === evKindOf(kind) && "warPrepBonus" in own).toBe(true)
+      })
+    }
+
+    function evKindOf(kind: "melee" | "ranged") {
+      return kind === "melee" ? "MeleeCombatResolved" : "RangedCombatResolved"
+    }
+  })
+
+  it("M16-A01-m01: 通常 AI の従来評価経路は自軍の戦支度を近接・長距離の先制ダメージに含める", () => {
+    // 近接: A0 HP3 が平地 #8、B0 HP4 が平地 #7。戦支度なしなら先制3で生き残った B0 の反撃3で A0 が死ぬ。戦支度ありなら先制4で撃破。
+    const cfg = createRuleConfig({ critRatePercent: 0, warPrepAttackBonus: 1 })
+    const base = createInitialState("grid6x6_hex", cfg)
+    const melee = (withWarPrep: boolean): EngineState =>
+      freezeState({
+        ...base,
+        tiles: {
+          ...base.tiles,
+          8: { ...base.tiles[8], feature: "Plain" },
+          7: { ...base.tiles[7], feature: "Plain" },
+        },
+        units: {
+          ...base.units,
+          A0: { ...base.units.A0, pos: 8, hp: 3, mp: 3, stationedAtTurnStart: 8, ...(withWarPrep ? { warPrepBonus: 1 } : {}) },
+          A1: base.units.A1 === undefined ? base.units.A1 : { ...base.units.A1, mp: 0, actedThisTurn: true },
+          B0: { ...base.units.B0, pos: 7, hp: 4, mp: 0, stationedAtTurnStart: 7 },
+        },
+      })
+    const meleeOf = (s: EngineState) =>
+      rankAiCandidates(buildAiDecisionContext(s, "A"), "aggressive").find(
+        (d) => d.command.kind === "MeleeAttack" && d.command.unitId === "A0" && d.command.targetTile === 7,
+      )
+    // 実エンジンの境界を前提として確認する
+    const realWith = attackUnit(melee(true), "A0", 7)
+    const realWithout = attackUnit(melee(false), "A0", 7)
+    expect(realWith.ok && realWith.state.units.B0.hp <= 0).toBe(true)
+    expect(realWithout.ok && realWithout.events.some((e) => e.kind === "MeleeCombatResolved" && e.attackerDied)).toBe(true)
+    // 戦支度ありなら撃破候補、なしなら反撃死として除外
+    expect(meleeOf(melee(true))?.reason).toContain("撃破")
+    expect(meleeOf(melee(false))).toBeUndefined()
+
+    // 長距離: 基礎2。B0 HP3 なら戦支度ありで撃破、なしでは残る。
+    const rcfg = createRuleConfig({ critRatePercent: 0, warPrepAttackBonus: 1, playerInitialTechs: { A: ["Combat"], B: [] } })
+    const rbase = createInitialState("grid6x6_hex", rcfg)
+    const ranged = (withWarPrep: boolean): EngineState =>
+      freezeState({
+        ...rbase,
+        tiles: {
+          ...rbase.tiles,
+          2: { ...rbase.tiles[2], feature: "Plain" },
+          14: { ...rbase.tiles[14], terrain: "Land", feature: "Plain" },
+        },
+        units: {
+          ...rbase.units,
+          A0: { ...rbase.units.A0, pos: 2, hp: 4, mp: 3, stationedAtTurnStart: 2, ...(withWarPrep ? { warPrepBonus: 1 } : {}) },
+          B0: { ...rbase.units.B0, pos: 14, hp: 3, mp: 0, stationedAtTurnStart: 14 },
+        },
+      })
+    const rangedOf = (s: EngineState) =>
+      rankAiCandidates(buildAiDecisionContext(s, "A"), "aggressive").find(
+        (d) => d.command.kind === "RangedAttack" && d.command.unitId === "A0" && d.command.targetTile === 14,
+      )
+    const rWith = rangedAttackUnit(ranged(true), "A0", 14)
+    const rWithout = rangedAttackUnit(ranged(false), "A0", 14)
+    expect(rWith.ok && rWith.state.units.B0.hp <= 0).toBe(true)
+    expect(rWithout.ok && rWithout.state.units.B0.hp).toBe(1)
+    expect(rangedOf(ranged(true))?.reason).toContain("撃破")
+    expect(rangedOf(ranged(false))?.reason).not.toContain("撃破")
   })
 
   it("AI は満タン部隊では戦支度を加点し、負傷時は回復を優先する", () => {

@@ -32,6 +32,10 @@ import { getTechCost } from "../../src/core/ruleset.ts"
 import { factionSources } from "../../src/core/effect-sources.ts"
 import { playSimMatch, toSimReplayRecord } from "../../src/sim/policies.ts"
 import { BALANCE_SWEEP_VARIANTS } from "../../src/sim/sweep.ts"
+import { enumerateObservationLegalCommands } from "../../src/sim/ismcts.ts"
+import { buildAiDecisionContext } from "../../src/core/engine.ts"
+import { freezeState } from "../../src/core/resolver.ts"
+import type { EngineState } from "../../src/core/engine.ts"
 
 describe("Issue #5: 仮5能力の定義と検証", () => {
   it("5能力すべてが既存18効果プリミティブのみで構成され、stackKey が重複しない", () => {
@@ -182,6 +186,68 @@ describe("Issue #5: 装備3・手持ち5・満杯破棄・図鑑・共通プロ�
     expect(parsePlayerProfile("{broken").civilization.inventory).toEqual([])
     expect(parsePlayerProfile(JSON.stringify({ schemaVersion: 999 })).civilization.inventory).toEqual([])
   })
+
+  describe("M16-A01-m02: 破損・超過した連番から同一 UID を発行しない", () => {
+    const DROP = { abilityId: "guild_charter", islandId: "astral_sanctuary", victoryReason: "EconomicVictory", seed: 1 } as const
+    const rawProfile = (nextItemSeq: unknown, uids: readonly string[]): string =>
+      JSON.stringify({
+        schemaVersion: 1,
+        civilization: {
+          name: "破損",
+          nextItemSeq,
+          equippedUids: [],
+          inventory: uids.map((uid) => ({
+            uid,
+            abilityId: "arcane_archive",
+            obtainedIslandId: "astral_sanctuary",
+            obtainedVictoryReason: "VpVictory",
+          })),
+          codex: {},
+          totalDrops: uids.length,
+        },
+      })
+
+    // 復元 → 連続採番 → 保存 → 再読込 → さらに採番で、UID が一意かつ安全整数の範囲に収まる
+    function dropTwiceAndReload(raw: string): string[] {
+      let profile = parsePlayerProfile(raw)
+      const uids = profile.civilization.inventory.map((i) => i.uid)
+      for (let k = 0; k < 2; k++) {
+        const r = recordDropToProfile(profile, DROP)
+        profile = r.profile
+        uids.push(r.status === "added" ? r.item.uid : r.pendingItem.uid)
+      }
+      const reloaded = parsePlayerProfile(serializePlayerProfile(profile))
+      expect(reloaded.civilization.inventory.map((i) => i.uid)).toEqual(profile.civilization.inventory.map((i) => i.uid))
+      const after = recordDropToProfile(reloaded, DROP)
+      uids.push(after.status === "added" ? after.item.uid : after.pendingItem.uid)
+      for (const p of [profile, reloaded, after.profile]) {
+        expect(Number.isSafeInteger(p.civilization.nextItemSeq)).toBe(true)
+        expect(p.civilization.nextItemSeq).toBeGreaterThanOrEqual(1)
+        expect(p.civilization.nextItemSeq).toBeLessThan(Number.MAX_SAFE_INTEGER)
+      }
+      return uids
+    }
+
+    it.each([
+      ["nextItemSeq が 2^53", 9007199254740992, [] as string[]],
+      ["nextItemSeq が MAX_SAFE_INTEGER", Number.MAX_SAFE_INTEGER, []],
+      ["nextItemSeq が 0・負・小数", -3.5, ["ab_1", "ab_2"]],
+      ["巨大 UID を含む", 1, ["ab_9007199254740992", "ab_99999999999999999999"]],
+      ["MAX_SAFE_INTEGER - 1 の UID を含む", 1, ["ab_9007199254740990", "ab_2"]],
+    ])("%s", (_label, seq, existing) => {
+      const uids = dropTwiceAndReload(rawProfile(seq, existing))
+      expect(new Set(uids).size).toBe(uids.length)
+      for (const uid of uids.slice(existing.length)) {
+        const n = Number(/^ab_(\d+)$/.exec(uid)?.[1])
+        expect(Number.isSafeInteger(n) && n >= 1 && n < Number.MAX_SAFE_INTEGER).toBe(true)
+      }
+    })
+
+    it("正常な連番はそのまま +1 で採番される（従来互換）", () => {
+      const uids = dropTwiceAndReload(rawProfile(7, ["ab_3"]))
+      expect(uids).toEqual(["ab_3", "ab_7", "ab_8", "ab_9"])
+    })
+  })
 })
 
 describe("Issue #5: 能力装備ありのエンジン効果・リプレイ・シム実行", () => {
@@ -219,5 +285,43 @@ describe("Issue #5: 能力装備ありのエンジン効果・リプレイ・シ
     expect(replayed.state.winner).toBe(match.winner)
     expect(replayed.state.victoryReason).toBe(match.victoryReason)
     expect(replayed.state.config.playerScoutVisionMode.A).toBe("first_step_once")
+  })
+
+  it("M16-A01-m04: ISMCTS の候補生成は装備による中世コスト・施設費の軽減を反映し、ちょうどなら含め1不足なら外す", () => {
+    const manifest = getCoreIslandManifest("astral_sanctuary")
+    const base = createInitialStateFromIsland(manifest, {
+      civA: "astral_none",
+      civB: "astral_none",
+      abilitiesA: ["arcane_archive", "field_logistics"],
+    })
+    const medievalCost = getTechCost(base.config, "Medieval", "A", factionSources(base, "A"))
+    const facilityCost = getEffectiveFacilityCost(base, "A", "Economic")
+    // 軽減が効いている前提（無印 36・6 からそれぞれ -4・-1）
+    expect(medievalCost).toBe(32)
+    expect(facilityCost).toBe(5)
+    const capital = base.board.capitals.A
+    const a0 = Object.values(base.units).find((u) => u.owner === "A" && u.pos === capital) ?? base.units.A0
+
+    const at = (science: number, treasury: number): EngineState =>
+      freezeState({
+        ...base,
+        techs: { ...base.techs, A: ["Combat", "Navigation"] },
+        science: { ...base.science, A: science },
+        treasury: { ...base.treasury, A: treasury },
+        tiles: { ...base.tiles, [capital]: { ...base.tiles[capital], facilities: [] } },
+        units: {
+          ...base.units,
+          [a0.id]: { ...a0, pos: capital, mp: base.config.moveLimit, actedThisTurn: false, hasMovedThisTurn: false, newlyRecruited: false },
+        },
+      })
+    const legal = (s: EngineState) => enumerateObservationLegalCommands(buildAiDecisionContext(s, "A"))
+    const hasMedieval = (s: EngineState) => legal(s).some((c) => c.kind === "UnlockTech" && c.tech === "Medieval")
+    const hasEconomic = (s: EngineState) =>
+      legal(s).some((c) => c.kind === "BuildFacility" && c.unitId === a0.id && c.facility === "Economic")
+
+    expect(hasMedieval(at(medievalCost, facilityCost))).toBe(true)
+    expect(hasEconomic(at(medievalCost, facilityCost))).toBe(true)
+    expect(hasMedieval(at(medievalCost - 1, facilityCost - 1))).toBe(false)
+    expect(hasEconomic(at(medievalCost - 1, facilityCost - 1))).toBe(false)
   })
 })
