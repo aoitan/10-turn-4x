@@ -8,8 +8,8 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 27 | AIの採点式を一本化するか決める | 完了 | 完了 | 旧式残置（M17-D01）。汎用ミラー59.5%（旧式61.0%）で基準外、直接対決49.5%[43.5,55.5]。16シナリオ網羅のパリティテスト追加 | typecheck/build/test(124ファイル,3879件) PASS、--verify 100/100一致 | APPROVE (Sol→Luna再監査 B0/M0/m0) | `e4e7255` | #7 へ進む |
 | 26 | 手番終了処理を整理する | 完了 | 完了 | 挙動不変で4ヘルパー分離（finishWithFinalObjectives・resolveVictoryAtTurnEnd・spreadTechsForNextTurn・maybeOfferTurnObjectives） | typecheck/build/test(3879件), mbt:fresh(164), f8(11), f10(5), f11(6) PASS | APPROVE (Luna B0/M0/m0) | `76ccbdd` | #18 へ進む |
-| 25 | main.ts から保存・結果・モーダルを分ける | 完了 | 完了 | profile-storage.ts(19行)・result-view.ts(95行)・modal-manager.ts(51行)を切り出し（main.ts 1959→1887行）、DOM・localStorage境界テスト厳格化 | typecheck/build/test(124ファイル,3886件) PASS、domBoundaryTest含む84件PASS | APPROVE (Luna→修正→Luna再監査 B0/M0/m0) | 次コミット記録 | #17 へ進む |
-| 7 | 席の偏りの確認 | 未着手 | - | - | - | - | - | 再現・増量・分離シム |
+| 25 | main.ts から保存・結果・モーダルを分ける | 完了 | 完了 | profile-storage.ts(19行)・result-view.ts(95行)・modal-manager.ts(51行)を切り出し（main.ts 1959→1887行）、DOM・localStorage境界テスト厳格化 | typecheck/build/test(124ファイル,3886件) PASS、domBoundaryTest含む84件PASS | APPROVE (Luna→修正→Luna再監査 B0/M0/m0) | `d390805` | #17 へ進む |
+| 7 | 席の偏りの確認 | 完了 | 完了 | M17-D02確定。12/18傾向は決定論heuristicのタイル番号順同点崩しによる初期位置依存と整合、noisy残差(astral 56.5%/spore 57.5%/ferro 48.8%)は先手優位(sporeは戦支度+1で拡大)。標準条件を確定 | typecheck/build/test(3887件) PASS、--verify全3島PASS、5a8acca再現済 | APPROVE (Luna→修正→Luna再監査 B0/M0/m0) | 次コミット記録 | #8・#9・#12・#19 へ進む |
 | 8 | 隘路AIの比較（#3 のあと） | 未着手 | - | - | - | - | - | 3島比較シム・UI確認 |
 | 9 | お題の点比較（#4 のあと） | 未着手 | - | - | - | - | - | 4お題VP比較・最適化 |
 | 18 | 報酬に応じたお題 | 未着手 | - | - | - | - | - | A/B実験→実装 |

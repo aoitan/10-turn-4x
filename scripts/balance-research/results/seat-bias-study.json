@@ -1,0 +1,1307 @@
+{
+  "infoRegime": "observation_only_fog_on",
+  "commit": "d390805",
+  "rows": [
+    {
+      "condition": {
+        "id": "1:astral_sanctuary:heuristic:normal:shared:N40",
+        "group": 1,
+        "island": "astral_sanctuary",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20410000,
+        "seeds": 40
+      },
+      "summary": {
+        "n": 40,
+        "winsA": 15,
+        "winsB": 25,
+        "draws": 0,
+        "score": 37.5,
+        "ciLo": 22.305745012821966,
+        "ciHi": 52.694254987178034,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 1,
+          "EconomicVictory": 39,
+          "VpVictory": 0,
+          "Draw": 0
+        },
+        "avgTurns": 8.975,
+        "unique": 39
+      }
+    },
+    {
+      "condition": {
+        "id": "1:spore_veins:heuristic:normal:shared:N40",
+        "group": 1,
+        "island": "spore_veins",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20410000,
+        "seeds": 40
+      },
+      "summary": {
+        "n": 40,
+        "winsA": 39,
+        "winsB": 1,
+        "draws": 0,
+        "score": 97.5,
+        "ciLo": 92.6,
+        "ciHi": 102.4,
+        "reasons": {
+          "CapitalFall": 22,
+          "ScienceVictory": 0,
+          "EconomicVictory": 9,
+          "VpVictory": 9,
+          "Draw": 0
+        },
+        "avgTurns": 7.25,
+        "unique": 36
+      }
+    },
+    {
+      "condition": {
+        "id": "2:astral_sanctuary:heuristic:normal:shared:N200",
+        "group": 2,
+        "island": "astral_sanctuary",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 75,
+        "winsB": 125,
+        "draws": 0,
+        "score": 37.5,
+        "ciLo": 30.773561501480007,
+        "ciHi": 44.22643849852,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 4,
+          "EconomicVictory": 190,
+          "VpVictory": 6,
+          "Draw": 0
+        },
+        "avgTurns": 9.19,
+        "unique": 176
+      }
+    },
+    {
+      "condition": {
+        "id": "2:spore_veins:heuristic:normal:shared:N200",
+        "group": 2,
+        "island": "spore_veins",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 194,
+        "winsB": 6,
+        "draws": 0,
+        "score": 97,
+        "ciLo": 94.62984893299983,
+        "ciHi": 99.37015106700015,
+        "reasons": {
+          "CapitalFall": 87,
+          "ScienceVictory": 3,
+          "EconomicVictory": 85,
+          "VpVictory": 25,
+          "Draw": 0
+        },
+        "avgTurns": 7.6,
+        "unique": 168
+      }
+    },
+    {
+      "condition": {
+        "id": "2:ferro_cogs:heuristic:normal:shared:N200",
+        "group": 2,
+        "island": "ferro_cogs",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 52,
+        "winsB": 148,
+        "draws": 0,
+        "score": 26,
+        "ciLo": 19.90558439983475,
+        "ciHi": 32.09441560016525,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 129,
+          "EconomicVictory": 5,
+          "VpVictory": 66,
+          "Draw": 0
+        },
+        "avgTurns": 10,
+        "unique": 190
+      }
+    },
+    {
+      "condition": {
+        "id": "3:astral_sanctuary:noisy-heuristic:normal:shared:N200",
+        "group": 3,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 133,
+        "winsB": 66,
+        "draws": 1,
+        "score": 66.75,
+        "ciLo": 60.222835617638246,
+        "ciHi": 73.27716438236175,
+        "reasons": {
+          "CapitalFall": 25,
+          "ScienceVictory": 96,
+          "EconomicVictory": 63,
+          "VpVictory": 15,
+          "Draw": 1
+        },
+        "avgTurns": 8.695,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "3:astral_sanctuary:noisy-heuristic:normal:shared:N400",
+        "group": 3,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 246,
+        "winsB": 152,
+        "draws": 2,
+        "score": 61.75000000000001,
+        "ciLo": 56.993893491225535,
+        "ciHi": 66.50610650877448,
+        "reasons": {
+          "CapitalFall": 56,
+          "ScienceVictory": 193,
+          "EconomicVictory": 122,
+          "VpVictory": 27,
+          "Draw": 2
+        },
+        "avgTurns": 8.6575,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "3:astral_sanctuary:noisy-heuristic:normal:seatswap:N400",
+        "group": 3,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "seatswap",
+        "salt": false,
+        "seedStart": 20412000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 226,
+        "winsB": 174,
+        "draws": 0,
+        "score": 56.49999999999999,
+        "ciLo": 51.63549699623032,
+        "ciHi": 61.36450300376966,
+        "reasons": {
+          "CapitalFall": 67,
+          "ScienceVictory": 194,
+          "EconomicVictory": 102,
+          "VpVictory": 37,
+          "Draw": 0
+        },
+        "avgTurns": 8.54,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "3:spore_veins:noisy-heuristic:normal:shared:N200",
+        "group": 3,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 130,
+        "winsB": 70,
+        "draws": 0,
+        "score": 65,
+        "ciLo": 58.37295020806968,
+        "ciHi": 71.62704979193032,
+        "reasons": {
+          "CapitalFall": 61,
+          "ScienceVictory": 69,
+          "EconomicVictory": 49,
+          "VpVictory": 21,
+          "Draw": 0
+        },
+        "avgTurns": 7.895,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "3:spore_veins:noisy-heuristic:normal:shared:N400",
+        "group": 3,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 241,
+        "winsB": 159,
+        "draws": 0,
+        "score": 60.25,
+        "ciLo": 55.448060150752674,
+        "ciHi": 65.05193984924733,
+        "reasons": {
+          "CapitalFall": 129,
+          "ScienceVictory": 132,
+          "EconomicVictory": 95,
+          "VpVictory": 44,
+          "Draw": 0
+        },
+        "avgTurns": 7.78,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "3:spore_veins:noisy-heuristic:normal:seatswap:N400",
+        "group": 3,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "seatswap",
+        "salt": false,
+        "seedStart": 20412000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 230,
+        "winsB": 170,
+        "draws": 0,
+        "score": 57.49999999999999,
+        "ciLo": 52.64937153646786,
+        "ciHi": 62.35062846353213,
+        "reasons": {
+          "CapitalFall": 133,
+          "ScienceVictory": 156,
+          "EconomicVictory": 69,
+          "VpVictory": 42,
+          "Draw": 0
+        },
+        "avgTurns": 7.735,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "3:ferro_cogs:noisy-heuristic:normal:shared:N200",
+        "group": 3,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 97,
+        "winsB": 103,
+        "draws": 0,
+        "score": 48.5,
+        "ciLo": 41.55609106073647,
+        "ciHi": 55.44390893926353,
+        "reasons": {
+          "CapitalFall": 22,
+          "ScienceVictory": 81,
+          "EconomicVictory": 12,
+          "VpVictory": 85,
+          "Draw": 0
+        },
+        "avgTurns": 9.2,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "3:ferro_cogs:noisy-heuristic:normal:shared:N400",
+        "group": 3,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 189,
+        "winsB": 211,
+        "draws": 0,
+        "score": 47.25,
+        "ciLo": 42.35128964339646,
+        "ciHi": 52.14871035660353,
+        "reasons": {
+          "CapitalFall": 46,
+          "ScienceVictory": 172,
+          "EconomicVictory": 26,
+          "VpVictory": 156,
+          "Draw": 0
+        },
+        "avgTurns": 9.17,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "3:ferro_cogs:noisy-heuristic:normal:seatswap:N400",
+        "group": 3,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "seatswap",
+        "salt": false,
+        "seedStart": 20412000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 195,
+        "winsB": 205,
+        "draws": 0,
+        "score": 48.75,
+        "ciLo": 43.84539689893795,
+        "ciHi": 53.65460310106205,
+        "reasons": {
+          "CapitalFall": 33,
+          "ScienceVictory": 196,
+          "EconomicVictory": 39,
+          "VpVictory": 132,
+          "Draw": 0
+        },
+        "avgTurns": 9.395,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "4:astral_sanctuary:heuristic:swapped:shared:N200",
+        "group": 4,
+        "island": "astral_sanctuary",
+        "policy": "heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 61,
+        "winsB": 139,
+        "draws": 0,
+        "score": 30.5,
+        "ciLo": 24.10306621817568,
+        "ciHi": 36.896933781824316,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 54,
+          "EconomicVictory": 129,
+          "VpVictory": 17,
+          "Draw": 0
+        },
+        "avgTurns": 8.99,
+        "unique": 157
+      }
+    },
+    {
+      "condition": {
+        "id": "4:astral_sanctuary:noisy-heuristic:swapped:shared:N200",
+        "group": 4,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 118,
+        "winsB": 82,
+        "draws": 0,
+        "score": 59,
+        "ciLo": 52.16643283482154,
+        "ciHi": 65.83356716517845,
+        "reasons": {
+          "CapitalFall": 44,
+          "ScienceVictory": 91,
+          "EconomicVictory": 52,
+          "VpVictory": 13,
+          "Draw": 0
+        },
+        "avgTurns": 8.205,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "4:spore_veins:heuristic:swapped:shared:N200",
+        "group": 4,
+        "island": "spore_veins",
+        "policy": "heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 95,
+        "winsB": 105,
+        "draws": 0,
+        "score": 47.5,
+        "ciLo": 40.561653419846216,
+        "ciHi": 54.438346580153784,
+        "reasons": {
+          "CapitalFall": 9,
+          "ScienceVictory": 14,
+          "EconomicVictory": 111,
+          "VpVictory": 66,
+          "Draw": 0
+        },
+        "avgTurns": 9.275,
+        "unique": 185
+      }
+    },
+    {
+      "condition": {
+        "id": "4:spore_veins:noisy-heuristic:swapped:shared:N200",
+        "group": 4,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 127,
+        "winsB": 73,
+        "draws": 0,
+        "score": 63.5,
+        "ciLo": 56.810974862774685,
+        "ciHi": 70.18902513722531,
+        "reasons": {
+          "CapitalFall": 66,
+          "ScienceVictory": 63,
+          "EconomicVictory": 43,
+          "VpVictory": 28,
+          "Draw": 0
+        },
+        "avgTurns": 7.8,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "4:ferro_cogs:heuristic:swapped:shared:N200",
+        "group": 4,
+        "island": "ferro_cogs",
+        "policy": "heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 139,
+        "winsB": 61,
+        "draws": 0,
+        "score": 69.5,
+        "ciLo": 63.10306621817568,
+        "ciHi": 75.89693378182432,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 48,
+          "EconomicVictory": 3,
+          "VpVictory": 149,
+          "Draw": 0
+        },
+        "avgTurns": 10,
+        "unique": 176
+      }
+    },
+    {
+      "condition": {
+        "id": "4:ferro_cogs:noisy-heuristic:swapped:shared:N200",
+        "group": 4,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 105,
+        "winsB": 95,
+        "draws": 0,
+        "score": 52.5,
+        "ciLo": 45.56165341984622,
+        "ciHi": 59.43834658015379,
+        "reasons": {
+          "CapitalFall": 24,
+          "ScienceVictory": 93,
+          "EconomicVictory": 11,
+          "VpVictory": 72,
+          "Draw": 0
+        },
+        "avgTurns": 9.1,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:astral_sanctuary:heuristic:normal:shared:salt:N200",
+        "group": 5,
+        "island": "astral_sanctuary",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 75,
+        "winsB": 125,
+        "draws": 0,
+        "score": 37.5,
+        "ciLo": 30.773561501480007,
+        "ciHi": 44.22643849852,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 45,
+          "EconomicVictory": 135,
+          "VpVictory": 20,
+          "Draw": 0
+        },
+        "avgTurns": 9.1,
+        "unique": 195
+      }
+    },
+    {
+      "condition": {
+        "id": "5:astral_sanctuary:noisy-heuristic:normal:shared:salt:N200",
+        "group": 5,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 128,
+        "winsB": 72,
+        "draws": 0,
+        "score": 64,
+        "ciLo": 57.33084562328157,
+        "ciHi": 70.66915437671844,
+        "reasons": {
+          "CapitalFall": 34,
+          "ScienceVictory": 104,
+          "EconomicVictory": 49,
+          "VpVictory": 13,
+          "Draw": 0
+        },
+        "avgTurns": 8.435,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:astral_sanctuary:heuristic:swapped:shared:salt:N200",
+        "group": 5,
+        "island": "astral_sanctuary",
+        "policy": "heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 79,
+        "winsB": 121,
+        "draws": 0,
+        "score": 39.5,
+        "ciLo": 32.70787346153115,
+        "ciHi": 46.29212653846885,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 40,
+          "EconomicVictory": 142,
+          "VpVictory": 18,
+          "Draw": 0
+        },
+        "avgTurns": 9.115,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:astral_sanctuary:noisy-heuristic:swapped:shared:salt:N200",
+        "group": 5,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 119,
+        "winsB": 81,
+        "draws": 0,
+        "score": 59.5,
+        "ciLo": 52.67951076777961,
+        "ciHi": 66.32048923222038,
+        "reasons": {
+          "CapitalFall": 37,
+          "ScienceVictory": 83,
+          "EconomicVictory": 63,
+          "VpVictory": 17,
+          "Draw": 0
+        },
+        "avgTurns": 8.45,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:spore_veins:heuristic:normal:shared:salt:N200",
+        "group": 5,
+        "island": "spore_veins",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 140,
+        "winsB": 60,
+        "draws": 0,
+        "score": 70,
+        "ciLo": 63.63293650986286,
+        "ciHi": 76.36706349013713,
+        "reasons": {
+          "CapitalFall": 30,
+          "ScienceVictory": 33,
+          "EconomicVictory": 87,
+          "VpVictory": 50,
+          "Draw": 0
+        },
+        "avgTurns": 8.895,
+        "unique": 197
+      }
+    },
+    {
+      "condition": {
+        "id": "5:spore_veins:noisy-heuristic:normal:shared:salt:N200",
+        "group": 5,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 130,
+        "winsB": 70,
+        "draws": 0,
+        "score": 65,
+        "ciLo": 58.37295020806968,
+        "ciHi": 71.62704979193032,
+        "reasons": {
+          "CapitalFall": 65,
+          "ScienceVictory": 69,
+          "EconomicVictory": 41,
+          "VpVictory": 25,
+          "Draw": 0
+        },
+        "avgTurns": 7.79,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:spore_veins:heuristic:swapped:shared:salt:N200",
+        "group": 5,
+        "island": "spore_veins",
+        "policy": "heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 141,
+        "winsB": 59,
+        "draws": 0,
+        "score": 70.5,
+        "ciLo": 64.16370921559603,
+        "ciHi": 76.83629078440396,
+        "reasons": {
+          "CapitalFall": 26,
+          "ScienceVictory": 33,
+          "EconomicVictory": 80,
+          "VpVictory": 61,
+          "Draw": 0
+        },
+        "avgTurns": 8.945,
+        "unique": 198
+      }
+    },
+    {
+      "condition": {
+        "id": "5:spore_veins:noisy-heuristic:swapped:shared:salt:N200",
+        "group": 5,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 122,
+        "winsB": 78,
+        "draws": 0,
+        "score": 61,
+        "ciLo": 54.22316745842998,
+        "ciHi": 67.77683254157002,
+        "reasons": {
+          "CapitalFall": 75,
+          "ScienceVictory": 76,
+          "EconomicVictory": 30,
+          "VpVictory": 19,
+          "Draw": 0
+        },
+        "avgTurns": 7.585,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:ferro_cogs:heuristic:normal:shared:salt:N200",
+        "group": 5,
+        "island": "ferro_cogs",
+        "policy": "heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 76,
+        "winsB": 124,
+        "draws": 0,
+        "score": 38,
+        "ciLo": 31.256005984849793,
+        "ciHi": 44.74399401515021,
+        "reasons": {
+          "CapitalFall": 0,
+          "ScienceVictory": 98,
+          "EconomicVictory": 6,
+          "VpVictory": 96,
+          "Draw": 0
+        },
+        "avgTurns": 9.865,
+        "unique": 199
+      }
+    },
+    {
+      "condition": {
+        "id": "5:ferro_cogs:noisy-heuristic:normal:shared:salt:N200",
+        "group": 5,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 100,
+        "winsB": 100,
+        "draws": 0,
+        "score": 50,
+        "ciLo": 43.05296419091831,
+        "ciHi": 56.94703580908169,
+        "reasons": {
+          "CapitalFall": 24,
+          "ScienceVictory": 80,
+          "EconomicVictory": 22,
+          "VpVictory": 74,
+          "Draw": 0
+        },
+        "avgTurns": 9.155,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:ferro_cogs:heuristic:swapped:shared:salt:N200",
+        "group": 5,
+        "island": "ferro_cogs",
+        "policy": "heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 69,
+        "winsB": 131,
+        "draws": 0,
+        "score": 34.5,
+        "ciLo": 27.89519909649999,
+        "ciHi": 41.104800903500006,
+        "reasons": {
+          "CapitalFall": 1,
+          "ScienceVictory": 90,
+          "EconomicVictory": 3,
+          "VpVictory": 106,
+          "Draw": 0
+        },
+        "avgTurns": 9.89,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "5:ferro_cogs:noisy-heuristic:swapped:shared:salt:N200",
+        "group": 5,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "swapped",
+        "stream": "shared",
+        "salt": true,
+        "seedStart": 20411000,
+        "seeds": 200
+      },
+      "summary": {
+        "n": 200,
+        "winsA": 105,
+        "winsB": 95,
+        "draws": 0,
+        "score": 52.5,
+        "ciLo": 45.56165341984622,
+        "ciHi": 59.43834658015379,
+        "reasons": {
+          "CapitalFall": 27,
+          "ScienceVictory": 95,
+          "EconomicVictory": 11,
+          "VpVictory": 67,
+          "Draw": 0
+        },
+        "avgTurns": 9.01,
+        "unique": 200
+      }
+    },
+    {
+      "condition": {
+        "id": "6:astral_sanctuary:noisy-heuristic:normal:shared:{\"warPrepAttackBonus\":0}:N400",
+        "group": 6,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "warPrepAttackBonus": 0
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 222,
+        "winsB": 178,
+        "draws": 0,
+        "score": 55.50000000000001,
+        "ciLo": 50.623635953316295,
+        "ciHi": 60.37636404668372,
+        "reasons": {
+          "CapitalFall": 56,
+          "ScienceVictory": 199,
+          "EconomicVictory": 111,
+          "VpVictory": 34,
+          "Draw": 0
+        },
+        "avgTurns": 8.6525,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:astral_sanctuary:noisy-heuristic:normal:shared:{\"objectivesEnabled\":false}:N400",
+        "group": 6,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "objectivesEnabled": false
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 234,
+        "winsB": 166,
+        "draws": 0,
+        "score": 58.5,
+        "ciLo": 53.66527690881671,
+        "ciHi": 63.334723091183285,
+        "reasons": {
+          "CapitalFall": 64,
+          "ScienceVictory": 200,
+          "EconomicVictory": 104,
+          "VpVictory": 32,
+          "Draw": 0
+        },
+        "avgTurns": 8.5175,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:astral_sanctuary:noisy-heuristic:normal:shared:{\"warPrepAttackBonus\":0,\"objectivesEnabled\":false}:N400",
+        "group": 6,
+        "island": "astral_sanctuary",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "warPrepAttackBonus": 0,
+          "objectivesEnabled": false
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 226,
+        "winsB": 173,
+        "draws": 1,
+        "score": 56.625,
+        "ciLo": 51.768312035712384,
+        "ciHi": 61.48168796428762,
+        "reasons": {
+          "CapitalFall": 59,
+          "ScienceVictory": 217,
+          "EconomicVictory": 91,
+          "VpVictory": 32,
+          "Draw": 1
+        },
+        "avgTurns": 8.6525,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:spore_veins:noisy-heuristic:normal:shared:{\"warPrepAttackBonus\":0}:N400",
+        "group": 6,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "warPrepAttackBonus": 0
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 187,
+        "winsB": 213,
+        "draws": 0,
+        "score": 46.75,
+        "ciLo": 41.85423867540824,
+        "ciHi": 51.64576132459177,
+        "reasons": {
+          "CapitalFall": 51,
+          "ScienceVictory": 182,
+          "EconomicVictory": 126,
+          "VpVictory": 41,
+          "Draw": 0
+        },
+        "avgTurns": 8.8375,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:spore_veins:noisy-heuristic:normal:shared:{\"objectivesEnabled\":false}:N400",
+        "group": 6,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "objectivesEnabled": false
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 233,
+        "winsB": 167,
+        "draws": 0,
+        "score": 58.25,
+        "ciLo": 53.41110912374738,
+        "ciHi": 63.08889087625262,
+        "reasons": {
+          "CapitalFall": 129,
+          "ScienceVictory": 143,
+          "EconomicVictory": 78,
+          "VpVictory": 50,
+          "Draw": 0
+        },
+        "avgTurns": 7.8275,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:spore_veins:noisy-heuristic:normal:shared:{\"warPrepAttackBonus\":0,\"objectivesEnabled\":false}:N400",
+        "group": 6,
+        "island": "spore_veins",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "warPrepAttackBonus": 0,
+          "objectivesEnabled": false
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 193,
+        "winsB": 207,
+        "draws": 0,
+        "score": 48.25,
+        "ciLo": 43.34686942110611,
+        "ciHi": 53.15313057889388,
+        "reasons": {
+          "CapitalFall": 57,
+          "ScienceVictory": 185,
+          "EconomicVictory": 101,
+          "VpVictory": 57,
+          "Draw": 0
+        },
+        "avgTurns": 8.69,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:ferro_cogs:noisy-heuristic:normal:shared:{\"warPrepAttackBonus\":0}:N400",
+        "group": 6,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "warPrepAttackBonus": 0
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 182,
+        "winsB": 218,
+        "draws": 0,
+        "score": 45.5,
+        "ciLo": 40.61377374474493,
+        "ciHi": 50.386226255255075,
+        "reasons": {
+          "CapitalFall": 45,
+          "ScienceVictory": 183,
+          "EconomicVictory": 18,
+          "VpVictory": 154,
+          "Draw": 0
+        },
+        "avgTurns": 9.15,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:ferro_cogs:noisy-heuristic:normal:shared:{\"objectivesEnabled\":false}:N400",
+        "group": 6,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "objectivesEnabled": false
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 185,
+        "winsB": 214,
+        "draws": 1,
+        "score": 46.375,
+        "ciLo": 41.487927139856524,
+        "ciHi": 51.26207286014347,
+        "reasons": {
+          "CapitalFall": 50,
+          "ScienceVictory": 187,
+          "EconomicVictory": 34,
+          "VpVictory": 128,
+          "Draw": 1
+        },
+        "avgTurns": 9.14,
+        "unique": 400
+      }
+    },
+    {
+      "condition": {
+        "id": "6:ferro_cogs:noisy-heuristic:normal:shared:{\"warPrepAttackBonus\":0,\"objectivesEnabled\":false}:N400",
+        "group": 6,
+        "island": "ferro_cogs",
+        "policy": "noisy-heuristic",
+        "board": "normal",
+        "stream": "shared",
+        "salt": false,
+        "seedStart": 20411000,
+        "seeds": 400,
+        "patch": {
+          "warPrepAttackBonus": 0,
+          "objectivesEnabled": false
+        }
+      },
+      "summary": {
+        "n": 400,
+        "winsA": 190,
+        "winsB": 209,
+        "draws": 1,
+        "score": 47.625,
+        "ciLo": 42.7305448038963,
+        "ciHi": 52.519455196103706,
+        "reasons": {
+          "CapitalFall": 35,
+          "ScienceVictory": 205,
+          "EconomicVictory": 37,
+          "VpVictory": 122,
+          "Draw": 1
+        },
+        "avgTurns": 9.3075,
+        "unique": 400
+      }
+    }
+  ]
+}
