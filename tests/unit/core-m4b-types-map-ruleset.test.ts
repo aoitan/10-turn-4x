@@ -14,6 +14,7 @@ import {
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
   M15_RULE_CONFIG,
+  M16_RULE_CONFIG,
   createRuleConfig,
   getTechCost,
 } from "../../src/core/ruleset.ts"
@@ -93,7 +94,7 @@ describe("ruleset: M4b 設定", () => {
     expect(Object.isFrozen(M4B_RULE_CONFIG)).toBe(true)
     expect(M5A_RULE_CONFIG).toEqual({ ...M4B_RULE_CONFIG, fogEnabled: true })
     expect(M5C_RULE_CONFIG).toEqual({ ...M5A_RULE_CONFIG, ruinsChoiceEnabled: true })
-    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M16_RULE_CONFIG)
     expect(M9_RULE_CONFIG).not.toBe(M10_RULE_CONFIG)
     expect(M8_RULE_CONFIG).not.toBe(M9_RULE_CONFIG)
     expect(Object.isFrozen(DEFAULT_RULE_CONFIG)).toBe(true)

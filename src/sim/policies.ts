@@ -123,7 +123,15 @@ export interface PlaySimMatchOptions {
 
 /** 対局の初期状態（島指定なら createInitialStateFromIsland、そうでなければ従来の盤面＋条件）。 */
 function createSimInitialState(boardId: SimBoardId | undefined, variant: RuleSweepVariant, seed: number, island: SimIslandSpec | undefined): EngineState {
-  if (island !== undefined) return createInitialStateFromIsland(island.manifest, { civA: island.civA, civB: island.civB, rngSeed: seed })
+  if (island !== undefined) {
+    return createInitialStateFromIsland(island.manifest, {
+      civA: island.civA,
+      civB: island.civB,
+      ...(island.abilitiesA !== undefined && island.abilitiesA.length > 0 ? { abilitiesA: island.abilitiesA } : {}),
+      ...(island.abilitiesB !== undefined && island.abilitiesB.length > 0 ? { abilitiesB: island.abilitiesB } : {}),
+      rngSeed: seed,
+    })
+  }
   if (boardId === undefined) throw new RangeError("boardId か island のどちらかが必要")
   const config = createVariantConfig(variant.configOverrides, variant.fogEnabled, seed)
   return createInitialState(boardId as BoardId, config, getSimBoardPreset(boardId))
@@ -146,6 +154,8 @@ export function toSimReplayRecord(result: SimMatchResult, island: SimIslandSpec)
     scenarioRevision: computeDefinitionRevision(island.manifest.scenario),
     civA: island.civA,
     civB: island.civB,
+    ...(island.abilitiesA !== undefined && island.abilitiesA.length > 0 ? { abilitiesA: [...island.abilitiesA] } : {}),
+    ...(island.abilitiesB !== undefined && island.abilitiesB.length > 0 ? { abilitiesB: [...island.abilitiesB] } : {}),
     rngSeed: result.seed,
     commands: [...result.commands],
   }
@@ -372,7 +382,15 @@ export function playSimMatch(options: PlaySimMatchOptions): SimMatchResult {
   return {
     seed,
     boardId,
-    ...(island !== undefined ? { islandId: island.manifest.islandId, civA: island.civA, civB: island.civB } : {}),
+    ...(island !== undefined
+      ? {
+          islandId: island.manifest.islandId,
+          civA: island.civA,
+          civB: island.civB,
+          ...(island.abilitiesA !== undefined && island.abilitiesA.length > 0 ? { abilitiesA: [...island.abilitiesA] } : {}),
+          ...(island.abilitiesB !== undefined && island.abilitiesB.length > 0 ? { abilitiesB: [...island.abilitiesB] } : {}),
+        }
+      : {}),
     variantId: variant.id,
     configOverrides: variant.configOverrides,
     fogEnabled,

@@ -1,5 +1,6 @@
 // 画面に出す文言をここに集約する。文体は「事実だけを短く」。用語は docs/glossary.md に従う。
 // 他のファイルに文言ロジックを散らさない。
+import { CIV_ABILITY_BY_ID, isCivAbilityId } from "../core/civ-abilities.ts"
 import type { GameEvent, UnitDefeatedEvent } from "../core/events.ts"
 import { getEconomicVictoryTreasury } from "../core/engine.ts"
 import type { EngineState, ResourceVariant } from "../core/engine.ts"
@@ -60,13 +61,27 @@ export function assertNever(value: never): never {
   throw new Error(`未対応の値: ${JSON.stringify(value)}`)
 }
 
-/** 遺跡報酬の候補の効果の文（例: 資金 +4・科学 +4）。効果がなければ「効果なし」。 */
-export function formatRuinsOptionEffects(option: RuinsRewardOption): string {
+/** 遺跡報酬の候補の効果の文（例: 資金 +4・科学 +4）。戦支度有効時は回復枠に満タン時効果も添える。 */
+export function formatRuinsOptionEffects(
+  option: RuinsRewardOption,
+  warPrepBonus = 0,
+  unitIsFullHp?: boolean,
+): string {
   const parts: string[] = []
   const { treasury = 0, science = 0, heal = 0 } = option.effects
   if (treasury > 0) parts.push(`資金 +${treasury}`)
   if (science > 0) parts.push(`科学 +${science}`)
-  if (heal > 0) parts.push(`回復 +${heal}`)
+  if (heal > 0) {
+    if (warPrepBonus > 0) {
+      parts.push(
+        unitIsFullHp === true
+          ? `戦支度（満タンのため次攻撃+${warPrepBonus}）`
+          : `戦支度（負傷時 HP+${heal} / 満タン時 次攻撃+${warPrepBonus}）`,
+      )
+    } else {
+      parts.push(`回復 +${heal}`)
+    }
+  }
   return parts.length === 0 ? "効果なし" : parts.join("・")
 }
 
@@ -307,6 +322,7 @@ function formatMeleeModifiers(event: Extract<GameEvent, { readonly kind: "MeleeC
   const parts = [
     ...(event.isCritical === true ? ["会心"] : []),
     ...(event.hillBonus !== undefined && event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),
+    ...(event.warPrepBonus !== undefined && event.warPrepBonus > 0 ? [`戦支度+${event.warPrepBonus}`] : []),
     ...(event.forestReduction !== undefined && event.forestReduction !== 0 ? [`森-${event.forestReduction}`] : []),
     ...(event.defenseReduction !== undefined && event.defenseReduction !== 0 ? [`防衛施設-${event.defenseReduction}`] : []),
   ]
@@ -375,7 +391,8 @@ export function formatEventMessage(event: GameEvent): string {
               ? RUINS_REWARD_LABELS[event.rewardId]
               : resolveRuinsFlavor(event.rewardId)?.tribeTitle)
       const rewardLabel = rewardName === undefined ? "" : `・報酬:${rewardName}`
-      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${rewardLabel}）`
+      const warPrepText = event.warPrepGranted !== undefined && event.warPrepGranted > 0 ? `・戦支度（次攻撃+${event.warPrepGranted}）` : ""
+      return `遺跡探索: ${formatPlayer(event.player)}が${formatTile(event.tileId)}で資金+${event.treasuryBonus}・科学+${event.scienceBonus}（所持資金${event.newTreasury}・科学${event.newScience}。${event.unitId}が探索${rewardLabel}${warPrepText}）`
     }
     case "RuinsRewardOffered":
       return `遺跡報酬の提示: ${formatPlayer(event.player)}の${event.unitId}が${formatTile(event.tileId)}の遺跡を見つけ、候補${event.candidates.length}件から選ぶ（${event.candidates.map((c) => `${formatRuinsOptionLabel(c)} ${formatRuinsOptionEffects(c)}`).join("／") || "候補なし"}）`
@@ -390,6 +407,7 @@ export function formatEventMessage(event: GameEvent): string {
     case "RangedCombatResolved": {
       const mods = [
         ...(event.hillBonus !== 0 ? [`丘+${event.hillBonus}`] : []),
+        ...(event.warPrepBonus !== undefined && event.warPrepBonus > 0 ? [`戦支度+${event.warPrepBonus}`] : []),
         ...(event.forestReduction !== 0 ? [`森-${event.forestReduction}`] : []),
         ...(event.defenseReduction !== 0 ? [`防衛施設-${event.defenseReduction}`] : []),
       ]
@@ -729,7 +747,13 @@ export function observedFactionSourcesOf(state: EngineState, obs: PlayerObservat
   const own = obs.viewer === "God" ? player === "A" : player === obs.viewer
   const emblems: readonly FactionEmblem[] = own ? obs.ownEmblems : (obs.opponentEmblems ?? [])
   return factionSources(
-    { config: state.config, rulesetDef: state.rulesetDef, civilizationIds: state.civilizationIds, factionEmblems: { A: [], B: [] } },
+    {
+      config: state.config,
+      rulesetDef: state.rulesetDef,
+      civilizationIds: state.civilizationIds,
+      playerAbilities: state.playerAbilities,
+      factionEmblems: { A: [], B: [] },
+    },
     player,
     emblems,
   )
@@ -805,7 +829,11 @@ function breakdownSourceName(entry: BreakdownEntry, islandId: string | null | un
     const label = flavor.emblems[key]
     return label === undefined ? `紋章(${key})` : `${label.emblem}${label.title}`
   }
-  if (entry.sourceKind === "civ") return flavor.civilizations[key]?.title ?? "文明"
+  if (entry.sourceKind === "civ") {
+    if (entry.sourceId.startsWith("ability:") && isCivAbilityId(key)) return CIV_ABILITY_BY_ID[key].name
+    return flavor.civilizations[key]?.title ?? "文明"
+  }
+  if (entry.sourceKind === "unit" && entry.labelKey === "unit.war_prep") return "戦支度"
   if (entry.sourceKind === "facility") {
     const f = (["Economic", "Science", "Defense"] as const).find((name) => entry.sourceId.includes(name) || entry.labelKey.includes(name.toLowerCase()))
     return f === undefined ? "施設" : flavor.facilityLabels[f].title

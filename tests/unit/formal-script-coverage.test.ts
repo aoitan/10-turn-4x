@@ -27,6 +27,7 @@ describe("検証コマンドの網羅", () => {
     expect(selectSuites([])).toEqual(Object.keys(QUINT_SUITES))
     expect(selectSuites(["f9"])).toEqual(["f9"])
     expect(selectSuites(["f10"])).toEqual(["f10"])
+    expect(selectSuites(["f11"])).toEqual(["f11"])
     expect(() => selectSuites(["f99"])).toThrow(RangeError)
   })
 

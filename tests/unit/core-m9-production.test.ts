@@ -29,6 +29,7 @@ import {
   M9_RULE_CONFIG,
   M10_RULE_CONFIG,
   M15_RULE_CONFIG,
+  M16_RULE_CONFIG,
   createRuleConfig,
 } from "../../src/core/ruleset.ts"
 import type { RuleConfig } from "../../src/core/ruleset.ts"
@@ -120,7 +121,7 @@ describe("M9a RuleConfig 拡張と M9_RULE_CONFIG / DEFAULT_RULE_CONFIG", () => 
     }
 
     expect(Object.isFrozen(M9_RULE_CONFIG)).toBe(true)
-    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M16_RULE_CONFIG)
     expect(M9_RULE_CONFIG).toEqual({
       ...M8_RULE_CONFIG,
       useBoardDefaultResourceVariants: true,

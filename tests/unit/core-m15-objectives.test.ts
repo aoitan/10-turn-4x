@@ -18,7 +18,7 @@ import {
 } from "../../src/core/engine.ts"
 import { CORE_ISLAND_MANIFESTS } from "../../src/core/islands/index.ts"
 import { freezeState } from "../../src/core/resolver.ts"
-import { DEFAULT_RULE_CONFIG, M10_RULE_CONFIG, M15_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M10_RULE_CONFIG, M15_RULE_CONFIG, M16_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import type { ObjectiveCard, PlayerObjectiveState, TileId } from "../../src/core/types.ts"
 import { computeVpBreakdown } from "../../src/core/victory.ts"
 import { playSimMatch } from "../../src/sim/policies.ts"
@@ -62,7 +62,7 @@ function advanceToTurn3Start(config = M15_RULE_CONFIG) {
 
 describe("M15 お題システム: プリセットとデータ定義", () => {
   it("DEFAULT_RULE_CONFIG は M15_RULE_CONFIG で、M10_RULE_CONFIG はお題無効のまま凍結される", () => {
-    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M16_RULE_CONFIG)
     expect(M15_RULE_CONFIG.objectivesEnabled).toBe(true)
     expect(M15_RULE_CONFIG.objectiveDrawTurn).toBe(3)
     expect(M15_RULE_CONFIG.objectiveCandidateCount).toBe(2)

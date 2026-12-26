@@ -14,7 +14,7 @@ import {
   simulateAiMatch,
   stepUnit,
 } from "../../src/core/engine.ts"
-import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG, M9_RULE_CONFIG, M10_RULE_CONFIG, M15_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { DEFAULT_RULE_CONFIG, M8_RULE_CONFIG, M9_RULE_CONFIG, M10_RULE_CONFIG, M15_RULE_CONFIG, M16_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { craft, ok } from "./helpers/m4a-craft.ts"
 
 describe("M10 偵察文明 first_step_once 視界モード", () => {
@@ -145,7 +145,7 @@ describe("M10 偵察文明 first_step_once 視界モード", () => {
 describe("M10 本番バランス設定と採択文明スペック", () => {
   it("m10RuleConfigAndDefaultTest: M10_RULE_CONFIG が凍結され DEFAULT_RULE_CONFIG と一致し、M9 から資金閾値のみ 90 へ更新される", () => {
     expect(Object.isFrozen(M10_RULE_CONFIG)).toBe(true)
-    expect(DEFAULT_RULE_CONFIG).toBe(M15_RULE_CONFIG)
+    expect(DEFAULT_RULE_CONFIG).toBe(M16_RULE_CONFIG)
     expect(M9_RULE_CONFIG.economicVictoryTreasury).toBe(80)
     expect(M10_RULE_CONFIG).toEqual({ ...M9_RULE_CONFIG, economicVictoryTreasury: 90 })
     expect(M10_RULE_CONFIG.economicVictoryTiles).toBe(8)

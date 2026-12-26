@@ -5,8 +5,10 @@
 //   - 勢力由来（文明・紋章）: sourceId は `civ:${id}` / `emblem:${id}`。scope 未指定は "faction"。
 //   - ユニット種由来: sourceId は `unit:${archetypeId}`。その部隊自身に効く。
 // rulesetDef を持たない従来の状態は、RuleConfig から作った互換タイル種表（islands/classic-compat.ts）を使う。
+import type { CivAbilityId } from "./civ-abilities.ts"
 import type { EffectSource, EffectSpec, FactionEmblem, SourceKind } from "./effects.ts"
 import { DEFAULT_RESOURCE_SLOT_ID, DEFAULT_UNIT_ARCHETYPE_ID, facilitySpecId, featureSpecId, terrainSpecId } from "./extension-types.ts"
+import { CIV_ABILITY_BY_ID } from "./civ-abilities.ts"
 import type { RulesetDefinition, TileSpecDefinition, UnitArchetypeDefinition } from "./extension-types.ts"
 import { buildLegacyTileSpecs } from "./islands/classic-compat.ts"
 import type { RuleConfig } from "./ruleset.ts"
@@ -18,6 +20,7 @@ export interface EffectContext {
   readonly rulesetDef?: Pick<RulesetDefinition, "tileSpecs" | "civilizations" | "unitArchetypes">
   readonly factionEmblems?: Readonly<Record<PlayerId, readonly FactionEmblem[]>>
   readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+  readonly playerAbilities?: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
 }
 
 /** 効果の評価に使うタイルの形（TileState・観測のどちらからも作れる）。 */
@@ -134,13 +137,20 @@ export function connectedEmpireSources(
   return out
 }
 
-/** 勢力（文明・永続紋章）の発生元。rulesetDef と civilizationIds を持つ状態だけが文明効果を持つ。 */
+/** 勢力（文明・装備能力・永続紋章）の発生元。rulesetDef と civilizationIds を持つ状態だけが文明効果を持つ。 */
 export function factionSources(ctx: EffectContext, player: PlayerId, emblemsOverride?: readonly FactionEmblem[] | null): EffectSource[] {
   const out: EffectSource[] = []
   const civId = ctx.civilizationIds?.[player]
   const civ = civId === undefined ? undefined : ctx.rulesetDef?.civilizations[civId]
   if (civ !== undefined && civ.effects.length > 0) {
     out.push({ sourceKind: "civ", sourceId: `civ:${civ.id}`, labelKey: civ.labelKey, effects: civ.effects })
+  }
+  const abilities = ctx.playerAbilities?.[player] ?? []
+  for (const abilityId of abilities) {
+    const ability = CIV_ABILITY_BY_ID[abilityId]
+    if (ability !== undefined && ability.effects.length > 0) {
+      out.push({ sourceKind: "civ", sourceId: `ability:${ability.id}`, labelKey: ability.labelKey, effects: ability.effects })
+    }
   }
   const emblems = emblemsOverride === undefined ? (ctx.factionEmblems?.[player] ?? []) : (emblemsOverride ?? [])
   for (const emblem of emblems) {

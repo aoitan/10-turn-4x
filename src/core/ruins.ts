@@ -117,6 +117,7 @@ export interface RuinsRewardApplied extends RuinsRewardTarget {
     readonly heal: number
     readonly emblemGranted?: string | null
     readonly fallbackApplied?: boolean
+    readonly warPrepGranted?: number
   }
   /** 紋章の文脈を渡したときだけ、適用後の勢力別紋章。 */
   readonly factionEmblems?: Readonly<Record<PlayerId, readonly FactionEmblem[]>>
@@ -180,20 +181,51 @@ export function applyRuinsRewardOption(
   player: PlayerId,
   unitId: UnitId,
   option: RuinsRewardOption,
-  config: Pick<RuleConfig, "initialHp">,
+  config: Pick<RuleConfig, "initialHp"> & Partial<Pick<RuleConfig, "warPrepAttackBonus">>,
   emblems?: RuinsEmblemContext,
 ): RuinsRewardApplied {
+  const warPrepAmount = Math.max(0, Math.floor(config.warPrepAttackBonus ?? 0))
+  const applyHealOrWarPrep = (
+    unit: TurnUnit | undefined,
+    healRequested: number,
+  ): { readonly heal: number; readonly warPrepGranted: number; readonly units: RuinsRewardTarget["units"] } => {
+    if (unit === undefined || unit.hp <= 0 || healRequested <= 0) {
+      return { heal: 0, warPrepGranted: 0, units: target.units }
+    }
+    if (unit.hp < config.initialHp) {
+      const heal = Math.max(0, Math.min(healRequested, config.initialHp - unit.hp))
+      return {
+        heal,
+        warPrepGranted: 0,
+        units: heal > 0 ? { ...target.units, [unitId]: { ...unit, hp: unit.hp + heal } } : target.units,
+      }
+    }
+    if (warPrepAmount > 0) {
+      const nextBonus = Math.max(unit.warPrepBonus ?? 0, warPrepAmount)
+      return {
+        heal: 0,
+        warPrepGranted: warPrepAmount,
+        units: { ...target.units, [unitId]: { ...unit, warPrepBonus: nextBonus } },
+      }
+    }
+    return { heal: 0, warPrepGranted: 0, units: target.units }
+  }
   if (option.instantEffects === undefined) {
     const treasury = amountOf(option.effects, "treasury")
     const science = amountOf(option.effects, "science")
     const healRequested = amountOf(option.effects, "heal")
     const unit = Object.hasOwn(target.units, unitId) ? target.units[unitId] : undefined
-    const heal = unit !== undefined && unit.hp > 0 ? Math.max(0, Math.min(healRequested, config.initialHp - unit.hp)) : 0
+    const hw = applyHealOrWarPrep(unit, healRequested)
     return {
       treasury: { ...target.treasury, [player]: target.treasury[player] + treasury },
       science: { ...target.science, [player]: target.science[player] + science },
-      units: heal > 0 && unit !== undefined ? { ...target.units, [unitId]: { ...unit, hp: unit.hp + heal } } : target.units,
-      applied: { treasury, science, heal },
+      units: hw.units,
+      applied: {
+        treasury,
+        science,
+        heal: hw.heal,
+        ...(hw.warPrepGranted > 0 ? { warPrepGranted: hw.warPrepGranted } : {}),
+      },
       ...(emblems !== undefined ? { factionEmblems: emblems.factionEmblems } : {}),
     }
   }
@@ -221,12 +253,19 @@ export function applyRuinsRewardOption(
     }
   }
   const unit = Object.hasOwn(target.units, unitId) ? target.units[unitId] : undefined
-  const heal = unit !== undefined && unit.hp > 0 ? Math.max(0, Math.min(healRequested, config.initialHp - unit.hp)) : 0
+  const hw = applyHealOrWarPrep(unit, healRequested)
   return {
     treasury: { ...target.treasury, [player]: target.treasury[player] + treasury },
     science: { ...target.science, [player]: target.science[player] + science },
-    units: heal > 0 && unit !== undefined ? { ...target.units, [unitId]: { ...unit, hp: unit.hp + heal } } : target.units,
-    applied: { treasury, science, heal, emblemGranted, fallbackApplied },
+    units: hw.units,
+    applied: {
+      treasury,
+      science,
+      heal: hw.heal,
+      emblemGranted,
+      fallbackApplied,
+      ...(hw.warPrepGranted > 0 ? { warPrepGranted: hw.warPrepGranted } : {}),
+    },
     ...(emblems !== undefined
       ? { factionEmblems: emblemGranted === null ? emblems.factionEmblems : { ...emblems.factionEmblems, [player]: owned } }
       : {}),

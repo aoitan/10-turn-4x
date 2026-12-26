@@ -124,6 +124,7 @@ export function freezeState(state: EngineState): EngineState {
   if (state.tileFirstOwner !== undefined) deepFreeze(state.tileFirstOwner)
   if (state.factionEmblems !== undefined) deepFreeze(state.factionEmblems)
   if (state.civilizationIds !== undefined) deepFreeze(state.civilizationIds)
+  if (state.playerAbilities !== undefined) deepFreeze(state.playerAbilities)
   if (state.objectives !== undefined) deepFreeze(state.objectives)
   if (state.pendingObjectiveChoice !== undefined && state.pendingObjectiveChoice !== null) deepFreeze(state.pendingObjectiveChoice)
   return Object.freeze(state)
@@ -144,8 +145,9 @@ function commitState(next: EngineState): EngineState {
 
 /** 消滅した部隊。全項目を最小値にする。 */
 export function removedUnit(unit: TurnUnit, config: RuleConfig): TurnUnit {
+  const { warPrepBonus: _spent, ...rest } = unit
   return {
-    ...unit,
+    ...rest,
     pos: config.offBoardTileId,
     hp: 0,
     mp: 0,
@@ -155,6 +157,13 @@ export function removedUnit(unit: TurnUnit, config: RuleConfig): TurnUnit {
     stationedAtTurnStart: config.offBoardTileId,
     newlyRecruited: false,
   }
+}
+
+/** 戦支度ボーナスを消費（未保持ならそのまま返す）。 */
+function consumeWarPrep(unit: TurnUnit): TurnUnit {
+  if (unit.warPrepBonus === undefined) return unit
+  const { warPrepBonus: _spent, ...rest } = unit
+  return rest
 }
 
 /** 手番外の部隊。手番中だけの項目を最小化し、stationedAtTurnStart と newlyRecruited は維持する。 */
@@ -237,7 +246,14 @@ const NO_EFFECTS: EconomyEffects = Object.freeze({})
 
 /** 経済計算へ渡す効果の文脈。従来の状態（rulesetDef・紋章・文明なし）は空で、旧挙動と同一の互換経路を通す。 */
 function effectsFor(state: EngineState, player: PlayerId): EconomyEffects {
-  if (state.rulesetDef === undefined && state.factionEmblems === undefined && state.civilizationIds === undefined) return NO_EFFECTS
+  if (
+    state.rulesetDef === undefined &&
+    state.factionEmblems === undefined &&
+    state.civilizationIds === undefined &&
+    state.playerAbilities === undefined
+  ) {
+    return NO_EFFECTS
+  }
   return {
     ...(state.rulesetDef !== undefined ? { rulesetDef: state.rulesetDef } : {}),
     factionSources: factionSources(state, player),
@@ -248,15 +264,35 @@ function effectsFor(state: EngineState, player: PlayerId): EconomyEffects {
 /** 勝利閾値（VictoryThresholdMod）に効く勢力の発生元。 */
 const victorySources = (state: EngineState, player: PlayerId): readonly EffectSource[] => factionSources(state, player)
 
-/** 戦闘の片側: 足元のタイル（scope tile）・接続領（connectedEmpire）・勢力・ユニット種の発生元。 */
+/** 戦闘の片側: 足元のタイル（scope tile）・接続領（connectedEmpire）・勢力・ユニット種・戦支度の発生元。 */
 function combatSide(state: EngineState, unit: TurnUnit): CombatSide {
   const tile = state.tiles[unit.pos]
+  const warPrepSources: EffectSource[] =
+    (unit.warPrepBonus ?? 0) > 0
+      ? [
+          {
+            sourceKind: "unit",
+            sourceId: `unit:${unit.id}:war_prep`,
+            labelKey: "unit.war_prep",
+            effects: [
+              {
+                kind: "CombatAtkMod",
+                delta: unit.warPrepBonus as number,
+                appliesTo: "all_first",
+                condition: "always",
+                stackKey: "unit_war_prep",
+              },
+            ],
+          },
+        ]
+      : []
   return {
     sources: [
       ...(tile === undefined ? [] : ownTileSources(tile, state)),
       ...connectedEmpireSources(state.tiles, state.connectedTiles[unit.owner], state),
       ...factionSourcesWithScope(factionSources(state, unit.owner), ["faction", "connectedEmpire"]),
       ...unitSources(state, unit.archetypeId),
+      ...warPrepSources,
     ],
     stationedAtTurnStart: unit.pos === unit.stationedAtTurnStart,
     standingFeature: tile !== undefined && tile.terrain === "Land" ? tile.feature : null,
@@ -331,6 +367,7 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
   const critRoll = rollPercent(state.rngState, config.critRatePercent)
   const isCritical = critRoll.hit && config.critBonusDamage > 0
   const critBonus = isCritical ? config.critBonusDamage : 0
+  const attackerWarPrep = Math.max(0, attacker.warPrepBonus ?? 0)
   const attackerSide = combatSide(state, attacker)
   const defenderSide = combatSide(state, defender)
   const first = resolveCombatDamageBreakdown({ strike: "melee_first", basePower: config.attackPower, attacker: attackerSide, defender: defenderSide, critBonus })
@@ -346,9 +383,9 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
   const attackerDied = attackerHp <= 0
 
   let nextAttacker: TurnUnit
-  if (killed) nextAttacker = enteredUnit(attacker, targetTile, 0)
+  if (killed) nextAttacker = consumeWarPrep(enteredUnit(attacker, targetTile, 0))
   else if (attackerDied) nextAttacker = removedUnit(attacker, config)
-  else nextAttacker = { ...attacker, hp: attackerHp, mp: 0, actedThisTurn: true }
+  else nextAttacker = consumeWarPrep({ ...attacker, hp: attackerHp, mp: 0, actedThisTurn: true })
   const nextDefender = killed ? removedUnit(defender, config) : { ...defender, hp: defender.hp - firstStrikeDamage }
 
   log.push({
@@ -365,6 +402,7 @@ export function resolveMeleeAttack(state: EngineState, unitId: UnitId, targetTil
     hillBonus,
     forestReduction,
     defenseReduction,
+    ...(attackerWarPrep > 0 ? { warPrepBonus: attackerWarPrep } : {}),
   })
   if (killed) {
     log.push({ kind: "UnitDefeated", unitId: defender.id, owner: defender.owner, atTile: targetTile, cause: "MeleeFirstStrike" })
@@ -404,6 +442,7 @@ export function resolveRangedAttack(state: EngineState, unitId: UnitId, targetTi
   const log = new EventLog(state.nextSeq, state.turn)
   const attacker = state.units[unitId]
   const defender = unitAt(state, targetTile) as TurnUnit
+  const attackerWarPrep = Math.max(0, attacker.warPrepBonus ?? 0)
   const attackerSide = combatSide(state, attacker)
   const defenderSide = combatSide(state, defender)
   const first = resolveCombatDamageBreakdown({ strike: "ranged_first", basePower: config.rangedAttackPower, attacker: attackerSide, defender: defenderSide })
@@ -423,7 +462,9 @@ export function resolveRangedAttack(state: EngineState, unitId: UnitId, targetTi
   const attackerHp = attacker.hp - counterDamage
   const attackerDied = attackerHp <= 0
 
-  const nextAttacker = attackerDied ? removedUnit(attacker, config) : { ...attacker, hp: attackerHp, mp: 0, actedThisTurn: true }
+  const nextAttacker = attackerDied
+    ? removedUnit(attacker, config)
+    : consumeWarPrep({ ...attacker, hp: attackerHp, mp: 0, actedThisTurn: true })
   const nextDefender = killed ? removedUnit(defender, config) : { ...defender, hp: defender.hp - firstStrikeDamage }
 
   log.push({
@@ -441,6 +482,7 @@ export function resolveRangedAttack(state: EngineState, unitId: UnitId, targetTi
     defenseReduction,
     attackerForestReduction,
     attackerDefenseReduction,
+    ...(attackerWarPrep > 0 ? { warPrepBonus: attackerWarPrep } : {}),
   })
   if (killed) {
     log.push({ kind: "UnitDefeated", unitId: defender.id, owner: defender.owner, atTile: targetTile, cause: "RangedFirstStrike" })
@@ -951,6 +993,9 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
     rewardId: option.id,
     ...(applied.applied.emblemGranted != null ? { emblemGranted: applied.applied.emblemGranted } : {}),
     ...(applied.applied.fallbackApplied === true ? { fallbackApplied: true } : {}),
+    ...(applied.applied.warPrepGranted !== undefined && applied.applied.warPrepGranted > 0
+      ? { warPrepGranted: applied.applied.warPrepGranted }
+      : {}),
   })
   if (rest.length > 0) {
     return {

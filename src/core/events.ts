@@ -50,6 +50,8 @@ export interface MeleeCombatResolvedEvent extends EventBase {
   readonly forestReduction?: number
   /** M4a: 防衛施設による被ダメージ軽減（適用した値）。 */
   readonly defenseReduction?: number
+  /** M16（Issue #5）: 戦支度による先制攻撃加算（発動したときだけ）。 */
+  readonly warPrepBonus?: number
 }
 
 export interface RoadBuiltEvent extends EventBase {
@@ -186,6 +188,8 @@ export interface RuinsExploredEvent extends EventBase {
   readonly emblemGranted?: string
   /** M14: 紋章上限・重複取得で代替ボーナスへ変換したか（変換したときだけ true）。 */
   readonly fallbackApplied?: boolean
+  /** M16（Issue #5）: 満タン部隊への回復代替として付与した戦支度の攻撃加算（付与したときだけ）。 */
+  readonly warPrepGranted?: number
 }
 
 /** M5c: 未探索遺跡の初回領有で報酬候補を提示した（RuinsRewardChoice フェーズの開始・キューへの追加）。 */
@@ -212,6 +216,8 @@ export interface RangedCombatResolvedEvent extends EventBase {
   readonly defenseReduction: number
   readonly attackerForestReduction: number
   readonly attackerDefenseReduction: number
+  /** M16（Issue #5）: 戦支度による先制攻撃加算（発動したときだけ）。 */
+  readonly warPrepBonus?: number
 }
 
 export interface TechUnlockedEvent extends EventBase {

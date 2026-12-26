@@ -42,7 +42,7 @@ import { computeSupplyReach, recomputeAllSupply } from "../../src/core/supply.ts
 import type { BoardPreset } from "../../src/core/map-graph.ts"
 import { applyRuinsRewardOption as _unused, drawRuinsCandidates, ruinsOptionFromDefinition } from "../../src/core/ruins.ts"
 import { freezeState } from "../../src/core/resolver.ts"
-import { M10_RULE_CONFIG, M15_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
+import { M10_RULE_CONFIG, M16_RULE_CONFIG, createRuleConfig } from "../../src/core/ruleset.ts"
 import { BOARD_IDS, UNIT_IDS } from "../../src/core/types.ts"
 import type { PlayerId, TileId, UnitCommand } from "../../src/core/types.ts"
 
@@ -190,7 +190,7 @@ describe("M14-WP4 ①: 4 マニフェストの静的検証と点対称", () => {
   it("島1・classic は M10_RULE_CONFIG・M10 のユニット値と同一。島1の文明は島固有 ID・stackKey（econ -6 / sci -4）", () => {
     for (const id of ["classic_mediterranean", "astral_sanctuary"] as const) {
       const rs = CORE_ISLAND_MANIFESTS[id].ruleset
-      expect(rs.baseConfig).toEqual(M15_RULE_CONFIG)
+      expect(rs.baseConfig).toEqual(M16_RULE_CONFIG)
       expect(rs.unitArchetypes.default).toMatchObject({ maxHp: 4, attackPower: 3, moveLimit: 3, rangedAttackPower: 2, rangedCounterPower: 2, recruitCost: 8 })
     }
     const astral = CORE_ISLAND_MANIFESTS.astral_sanctuary.ruleset.civilizations
@@ -452,7 +452,7 @@ describe("M14-WP4 ②: classic_mediterranean / 島1 と M10_RULE_CONFIG + grid6x
 
       it("初期状態: 資源スロットが旧 defaultResourceVariants と一致し、初期道路なし・紋章空・島メタデータを持つ", () => {
         const I = createInitialStateFromIsland(manifest, { civA: civOf("none"), civB: civOf("none") })
-        const L = createInitialState("grid6x6_hex", M15_RULE_CONFIG)
+        const L = createInitialState("grid6x6_hex", M16_RULE_CONFIG)
         for (const t of L.board.graph.tileIds) {
           if (L.tiles[t].feature !== "Resource") continue
           expect(I.tiles[t].resourceSlotId, `tile ${t}`).toBe(L.config.resourceVariants[t] ?? "Resource")
@@ -466,7 +466,7 @@ describe("M14-WP4 ②: classic_mediterranean / 島1 と M10_RULE_CONFIG + grid6x
         for (const b of CIVILIZATION_IDS) {
           it(`文明 ${a} × ${b}（${PARITY_RUNS.map((r) => `seed ${r.seed}/${r.profile}`).join("、")}）`, () => {
             for (const { seed, profile } of PARITY_RUNS) {
-              const cfg = createRuleConfig({ ...applyCivilizationsToConfig(M15_RULE_CONFIG, { A: a, B: b }), rngSeed: seed })
+              const cfg = createRuleConfig({ ...applyCivilizationsToConfig(M16_RULE_CONFIG, { A: a, B: b }), rngSeed: seed })
               const L = createInitialState("grid6x6_hex", cfg)
               const I = createInitialStateFromIsland(manifest, { civA: civOf(a), civB: civOf(b), rngSeed: seed })
               const steps = lockstep(L, I, profile, `${islandId}/${a}-${b}/${seed}`)

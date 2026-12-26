@@ -4,6 +4,7 @@
 // 遺跡報酬の選択フェーズ（RuinsRewardChoice、M5c-04）は同じ手番の続きとして扱い、拒否時は候補 0 番の選択で必ず抜ける。
 // DOM・IO・時刻・乱数に依存しない。入力の状態は書き換えない。
 import { createAiBoardTopology, decideAiCommand, toPublicRuleConfig } from "./ai.ts"
+import type { CivAbilityId } from "./civ-abilities.ts"
 import type { AiBoardTopology, AiCommand, AiDecision, AiDecisionContext, AiOwnUnitDetail, AiProfile } from "./ai.ts"
 import { applyCommand, createInitialState, createInitialStateFromIsland, endPlayerTurn } from "./engine.ts"
 import type { CommandResult, EngineState } from "./engine.ts"
@@ -77,6 +78,9 @@ export interface AiMatchIslandOptions {
   readonly manifest: CoreIslandManifest
   readonly civA: string
   readonly civB: string
+  /** M16（Issue #5）: 勢力 A/B の装備文明能力 ID。 */
+  readonly abilitiesA?: readonly CivAbilityId[]
+  readonly abilitiesB?: readonly CivAbilityId[]
   /** 実局の rngSeed（省略時は manifest の baseConfig.rngSeed）。 */
   readonly rngSeed?: number
 }
@@ -178,6 +182,7 @@ export function buildAiDecisionContext(
       visitedThisTurn: [...u.visitedThisTurn],
       stationedAtTurnStart: u.stationedAtTurnStart,
       newlyRecruited: u.newlyRecruited,
+      ...((u.warPrepBonus ?? 0) > 0 ? { warPrepBonus: u.warPrepBonus } : {}),
     }
   }
   return {
@@ -188,6 +193,7 @@ export function buildAiDecisionContext(
     config: publicConfigOf(state.config),
     ...(state.rulesetDef !== undefined ? { ruleset: publicRulesetOf(state.rulesetDef) } : {}),
     ...(state.civilizationIds !== undefined ? { civilizationIds: { A: state.civilizationIds.A, B: state.civilizationIds.B } } : {}),
+    ...(state.playerAbilities !== undefined ? { playerAbilities: { A: state.playerAbilities.A, B: state.playerAbilities.B } } : {}),
     blockedUnexploredTiles: [...blockedUnexploredTiles],
     ...(tieBreakSalt !== undefined ? { tieBreakSalt } : {}),
   }
@@ -334,6 +340,8 @@ export function simulateAiMatch(options: AiMatchOptions = {}): AiMatchResult {
       ? createInitialStateFromIsland(island.manifest, {
           civA: island.civA,
           civB: island.civB,
+          ...(island.abilitiesA !== undefined && island.abilitiesA.length > 0 ? { abilitiesA: island.abilitiesA } : {}),
+          ...(island.abilitiesB !== undefined && island.abilitiesB.length > 0 ? { abilitiesB: island.abilitiesB } : {}),
           ...(island.rngSeed !== undefined ? { rngSeed: island.rngSeed } : {}),
         })
       : createInitialState(boardId, createRuleConfig(options.config ?? {}))

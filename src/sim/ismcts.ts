@@ -239,7 +239,15 @@ export function enumerateObservationLegalCommands(
           factionEmblems: { A: p === "A" ? (obs.ownEmblems ?? []) : [], B: p === "B" ? (obs.ownEmblems ?? []) : [] },
         }
       : {}
-  const costState = { tiles: knownTiles, connectedTiles: { A: p === "A" ? connected : [], B: p === "B" ? connected : [] }, config, ...islandEffects }
+  // M16-A01-m04: 公開済みの装備能力（arcane_archive の中世 −4・field_logistics の施設 −1 など）も費用計算に含める。
+  const abilityEffects = s.playerAbilities !== undefined ? { playerAbilities: s.playerAbilities } : {}
+  const costState = {
+    tiles: knownTiles,
+    connectedTiles: { A: p === "A" ? connected : [], B: p === "B" ? connected : [] },
+    config,
+    ...islandEffects,
+    ...abilityEffects,
+  }
   const myFaction = factionSources(costState, p)
 
   const out: AiCommand[] = []

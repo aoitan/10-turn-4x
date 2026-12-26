@@ -2,6 +2,7 @@
 // 拒否の理由を加えたもの。状態は読むだけで書き換えない。
 import { getEffectiveFacilityCost, getEffectiveRecruitCost } from "./economy.ts"
 import { factionSources, isTileSpecPassable } from "./effect-sources.ts"
+import type { CivAbilityId } from "./civ-abilities.ts"
 import type { FactionEmblem } from "./effects.ts"
 import type { RulesetDefinition } from "./extension-types.ts"
 import type { BoardPreset } from "./map-graph.ts"
@@ -89,6 +90,8 @@ export interface EngineState {
   readonly scenarioId?: string
   /** 勢力ごとの文明 ID（rulesetDef.civilizations のキー）。 */
   readonly civilizationIds?: Readonly<Record<PlayerId, string>>
+  /** M16（Issue #5）: 勢力ごとの装備文明能力 ID（最大3）。両者空なら省略。 */
+  readonly playerAbilities?: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
   // ---- M15（お題システム。objectivesEnabled=false の旧プリセット互換では省略） ----
   /** 勢力ごとのお題状態（選んだお題・捨てたお題・達成状態）。 */
   readonly objectives?: Readonly<Record<PlayerId, PlayerObjectiveState>>
