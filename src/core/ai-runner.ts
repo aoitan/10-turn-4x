@@ -29,6 +29,8 @@ export interface AiStepOptions {
   readonly decide?: AiDecideFn
   /** 手番の勢力の同点崩しの塩（AiDecisionContext.tieBreakSalt。aiTieBreakSaltOf で作る）。省略時は従来のタイル番号順。 */
   readonly tieBreakSalt?: number
+  /** true ならお題を狙う評価を使う（AiDecisionContext.pursueObjective）。省略時は従来どおり使わない。 */
+  readonly pursueObjective?: boolean
 }
 
 /** 拒否された AI の手と理由。 */
@@ -58,6 +60,8 @@ export interface AiTurnOptions {
   readonly decide?: AiDecideFn
   /** 手番の勢力の同点崩しの塩（AiStepOptions.tieBreakSalt）。 */
   readonly tieBreakSalt?: number
+  /** お題を狙う評価を使うか（AiStepOptions.pursueObjective）。 */
+  readonly pursueObjective?: boolean
 }
 
 export interface AiTurnOutcome {
@@ -88,6 +92,8 @@ export interface AiMatchOptions {
   readonly decide?: Partial<Record<PlayerId, AiDecideFn>>
   /** 勢力ごとの同点崩しの塩（AiStepOptions.tieBreakSalt）。省略した勢力は従来のタイル番号順。 */
   readonly tieBreakSalts?: Partial<Record<PlayerId, number>>
+  /** 勢力ごとにお題を狙う評価を使うか（AiStepOptions.pursueObjective）。省略した勢力は使わない。 */
+  readonly pursueObjective?: Partial<Record<PlayerId, boolean>>
 }
 
 export interface AiMatchResult {
@@ -224,7 +230,8 @@ export function stepAiPlayer(state: EngineState, options: AiStepOptions = {}): A
   const rejections: AiRejection[] = []
   const attempts = state.board.graph.tileIds.length + 1
   for (let i = 0; i < attempts; i++) {
-    const context = buildAiDecisionContext(state, state.activePlayer, blocked, options.tieBreakSalt)
+    const built = buildAiDecisionContext(state, state.activePlayer, blocked, options.tieBreakSalt)
+    const context: AiDecisionContext = options.pursueObjective === true ? { ...built, pursueObjective: true } : built
     const decision = decide(context, profile)
     const { command } = decision
     const result = applyAiCommand(state, command)
@@ -295,6 +302,7 @@ export function runAiTurn(state: EngineState, options: AiTurnOptions = {}): AiTu
       blockedUnexploredTiles: blocked,
       decide: options.decide,
       ...(options.tieBreakSalt !== undefined ? { tieBreakSalt: options.tieBreakSalt } : {}),
+      ...(options.pursueObjective === true ? { pursueObjective: true } : {}),
     })
     steps.push(outcome)
     if (!outcome.advanced) break
@@ -352,6 +360,7 @@ export function simulateAiMatch(options: AiMatchOptions = {}): AiMatchResult {
         blockedUnexploredTiles: blocked,
         decide: options.decide?.[player],
         ...(salt !== undefined ? { tieBreakSalt: salt } : {}),
+        ...(options.pursueObjective?.[player] === true ? { pursueObjective: true } : {}),
       })
       if (step.decision !== null) decisions.push(step.decision)
       rejections.push(...step.rejections)
