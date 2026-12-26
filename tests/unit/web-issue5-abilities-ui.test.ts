@@ -215,7 +215,9 @@ describe("Issue #5: Web UI（マイ文明・ドロップ・図鑑・戦支度）
       }
       expect(mainSrc).toMatch(/resultDropState = carryOverResultDropState\(resultDropState\)/)
       expect(mainSrc).toMatch(/islandStartButton\.disabled = hasPendingOverflowDrop\(resultDropState\)/)
-      expect(mainSrc).toMatch(/resultRematchButton\.disabled = hasPendingOverflowDrop\(resultDropState\)/)
+      // 再戦ボタンの無効化は result-view.ts（Issue #25 で main.ts から分離）にある
+      const resultViewSrc = readFileSync(new URL("../../src/web/result-view.ts", import.meta.url), "utf8")
+      expect(resultViewSrc).toMatch(/rematchButton\.disabled = hasPendingOverflowDrop\(dropState\)/)
     })
   })
 })

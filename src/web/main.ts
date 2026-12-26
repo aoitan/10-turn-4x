@@ -3,15 +3,11 @@
 // M14-WP6: 2ステップ導入（群島セレクト→島セットアップ）→ 100dvh 1画面の本編（盤面主役＋フローティングHUD＋選択時ボトムドック）。
 import {
   CIV_ABILITY_BY_ID,
-  PROFILE_STORAGE_KEY,
-  createEmptyPlayerProfile,
   getEquippedAbilityIds,
-  parsePlayerProfile,
   recordDropToProfile,
   resolveOverflowDiscardNew,
   resolveOverflowReplaceItem,
   rollAbilityDrop,
-  serializePlayerProfile,
   toggleEquipAbility,
 } from "../core/civ-abilities.ts"
 import type { PlayerProfile } from "../core/civ-abilities.ts"
@@ -38,6 +34,9 @@ import {
   renderRuinsChoiceOptionsHtml,
 } from "./board.ts"
 import { createAudioEngine } from "./audio.ts"
+import { createModalManager } from "./modal-manager.ts"
+import { loadPlayerProfile, savePlayerProfile } from "./profile-storage.ts"
+import { createResultView } from "./result-view.ts"
 import { EFFECT_SPEEDS, getAiStepDelayMs, getEffectDurationScale, planSoundCues, planVisualEffects } from "./effects.ts"
 import type { FxCue } from "./effects.ts"
 import {
@@ -292,8 +291,6 @@ let toastHideTimerId: number | null = null
 // 起動は群島セレクト（Step 1）から。既定の島は星冠の白亜神域、対戦モードは 1人プレイ（人間 vs AI）。
 let app: AppState = setMatchMode(createAppState({ screen: "archipelago", islandId: "astral_sanctuary" }), "human-vs-ai")
 let memo: WorkMemo = EMPTY_MEMO
-let resultModalShownForCurrentFinish = false
-let lastModalReturnFocus: HTMLElement | null = null
 /** タイル（ユニットなし）を選んだ状態でもボトムドックを出すための UI 局所フラグ。Esc・選択解除・画面遷移で戻す。 */
 let dockPinned = false
 let appliedThemeKey = ""
@@ -304,26 +301,35 @@ let lastRuinsPendingKey = ""
 let lastObjectivePendingKey = ""
 
 // ---- M16（Issue #5）: 共通プロフィール（localStorage 永続化）・ドロップ・図鑑 ----
-function loadPlayerProfile(): PlayerProfile {
-  try {
-    return parsePlayerProfile(window.localStorage.getItem(PROFILE_STORAGE_KEY))
-  } catch {
-    return createEmptyPlayerProfile()
-  }
-}
-
-function savePlayerProfile(profile: PlayerProfile): void {
-  try {
-    window.localStorage.setItem(PROFILE_STORAGE_KEY, serializePlayerProfile(profile))
-  } catch {
-    // ストレージ制限やプライベートモードは無視する
-  }
-}
-
 let playerProfile: PlayerProfile = loadPlayerProfile()
 let useCustomCiv = true
 let resultDropState: ResultDropViewState = { status: "none" }
 let dropAwardedForCurrentFinish = false
+
+const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, codexModalEl, resultModalEl, logDrawerEl]
+const { openModal, closeModal, topOpenModal, trapTab } = createModalManager(MODALS, closeSettingsMenu)
+const { fillResultModal, renderResultModal, resetShownForCurrentFinish } = createResultView({
+  modalEl: resultModalEl,
+  titleEl: resultTitleEl,
+  subtitleEl: resultSubtitleEl,
+  epilogueBoxEl: resultEpilogueBoxEl,
+  epilogueEl: resultEpilogueEl,
+  dropEl: resultDropEl,
+  scoresEl: resultScoresEl,
+  rematchButton: resultRematchButton,
+  openResultButton,
+  openResultDevButton,
+  ruinsModalEl,
+  objectiveModalEl,
+  getApp: () => app,
+  getDropState: () => resultDropState,
+  getProfile: () => playerProfile,
+  currentIslandId,
+  openModal,
+  syncReplayControls,
+  resetDropState: resetResultDropState,
+  maybeAwardDrop: maybeAwardVictoryDrop,
+})
 
 function humanPlayerOfMode(mode: AppState["matchMode"]): "A" | "B" | null {
   if (mode === "human-vs-ai") return "A"
@@ -1279,47 +1285,7 @@ function renderContextDock(actions: ReturnType<typeof availableActions>, viewer:
   combatPreviewEl.innerHTML = template.content.firstElementChild?.innerHTML ?? ""
 }
 
-// ---- モーダル（開閉・フォーカス復帰・Esc・フォーカストラップ） ----
-const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, codexModalEl, resultModalEl, logDrawerEl]
-
-function openModal(modal: HTMLElement, caller: HTMLElement | null): void {
-  for (const other of MODALS) if (other !== modal) other.hidden = true
-  closeSettingsMenu()
-  lastModalReturnFocus = caller
-  modal.hidden = false
-  const target = modal.querySelector<HTMLButtonElement>("button.modal-close") ?? modal.querySelector<HTMLButtonElement>("button:not(:disabled)")
-  target?.focus()
-}
-
-function closeModal(modal: HTMLElement): void {
-  modal.hidden = true
-  const back = lastModalReturnFocus
-  lastModalReturnFocus = null
-  if (back !== null && back.isConnected && !back.hidden) back.focus()
-}
-
-function topOpenModal(): HTMLElement | null {
-  return MODALS.find((modal) => !modal.hidden) ?? null
-}
-
-/** Tab をモーダル内で循環させる。 */
-function trapTab(container: HTMLElement, event: KeyboardEvent): void {
-  const focusables = [...container.querySelectorAll<HTMLElement>("button, select, input, textarea, summary, [tabindex]:not([tabindex='-1'])")].filter(
-    (el) => !(el as HTMLButtonElement).disabled && !el.hidden && el.getClientRects().length > 0,
-  )
-  const first = focusables[0]
-  const last = focusables[focusables.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || !container.contains(active))) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && (active === last || !container.contains(active))) {
-    event.preventDefault()
-    first.focus()
-  }
-}
-
+// ---- モーダルの開閉・フォーカス復帰・Tab トラップは modal-manager.ts、結果モーダルは result-view.ts ----
 function closeSettingsMenu(): void {
   settingsMenuEl.hidden = true
   openSettingsButton.setAttribute("aria-expanded", "false")
@@ -1347,44 +1313,6 @@ function syncReplayControls(): void {
     replayOutputEl.value = ""
     replayOutputEl.hidden = true
     replayStatusEl.textContent = ""
-  }
-}
-
-function fillResultModal(obs: ReturnType<typeof projectObservation>): void {
-  const finished = obs.status === "Finished"
-  if (finished) {
-    const epilogue = getIslandFlavor(currentIslandId()).formatVictoryEpilogue(obs.winner, obs.victoryReason, app.civilizations)
-    resultTitleEl.textContent = epilogue.title
-    resultSubtitleEl.textContent = epilogue.subtitle
-    resultEpilogueEl.textContent = epilogue.body
-  } else {
-    resultTitleEl.textContent = "対局記録（全公開視点）"
-    resultSubtitleEl.textContent = "対局は進行中です"
-    resultEpilogueEl.textContent = ""
-  }
-  resultEpilogueBoxEl.hidden = !finished
-  resultDropEl.innerHTML = finished || hasPendingOverflowDrop(resultDropState) ? renderResultDropHtml(resultDropState, playerProfile) : ""
-  resultRematchButton.disabled = hasPendingOverflowDrop(resultDropState)
-  resultScoresEl.innerHTML = renderResultScoresHtml(buildEconomyHud(app.game, effectiveViewer(app)))
-}
-
-function renderResultModal(obs: ReturnType<typeof projectObservation>): void {
-  const finished = obs.status === "Finished"
-  openResultButton.hidden = !finished
-  openResultDevButton.hidden = !(finished || app.viewMode === "God")
-  syncReplayControls()
-  if (!finished) {
-    resultModalShownForCurrentFinish = false
-    resetResultDropState()
-    if (!resultModalEl.hidden && app.viewMode !== "God") resultModalEl.hidden = true
-    else if (!resultModalEl.hidden) fillResultModal(obs)
-    return
-  }
-  maybeAwardVictoryDrop(obs)
-  fillResultModal(obs)
-  if (!resultModalShownForCurrentFinish && app.screen === "playing" && ruinsModalEl.hidden && objectiveModalEl.hidden) {
-    resultModalShownForCurrentFinish = true
-    openModal(resultModalEl, null)
   }
 }
 
@@ -1585,7 +1513,7 @@ setupAiProfileEl.addEventListener("change", () => {
 })
 islandStartButton.addEventListener("click", () => {
   if (blockedByPendingDrop(islandStartButton)) return
-  resultModalShownForCurrentFinish = false
+  resetShownForCurrentFinish()
   resetResultDropState()
   dockPinned = false
   clearToastAndFx()
@@ -1616,7 +1544,7 @@ for (const [player, select] of [
 restartButton.addEventListener("click", () => {
   closeSettingsMenu()
   if (blockedByPendingDrop(restartButton)) return
-  resultModalShownForCurrentFinish = false
+  resetShownForCurrentFinish()
   dockPinned = false
   clearToastAndFx()
   closeSettingsMenu()
@@ -1747,7 +1675,7 @@ openResultDevButton.addEventListener("click", () => {
 resultCloseButton.addEventListener("click", () => closeModal(resultModalEl))
 resultRematchButton.addEventListener("click", () => {
   if (blockedByPendingDrop(resultRematchButton)) return
-  resultModalShownForCurrentFinish = false
+  resetShownForCurrentFinish()
   resetResultDropState()
   resultModalEl.hidden = true
   dockPinned = false

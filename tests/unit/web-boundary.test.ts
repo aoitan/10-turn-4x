@@ -39,8 +39,11 @@ const CORE_PUBLIC_API: readonly string[] = [
   "victory.ts",
 ]
 
-/** DOM・ブラウザ音声に触れてよいのは main.ts と audio.ts だけ。effects.ts 等は純粋モジュールに保つ。 */
-const PURE_FILES = files.filter((name) => name !== "main.ts" && name !== "audio.ts")
+/** DOM・ブラウザ音声に触れてよいのは main.ts・audio.ts と、main.ts から分けた profile-storage.ts・result-view.ts・modal-manager.ts だけ。effects.ts 等は純粋モジュールに保つ。 */
+const DOM_FILES: readonly string[] = ["main.ts", "audio.ts", "profile-storage.ts", "result-view.ts", "modal-manager.ts"]
+const PURE_FILES = files.filter((name) => !DOM_FILES.includes(name))
+/** localStorage に触れてよいのは保存を担う profile-storage.ts と audio.ts だけ（Issue #25）。 */
+const LOCAL_STORAGE_FILES: readonly string[] = ["profile-storage.ts", "audio.ts"]
 
 const DOM_API: readonly [string, RegExp][] = [
   ["document", /\bdocument\b/],
@@ -85,6 +88,9 @@ describe("src/web の境界", () => {
       "keyboard.ts",
       "main.ts",
       "messages.ts",
+      "modal-manager.ts",
+      "profile-storage.ts",
+      "result-view.ts",
       "screens.ts",
     ])
     expect(existsSync(new URL("plot-input.ts", WEB_DIR))).toBe(false)
@@ -95,6 +101,21 @@ describe("src/web の境界", () => {
       expect(read(file), file).not.toMatch(/\bAudioContext\b|\bwebkitAudioContext\b/)
     }
     expect(read("audio.ts")).toMatch(/\bAudioContext\b/)
+  })
+
+  it("localStorageBoundaryTest: localStorage に触れるのは profile-storage.ts と audio.ts だけ（main.ts を含む他は禁止）", () => {
+    const touching = files.filter((file) => /\blocalStorage\b/.test(read(file)))
+    expect(touching.sort()).toEqual([...LOCAL_STORAGE_FILES].sort())
+  })
+
+  it("domBoundaryTest: DOM_FILES の許可リストは実ファイルに一致し、DOM API に触れる実ファイルは必ず許可リストに含まれる", () => {
+    // 許可リストが実在しないファイルを含んでいない（古い名前が残って純粋性検査を黙って素通りしない）
+    expect(DOM_FILES.filter((name) => !files.includes(name))).toEqual([])
+    // DOM API を参照する実ファイル集合は許可リストと厳密に一致する
+    const touching = files.filter((file) => DOM_API.some(([, pattern]) => pattern.test(read(file))))
+    expect(touching.filter((name) => !DOM_FILES.includes(name))).toEqual([])
+    expect(DOM_FILES.filter((name) => !touching.includes(name))).toEqual([])
+    expect([...touching].sort()).toEqual([...DOM_FILES].sort())
   })
 
   for (const file of PURE_FILES) {
