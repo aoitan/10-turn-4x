@@ -1,0 +1,179 @@
+[
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 16,
+    "n": 40,
+    "decisions": 1994,
+    "meanMs": 61.74457109077224,
+    "p95Ms": 87.70912499999395,
+    "maxMs": 176.8890839999949,
+    "scorePct": 72.5,
+    "ciLow": 58.486096647276064,
+    "ciHigh": 86.51390335272393,
+    "scoreA": 90,
+    "scoreB": 55,
+    "reasons": {
+      "負:VpVictory": 2,
+      "勝:ScienceVictory": 23,
+      "勝:CapitalFall": 3,
+      "負:EconomicVictory": 5,
+      "勝:EconomicVictory": 3,
+      "負:CapitalFall": 4
+    }
+  },
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 24,
+    "n": 40,
+    "decisions": 1933,
+    "meanMs": 91.61025219503352,
+    "p95Ms": 131.6279169999907,
+    "maxMs": 367.5577910000002,
+    "scorePct": 82.5,
+    "ciLow": 70.57468755448826,
+    "ciHigh": 94.42531244551172,
+    "scoreA": 85,
+    "scoreB": 80,
+    "reasons": {
+      "勝:ScienceVictory": 30,
+      "負:EconomicVictory": 4,
+      "勝:CapitalFall": 3,
+      "負:ScienceVictory": 1,
+      "負:CapitalFall": 2
+    }
+  },
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 32,
+    "n": 40,
+    "decisions": 1817,
+    "meanMs": 133.84569625866828,
+    "p95Ms": 192.65437499999825,
+    "maxMs": 546.2255000000005,
+    "scorePct": 77.5,
+    "ciLow": 64.39412932484659,
+    "ciHigh": 90.60587067515341,
+    "scoreA": 90,
+    "scoreB": 65,
+    "reasons": {
+      "負:EconomicVictory": 4,
+      "勝:ScienceVictory": 27,
+      "勝:CapitalFall": 2,
+      "勝:EconomicVictory": 2,
+      "負:VpVictory": 1,
+      "負:CapitalFall": 4
+    }
+  },
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 40,
+    "n": 40,
+    "decisions": 2017,
+    "meanMs": 182.70555186514616,
+    "p95Ms": 288.79650000002584,
+    "maxMs": 659.5782909999834,
+    "scorePct": 67.5,
+    "ciLow": 52.800000000000004,
+    "ciHigh": 82.2,
+    "scoreA": 65,
+    "scoreB": 70,
+    "reasons": {
+      "勝:ScienceVictory": 23,
+      "負:VpVictory": 3,
+      "負:EconomicVictory": 6,
+      "勝:EconomicVictory": 3,
+      "勝:CapitalFall": 1,
+      "負:ScienceVictory": 2,
+      "負:CapitalFall": 2
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 16,
+    "n": 40,
+    "decisions": 1518,
+    "meanMs": 73.41167031093555,
+    "p95Ms": 109.84399999999732,
+    "maxMs": 225.79712499999732,
+    "scorePct": 42.5,
+    "ciLow": 26.984986592798542,
+    "ciHigh": 58.01501340720145,
+    "scoreA": 60,
+    "scoreB": 25,
+    "reasons": {
+      "勝:ScienceVictory": 14,
+      "負:CapitalFall": 17,
+      "勝:CapitalFall": 2,
+      "負:ScienceVictory": 1,
+      "負:EconomicVictory": 5,
+      "勝:EconomicVictory": 1
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 24,
+    "n": 40,
+    "decisions": 1650,
+    "meanMs": 139.16779199878798,
+    "p95Ms": 198.48162500000035,
+    "maxMs": 366.8206250000003,
+    "scorePct": 40,
+    "ciLow": 24.624495005166374,
+    "ciHigh": 55.37550499483363,
+    "scoreA": 45,
+    "scoreB": 35,
+    "reasons": {
+      "負:ScienceVictory": 3,
+      "負:VpVictory": 3,
+      "負:CapitalFall": 15,
+      "勝:ScienceVictory": 13,
+      "負:EconomicVictory": 3,
+      "勝:EconomicVictory": 1,
+      "勝:CapitalFall": 2
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 32,
+    "n": 40,
+    "decisions": 1656,
+    "meanMs": 174.09584907004853,
+    "p95Ms": 250.22691700000723,
+    "maxMs": 473.62645900000643,
+    "scorePct": 35,
+    "ciLow": 20.030252729810925,
+    "ciHigh": 49.96974727018907,
+    "scoreA": 45,
+    "scoreB": 25,
+    "reasons": {
+      "負:VpVictory": 6,
+      "負:ScienceVictory": 3,
+      "勝:ScienceVictory": 12,
+      "負:CapitalFall": 12,
+      "負:EconomicVictory": 5,
+      "勝:EconomicVictory": 2
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 40,
+    "n": 40,
+    "decisions": 1538,
+    "meanMs": 191.43108585435593,
+    "p95Ms": 306.4496250000011,
+    "maxMs": 579.8397909999985,
+    "scorePct": 47.5,
+    "ciLow": 31.827068901103107,
+    "ciHigh": 63.17293109889689,
+    "scoreA": 75,
+    "scoreB": 20,
+    "reasons": {
+      "負:CapitalFall": 18,
+      "勝:ScienceVictory": 14,
+      "勝:EconomicVictory": 3,
+      "勝:CapitalFall": 2,
+      "負:ScienceVictory": 1,
+      "負:EconomicVictory": 2
+    }
+  }
+]

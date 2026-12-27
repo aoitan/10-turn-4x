@@ -13,8 +13,8 @@
 | 8 | 隘路AIの比較（#3 のあと） | 完了（試遊待ち） | 本人試遊待ち（比較可能な状態） | シム上は「広げて待つ」未崩れ（暫定）。naval_hybridは海路陥落を減らし陸路・経済・VP勝ちへシフト。3島UI選択確認済み | typecheck/build/test(3888件) PASS、全18セル7200局(70.26s)完了 | APPROVE (Luna B0/M0/m2修正済) | `8c4a6a2` | 本人3島試遊メモ |
 | 9 | お題の点比較（#4 のあと） | 完了（試遊待ち） | 本人試遊待ち（比較可能な状態） | 4お題とも現行VP=12維持（M17-D03）。撃破はN=2000追試済(+0.9pt[-1.1,2.8]、達成局平均VP差+3.2)。少数精鋭はVP調整不能(別Issue候補) | typecheck/build/test(3888件), mbt:f10:fresh(5件), docテスト52件 PASS | APPROVE (Luna→N=2000追試→Luna再監査 B0/M0/m0) | `46b2c3b` | 本人手動2試合メモ |
 | 18 | 報酬に応じたお題 | 完了 | 完了 | A/B実験で案A(連動枠1枚保証＋自由枠1枚)採択(M17-D04、案B削除)。M17_RULE_CONFIG新設・M3-M16凍結。旧版定義リプレイ互換バグ修正 | typecheck/build/test(3900件), mbt:f10(5), mbt:f11(6), mbt:fresh(164) PASS | APPROVE (Sol→修正→Luna再監査 B0/M0/m0) | `dcc4b18` | 完了 |
-| 17 | 実績とリーダーボード | 完了 | 完了 | schemaVersion v2＋v1無損失移行・12実績・ローカル上位20リーダーボード（島フィルタ）・モーダル＆結果画面UI（DOM/localStorage境界維持） | typecheck/build/test(126ファイル,3923件) PASS | APPROVE (Luna B0/M0/m0) | 次コミット記録 | 完了 |
-| 6 | 他人の文明（ビルドの共有） | 未着手 | - | - | - | - | - | 共有コード・ISMCTS統合 |
+| 17 | 実績とリーダーボード | 完了 | 完了 | schemaVersion v2＋v1無損失移行・12実績・ローカル上位20リーダーボード（島フィルタ）・モーダル＆結果画面UI（DOM/localStorage境界維持） | typecheck/build/test(126ファイル,3923件) PASS | APPROVE (Luna B0/M0/m0) | `d449b0c` | 完了 |
+| 6 | 他人の文明（ビルドの共有） | 完了 | 完了 | 10X1-形式(位置重みmod31チェックサム)・霧遵守ISMCTSをcore移設(M14-Q04解決/M17-D05)・反復40採択(星冠114ms/67.5%, 胞子118ms/47.5%)・UI&ISMCTS/Heuristic切替 | typecheck/build/test(128ファイル,3960件) PASS、decideMctsCommandビルド内0件 | APPROVE (Sol→修正→Luna再監査 B0/M0/m0) | 次コミット記録 | #19 へ進む |
 | 12 | 盤面生成：島の型＋シードで盤面を散らす | 未着手 | - | - | - | - | - | 生成器・100シード検品・UI |
 | 19 | メタの自動対戦 | 未着手 | - | - | - | - | - | 10ビルド相性・15世代 |
 | 10 | 意思決定モデルを対戦相手に座らせる | 未着手 | - | - | - | - | - | アダプタ・モック検証 |

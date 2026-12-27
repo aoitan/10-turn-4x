@@ -21,6 +21,7 @@ const files = listWebFiles()
 /** web が import してよい src/core の公開 API（M14-WP6 §4.6）。resolver・economy・rng・ai・島データ本体などの内部実装は禁止。 */
 const CORE_PUBLIC_API: readonly string[] = [
   "ai-runner.ts",
+  "build-code.ts",
   "civ-abilities.ts",
   "civilizations.ts",
   "effect-sources.ts",
@@ -29,6 +30,8 @@ const CORE_PUBLIC_API: readonly string[] = [
   "events.ts",
   "extension-types.ts",
   "islands/index.ts",
+  // Issue #6 / M17-D05: 霧を守る限定情報 MCTS（ISMCTS）の公開ファサードだけ。探索本体（core/ismcts/*）・全情報 MCTS（sim/mcts.ts）は不可。
+  "ismcts-ai.ts",
   "map-graph.ts",
   "observation.ts",
   "profile-records.ts",
@@ -65,8 +68,15 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["外部音声ファイル", /\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
   // M5b-T02: 決定論ヒューリスティック AI は範囲内。強化学習・探索 AI の独自実装・外部モデル呼び出しは範囲外。
+  // Issue #6: 霧を守る ISMCTS の公開ファサード（ismcts-ai.ts）は下の ISMCTS_FACADE_FILES だけに許可する。\bmcts\b（全情報 MCTS の名前）は引き続き禁止。
   ["強化学習・探索AI", /\bminimax\b|\bmcts\b|\bqLearning\b|\btf\.|\bonnx\b|\bfetch\(/i],
+  ["全情報MCTS", /\bdecideMctsCommand\b|mcts-fullinfo|full_info|\bfullInfo\b|\bMctsOptions\b|\/mcts\.ts/i],
+  ["外部通信", /\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/],
 ]
+
+/** ISMCTS（霧を守る限定情報 MCTS）の語に触れてよい web ファイル。import してよいのは controller.ts・main.ts だけ（messages.ts は方式名の表示だけ）。 */
+const ISMCTS_FACADE_FILES: readonly string[] = ["controller.ts", "main.ts", "messages.ts"]
+const ISMCTS_IMPORT_FILES: readonly string[] = ["controller.ts", "main.ts"]
 
 describe("src/web の境界", () => {
   it("webFilesExistTest: src/web を再帰走査した想定ファイル一式があり（flavors/・asset-pack.ts を含む）、旧 plot-input.ts は廃止済み", () => {
@@ -148,6 +158,35 @@ describe("src/web の境界", () => {
       expect(hits).toEqual([])
     })
   }
+
+  it("ismctsFacadeOnlyTest: ISMCTS に触れるのは許可リストのファイルだけで、import は core/ismcts-ai.ts（公開ファサード）経由だけ", () => {
+    const touching = files.filter((file) => /ismcts/i.test(read(file)))
+    expect(touching.sort()).toEqual([...ISMCTS_FACADE_FILES].sort())
+    for (const file of files) {
+      const imports = [...read(file).matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1] ?? "")
+      const ismctsImports = [...new Set(imports.filter((path) => /ismcts/i.test(path)))]
+      if (ISMCTS_IMPORT_FILES.includes(file)) expect(ismctsImports, file).toEqual(["../core/ismcts-ai.ts"])
+      else expect(ismctsImports, file).toEqual([])
+    }
+  })
+
+  it("noFullInfoMctsInBundleGraphTest: main.ts から辿れる import の推移閉包に src/sim/（全情報 MCTS を含む）が入らない", () => {
+    const root = new URL("../../src/", import.meta.url)
+    const seen = new Set<string>()
+    const stack = [new URL("web/main.ts", root).href]
+    while (stack.length > 0) {
+      const href = stack.pop() as string
+      if (seen.has(href)) continue
+      seen.add(href)
+      const code = stripComments(readFileSync(new URL(href), "utf8"))
+      for (const match of code.matchAll(/(?:from|import)\s+["'](\.[^"']+)["']/g)) stack.push(new URL(match[1] ?? "", href).href)
+    }
+    const reached = [...seen].map((href) => href.slice(root.href.length))
+    expect(reached).toContain("core/ismcts-ai.ts")
+    expect(reached).toContain("core/ismcts/ismcts.ts")
+    expect(reached.filter((path) => path.startsWith("sim/") || /(^|\/)mcts\.ts$/.test(path))).toEqual([])
+    expect(reached.every((path) => path.startsWith("core/") || path.startsWith("web/")), reached.join(",")).toBe(true)
+  })
 
   it("squareRemovedTest: 正方形セルの描画コードは残っていない（<rect x= は src/web 全体で禁止）", () => {
     expect(read("board.ts")).not.toMatch(/square4|shape:\s*"square"/)

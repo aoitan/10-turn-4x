@@ -39,6 +39,9 @@ import {
 } from "../core/engine.ts"
 import type { AiCommand, AiDecision, AiProfile, CivilizationId, CommandResult, EngineState, ResourceVariant } from "../core/engine.ts"
 import { aiTieBreakSaltOf, publicRulesetOf } from "../core/ai-runner.ts"
+import type { SharedBuild } from "../core/build-code.ts"
+import { AI_ENGINES, stepIsmctsAiPlayer } from "../core/ismcts-ai.ts"
+import type { AiEngine } from "../core/ismcts-ai.ts"
 import type { BreakdownEntry, EffectSource, EffectSpec } from "../core/effects.ts"
 import type { GameEvent } from "../core/events.ts"
 import { computeDefinitionRevision, projectPublicRuleset } from "../core/extension-types.ts"
@@ -191,6 +194,10 @@ export interface AppState {
   /** 対戦モード（既定は人間 vs 人間）。 */
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
+  /** 対戦相手 AI の方式（Issue #6）。heuristic（既定）か、霧を守る限定情報 MCTS（ismcts）。対局中も切り替えられる。 */
+  readonly aiEngine: AiEngine
+  /** ISMCTS 用: AI 手番で最初に StepMove した部隊（手番が替わる・やり直し・モード切替でクリア）。 */
+  readonly aiScoutFirstStep: UnitId | null
   /** AI 手番を約250ms間隔で自動進行するか。 */
   readonly aiAutoPlay: boolean
   /** AI 手番内に通行不能と分かった未探索マスの記憶（手番が替わる・やり直し・モード切替でクリア）。 */
@@ -678,6 +685,7 @@ interface StartOptions {
   readonly playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
+  readonly aiEngine: AiEngine
   readonly aiAutoPlay: boolean
   readonly islandId: IslandId | null
   readonly screen: AppScreen
@@ -721,6 +729,8 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
     recruiting: false,
     matchMode: o.matchMode,
     aiProfile: o.aiProfile,
+    aiEngine: o.aiEngine,
+    aiScoutFirstStep: null,
     aiAutoPlay: o.aiAutoPlay,
     aiBlockedUnexplored: [],
     lastAiDecision: null,
@@ -745,6 +755,7 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     playerAbilities: state.playerAbilities,
     matchMode: state.matchMode,
     aiProfile: state.aiProfile,
+    aiEngine: state.aiEngine,
     aiAutoPlay: state.aiAutoPlay,
     islandId: state.islandId,
     screen: state.screen,
@@ -762,6 +773,8 @@ export interface CreateAppOptions {
   readonly boardZoom?: BoardZoom
   readonly matchMode?: MatchMode
   readonly aiProfile?: AiProfile
+  /** 対戦相手 AI の方式（Issue #6。既定 heuristic）。 */
+  readonly aiEngine?: AiEngine
   readonly aiAutoPlay?: boolean
   /** 土台の設定（例: M4B_RULE_CONFIG は霧なし）。fogEnabled / seaPassable は設定の値に従う。 */
   readonly config?: RuleConfig
@@ -804,6 +817,7 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       playerAbilities,
       matchMode: options.matchMode ?? "human-vs-human",
       aiProfile: options.aiProfile ?? "balanced",
+      aiEngine: options.aiEngine ?? "heuristic",
       aiAutoPlay: options.aiAutoPlay ?? true,
     },
     () => [],
@@ -855,10 +869,26 @@ export function applyCustomCivToApp(
   human: PlayerId | null,
   useCustomCiv: boolean,
   equipped: readonly CivAbilityId[],
+  opponentEquipped: readonly CivAbilityId[] = [],
+  /** 共有ビルド（Issue #6）の相手なら、能力0個でも相手の固定文明を無印へ戻す（同じコードなら読込前の設定によらず同じ相手にする）。 */
+  opponentFromSharedBuild = false,
 ): AppState {
-  if (human === null || !useCustomCiv) return setPlayerAbilities(setPlayerAbilities(state, "A", []), "B", [])
-  const other: PlayerId = human === "A" ? "B" : "A"
-  return setPlayerAbilities(setPlayerAbilities(state, other, []), human, equipped, { resetCivToNone: true })
+  // Issue #6: 読み込んだ他人の文明（opponentEquipped）は相手側へ装備する。人間がいない（AI 同士・人間同士）ときは勢力 B を相手とみなす。
+  const opponent: PlayerId = human === "B" ? "A" : "B"
+  const opponentOptions = opponentFromSharedBuild ? { resetCivToNone: true } : undefined
+  if (human === null || !useCustomCiv) {
+    return setPlayerAbilities(setPlayerAbilities(state, opponent === "A" ? "B" : "A", []), opponent, opponentEquipped, opponentOptions)
+  }
+  return setPlayerAbilities(setPlayerAbilities(state, opponent, opponentEquipped, opponentOptions), human, equipped, { resetCivToNone: true })
+}
+
+/**
+ * 他人の文明（共有コード）と対戦する準備（Issue #6）。ビルドの島が今の島と違えばその島のセットアップへ移り、
+ * 相手 AI の方式を既定で ISMCTS（霧を守る限定情報 MCTS）にする。能力の装備は applyCustomCivToApp の opponentEquipped で行う。
+ */
+export function prepareOpponentBuildMatch(state: AppState, build: SharedBuild): AppState {
+  const moved = state.islandId === build.islandId ? state : openIslandSetup(state, build.islandId)
+  return setAiEngine(moved, "ismcts")
 }
 
 /** 島の文明を無印へそろえる（島切替・やり直し用）。 */
@@ -933,6 +963,7 @@ export function setMatchMode(state: AppState, matchMode: MatchMode): AppState {
     ...state,
     matchMode,
     aiBlockedUnexplored: [],
+    aiScoutFirstStep: null,
     lastAiDecision: null,
     selectedUnitId: null,
     recruiting: false,
@@ -940,6 +971,11 @@ export function setMatchMode(state: AppState, matchMode: MatchMode): AppState {
     hint: null,
     log: [...state.log, entry],
   }
+}
+
+/** 対戦相手 AI の方式を切り替える（Issue #6）。盤面はそのまま、対局中でも次の AI の手から効く。 */
+export function setAiEngine(state: AppState, aiEngine: AiEngine): AppState {
+  return state.aiEngine === aiEngine || !AI_ENGINES.includes(aiEngine) ? state : { ...state, aiEngine }
 }
 
 export function setAiProfile(state: AppState, aiProfile: AiProfile): AppState {
@@ -1182,19 +1218,49 @@ function applyResult(state: AppState, result: CommandResult, command?: AiCommand
 }
 
 /**
+ * 手番内の自軍の初回 StepMove 部隊（観測可能な自軍の行動履歴）を追跡する。Heuristic の手番でも記録し、手番途中で ISMCTS へ切り替えても
+ * 決定論化の履歴が実際の状態と食い違わないようにする。state.game.scoutFirstStepUnitId は読まない（霧の外の情報を持ち込まない）。
+ */
+function nextAiScoutFirstStep(
+  state: AppState,
+  before: EngineState,
+  outcome: { readonly advanced: boolean; readonly decision: { readonly command: AiCommand } | null },
+  ismcts: { readonly scoutFirstStepUnitId: UnitId | null } | null,
+): UnitId | null {
+  if (ismcts !== null) return ismcts.scoutFirstStepUnitId
+  const prev = state.aiScoutFirstStep
+  if (prev !== null) return prev
+  const command = outcome.decision?.command
+  if (outcome.advanced && command?.kind === "StepMove" && before.config.playerScoutVisionMode[before.activePlayer] === "first_step_once") return command.unitId
+  return null
+}
+
+/**
  * AI の1手を進める。手は core の stepAiPlayer が決め、結果は人間の通常コマンドと同じ規則（isEventObservableBy・projectEventForViewer）でログへ積む。
  * AI 手番でなければ変更なし。視点は effectiveViewer が人間に固定するので、AI 側の視界はここでは描かれない。
  */
 export function advanceAiStep(state: AppState): AppState {
   if (!isAiTurn(state)) return state
   const before = state.game
-  const outcome = stepAiPlayer(before, {
-    profile: state.aiProfile,
-    blockedUnexploredTiles: state.aiBlockedUnexplored,
-    // 島の対局では、同点崩しの塩を対局の元シードから局ごとに作る（同じ対局なら同じ手順。AI 自身は rngSeed を読まない）。
-    // 従来盤面（rulesetDef なし）は従来どおりタイル番号順。
-    ...(before.rulesetDef !== undefined ? { tieBreakSalt: aiTieBreakSaltOf(before.config.rngSeed, before.activePlayer) } : {}),
-  })
+  // Issue #6: ISMCTS は霧を守る限定情報 MCTS の公開ファサード（観測コンテキストだけで探索。探索の種は対局の元シード・勢力・ターン・手数から導出）。
+  const ismcts =
+    state.aiEngine === "ismcts"
+      ? stepIsmctsAiPlayer(before, {
+          profile: state.aiProfile,
+          blockedUnexploredTiles: state.aiBlockedUnexplored,
+          scoutFirstStepUnitId: state.aiScoutFirstStep,
+          decisionIndex: state.replayCommands.length,
+        })
+      : null
+  const outcome =
+    ismcts ??
+    stepAiPlayer(before, {
+      profile: state.aiProfile,
+      blockedUnexploredTiles: state.aiBlockedUnexplored,
+      // 島の対局では、同点崩しの塩を対局の元シードから局ごとに作る（同じ対局なら同じ手順。AI 自身は rngSeed を読まない）。
+      // 従来盤面（rulesetDef なし）は従来どおりタイル番号順。
+      ...(before.rulesetDef !== undefined ? { tieBreakSalt: aiTieBreakSaltOf(before.config.rngSeed, before.activePlayer) } : {}),
+    })
   if (!outcome.advanced) return state
   const after = outcome.state
   const turnPassed = after.activePlayer !== before.activePlayer || after.turn !== before.turn
@@ -1209,6 +1275,7 @@ export function advanceAiStep(state: AppState): AppState {
     lastEventBatchSeq: state.lastEventBatchSeq + 1,
     replayCommands: outcome.decision === null ? state.replayCommands : [...state.replayCommands, outcome.decision.command],
     aiBlockedUnexplored: turnPassed || after.status === "Finished" ? [] : outcome.blockedUnexploredTiles,
+    aiScoutFirstStep: turnPassed || after.status === "Finished" ? null : nextAiScoutFirstStep(state, before, outcome, ismcts),
     lastAiDecision: outcome.decision === null ? state.lastAiDecision : { player: before.activePlayer, decision: outcome.decision, fallback: outcome.fallback },
     selectedUnitId: keepSelected ? selected : null,
     recruiting: false,
@@ -1251,6 +1318,7 @@ export function visibleAiStatus(app: AppState): string {
   return formatAiStatusText({
     matchMode,
     profile: app.aiProfile,
+    engine: app.aiEngine,
     thinkingPlayer: isAiTurn(app) ? app.game.activePlayer : null,
     last: last === null ? null : { player: last.player, reason: revealed ? last.decision.reason : null, score: revealed ? last.decision.score : null, fallback: last.fallback },
   })

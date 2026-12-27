@@ -574,6 +574,8 @@ export function formatMatchModeLabel(mode: MatchModeId): string {
 export interface AiStatusInput {
   readonly matchMode: MatchModeId
   readonly profile: string
+  /** 対戦相手 AI の方式（Issue #6）。省略時は heuristic として表示しない。 */
+  readonly engine?: "heuristic" | "ismcts"
   /** 今 AI が手番なら、その勢力。 */
   readonly thinkingPlayer: PlayerId | null
   /** 直前の AI の判断。reason と score が null のときは非公開。 */
@@ -584,7 +586,8 @@ export interface AiStatusInput {
 export function formatAiStatusText(input: AiStatusInput): string {
   const head = `対戦: ${MATCH_MODE_LABEL[input.matchMode]}`
   if (input.matchMode === "human-vs-human" && input.last === null) return head
-  const profile = `AI: ${AI_PROFILE_LABEL[input.profile] ?? input.profile}`
+  const engine = input.engine === "ismcts" ? "・ISMCTS" : input.engine === "heuristic" ? "・Heuristic" : ""
+  const profile = `AI: ${AI_PROFILE_LABEL[input.profile] ?? input.profile}${engine}`
   if (input.last === null || input.last.reason === null) {
     return input.thinkingPlayer === null ? `${head} ｜ ${profile}` : `${head} ｜ ${profile} ｜ AI（勢力${input.thinkingPlayer}）思考・行動中`
   }

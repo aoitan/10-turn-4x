@@ -29,7 +29,8 @@ import type { SimPolicyName } from "../../src/sim/types.ts"
 
 import { deriveSearchSeed } from "../../scripts/balance-research/compare-ai-worker.ts"
 
-const SIM_DIR = new URL("../../src/sim/", import.meta.url)
+/** Issue #6 / M17-D05: 実装は src/core/ismcts/ へ移設（src/sim/ の同名ファイルは再エクスポートだけ）。静的検査は実装本体を読む。 */
+const ISMCTS_IMPL_DIR = new URL("../../src/core/ismcts/", import.meta.url)
 const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
 const BASELINE = BALANCE_SWEEP_VARIANTS[0]
 const BOARD = "grid7x7_hex" as const
@@ -152,7 +153,7 @@ describe("静的境界・非漏洩（M13-T02）", () => {
   const files = ["determinize.ts", "ismcts.ts", "objectives.ts"]
   for (const file of files) {
     it(`forbiddenTokenTest: ${file} は盤面プリセット・乱数・時刻・node 依存を含まない`, () => {
-      const c = stripComments(readFileSync(new URL(file, SIM_DIR), "utf8"))
+      const c = stripComments(readFileSync(new URL(file, ISMCTS_IMPL_DIR), "utf8"))
       expect(c).not.toMatch(/getBoardPreset|getSimBoardPreset|experimental-boards/)
       expect(c).not.toMatch(/\bMath\.random\b|\bDate\.now\b/)
       expect(c).not.toMatch(/from\s+["']node:|\bprocess\b|\bconsole\./)
@@ -160,7 +161,7 @@ describe("静的境界・非漏洩（M13-T02）", () => {
   }
   it("signatureTest: 限定情報の公開関数は EngineState を引数に取らない（assertObservationConsistency を除く）", () => {
     for (const file of ["determinize.ts", "ismcts.ts"]) {
-      const c = stripComments(readFileSync(new URL(file, SIM_DIR), "utf8"))
+      const c = stripComments(readFileSync(new URL(file, ISMCTS_IMPL_DIR), "utf8"))
       for (const m of c.matchAll(/export function (\w+)\s*(?:<[^>]*>)?\(([\s\S]*?)\)\s*:/g)) {
         if (m[1] === "assertObservationConsistency") continue
         expect(m[2], `${file}:${m[1]}`).not.toMatch(/EngineState/)

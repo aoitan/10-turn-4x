@@ -179,6 +179,25 @@ describe("M14-WP1: src/core（islands/ 含む）の再帰純粋性と効果デ�
     expect(code).toMatch(/\bresolveRoadThreshold\b/)
   })
 
+  it("coreNoSimImportTest: src/core（ismcts/ を含む）は src/sim・src/web・scripts・tests を import しない（Issue #6 の ISMCTS 移設後も逆依存ゼロ）", () => {
+    for (const file of allFiles) {
+      const imports = [...read(file).matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1] ?? "")
+      expect(imports.filter((p) => /(^|\/)(sim|web|scripts|tests)\//.test(p) || /(^|\/)mcts\.ts$/.test(p)), file).toEqual([])
+      for (const p of imports) expect(p.startsWith("."), `${file} が外部パッケージ ${p} を import している`).toBe(true)
+    }
+    expect(allFiles).toEqual(expect.arrayContaining(["ismcts-ai.ts", "ismcts/ismcts.ts", "ismcts/determinize.ts", "ismcts/objectives.ts", "build-code.ts"]))
+  })
+
+  it("ismctsFacadeNoFullInfoTest: ISMCTS（ismcts-ai.ts・ismcts/）は探索に sanitize 済みの観測コンテキストだけを渡し、全情報 MCTS を参照しない", () => {
+    const facade = read("ismcts-ai.ts")
+    expect(facade).toMatch(/sanitizeAiDecisionContext\(context\)/)
+    expect(facade).toMatch(/decideImperfectMctsCommand\(sanitized,/)
+    for (const file of allFiles.filter((f) => f === "ismcts-ai.ts" || f.startsWith("ismcts/"))) {
+      expect(read(file), file).not.toMatch(/\bdecideMctsCommand\b|mcts-fullinfo|\bMctsOptions\b/)
+      expect(read(file), file).not.toMatch(/\bprocess\b|from\s+["']node:/)
+    }
+  })
+
   it("ai.ts の禁止 import（validation|resolver|map-graph|engine|ai-runner|ruins|rng）は増えていない", () => {
     const imports = [...read("ai.ts").matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1])
     expect(imports.filter((p) => /validation|resolver|map-graph|engine|ai-runner|ruins|rng/.test(p))).toEqual([])

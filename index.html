@@ -142,6 +142,11 @@
       .setup-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
       .setup-head .island-badge { font-size: 28px; }
       .setup-group { margin: 18px 0; }
+      .build-share-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+      .build-share-code { font-family: ui-monospace, monospace; font-size: 14px; padding: 2px 8px; border: 1px solid var(--accent); border-radius: 4px; user-select: all; }
+      #opponent-build-input { font-family: ui-monospace, monospace; text-transform: uppercase; min-width: 12em; }
+      .build-share-status { font-size: 12px; margin: 2px 0; min-height: 1em; }
+      .build-share-status[data-tone="error"] { color: #c0392b; }
       .setup-label { font-family: var(--serif); font-weight: bold; font-size: 12px; letter-spacing: 0.14em; margin: 0 0 8px; display: block; color: var(--accent); }
       .mode-pill-group { display: flex; flex-wrap: wrap; gap: 8px; }
       .mode-pill-group button { border-radius: 999px; padding: 8px 16px; min-height: 44px; }
@@ -665,6 +670,39 @@
           <span class="setup-label">相手（勢力B）の文明</span>
           <div id="island-civ-b" class="civ-card-grid" role="group" aria-label="勢力Bの文明選択"></div>
         </div>
+        <div class="setup-group build-share">
+          <span class="setup-label">ビルド共有・他人の文明</span>
+          <div class="build-share-row">
+            <span>自分のビルド</span>
+            <code id="build-share-code" class="build-share-code"></code>
+            <button id="build-share-copy" type="button">コピー</button>
+            <label>狙う勝ち方
+              <select id="build-share-goal">
+                <option value="None" selected>なし</option>
+                <option value="CapitalFall">首都陥落</option>
+                <option value="ScienceVictory">科学勝利</option>
+                <option value="EconomicVictory">経済勝利</option>
+                <option value="VpVictory">VP勝利</option>
+              </select>
+            </label>
+            <span id="build-share-copy-status" class="build-share-status" role="status" aria-live="polite"></span>
+          </div>
+          <div class="build-share-row">
+            <label for="opponent-build-input">他人の文明と対戦</label>
+            <input id="opponent-build-input" type="text" inputmode="latin" autocomplete="off" spellcheck="false" maxlength="40" placeholder="10X1-A-K-PG-I" />
+            <button id="opponent-build-load" type="button">読み込む</button>
+            <button id="opponent-build-clear" type="button">外す</button>
+          </div>
+          <p id="opponent-build-status" class="build-share-status" role="status" aria-live="polite"></p>
+          <div class="build-share-row">
+            <label>相手AIの方式（比較用）
+              <select id="setup-ai-engine">
+                <option value="heuristic" selected>Heuristic（従来）</option>
+                <option value="ismcts">ISMCTS（霧を守る探索）</option>
+              </select>
+            </label>
+          </div>
+        </div>
         <div class="setup-group dev-controls">
           <label>AIの戦術傾向
             <select id="setup-ai-profile">
@@ -931,6 +969,12 @@
                 <option value="economic">経済重視</option>
                 <option value="naval">海路奇襲</option>
                 <option value="naval_hybrid">海路＋陸路拡張</option>
+              </select>
+            </label>
+            <label>AI方式
+              <select id="ai-engine">
+                <option value="heuristic" selected>Heuristic</option>
+                <option value="ismcts">ISMCTS</option>
               </select>
             </label>
             <label>視点

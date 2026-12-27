@@ -11,6 +11,9 @@ import {
   toggleEquipAbility,
 } from "../core/civ-abilities.ts"
 import type { PlayerProfile } from "../core/civ-abilities.ts"
+import { BUILD_VICTORY_GOALS, decodeBuildCode, encodeBuildCode } from "../core/build-code.ts"
+import type { BuildVictoryGoal, SharedBuild } from "../core/build-code.ts"
+import { AI_ENGINES } from "../core/ismcts-ai.ts"
 import { recordMatchResult } from "../core/profile-records.ts"
 import type { RecordMatchOutcome } from "../core/profile-records.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
@@ -66,9 +69,11 @@ import {
   isAiTurn,
   isReadOnlyView,
   openIslandSetup,
+  prepareOpponentBuildMatch,
   restartGame,
   returnToIslandSetup,
   selectBoard,
+  setAiEngine,
   setAiProfile,
   setBoardZoom,
   setCivilization,
@@ -165,6 +170,16 @@ const myCivPanelEl = element("my-civ-panel")
 const setupCivAEl = element("island-civ-a")
 const setupCivBEl = element("island-civ-b")
 const setupAiProfileEl = element<HTMLSelectElement>("setup-ai-profile")
+// Issue #6: ビルド共有・他人の文明・相手 AI の方式（比較用トグル）
+const buildShareCodeEl = element("build-share-code")
+const buildShareCopyButton = element<HTMLButtonElement>("build-share-copy")
+const buildShareGoalEl = element<HTMLSelectElement>("build-share-goal")
+const buildShareCopyStatusEl = element("build-share-copy-status")
+const opponentBuildInputEl = element<HTMLInputElement>("opponent-build-input")
+const opponentBuildLoadButton = element<HTMLButtonElement>("opponent-build-load")
+const opponentBuildClearButton = element<HTMLButtonElement>("opponent-build-clear")
+const opponentBuildStatusEl = element("opponent-build-status")
+const setupAiEngineEl = element<HTMLSelectElement>("setup-ai-engine")
 const islandStartButton = element<HTMLButtonElement>("island-start")
 
 // ---- 本編: トップバー・盤面・ドック ----
@@ -222,6 +237,7 @@ const civASelect = element<HTMLSelectElement>("civ-a")
 const civBSelect = element<HTMLSelectElement>("civ-b")
 const matchModeEl = element<HTMLSelectElement>("match-mode")
 const aiProfileEl = element<HTMLSelectElement>("ai-profile")
+const aiEngineEl = element<HTMLSelectElement>("ai-engine")
 const viewModeEl = element<HTMLSelectElement>("view-mode")
 const aiAutoEl = element<HTMLInputElement>("ai-auto")
 const fogEnabledEl = element<HTMLInputElement>("fog-enabled")
@@ -318,6 +334,10 @@ let dropAwardedForCurrentFinish = false
 let recordedForCurrentFinish = false
 let lastRecordOutcome: RecordMatchOutcome | null = null
 let recordsIslandFilter: string | null = null
+// Issue #6: 読み込んだ他人の文明（相手側に装備する）と、自分の共有コードの「狙う勝ち方」枠（UI だけの状態）。
+let opponentBuild: SharedBuild | null = null
+let shareGoal: BuildVictoryGoal = "None"
+let opponentBuildMessage: { readonly text: string; readonly tone: "info" | "error" } = { text: "", tone: "info" }
 
 const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, codexModalEl, recordsModalEl, resultModalEl, logDrawerEl]
 const { openModal, closeModal, topOpenModal, trapTab } = createModalManager(MODALS, closeSettingsMenu)
@@ -353,9 +373,40 @@ function humanPlayerOfMode(mode: AppState["matchMode"]): "A" | "B" | null {
   return null
 }
 
+function opponentSideOf(human: "A" | "B" | null): "A" | "B" {
+  return human === "B" ? "A" : "B"
+}
+
 function syncCustomAbilitiesToApp(next: AppState): AppState {
   // M16-A01-M04: 育てる文明の人間側は装備0でも固定文明を無印へ戻す（applyCustomCivToApp が resetCivToNone を渡す）。
-  return applyCustomCivToApp(next, humanPlayerOfMode(next.matchMode), useCustomCiv, getEquippedAbilityIds(playerProfile))
+  return applyCustomCivToApp(next, humanPlayerOfMode(next.matchMode), useCustomCiv, getEquippedAbilityIds(playerProfile), opponentBuild?.abilities ?? [], opponentBuild !== null)
+}
+
+/** 自分のビルドの共有コード（今の島・育てる文明の装備・狙う勝ち方）。 */
+function ownBuildCode(): string {
+  const abilities = useCustomCiv ? getEquippedAbilityIds(playerProfile) : []
+  return encodeBuildCode({ islandId: currentIslandId(), victoryGoal: shareGoal, abilities })
+}
+
+function describeSharedBuild(build: SharedBuild): string {
+  const names = build.abilities.map((id) => `${CIV_ABILITY_BY_ID[id]?.emblem ?? ""}${CIV_ABILITY_BY_ID[id]?.name ?? id}`)
+  const goal = buildShareGoalEl.querySelector<HTMLOptionElement>(`option[value="${build.victoryGoal}"]`)?.textContent ?? build.victoryGoal
+  return `${getIslandFlavor(build.islandId).title}・能力 ${names.length === 0 ? "なし" : names.join("・")}・狙い ${goal}`
+}
+
+function renderBuildSharePanel(): void {
+  buildShareGoalEl.value = shareGoal
+  buildShareCodeEl.textContent = ownBuildCode()
+  setupAiEngineEl.value = app.aiEngine
+  opponentBuildClearButton.disabled = opponentBuild === null
+  const human = humanPlayerOfMode(app.matchMode)
+  const opponent = human === "B" ? "A" : "B"
+  const base =
+    opponentBuild === null
+      ? "他人の共有コードを貼ると、相手（勢力" + opponent + "）にその文明能力を装備して対戦できます。"
+      : `他人の文明: ${describeSharedBuild(opponentBuild)}（相手=勢力${opponent}、AI方式=${app.aiEngine === "ismcts" ? "ISMCTS" : "Heuristic"}）`
+  opponentBuildStatusEl.textContent = opponentBuildMessage.text === "" ? base : opponentBuildMessage.text
+  opponentBuildStatusEl.dataset.tone = opponentBuildMessage.tone
 }
 
 function resetResultDropState(): void {
@@ -936,12 +987,14 @@ function renderSetupScreen(): void {
     ["A", setupCivAEl],
     ["B", setupCivBEl],
   ] as const) {
-    const lockedByCustom = useCustomCiv && human === p
+    // 共有ビルド読込中は相手側の固定文明を無印へ固定する（選択と出陣設定の食い違いを防ぐ）。
+    const lockedByCustom = (useCustomCiv && human === p) || (opponentBuild !== null && opponentSideOf(human) === p)
     el.querySelectorAll<HTMLButtonElement>("button[data-civ-id]").forEach((btn) => {
       btn.disabled = lockedByCustom
     })
   }
   setupAiProfileEl.value = app.aiProfile
+  renderBuildSharePanel()
 }
 
 /** 開発者ドロワーの文明セレクトを、いまの島の文明だけで作る（別島の文明を混ぜない）。 */
@@ -1022,6 +1075,7 @@ function renderGame(): void {
   viewModeEl.value = app.viewMode
   matchModeEl.value = app.matchMode
   aiProfileEl.value = app.aiProfile
+  aiEngineEl.value = app.aiEngine
   aiAutoEl.checked = app.aiAutoPlay
   aiStepButton.disabled = !isAiTurn(app)
   aiRunTurnButton.disabled = !isAiTurn(app)
@@ -1501,7 +1555,15 @@ function onIslandCardClick(event: Event): void {
   const card = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button.island-card[data-island-id]") : null
   const id = card?.dataset.islandId
   if (id === undefined || !(ALL_ISLAND_IDS as readonly string[]).includes(id)) return
-  setApp(openIslandSetup(app, id as FlavorIslandId), false)
+  // 読み込んだ共有ビルドは別の島では使えない。島を替えたらビルドと表示を戻す。
+  if (opponentBuild !== null && opponentBuild.islandId !== id) {
+    opponentBuild = null
+    opponentBuildMessage = { text: "", tone: "info" }
+    opponentBuildInputEl.value = ""
+    setApp(syncCustomAbilitiesToApp(openIslandSetup(app, id as FlavorIslandId)), false)
+  } else {
+    setApp(openIslandSetup(app, id as FlavorIslandId), false)
+  }
   islandStartButton.focus()
 }
 islandCardsEl.addEventListener("click", onIslandCardClick)
@@ -1520,6 +1582,7 @@ for (const [player, container] of [
     const btn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-civ-id]") : null
     if (btn === null || btn.dataset.civId === undefined) return
     const civId = btn.dataset.civId
+    if (opponentBuild !== null && opponentSideOf(humanPlayerOfMode(app.matchMode)) === player) return
     setApp(setCivilization(app, player, civId), false)
     container.querySelector<HTMLButtonElement>(`button[data-civ-id="${civId}"]`)?.focus()
   })
@@ -1561,6 +1624,58 @@ setupModesEl.addEventListener("click", (event) => {
 setupAiProfileEl.addEventListener("change", () => {
   const profile = AI_PROFILES.find((p) => p === setupAiProfileEl.value)
   if (profile !== undefined) setApp(setAiProfile(app, profile), false)
+})
+// ---- Issue #6: ビルド共有・他人の文明 ----
+buildShareGoalEl.addEventListener("change", () => {
+  const goal = BUILD_VICTORY_GOALS.find((g) => g === buildShareGoalEl.value)
+  if (goal !== undefined) shareGoal = goal
+  buildShareCopyStatusEl.textContent = ""
+  renderBuildSharePanel()
+})
+buildShareCopyButton.addEventListener("click", () => {
+  const code = ownBuildCode()
+  const done = (text: string): void => {
+    buildShareCopyStatusEl.textContent = text
+  }
+  if (navigator.clipboard === undefined) {
+    done(`コピーできない環境です。手で写してください: ${code}`)
+    return
+  }
+  navigator.clipboard.writeText(code).then(
+    () => done("コピーしました"),
+    () => done(`コピーできませんでした。手で写してください: ${code}`),
+  )
+})
+function loadOpponentBuildFromInput(): void {
+  const result = decodeBuildCode(opponentBuildInputEl.value)
+  if (!result.ok) {
+    opponentBuildMessage = { text: `読み込めません: ${result.reason}`, tone: "error" }
+    renderBuildSharePanel()
+    opponentBuildInputEl.focus()
+    return
+  }
+  opponentBuild = result.build
+  opponentBuildMessage = { text: "", tone: "info" }
+  opponentBuildInputEl.value = encodeBuildCode(result.build)
+  setApp(syncCustomAbilitiesToApp(prepareOpponentBuildMatch(app, result.build)), false)
+  opponentBuildLoadButton.focus()
+}
+opponentBuildLoadButton.addEventListener("click", loadOpponentBuildFromInput)
+opponentBuildInputEl.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault()
+    loadOpponentBuildFromInput()
+  }
+})
+opponentBuildClearButton.addEventListener("click", () => {
+  opponentBuild = null
+  opponentBuildMessage = { text: "", tone: "info" }
+  setApp(syncCustomAbilitiesToApp(app), false)
+  opponentBuildInputEl.focus()
+})
+setupAiEngineEl.addEventListener("change", () => {
+  const engine = AI_ENGINES.find((e) => e === setupAiEngineEl.value)
+  if (engine !== undefined) setApp(setAiEngine(app, engine), false)
 })
 islandStartButton.addEventListener("click", () => {
   if (blockedByPendingDrop(islandStartButton)) return
@@ -1856,6 +1971,10 @@ matchModeEl.addEventListener("change", () => {
 aiProfileEl.addEventListener("change", () => {
   const profile = AI_PROFILES.find((p) => p === aiProfileEl.value)
   if (profile !== undefined) setApp(setAiProfile(app, profile), false)
+})
+aiEngineEl.addEventListener("change", () => {
+  const engine = AI_ENGINES.find((e) => e === aiEngineEl.value)
+  if (engine !== undefined) setApp(setAiEngine(app, engine), false)
 })
 aiAutoEl.addEventListener("change", () => setApp(toggleAiAutoPlay(app), false))
 aiStepButton.addEventListener("click", () => {
