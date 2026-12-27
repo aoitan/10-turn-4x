@@ -1,0 +1,4410 @@
+{
+  "infoRegime": "imperfect_info_fog_on",
+  "island": "astral_sanctuary",
+  "iterations": 16,
+  "baseSeed": 20470000,
+  "seeds": 4,
+  "gamesPerPair": 8,
+  "totalGames": 360,
+  "commit": "78f2919",
+  "command": "node scripts/balance-research/meta-evolution.ts --out scripts/balance-research/results/issue-19-meta-evolution.md",
+  "elapsedSec": 641.11559225,
+  "builds": [
+    {
+      "id": "PFG",
+      "abilities": [
+        "pioneer_march",
+        "forest_breaker",
+        "guild_charter"
+      ]
+    },
+    {
+      "id": "PFA",
+      "abilities": [
+        "pioneer_march",
+        "forest_breaker",
+        "arcane_archive"
+      ]
+    },
+    {
+      "id": "PFL",
+      "abilities": [
+        "pioneer_march",
+        "forest_breaker",
+        "field_logistics"
+      ]
+    },
+    {
+      "id": "PGA",
+      "abilities": [
+        "pioneer_march",
+        "guild_charter",
+        "arcane_archive"
+      ]
+    },
+    {
+      "id": "PGL",
+      "abilities": [
+        "pioneer_march",
+        "guild_charter",
+        "field_logistics"
+      ]
+    },
+    {
+      "id": "PAL",
+      "abilities": [
+        "pioneer_march",
+        "arcane_archive",
+        "field_logistics"
+      ]
+    },
+    {
+      "id": "FGA",
+      "abilities": [
+        "forest_breaker",
+        "guild_charter",
+        "arcane_archive"
+      ]
+    },
+    {
+      "id": "FGL",
+      "abilities": [
+        "forest_breaker",
+        "guild_charter",
+        "field_logistics"
+      ]
+    },
+    {
+      "id": "FAL",
+      "abilities": [
+        "forest_breaker",
+        "arcane_archive",
+        "field_logistics"
+      ]
+    },
+    {
+      "id": "GAL",
+      "abilities": [
+        "guild_charter",
+        "arcane_archive",
+        "field_logistics"
+      ]
+    }
+  ],
+  "matrix": [
+    [
+      0.5,
+      0.375,
+      0.875,
+      0.125,
+      0.625,
+      0.5,
+      0.25,
+      0.375,
+      0.25,
+      0.5
+    ],
+    [
+      0.625,
+      0.5,
+      0.75,
+      0.25,
+      0.375,
+      0.25,
+      0.25,
+      0.5,
+      0.25,
+      0.5
+    ],
+    [
+      0.125,
+      0.25,
+      0.5,
+      0.25,
+      0.25,
+      0.5,
+      0.25,
+      0.5,
+      0.5,
+      0.375
+    ],
+    [
+      0.875,
+      0.75,
+      0.75,
+      0.5,
+      0.5,
+      0.25,
+      0.5,
+      0.25,
+      0.25,
+      0.4375
+    ],
+    [
+      0.375,
+      0.625,
+      0.75,
+      0.5,
+      0.5,
+      0.25,
+      0.375,
+      0.375,
+      0.625,
+      0
+    ],
+    [
+      0.5,
+      0.75,
+      0.5,
+      0.75,
+      0.75,
+      0.5,
+      0.125,
+      0.625,
+      0.375,
+      0.5
+    ],
+    [
+      0.75,
+      0.75,
+      0.75,
+      0.5,
+      0.625,
+      0.875,
+      0.5,
+      0.875,
+      0.5,
+      0.375
+    ],
+    [
+      0.625,
+      0.5,
+      0.5,
+      0.75,
+      0.625,
+      0.375,
+      0.125,
+      0.5,
+      0.5,
+      0.5
+    ],
+    [
+      0.75,
+      0.75,
+      0.5,
+      0.75,
+      0.375,
+      0.625,
+      0.5,
+      0.5,
+      0.5,
+      0.375
+    ],
+    [
+      0.5,
+      0.5,
+      0.625,
+      0.5625,
+      1,
+      0.5,
+      0.625,
+      0.5,
+      0.625,
+      0.5
+    ]
+  ],
+  "reasons": {
+    "CapitalFall": 65,
+    "ScienceVictory": 202,
+    "EconomicVictory": 92,
+    "Draw": 1
+  },
+  "eta": 4,
+  "evolution": {
+    "shares": [
+      [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ],
+      [
+        0.07350286218782846,
+        0.06991808529808337,
+        0.05179659154399868,
+        0.09676877276084363,
+        0.07350286218782846,
+        0.10965338515912518,
+        0.1719707401253028,
+        0.09437954324846808,
+        0.12118573234641293,
+        0.13732142514210827
+      ],
+      [
+        0.047278326247539415,
+        0.04295559964910246,
+        0.02549596749583733,
+        0.08208604381175102,
+        0.04725794941729921,
+        0.10390461274323945,
+        0.2621028176180176,
+        0.07847675383510055,
+        0.13480916286368438,
+        0.17563276631842847
+      ],
+      [
+        0.02721683347346003,
+        0.023677455216506892,
+        0.011979524274699584,
+        0.06274510733438675,
+        0.02705409444826275,
+        0.08473191645867373,
+        0.3553050625339606,
+        0.057366687319831564,
+        0.1380229158849636,
+        0.21190040305525468
+      ],
+      [
+        0.014205535821572543,
+        0.011903127000436869,
+        0.00569845214576436,
+        0.044434872580805515,
+        0.013860035891557178,
+        0.057382797693047376,
+        0.4266308036637568,
+        0.036299850307029,
+        0.13393101254457368,
+        0.25565351235145667
+      ],
+      [
+        0.007038546584947002,
+        0.005720670434022955,
+        0.002727748726375453,
+        0.030934498037242384,
+        0.006537189031752251,
+        0.0327460118704631,
+        0.45674990469073085,
+        0.020143057432323905,
+        0.1235653776974983,
+        0.31383699549464394
+      ],
+      [
+        0.0034353152162799514,
+        0.0027352852716192944,
+        0.0013030874232174312,
+        0.02192729002970877,
+        0.002853782611643028,
+        0.016483315247531646,
+        0.4401476151075912,
+        0.01018215342096721,
+        0.10863264939157949,
+        0.392299506279862
+      ],
+      [
+        0.0017057599855591964,
+        0.0013445444264667222,
+        0.0006197001111040026,
+        0.01592181668210443,
+        0.0011289567859819438,
+        0.007808111720977242,
+        0.38494041939391294,
+        0.004948335982785628,
+        0.09060770848076405,
+        0.4909746464303437
+      ],
+      [
+        0.000888380666312472,
+        0.0006986548324956631,
+        0.0002950036575567605,
+        0.011714257456582519,
+        0.000390621796945015,
+        0.003729837173631914,
+        0.3081839428306984,
+        0.002448996504833324,
+        0.07119120886918186,
+        0.600459096211762
+      ],
+      [
+        0.0005002964120392739,
+        0.00039416956862913107,
+        0.0001425548602386203,
+        0.008649805048564387,
+        0.00011482506992937516,
+        0.0019108155379911251,
+        0.22852621863008543,
+        0.001300825282604595,
+        0.05258954683056895,
+        0.7058709427593493
+      ],
+      [
+        0.0003118757310201319,
+        0.00024650952463367283,
+        0.0000710398562754908,
+        0.006403917638539264,
+        0.000028415124776478004,
+        0.0010954412527174515,
+        0.15932146567202912,
+        0.0007695857883277379,
+        0.036750669904279824,
+        0.7950010795074007
+      ],
+      [
+        0.00021693958448313553,
+        0.00017202294195641882,
+        0.00003686135178880784,
+        0.004770996688978558,
+        0.0000059921311328344414,
+        0.0007140793237780239,
+        0.10607580086638121,
+        0.0005141737686754349,
+        0.024568288899278777,
+        0.8629248444435469
+      ],
+      [
+        0.0001669492218059601,
+        0.00013274220094332566,
+        0.000019927941036153496,
+        0.0035872285064698275,
+        0.0000011058709387197301,
+        0.0005250099158017045,
+        0.06837946039971954,
+        0.000384827065209276,
+        0.015899977593746655,
+        0.9109027712843288
+      ],
+      [
+        0.00013948341475298034,
+        0.00011114102408894538,
+        0.000011158453471090587,
+        0.0027230343890798127,
+        1.8437549452706506e-7,
+        0.000425808254929595,
+        0.043135050862726204,
+        0.00031592187809838983,
+        0.010062693933345026,
+        0.9430755234140136
+      ],
+      [
+        0.00012384653479919987,
+        0.00009884317936719711,
+        0.000006417329407099978,
+        0.0020838269906449194,
+        2.8598612062559328e-8,
+        0.0003713176653284116,
+        0.02683062785030133,
+        0.00027767545286820763,
+        0.00627484835552717,
+        0.9639325680431444
+      ],
+      [
+        0.00011469650265032296,
+        0.0000916543486006105,
+        0.0000037607291072151088,
+        0.0016043439099287092,
+        4.224774877832992e-9,
+        0.00034039058483467845,
+        0.016540607725876507,
+        0.0002558101430646183,
+        0.0038755161337349804,
+        0.9771732156974274
+      ]
+    ],
+    "fitness": [
+      [
+        0.43750000000000006,
+        0.42500000000000004,
+        0.35,
+        0.5062500000000001,
+        0.4375,
+        0.5375000000000001,
+        0.65,
+        0.5,
+        0.5625,
+        0.59375
+      ],
+      [
+        0.4179984840654569,
+        0.40652724514403926,
+        0.3511155667218931,
+        0.48717749413553646,
+        0.41789071151776314,
+        0.5148538144387286,
+        0.6336697062705201,
+        0.4821861040226445,
+        0.5549505336451688,
+        0.5898343061967156
+      ],
+      [
+        0.40209196462788593,
+        0.3912351233355482,
+        0.3513156875623709,
+        0.47297419071490904,
+        0.4007004122219926,
+        0.48915080645388853,
+        0.6162060154144653,
+        0.46181137341888995,
+        0.5460359322811248,
+        0.5870763194458358
+      ],
+      [
+        0.37321934987351146,
+        0.36383978096682434,
+        0.3500192566231264,
+        0.4495063248210852,
+        0.3685631368547114,
+        0.4383333855301927,
+        0.5815058957752095,
+        0.4213577916909708,
+        0.5282466077396192,
+        0.582697004202247
+      ],
+      [
+        0.35406720069913633,
+        0.34644592717318057,
+        0.34544522055481075,
+        0.4390865657512314,
+        0.34174912956171344,
+        0.3893838633092397,
+        0.5466789539896909,
+        0.3823862268504755,
+        0.5094860986534927,
+        0.5808873770798836
+      ],
+      [
+        0.34461683580056957,
+        0.33947752020091176,
+        0.3392550291554943,
+        0.43790508305700276,
+        0.3167246096497617,
+        0.35233196150903134,
+        0.5146836316279123,
+        0.3533842980195372,
+        0.4917404911965008,
+        0.5797280549427012
+      ],
+      [
+        0.3455937508508289,
+        0.34307311123206263,
+        0.33480423517932933,
+        0.44060781152492756,
+        0.28878040043997133,
+        0.3338218563715837,
+        0.48711283702381447,
+        0.34022194296899944,
+        0.47526005771264157,
+        0.5767099588272823
+      ],
+      [
+        0.3568233052696651,
+        0.35625130538244143,
+        0.33435275172621826,
+        0.4431938300647402,
+        0.25458736374628765,
+        0.3352150858462756,
+        0.46431679390036906,
+        0.3440714793041083,
+        0.45962224231419363,
+        0.5702402386297838
+      ],
+      [
+        0.376357149319933,
+        0.37681313884536694,
+        0.3380918337092532,
+        0.4440895692084952,
+        0.2138245496072821,
+        0.3526984336232311,
+        0.44514557606691685,
+        0.3617371812191985,
+        0.4441940526316608,
+        0.5603415192553367
+      ],
+      [
+        0.4005306218878984,
+        0.4013344655566136,
+        0.34455814743175084,
+        0.4435228937765545,
+        0.16955753767108553,
+        0.37958638559837565,
+        0.4284978589125282,
+        0.3874541705039408,
+        0.42908937689732485,
+        0.5484073690778817
+      ],
+      [
+        0.42511545290448305,
+        0.42591873474483843,
+        0.35184256736273145,
+        0.4422732545625102,
+        0.12674332112155215,
+        0.4088823105289786,
+        0.4141694257646608,
+        0.41503914165523403,
+        0.41518695196882544,
+        0.5363579620478901
+      ],
+      [
+        0.4467652155801012,
+        0.44744277912299696,
+        0.35848731334565853,
+        0.4409536818690867,
+        0.08979403329167276,
+        0.4353532887989281,
+        0.40247715283916485,
+        0.43980570796606555,
+        0.4034628043065017,
+        0.5257746556609302
+      ],
+      [
+        0.4638300576713154,
+        0.46436380151605094,
+        0.36378469566749155,
+        0.43985779360849697,
+        0.060912539555820336,
+        0.45640905544446897,
+        0.39358191274762444,
+        0.4594412855010602,
+        0.39439536192532637,
+        0.5174436090170385
+      ],
+      [
+        0.47621224886972935,
+        0.4766215469194833,
+        0.3676390509866319,
+        0.43905269556887605,
+        0.04003382514448017,
+        0.47170508008988743,
+        0.3872399190051587,
+        0.4736773891619448,
+        0.38786648133000723,
+        0.5114066241501676
+      ],
+      [
+        0.48468521214862076,
+        0.4849960915974542,
+        0.37027632296865276,
+        0.4385008210904271,
+        0.02577557035068749,
+        0.4821325732269414,
+        0.382942214808317,
+        0.48336925935893715,
+        0.38340600604889297,
+        0.5072842701267732
+      ]
+    ]
+  },
+  "metrics": {
+    "leaders": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9
+    ],
+    "leaderChanges": 1,
+    "finalTop1": 0.9771732156974274,
+    "finalTop3": 0.9975893395570389,
+    "maxShare": 0.9771732156974274,
+    "minShare": 4.224774877832992e-9,
+    "maxShareBuild": 9,
+    "lateLeaderChanges": 0,
+    "lateL1Drift": 0.36434427238005335,
+    "verdict": "converge",
+    "verdictLine": "一つに固まる"
+  },
+  "sensitivity": [
+    {
+      "label": "η=2",
+      "metrics": {
+        "leaders": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "leaderChanges": 1,
+        "finalTop1": 0.6533742454455677,
+        "finalTop3": 0.9691373376221695,
+        "maxShare": 0.6533742454455677,
+        "minShare": 0.00039796551633929864,
+        "maxShareBuild": 9,
+        "lateLeaderChanges": 1,
+        "lateL1Drift": 0.538167631820458,
+        "verdict": "coexist",
+        "verdictLine": "共存で止まる（一つに固まらず、回り続けもしない）"
+      },
+      "final": [
+        0.0017760393539464619,
+        0.0014877172771953666,
+        0.0006648201307002288,
+        0.015810265048837244,
+        0.00039796551633929864,
+        0.006089284669402839,
+        0.24107015382965585,
+        0.0046365703814092215,
+        0.07469293834694586,
+        0.6533742454455677
+      ]
+    },
+    {
+      "label": "η=8",
+      "metrics": {
+        "leaders": [
+          6,
+          6,
+          6,
+          6,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "leaderChanges": 1,
+        "finalTop1": 0.9999218305781074,
+        "finalTop3": 0.9999719863427766,
+        "maxShare": 0.9999218305781074,
+        "minShare": 1.6321363500804955e-20,
+        "maxShareBuild": 9,
+        "lateLeaderChanges": 0,
+        "lateL1Drift": 0.010320810274653966,
+        "verdict": "converge",
+        "verdictLine": "一つに固まる"
+      },
+      "final": [
+        0.000004188834196746007,
+        0.000002992883491981275,
+        2.264410209806445e-10,
+        0.0000204748942510004,
+        1.6321363500804955e-20,
+        0.000010555215076055859,
+        0.000029680870418256555,
+        0.000006329764885559104,
+        0.000003946733132057975,
+        0.9999218305781074
+      ]
+    },
+    {
+      "label": "窓=1（現世代だけ）",
+      "metrics": {
+        "leaders": [
+          6,
+          6,
+          6,
+          6,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "leaderChanges": 1,
+        "finalTop1": 0.9804998472833341,
+        "finalTop3": 0.9915899636546985,
+        "maxShare": 0.9804998472833341,
+        "minShare": 4.913381871737967e-10,
+        "maxShareBuild": 9,
+        "lateLeaderChanges": 0,
+        "lateL1Drift": 0.21885959912497419,
+        "verdict": "converge",
+        "verdictLine": "一つに固まる"
+      },
+      "final": [
+        0.0007697920886807753,
+        0.0006734784584706175,
+        0.000013653130427379891,
+        0.002403164795504898,
+        4.913381871737967e-10,
+        0.0024418136470592136,
+        0.008284600301772227,
+        0.0021081337338204023,
+        0.0028055160695922713,
+        0.9804998472833341
+      ]
+    },
+    {
+      "label": "抽選 20人/世代（seed 20470000）",
+      "metrics": {
+        "leaders": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "leaderChanges": 1,
+        "finalTop1": 0.9558847793509899,
+        "finalTop3": 0.9983683710189762,
+        "maxShare": 0.9558847793509899,
+        "minShare": 2.491943298029531e-8,
+        "maxShareBuild": 9,
+        "lateLeaderChanges": 0,
+        "lateL1Drift": 0.472701318871185,
+        "verdict": "converge",
+        "verdictLine": "一つに固まる"
+      },
+      "final": [
+        0.000055030779781003006,
+        0.00003976124368402775,
+        0.000006410214034408919,
+        0.0009633267524791786,
+        2.491943298029531e-8,
+        0.000265839478165153,
+        0.037529878738869676,
+        0.0003012355934469351,
+        0.004953712929116651,
+        0.9558847793509899
+      ]
+    }
+  ],
+  "games": [
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 3,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 3,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 1,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 2,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 3,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 0,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 2,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 3,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 1,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 4,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 3,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 3,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 3,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 2,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 4,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 6,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "Draw",
+      "victoryReason": "Draw",
+      "turns": 8,
+      "score": 0.5
+    },
+    {
+      "row": 3,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 5,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 4,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 4,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 4,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 6,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 5,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 5,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 7,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 3,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 1
+    },
+    {
+      "row": 6,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 3,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 7,
+      "col": 8,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 7,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 0
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 9,
+      "score": 0
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 6,
+      "score": 0
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "A",
+      "winner": "WinnerB",
+      "victoryReason": "CapitalFall",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470000,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470001,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "ScienceVictory",
+      "turns": 8,
+      "score": 1
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470002,
+      "rowSeat": "B",
+      "winner": "WinnerA",
+      "victoryReason": "ScienceVictory",
+      "turns": 7,
+      "score": 0
+    },
+    {
+      "row": 8,
+      "col": 9,
+      "seed": 20470003,
+      "rowSeat": "B",
+      "winner": "WinnerB",
+      "victoryReason": "EconomicVictory",
+      "turns": 7,
+      "score": 1
+    }
+  ]
+}
