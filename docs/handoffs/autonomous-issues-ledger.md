@@ -20,4 +20,18 @@
 | 10 | 意思決定モデルを対戦相手に座らせる | 保留（実装済・実機待ち） | 環境・権限等で実行不能 | 霧遵守アダプタ・粒度a/b(2段フォールバック)・並び替え平均/一致率・ベンチCLI・モック検証完了。DSH/Laya SYSTEMONE_URL不在で実機20局のみ保留 | typecheck/build/test(132ファイル,4016件) PASS、モック20局×2粒度・霧非漏洩バイト一致確認 | APPROVE (Luna B0/M0/m1) | `b52028b` | DSHでSYSTEMONE_URL/MODEL指定実行 |
 | 21 | 海と平地のアセットを島ごとに作る | 完了 | 完了 | 全3島×海/平地6種をMCP生成(accepted)→上面六角面クロップ＆正六角マスク(56-80KB RGBA)→board.tsヘクスclipPath敷き詰め・航路視認性強化・15必須スロット化 | verify-packs OK、typecheck/build/test(132ファイル,4017件) PASS、全6PNG目視良好 | APPROVE (Luna B0/M0/m1※process-pack.mjsは実在ラッパーのため対応不要) | `28ba4b1` | #11 で実画面確認 |
 | 11 | 見やすさの確認 | 完了 | 完了 | 4島×2画面幅×カラー/グレー16枚＋コンタクトシート3枚を art/readability/ に生成。目視確認で六角境界・ユニット・航路・記憶タイル・霧外1マス敵シルエットすべて良好。public/ 無混入 | verify-packs/typecheck/build/test(132ファイル,4017件) PASS、16枚寸法・非空・撮影サマリー整合確認済 | APPROVE (Luna B0/M0/m0) | `b86a864` | #20 へ進む |
-| 20 | 音の構想を決める | 完了（試遊待ち） | 本人試遊待ち（比較可能な状態） | 3案仮曲をstaging MCPで生成(accepted)し art/audio-concepts/audition.html（Web Audioギャップレスループ＋14種SE重ね鳴らし＋#11画面表示）と docs/design/audio-concept-guide.md を作成。暫定推薦: 案A（BPM72・seam 0.905・0.5dB・23.33sループ）、案B固定ループ注記・工場の不足6点・反証条件6項目記載。public/・src/ 無変更 | verify-packs/typecheck/build/test(132ファイル,4017件) PASS、HTTP配信200確認済（実音再生は本人試聴待ち） | APPROVE (Luna B0/M0/m1修正済) | コミット中 | 本人試聴・メモ記入 |
+| 20 | 音の構想を決める | 完了（試遊待ち） | 本人試遊待ち（比較可能な状態） | 3案仮曲をstaging MCPで生成(accepted)し art/audio-concepts/audition.html（Web Audioギャップレスループ＋14種SE重ね鳴らし＋#11画面表示）と docs/design/audio-concept-guide.md を作成。暫定推薦: 案A（BPM72・seam 0.905・0.5dB・23.33sループ）、案B固定ループ注記・工場の不足6点・反証条件6項目記載。public/・src/ 無変更 | verify-packs/typecheck/build/test(132ファイル,4017件) PASS、HTTP配信200確認済（実音再生は本人試聴待ち） | APPROVE (Luna B0/M0/m1修正済) | `b3f214f` | 本人試聴・メモ記入 |
+
+## 全体統合検証サマリー（2026-12-27）
+
+- 分類集計（全15件）: `完了` 11件（#27, #26, #25, #7, #18, #17, #6, #12, #19, #21, #11）／`本人試遊待ち（比較可能な状態）` 3件（#8, #9, #20）／`環境・権限等で実行不能` 1件（#10）
+- `npm run typecheck`: PASS
+- `npm run build`: PASS（`dist/index.html` 67.72 kB / `dist/assets/index-7La3PoxL.js` 476.25 kB）
+- `npm test`: PASS（132 ファイル・4017 件、175.45s）
+- `node scripts/assets/verify-packs.mjs`: OK（必須45スロット・public 99ファイル・PNG 96件デコード・最大 79980B）
+- `npm run mbt:fresh`: PASS（164/164）
+- `npm run mbt:f8:fresh`: PASS（11/11）
+- `npm run mbt:f9:fresh`: PASS（37/37）
+- `npm run mbt:f10:fresh`: PASS（5/5）
+- `npm run mbt:f11:fresh`: PASS（6/6）
+- ブランチ保護: `autonomous/issues-2026-12-27` のみで作業、`main` は基点 `22a9a60` のまま未変更、push・Issueクローズ・コメント投稿なし、`.mcp.json` の事前変更のみ未コミットで温存。
