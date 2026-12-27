@@ -31,6 +31,7 @@ const CORE_PUBLIC_API: readonly string[] = [
   "islands/index.ts",
   "map-graph.ts",
   "observation.ts",
+  "profile-records.ts",
   "ruins.ts",
   "ruleset.ts",
   "supply.ts",

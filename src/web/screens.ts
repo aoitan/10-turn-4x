@@ -10,6 +10,17 @@ import {
   getIslandDropBiasSummary,
 } from "../core/civ-abilities.ts"
 import type { DropVictoryReason, OwnedAbilityItem, PlayerProfile } from "../core/civ-abilities.ts"
+import {
+  ACHIEVEMENTS,
+  HIGH_SCORE_VP,
+  MAX_LEADERBOARD_ENTRIES,
+  getAchievementCount,
+  getAchievementDefinition,
+  hasConqueredAllIslands,
+  isAchievementUnlocked,
+  rankLeaderboard,
+} from "../core/profile-records.ts"
+import type { AchievementId, MatchRecord, RecordMatchOutcome } from "../core/profile-records.ts"
 import { renderIslandPreviewSvg, resolveAssetSlotHref } from "./asset-pack.ts"
 import { ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import type { FlavorIslandId, IslandFlavorDefinition } from "./flavors/index.ts"
@@ -276,6 +287,90 @@ export function renderCodexModalHtml(profile: PlayerProfile): string {
   return (
     `<p class="note" style="margin:0 0 8px;">発見 ${discovered} / ${CIV_ABILITIES.length} ｜ 累計ドロップ ${profile.civilization.totalDrops}回（捨てた能力も図鑑に残ります）</p>` +
     `<div class="codex-list">${rows}</div>`
+  )
+}
+
+// ---- Issue #17: 実績・リーダーボード（自分のローカル記録のみ） ----
+
+const RESULT_KIND_LABEL: Readonly<Record<MatchRecord["result"], string>> = { win: "勝利", loss: "敗北", draw: "引き分け" }
+const REASON_LABEL: Readonly<Record<string, string>> = {
+  CapitalFall: "首都陥落",
+  ScienceVictory: "科学勝利",
+  EconomicVictory: "経済勝利",
+  VpVictory: "VP判定",
+  Draw: "引き分け",
+  None: "—",
+}
+const OBJECTIVE_LABEL: Readonly<Record<string, string>> = { defeat: "撃破", reach: "到達", capture: "奪取", elite_few: "少数精鋭" }
+
+function achievementTitleOf(id: AchievementId): string {
+  return getAchievementDefinition(id)?.title ?? id
+}
+
+/** 結果モーダル内の「自己ベスト順位」「今回新しく解除した実績」。 */
+export function renderResultRecordHtml(outcome: RecordMatchOutcome | null): string {
+  if (outcome === null || !outcome.recorded) return ""
+  const rankText = outcome.overallRank === null ? `圏外（上位${MAX_LEADERBOARD_ENTRIES}件まで）` : `全島 ${outcome.overallRank}位`
+  const islandText = outcome.islandRank === null ? "圏外" : `${islandTitleOf(outcome.record.islandId)} ${outcome.islandRank}位`
+  const best = outcome.isPersonalBest ? `<span class="record-badge">自己ベスト更新！</span>` : ""
+  const unlocked =
+    outcome.newlyUnlocked.length === 0
+      ? `<p class="note" style="margin:6px 0 0;">今回新しく解除した実績はありません。</p>`
+      : `<ul class="record-unlocked">${outcome.newlyUnlocked.map((id) => `<li>🏆 ${escapeHtml(achievementTitleOf(id))}<span class="note"> — ${escapeHtml(getAchievementDefinition(id)?.description ?? "")}</span></li>`).join("")}</ul>`
+  return (
+    `<div class="result-record-box"><h3>今回の記録</h3>` +
+    `<p style="margin:0;"><strong>VP ${outcome.record.vp}</strong>（${escapeHtml(RESULT_KIND_LABEL[outcome.record.result])}）${best}</p>` +
+    `<p class="note" style="margin:4px 0 0;">自己ベスト順位: ${escapeHtml(rankText)} ／ ${escapeHtml(islandText)}</p>` +
+    `<h4 style="margin:8px 0 2px;">新しく解除した実績</h4>${unlocked}</div>`
+  )
+}
+
+/** 実績・リーダーボードモーダルの本文。islandFilter が null なら全島。 */
+export function renderRecordsModalHtml(profile: PlayerProfile, islandFilter: string | null): string {
+  const records = profile.records
+  const unlockedCount = ACHIEVEMENTS.filter((a) => isAchievementUnlocked(records, a.id)).length
+  const rows = ACHIEVEMENTS.map((a) => {
+    const count = getAchievementCount(records, a.id)
+    const unlocked = count > 0
+    const extra =
+      a.group === "objective" ? ` ／ 最高VP ${records.objectiveStats[a.id.slice("objective_".length) as keyof typeof records.objectiveStats]?.bestVp ?? 0}` : ""
+    return (
+      `<div class="codex-item ${unlocked ? "discovered" : "locked"}" data-achievement="${escapeHtml(a.id)}">` +
+      `<div class="codex-head"><strong>${unlocked ? "🏆" : "🔒"} ${escapeHtml(a.title)}</strong><span>${unlocked ? `解除済み ・ ${count}回${escapeHtml(extra)}` : "未解除"}</span></div>` +
+      `<p class="note" style="margin:4px 0 0;">${escapeHtml(a.description)}</p>` +
+      `</div>`
+    )
+  }).join("")
+  const conquered = hasConqueredAllIslands(records) ? "　🎖 3群島制覇！" : ""
+  const filters: readonly (readonly [string | null, string])[] = [
+    [null, "全島"],
+    ...[...ARCHIPELAGO_ISLAND_IDS, ...ARCHIVE_ISLAND_IDS].map((id) => [id, islandTitleOf(id)] as const),
+  ]
+  const filterHtml = filters
+    .map(([id, label]) => `<button type="button" data-records-island="${escapeHtml(id ?? "")}" aria-pressed="${id === islandFilter}">${escapeHtml(label)}</button>`)
+    .join("")
+  const board = rankLeaderboard(records.matches, islandFilter === null ? {} : { islandId: islandFilter })
+  const boardHtml =
+    board.length === 0
+      ? `<p class="note">まだ記録がありません。1人プレイで決着させるとここに並びます。</p>`
+      : `<ol class="leaderboard-list">${board
+          .map(({ rank, record }) => {
+            const obj = record.objectiveId === null ? "" : ` ／ お題:${OBJECTIVE_LABEL[record.objectiveId] ?? record.objectiveId}`
+            const when = record.playedAt === undefined ? "" : ` ／ ${record.playedAt}`
+            return (
+              `<li class="codex-item" data-record-id="${record.recordId}">` +
+              `<div class="codex-head"><strong>${rank}位　VP ${record.vp}</strong><span>${escapeHtml(RESULT_KIND_LABEL[record.result])}（${escapeHtml(REASON_LABEL[record.victoryReason] ?? record.victoryReason)}）</span></div>` +
+              `<p class="note" style="margin:4px 0 0;">${escapeHtml(islandTitleOf(record.islandId))} ／ ${escapeHtml(record.civName || record.civId)} ／ ${record.turns}ターン${escapeHtml(obj)}${escapeHtml(when)} ／ #${record.recordId}</p>` +
+              `</li>`
+            )
+          })
+          .join("")}</ol>`
+  return (
+    `<section aria-labelledby="records-ach-title"><h3 id="records-ach-title">実績（${unlockedCount} / ${ACHIEVEMENTS.length}）${escapeHtml(conquered)}</h3>` +
+    `<p class="note" style="margin:0 0 6px;">高得点は総合VP ${HIGH_SCORE_VP} 以上。記録はこの端末にだけ保存され、1人プレイの決着で更新されます。</p>` +
+    `<div class="codex-list">${rows}</div></section>` +
+    `<section aria-labelledby="records-board-title" style="margin-top:14px;"><h3 id="records-board-title">リーダーボード（上位${MAX_LEADERBOARD_ENTRIES}件）</h3>` +
+    `<div class="actions" role="group" aria-label="島で絞り込む">${filterHtml}</div>${boardHtml}</section>`
   )
 }
 

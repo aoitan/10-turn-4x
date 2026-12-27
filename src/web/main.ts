@@ -11,6 +11,8 @@ import {
   toggleEquipAbility,
 } from "../core/civ-abilities.ts"
 import type { PlayerProfile } from "../core/civ-abilities.ts"
+import { recordMatchResult } from "../core/profile-records.ts"
+import type { RecordMatchOutcome } from "../core/profile-records.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
@@ -134,6 +136,7 @@ import {
   renderArchiveCardsHtml,
   renderCivCardsHtml,
   renderCodexModalHtml,
+  renderRecordsModalHtml,
   renderIslandCardsHtml,
   renderMatchModePillsHtml,
   renderMyCivPanelHtml,
@@ -259,11 +262,17 @@ const resultSubtitleEl = element("result-subtitle")
 const resultEpilogueBoxEl = element("result-epilogue-box")
 const resultEpilogueEl = element("result-epilogue")
 const resultDropEl = element("result-drop")
+const resultRecordEl = element("result-record")
 const resultScoresEl = element("result-scores")
 const codexModalEl = element("codex-modal")
 const codexBodyEl = element("codex-body")
 const codexCloseButton = element<HTMLButtonElement>("codex-close")
 const archipelagoCodexButton = element<HTMLButtonElement>("archipelago-codex")
+const recordsModalEl = element("records-modal")
+const recordsBodyEl = element("records-body")
+const recordsCloseButton = element<HTMLButtonElement>("records-close")
+const archipelagoRecordsButton = element<HTMLButtonElement>("archipelago-records")
+const openRecordsButton = element<HTMLButtonElement>("open-records")
 const replaySectionEl = element("replay-section")
 const exportReplayButton = element<HTMLButtonElement>("export-replay")
 const replayStatusEl = element("replay-status")
@@ -305,8 +314,12 @@ let playerProfile: PlayerProfile = loadPlayerProfile()
 let useCustomCiv = true
 let resultDropState: ResultDropViewState = { status: "none" }
 let dropAwardedForCurrentFinish = false
+// Issue #17: 決着ごとに1回だけ記録する。結果は結果モーダルの表示用に保持する。
+let recordedForCurrentFinish = false
+let lastRecordOutcome: RecordMatchOutcome | null = null
+let recordsIslandFilter: string | null = null
 
-const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, codexModalEl, resultModalEl, logDrawerEl]
+const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, codexModalEl, recordsModalEl, resultModalEl, logDrawerEl]
 const { openModal, closeModal, topOpenModal, trapTab } = createModalManager(MODALS, closeSettingsMenu)
 const { fillResultModal, renderResultModal, resetShownForCurrentFinish } = createResultView({
   modalEl: resultModalEl,
@@ -315,6 +328,7 @@ const { fillResultModal, renderResultModal, resetShownForCurrentFinish } = creat
   epilogueBoxEl: resultEpilogueBoxEl,
   epilogueEl: resultEpilogueEl,
   dropEl: resultDropEl,
+  recordEl: resultRecordEl,
   scoresEl: resultScoresEl,
   rematchButton: resultRematchButton,
   openResultButton,
@@ -324,11 +338,13 @@ const { fillResultModal, renderResultModal, resetShownForCurrentFinish } = creat
   getApp: () => app,
   getDropState: () => resultDropState,
   getProfile: () => playerProfile,
+  getRecordOutcome: () => lastRecordOutcome,
   currentIslandId,
   openModal,
   syncReplayControls,
   resetDropState: resetResultDropState,
   maybeAwardDrop: maybeAwardVictoryDrop,
+  maybeRecordResult: maybeRecordMatchResult,
 })
 
 function humanPlayerOfMode(mode: AppState["matchMode"]): "A" | "B" | null {
@@ -344,6 +360,8 @@ function syncCustomAbilitiesToApp(next: AppState): AppState {
 
 function resetResultDropState(): void {
   dropAwardedForCurrentFinish = false
+  recordedForCurrentFinish = false
+  lastRecordOutcome = null
   // M16-A01-m03: 満杯で未選択のドロップは、選ぶまで捨てない。
   resultDropState = carryOverResultDropState(resultDropState)
 }
@@ -363,6 +381,34 @@ function blockedByPendingDrop(trigger: HTMLElement | null): boolean {
   if (resultModalEl.hidden) openModal(resultModalEl, trigger)
   resultDropEl.querySelector<HTMLElement>("button")?.focus()
   return true
+}
+
+/** 1人プレイの決着を、実績・リーダーボードへ1回だけ記録して永続化する（Issue #17）。 */
+function maybeRecordMatchResult(obs: ReturnType<typeof projectObservation>): void {
+  if (recordedForCurrentFinish || obs.status !== "Finished") return
+  const human = humanPlayerOfMode(app.matchMode)
+  if (human === null) return
+  recordedForCurrentFinish = true
+  const humanWon = (human === "A" && obs.winner === "WinnerA") || (human === "B" && obs.winner === "WinnerB")
+  const objective = app.game.objectives?.[human]
+  const outcome = recordMatchResult(playerProfile, {
+    islandId: currentIslandId(),
+    civId: app.civilizations[human],
+    civName: playerProfile.civilization.name,
+    abilityIds: app.playerAbilities[human],
+    victoryReason: obs.victoryReason,
+    result: humanWon ? "win" : obs.winner === "Draw" ? "draw" : "loss",
+    vp: obs.vpBreakdown?.[human]?.total ?? 0,
+    objectiveId: objective !== undefined && objective.completed && objective.chosen !== null ? objective.chosen.id : null,
+    turns: obs.turn,
+    seed: app.game.config.rngSeed,
+    mode: app.matchMode as "human-vs-ai" | "ai-vs-human",
+    playedAt: new Date().toISOString().slice(0, 10),
+  })
+  lastRecordOutcome = outcome
+  if (!outcome.recorded) return
+  playerProfile = outcome.profile
+  savePlayerProfile(playerProfile)
 }
 
 function maybeAwardVictoryDrop(obs: ReturnType<typeof projectObservation>): void {
@@ -402,6 +448,11 @@ function maybeAwardVictoryDrop(obs: ReturnType<typeof projectObservation>): void
       isNewToCodex: outcome.isNewToCodex,
     }
   }
+}
+
+function openRecordsModal(trigger: HTMLElement | null): void {
+  recordsBodyEl.innerHTML = renderRecordsModalHtml(playerProfile, recordsIslandFilter)
+  openModal(recordsModalEl, trigger)
 }
 
 function openCodexModal(trigger: HTMLElement | null): void {
@@ -1595,6 +1646,18 @@ element("setup-rules").addEventListener("click", () => openModal(guideModalEl, e
 element("archipelago-rules").addEventListener("click", () => openModal(guideModalEl, element("archipelago-rules")))
 archipelagoCodexButton.addEventListener("click", () => openCodexModal(archipelagoCodexButton))
 codexCloseButton.addEventListener("click", () => closeModal(codexModalEl))
+archipelagoRecordsButton.addEventListener("click", () => openRecordsModal(archipelagoRecordsButton))
+openRecordsButton.addEventListener("click", () => openRecordsModal(openRecordsButton))
+recordsCloseButton.addEventListener("click", () => closeModal(recordsModalEl))
+recordsModalEl.addEventListener("click", (event) => {
+  if (event.target === recordsModalEl) closeModal(recordsModalEl)
+  const filterButton = event.target instanceof Element ? event.target.closest<HTMLElement>("button[data-records-island]") : null
+  if (filterButton === null) return
+  recordsIslandFilter = filterButton.dataset.recordsIsland === "" ? null : (filterButton.dataset.recordsIsland ?? null)
+  recordsBodyEl.innerHTML = renderRecordsModalHtml(playerProfile, recordsIslandFilter)
+  const key = filterButton.dataset.recordsIsland ?? ""
+  recordsBodyEl.querySelector<HTMLElement>(`button[data-records-island="${key}"]`)?.focus()
+})
 codexModalEl.addEventListener("click", (event) => {
   if (event.target === codexModalEl) closeModal(codexModalEl)
 })
