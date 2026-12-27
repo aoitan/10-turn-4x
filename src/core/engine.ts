@@ -161,6 +161,7 @@ export {
   M10_RULE_CONFIG,
   M15_RULE_CONFIG,
   M16_RULE_CONFIG,
+  M17_RULE_CONFIG,
   RESOURCE_VARIANTS,
   SCOUT_VISION_MODES,
   getEconomicVictoryTreasury,
@@ -582,6 +583,8 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
   const base = ruleset.baseConfig
   const config = createRuleConfig({
     ...base,
+    // 旧版定義（キー自体が無い）は createRuleConfig の現行既定値 true に化けさせず false（連動なし）として再生する。
+    ...(Object.hasOwn(base, "objectivesByRuinsReward") && base.objectivesByRuinsReward !== undefined ? {} : { objectivesByRuinsReward: false }),
     initialHp: archetype.maxHp,
     attackPower: archetype.attackPower,
     moveLimit: archetype.moveLimit,

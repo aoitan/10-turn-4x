@@ -205,6 +205,16 @@ export interface PlayerObjectiveState {
   readonly vpBonusAwarded: number
 }
 
+/**
+ * 遺跡で選んだ報酬1件の記録（M17-D04・Issue #18）。T3 のお題抽選で連動お題を決めるためだけに使う。
+ * 本人の秘匿情報なので、観測射影（相手・決着後を含む）には載せない。
+ */
+export interface ChosenRuinsReward {
+  readonly rewardId: string
+  /** この報酬で戦支度（満タン時の次攻撃加算）が付いたか。 */
+  readonly warPrepGranted: boolean
+}
+
 /** T3 手番開始時のお題選択待ち（行動枠0）。 */
 export interface PendingObjectiveChoice {
   readonly player: PlayerId

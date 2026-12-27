@@ -11,6 +11,7 @@ import { getTechCost } from "./ruleset.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type {
   BoardId,
+  ChosenRuinsReward,
   CommandRejectionReason,
   FacilityType,
   GameStatus,
@@ -97,6 +98,11 @@ export interface EngineState {
   readonly objectives?: Readonly<Record<PlayerId, PlayerObjectiveState>>
   /** T3 手番開始時のお題選択待ち（ObjectiveChoice フェーズのときだけ非 null）。 */
   readonly pendingObjectiveChoice?: PendingObjectiveChoice | null
+  /**
+   * M17-D04（Issue #18）: 勢力ごとの選択済み遺跡報酬（選んだ順）。objectivesByRuinsReward=true のときだけ記録する。
+   * 省略（旧リプレイ・旧プリセット）は両勢力とも空配列として扱う。観測射影には載せない（本人以外・決着後も非公開）。
+   */
+  readonly chosenRuinsRewards?: Readonly<Record<PlayerId, readonly ChosenRuinsReward[]>>
 }
 
 export interface CommandRejection {

@@ -27,8 +27,11 @@ import { syncFogState } from "./observation.ts"
 import {
   computeObjectiveVpByPlayer,
   createInitialObjectivesState,
+  chosenRuinsRewardsOf,
   drawObjectiveCandidates,
+  drawObjectiveCandidatesForRewards,
   getObjectivePool,
+  linkedObjectiveIdsOf,
   isObjectiveConditionSatisfied,
 } from "./objectives.ts"
 import type { ObjectiveEvaluationSnapshot } from "./objectives.ts"
@@ -127,6 +130,7 @@ export function freezeState(state: EngineState): EngineState {
   if (state.playerAbilities !== undefined) deepFreeze(state.playerAbilities)
   if (state.objectives !== undefined) deepFreeze(state.objectives)
   if (state.pendingObjectiveChoice !== undefined && state.pendingObjectiveChoice !== null) deepFreeze(state.pendingObjectiveChoice)
+  if (state.chosenRuinsRewards !== undefined) deepFreeze(state.chosenRuinsRewards)
   return Object.freeze(state)
 }
 
@@ -981,6 +985,17 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
   const factionEmblems = applied.factionEmblems !== undefined ? { factionEmblems: applied.factionEmblems } : {}
   const tiles: TileTable = { ...state.tiles, [head.tileId]: { ...state.tiles[head.tileId], ruinsExplored: true } }
   const exploredRuinsCount = { ...state.exploredRuinsCount, [p]: state.exploredRuinsCount[p] + 1 }
+  // M17-D04: 報酬連動のお題抽選のため、選んだ報酬と戦支度の付与を本人の秘匿履歴に積む（無効時は記録しない）。
+  const warPrepGranted = applied.applied.warPrepGranted !== undefined && applied.applied.warPrepGranted > 0
+  const chosenRuinsRewards = config.objectivesByRuinsReward
+    ? {
+        chosenRuinsRewards: {
+          A: chosenRuinsRewardsOf(state.chosenRuinsRewards, "A"),
+          B: chosenRuinsRewardsOf(state.chosenRuinsRewards, "B"),
+          [p]: [...chosenRuinsRewardsOf(state.chosenRuinsRewards, p), { rewardId: option.id, warPrepGranted }],
+        },
+      }
+    : {}
   log.push({
     kind: "RuinsExplored",
     player: p,
@@ -993,15 +1008,14 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
     rewardId: option.id,
     ...(applied.applied.emblemGranted != null ? { emblemGranted: applied.applied.emblemGranted } : {}),
     ...(applied.applied.fallbackApplied === true ? { fallbackApplied: true } : {}),
-    ...(applied.applied.warPrepGranted !== undefined && applied.applied.warPrepGranted > 0
-      ? { warPrepGranted: applied.applied.warPrepGranted }
-      : {}),
+    ...(warPrepGranted ? { warPrepGranted: applied.applied.warPrepGranted } : {}),
   })
   if (rest.length > 0) {
     return {
       state: commitState({
         ...state,
         ...factionEmblems,
+        ...chosenRuinsRewards,
         units: applied.units,
         tiles,
         treasury: applied.treasury,
@@ -1021,7 +1035,7 @@ export function resolveChooseRuinsReward(state: EngineState, choiceIndex: number
     exploredRuinsCount,
     ...(state.tileFirstOwner !== undefined ? { tileFirstOwner: state.tileFirstOwner } : {}),
   }
-  return finalizeEndPlayerTurn({ ...state, ...factionEmblems }, captured, log)
+  return finalizeEndPlayerTurn({ ...state, ...factionEmblems, ...chosenRuinsRewards }, captured, log)
 }
 
 /**
@@ -1258,14 +1272,25 @@ function maybeOfferTurnObjectives(
   if (!config.objectivesEnabled || nextTurn !== config.objectiveDrawTurn) return unchanged
   const ensured = objectives ?? createInitialObjectivesState()
   if (ensured[nextPlayer].drawn) return { ...unchanged, objectives: ensured }
-  const drawn = drawObjectiveCandidates(
-    getObjectivePool(config),
-    config.objectiveCandidateCount,
-    state.rngState,
-    state.board,
-    nextPlayer,
-    config,
-  )
+  // M17-D04: 報酬連動が有効なら、それまでに選んだ遺跡報酬から連動お題を求める（無効・連動なしは M15 と同じ抽選）。
+  const drawn = config.objectivesByRuinsReward
+    ? drawObjectiveCandidatesForRewards(
+        getObjectivePool(config),
+        config.objectiveCandidateCount,
+        state.rngState,
+        state.board,
+        nextPlayer,
+        config,
+        linkedObjectiveIdsOf(chosenRuinsRewardsOf(state.chosenRuinsRewards, nextPlayer)),
+      )
+    : drawObjectiveCandidates(
+        getObjectivePool(config),
+        config.objectiveCandidateCount,
+        state.rngState,
+        state.board,
+        nextPlayer,
+        config,
+      )
   log.push({ kind: "ObjectiveOffered", player: nextPlayer, candidates: drawn.candidates })
   return {
     phase: "ObjectiveChoice",

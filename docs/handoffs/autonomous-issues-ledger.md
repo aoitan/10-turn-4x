@@ -11,8 +11,8 @@
 | 25 | main.ts から保存・結果・モーダルを分ける | 完了 | 完了 | profile-storage.ts(19行)・result-view.ts(95行)・modal-manager.ts(51行)を切り出し（main.ts 1959→1887行）、DOM・localStorage境界テスト厳格化 | typecheck/build/test(124ファイル,3886件) PASS、domBoundaryTest含む84件PASS | APPROVE (Luna→修正→Luna再監査 B0/M0/m0) | `d390805` | #17 へ進む |
 | 7 | 席の偏りの確認 | 完了 | 完了 | M17-D02確定。12/18傾向は決定論heuristicのタイル番号順同点崩しによる初期位置依存と整合、noisy残差(astral 56.5%/spore 57.5%/ferro 48.8%)は先手優位(sporeは戦支度+1で拡大)。標準条件を確定 | typecheck/build/test(3887件) PASS、--verify全3島PASS、5a8acca再現済 | APPROVE (Luna→修正→Luna再監査 B0/M0/m0) | `0c756a9` | #8・#9・#12・#19 へ進む |
 | 8 | 隘路AIの比較（#3 のあと） | 完了（試遊待ち） | 本人試遊待ち（比較可能な状態） | シム上は「広げて待つ」未崩れ（暫定）。naval_hybridは海路陥落を減らし陸路・経済・VP勝ちへシフト。3島UI選択確認済み | typecheck/build/test(3888件) PASS、全18セル7200局(70.26s)完了 | APPROVE (Luna B0/M0/m2修正済) | `8c4a6a2` | 本人3島試遊メモ |
-| 9 | お題の点比較（#4 のあと） | 完了（試遊待ち） | 本人試遊待ち（比較可能な状態） | 4お題とも現行VP=12維持（M17-D03）。撃破はN=2000追試済(+0.9pt[-1.1,2.8]、達成局平均VP差+3.2)。少数精鋭はVP調整不能(別Issue候補) | typecheck/build/test(3888件), mbt:f10:fresh(5件), docテスト52件 PASS | APPROVE (Luna→N=2000追試→Luna再監査 B0/M0/m0) | 次コミット記録 | 本人手動2試合メモ |
-| 18 | 報酬に応じたお題 | 未着手 | - | - | - | - | - | A/B実験→実装 |
+| 9 | お題の点比較（#4 のあと） | 完了（試遊待ち） | 本人試遊待ち（比較可能な状態） | 4お題とも現行VP=12維持（M17-D03）。撃破はN=2000追試済(+0.9pt[-1.1,2.8]、達成局平均VP差+3.2)。少数精鋭はVP調整不能(別Issue候補) | typecheck/build/test(3888件), mbt:f10:fresh(5件), docテスト52件 PASS | APPROVE (Luna→N=2000追試→Luna再監査 B0/M0/m0) | `46b2c3b` | 本人手動2試合メモ |
+| 18 | 報酬に応じたお題 | 完了 | 完了 | A/B実験で案A(連動枠1枚保証＋自由枠1枚)採択(M17-D04、案B削除)。M17_RULE_CONFIG新設・M3-M16凍結。旧版定義リプレイ互換バグ修正 | typecheck/build/test(3900件), mbt:f10(5), mbt:f11(6), mbt:fresh(164) PASS | APPROVE (Sol→修正→Luna再監査 B0/M0/m0) | 次コミット記録 | 完了 |
 | 17 | 実績とリーダーボード | 未着手 | - | - | - | - | - | schema v2・UI実装 |
 | 6 | 他人の文明（ビルドの共有） | 未着手 | - | - | - | - | - | 共有コード・ISMCTS統合 |
 | 12 | 盤面生成：島の型＋シードで盤面を散らす | 未着手 | - | - | - | - | - | 生成器・100シード検品・UI |

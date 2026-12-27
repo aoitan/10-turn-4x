@@ -4,9 +4,11 @@ import type { BoardPreset } from "./map-graph.ts"
 import { nextRngUint32 } from "./rng.ts"
 import type { RuleConfig } from "./ruleset.ts"
 import type {
+  ChosenRuinsReward,
   ObjectiveCard,
   ObjectiveCondition,
   ObjectiveDefinition,
+  ObjectiveId,
   ObjectiveProgress,
   ObjectiveTargetSpec,
   PlayerId,
@@ -321,4 +323,85 @@ export function computeObjectiveVpByPlayer(
     return 0
   }
   return Object.freeze({ A: vpOf("A"), B: vpOf("B") })
+}
+
+
+// ---- M17-D04（Issue #18）: 報酬に応じたお題 ----
+
+const COMBAT_OBJECTIVES: readonly ObjectiveId[] = Object.freeze(["defeat", "capture"])
+const ECONOMY_OBJECTIVES: readonly ObjectiveId[] = Object.freeze(["elite_few", "reach"])
+const SCIENCE_OBJECTIVES: readonly ObjectiveId[] = Object.freeze(["reach", "elite_few"])
+
+/**
+ * 遺跡報酬 ID → 連動するお題 ID（データ定義）。ここにない報酬（classic_ruins_cache・ferro_* など）は連動しない。
+ * 戦闘系: 部族の鼓舞・案内人、胞子の牙。経済系: 部族の商人、胞子の根。科学・均衡系: 部族の賢者・歓迎、胞子の結晶・殻・脈動。
+ */
+export const RUINS_REWARD_TO_OBJECTIVES: Readonly<Record<string, readonly ObjectiveId[]>> = Object.freeze({
+  tribe_vanguard: COMBAT_OBJECTIVES,
+  tribe_expedition: COMBAT_OBJECTIVES,
+  spore_fang: COMBAT_OBJECTIVES,
+  tribe_merchant: ECONOMY_OBJECTIVES,
+  spore_root: ECONOMY_OBJECTIVES,
+  tribe_scholars: SCIENCE_OBJECTIVES,
+  tribe_balanced: SCIENCE_OBJECTIVES,
+  spore_crystal: SCIENCE_OBJECTIVES,
+  spore_shell: SCIENCE_OBJECTIVES,
+  spore_pulse: SCIENCE_OBJECTIVES,
+})
+
+/** 戦支度が付いた報酬（報酬 ID によらず）に連動するお題。 */
+export const WAR_PREP_OBJECTIVES: readonly ObjectiveId[] = COMBAT_OBJECTIVES
+
+const NO_CHOSEN_RUINS_REWARDS: readonly ChosenRuinsReward[] = Object.freeze([])
+
+/** 勢力の選択済み遺跡報酬（未記録・旧リプレイは空配列）。 */
+export function chosenRuinsRewardsOf(
+  history: Readonly<Record<PlayerId, readonly ChosenRuinsReward[]>> | undefined,
+  player: PlayerId,
+): readonly ChosenRuinsReward[] {
+  return history?.[player] ?? NO_CHOSEN_RUINS_REWARDS
+}
+
+/** 選択済み遺跡報酬から、連動するお題 ID の集合を返す（未探索・未対応の報酬だけなら空）。 */
+export function linkedObjectiveIdsOf(rewards: readonly ChosenRuinsReward[]): ReadonlySet<ObjectiveId> {
+  const out = new Set<ObjectiveId>()
+  for (const r of rewards) {
+    for (const id of RUINS_REWARD_TO_OBJECTIVES[r.rewardId] ?? []) out.add(id)
+    if (r.warPrepGranted) for (const id of WAR_PREP_OBJECTIVES) out.add(id)
+  }
+  return out
+}
+
+/**
+ * 報酬に応じたお題の抽選（案A: 連動枠1枚保証＋自由枠。M17-D04）。
+ * 連動お題がプールに1つもない（未探索・未対応の報酬だけ）、または pool.length <= count なら drawObjectiveCandidates と同じ抽選・同じ乱数消費。
+ * 連動お題があるときは、1枚目を連動お題（プール順）から value % 連動数 番目で引き、2枚目以降を残りのプールから従来どおり引く。
+ * 乱数消費は、プール枚数が候補数以下なら0回、それ以外はちょうど count 回。
+ */
+export function drawObjectiveCandidatesForRewards(
+  pool: readonly ObjectiveDefinition[],
+  count: number,
+  rngState: number,
+  board: BoardPreset,
+  player: PlayerId,
+  config: Pick<RuleConfig, "objectiveVpBonus">,
+  linked: ReadonlySet<ObjectiveId>,
+): { readonly candidates: readonly ObjectiveCard[]; readonly nextRngState: number } {
+  const pickCount = Math.max(1, Math.min(count, pool.length))
+  const linkedDefs = pool.filter((d) => linked.has(d.id))
+  if (pool.length <= pickCount || linkedDefs.length === 0) {
+    return drawObjectiveCandidates(pool, count, rngState, board, player, config)
+  }
+  const first = nextRngUint32(rngState)
+  const firstDef = linkedDefs[first.value % linkedDefs.length]
+  const remaining = pool.filter((d) => d !== firstDef)
+  const picked: ObjectiveCard[] = [instantiateObjectiveCard(firstDef, board, player, config)]
+  let state = first.nextState
+  for (let i = 1; i < pickCount; i++) {
+    const { value, nextState } = nextRngUint32(state)
+    state = nextState
+    const def = remaining.splice(value % remaining.length, 1)[0]
+    picked.push(instantiateObjectiveCard(def, board, player, config))
+  }
+  return { candidates: Object.freeze(picked), nextRngState: state }
 }
