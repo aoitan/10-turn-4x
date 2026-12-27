@@ -552,4 +552,42 @@ describe("naval_hybrid: 即時勝利・決定論・霧非漏洩・3 島および
     expect(md).toContain("`astral_sanctuary`")
     expect(md).toContain("`naval_hybrid`")
   })
+
+  it("Issue #8: M14 型席交換で決着の内訳・首都陥落の経路・航海術の獲得ターンを整合して集計する", () => {
+    const report = runNavalHybridAb({
+      islands: ["spore_veins"],
+      opponents: ["economic"],
+      seeds: 3,
+      baseSeed: 20420000,
+      policy: "noisy-heuristic",
+      stream: "m14",
+      mirror: true,
+    })
+    expect(report.stream).toBe("m14")
+    const island = report.islands[0]
+    expect(island.mirror).not.toBeNull()
+    for (const m of [island.vsOpponents[0].naval, island.vsOpponents[0].hybrid, island.direct, island.mirror!]) {
+      const cf = m.capitalFall
+      const sum = (s: { x: number; opp: number }): number => s.x + s.opp
+      // 首都陥落（海路＋陸路）・科学・経済・VP は、引き分け以外の決着内訳と一致する。
+      expect(sum(cf.sea) + sum(cf.land)).toBe(m.reasons.CapitalFall)
+      expect(sum(m.science)).toBe(m.reasons.ScienceVictory)
+      expect(sum(m.economic)).toBe(m.reasons.EconomicVictory)
+      expect(sum(m.vp)).toBe(m.reasons.VpVictory)
+      expect(cf.sea.x + cf.land.x + m.science.x + m.economic.x + m.vp.x).toBe(m.wins)
+      expect(cf.directLanding.x).toBeLessThanOrEqual(cf.sea.x)
+      expect(m.navSelfUnlockGames).toBeLessThanOrEqual(m.navAcquiredGames)
+      if (m.avgNavTurn !== null) {
+        expect(m.avgNavTurn).toBeGreaterThanOrEqual(1)
+        expect(m.avgNavTurn).toBeLessThanOrEqual(10)
+      }
+    }
+    // shared と m14 は探索乱数が違うので、同じシードでも棋譜が変わりうる（オプションが効いている）。
+    const shared = runNavalHybridAb({ islands: ["spore_veins"], opponents: ["economic"], seeds: 3, baseSeed: 20420000, policy: "noisy-heuristic", stream: "shared" })
+    expect(shared.stream).toBe("shared")
+    expect(shared.islands[0].mirror).toBeNull()
+    const md = formatNavalHybridAbMarkdown(report)
+    expect(md).toContain("| 島 | A | B | N | Bの勝率")
+    expect(md).toContain("基準ミラー")
+  })
 })

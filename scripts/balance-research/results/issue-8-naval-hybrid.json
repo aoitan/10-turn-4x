@@ -1,0 +1,1291 @@
+{
+  "options": {
+    "islands": [
+      "astral_sanctuary",
+      "spore_veins",
+      "ferro_cogs"
+    ],
+    "opponents": [
+      "economic",
+      "balanced"
+    ],
+    "seeds": 200,
+    "baseSeed": 20420000,
+    "policy": "noisy-heuristic",
+    "stream": "m14",
+    "searchSalt": 2323258120,
+    "mirror": true
+  },
+  "infoRegime": "observation_only_fog_on",
+  "elapsedMs": 70263,
+  "stream": "m14",
+  "searchSalt": 2323258120,
+  "islands": [
+    {
+      "islandId": "astral_sanctuary",
+      "islandName": "星冠の白亜神域",
+      "civA": "astral_none",
+      "civB": "astral_none",
+      "vsOpponents": [
+        {
+          "opponent": "economic",
+          "naval": {
+            "islandId": "astral_sanctuary",
+            "islandName": "星冠の白亜神域",
+            "civA": "astral_none",
+            "civB": "astral_none",
+            "subject": "naval",
+            "opponent": "economic",
+            "games": 400,
+            "wins": 264,
+            "draws": 0,
+            "losses": 136,
+            "seatAWins": 161,
+            "seatBWins": 103,
+            "winRatePct": 66,
+            "scorePct": 66,
+            "avgVp": 90.9175,
+            "avgOppVp": 116.45,
+            "avgConnectedTiles": 5.425,
+            "avgTreasury": 21.6575,
+            "avgRuins": 1.5825,
+            "avgAttacks": 12.555,
+            "avgDefeats": 2.975,
+            "avgTurns": 6.31,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 271,
+              "ScienceVictory": 1,
+              "EconomicVictory": 53,
+              "VpVictory": 75,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              61.351840205663734,
+              70.64815979433628
+            ],
+            "seatAScorePct": 64.5,
+            "capitalFall": {
+              "sea": {
+                "x": 161,
+                "opp": 0
+              },
+              "land": {
+                "x": 97,
+                "opp": 13
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 1
+            },
+            "economic": {
+              "x": 2,
+              "opp": 51
+            },
+            "vp": {
+              "x": 4,
+              "opp": 71
+            },
+            "navAcquiredGames": 393,
+            "navSelfUnlockGames": 393,
+            "avgNavTurn": 2.508905852417303,
+            "oppNavAcquiredGames": 257,
+            "oppAvgNavTurn": 4.498054474708171
+          },
+          "hybrid": {
+            "islandId": "astral_sanctuary",
+            "islandName": "星冠の白亜神域",
+            "civA": "astral_none",
+            "civB": "astral_none",
+            "subject": "naval_hybrid",
+            "opponent": "economic",
+            "games": 400,
+            "wins": 280,
+            "draws": 0,
+            "losses": 120,
+            "seatAWins": 158,
+            "seatBWins": 122,
+            "winRatePct": 70,
+            "scorePct": 70,
+            "avgVp": 118.1,
+            "avgOppVp": 125.7525,
+            "avgConnectedTiles": 7.3425,
+            "avgTreasury": 36.415,
+            "avgRuins": 1.715,
+            "avgAttacks": 13.7425,
+            "avgDefeats": 3.2625,
+            "avgTurns": 6.805,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 252,
+              "ScienceVictory": 0,
+              "EconomicVictory": 65,
+              "VpVictory": 83,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              65.50345161613697,
+              74.49654838386301
+            ],
+            "seatAScorePct": 59,
+            "capitalFall": {
+              "sea": {
+                "x": 128,
+                "opp": 2
+              },
+              "land": {
+                "x": 112,
+                "opp": 10
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 0
+            },
+            "economic": {
+              "x": 29,
+              "opp": 36
+            },
+            "vp": {
+              "x": 11,
+              "opp": 72
+            },
+            "navAcquiredGames": 391,
+            "navSelfUnlockGames": 391,
+            "avgNavTurn": 2.5831202046035804,
+            "oppNavAcquiredGames": 283,
+            "oppAvgNavTurn": 4.5583038869257955
+          }
+        },
+        {
+          "opponent": "balanced",
+          "naval": {
+            "islandId": "astral_sanctuary",
+            "islandName": "星冠の白亜神域",
+            "civA": "astral_none",
+            "civB": "astral_none",
+            "subject": "naval",
+            "opponent": "balanced",
+            "games": 400,
+            "wins": 208,
+            "draws": 0,
+            "losses": 192,
+            "seatAWins": 129,
+            "seatBWins": 79,
+            "winRatePct": 52,
+            "scorePct": 52,
+            "avgVp": 92.7875,
+            "avgOppVp": 131.125,
+            "avgConnectedTiles": 5.3725,
+            "avgTreasury": 21.78,
+            "avgRuins": 1.1925,
+            "avgAttacks": 15.995,
+            "avgDefeats": 3.4125,
+            "avgTurns": 7.0875,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 216,
+              "ScienceVictory": 33,
+              "EconomicVictory": 44,
+              "VpVictory": 107,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              47.09778997207435,
+              56.90221002792565
+            ],
+            "seatAScorePct": 62.5,
+            "capitalFall": {
+              "sea": {
+                "x": 116,
+                "opp": 2
+              },
+              "land": {
+                "x": 75,
+                "opp": 23
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 1,
+              "opp": 32
+            },
+            "economic": {
+              "x": 2,
+              "opp": 42
+            },
+            "vp": {
+              "x": 14,
+              "opp": 93
+            },
+            "navAcquiredGames": 383,
+            "navSelfUnlockGames": 367,
+            "avgNavTurn": 2.710182767624021,
+            "oppNavAcquiredGames": 312,
+            "oppAvgNavTurn": 4.006410256410256
+          },
+          "hybrid": {
+            "islandId": "astral_sanctuary",
+            "islandName": "星冠の白亜神域",
+            "civA": "astral_none",
+            "civB": "astral_none",
+            "subject": "naval_hybrid",
+            "opponent": "balanced",
+            "games": 400,
+            "wins": 230,
+            "draws": 0,
+            "losses": 170,
+            "seatAWins": 139,
+            "seatBWins": 91,
+            "winRatePct": 57.49999999999999,
+            "scorePct": 57.49999999999999,
+            "avgVp": 117.335,
+            "avgOppVp": 130.8325,
+            "avgConnectedTiles": 7.0675,
+            "avgTreasury": 35.1275,
+            "avgRuins": 1.295,
+            "avgAttacks": 15.865,
+            "avgDefeats": 3.4975,
+            "avgTurns": 7.24,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 210,
+              "ScienceVictory": 53,
+              "EconomicVictory": 42,
+              "VpVictory": 95,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              52.64937153646786,
+              62.35062846353213
+            ],
+            "seatAScorePct": 62,
+            "capitalFall": {
+              "sea": {
+                "x": 85,
+                "opp": 2
+              },
+              "land": {
+                "x": 103,
+                "opp": 20
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 53
+            },
+            "economic": {
+              "x": 18,
+              "opp": 24
+            },
+            "vp": {
+              "x": 24,
+              "opp": 71
+            },
+            "navAcquiredGames": 384,
+            "navSelfUnlockGames": 368,
+            "avgNavTurn": 2.7630208333333335,
+            "oppNavAcquiredGames": 305,
+            "oppAvgNavTurn": 4.098360655737705
+          }
+        }
+      ],
+      "direct": {
+        "islandId": "astral_sanctuary",
+        "islandName": "星冠の白亜神域",
+        "civA": "astral_none",
+        "civB": "astral_none",
+        "subject": "naval_hybrid",
+        "opponent": "naval",
+        "games": 400,
+        "wins": 226,
+        "draws": 0,
+        "losses": 174,
+        "seatAWins": 150,
+        "seatBWins": 76,
+        "winRatePct": 56.49999999999999,
+        "scorePct": 56.49999999999999,
+        "avgVp": 91.3175,
+        "avgOppVp": 77.215,
+        "avgConnectedTiles": 4.3775,
+        "avgTreasury": 26.11,
+        "avgRuins": 1.09,
+        "avgAttacks": 13.185,
+        "avgDefeats": 3.8725,
+        "avgTurns": 6.025,
+        "reasons": {
+          "None": 0,
+          "CapitalFall": 301,
+          "ScienceVictory": 1,
+          "EconomicVictory": 12,
+          "VpVictory": 86,
+          "Draw": 0
+        },
+        "scoreCi95": [
+          51.63549699623032,
+          61.36450300376966
+        ],
+        "seatAScorePct": 68.5,
+        "capitalFall": {
+          "sea": {
+            "x": 48,
+            "opp": 70
+          },
+          "land": {
+            "x": 100,
+            "opp": 83
+          },
+          "directLanding": {
+            "x": 0,
+            "opp": 0
+          }
+        },
+        "science": {
+          "x": 0,
+          "opp": 1
+        },
+        "economic": {
+          "x": 12,
+          "opp": 0
+        },
+        "vp": {
+          "x": 66,
+          "opp": 20
+        },
+        "navAcquiredGames": 357,
+        "navSelfUnlockGames": 314,
+        "avgNavTurn": 2.672268907563025,
+        "oppNavAcquiredGames": 372,
+        "oppAvgNavTurn": 2.663978494623656
+      },
+      "mirror": {
+        "islandId": "astral_sanctuary",
+        "islandName": "星冠の白亜神域",
+        "civA": "astral_none",
+        "civB": "astral_none",
+        "subject": "balanced",
+        "opponent": "balanced",
+        "games": 400,
+        "wins": 208,
+        "draws": 0,
+        "losses": 192,
+        "seatAWins": 119,
+        "seatBWins": 89,
+        "winRatePct": 52,
+        "scorePct": 52,
+        "avgVp": 175.9075,
+        "avgOppVp": 174.7625,
+        "avgConnectedTiles": 6.925,
+        "avgTreasury": 61.1325,
+        "avgRuins": 1.225,
+        "avgAttacks": 13.935,
+        "avgDefeats": 3.215,
+        "avgTurns": 8.4775,
+        "reasons": {
+          "None": 0,
+          "CapitalFall": 66,
+          "ScienceVictory": 199,
+          "EconomicVictory": 107,
+          "VpVictory": 28,
+          "Draw": 0
+        },
+        "scoreCi95": [
+          47.09778997207435,
+          56.90221002792565
+        ],
+        "seatAScorePct": 57.49999999999999,
+        "capitalFall": {
+          "sea": {
+            "x": 4,
+            "opp": 2
+          },
+          "land": {
+            "x": 31,
+            "opp": 29
+          },
+          "directLanding": {
+            "x": 0,
+            "opp": 0
+          }
+        },
+        "science": {
+          "x": 99,
+          "opp": 100
+        },
+        "economic": {
+          "x": 60,
+          "opp": 47
+        },
+        "vp": {
+          "x": 14,
+          "opp": 14
+        },
+        "navAcquiredGames": 366,
+        "navSelfUnlockGames": 278,
+        "avgNavTurn": 4.806010928961749,
+        "oppNavAcquiredGames": 365,
+        "oppAvgNavTurn": 4.873972602739726
+      }
+    },
+    {
+      "islandId": "spore_veins",
+      "islandName": "胞子回廊の菌糸島",
+      "civA": "spore_none",
+      "civB": "spore_none",
+      "vsOpponents": [
+        {
+          "opponent": "economic",
+          "naval": {
+            "islandId": "spore_veins",
+            "islandName": "胞子回廊の菌糸島",
+            "civA": "spore_none",
+            "civB": "spore_none",
+            "subject": "naval",
+            "opponent": "economic",
+            "games": 400,
+            "wins": 335,
+            "draws": 0,
+            "losses": 65,
+            "seatAWins": 178,
+            "seatBWins": 157,
+            "winRatePct": 83.75,
+            "scorePct": 83.75,
+            "avgVp": 82.405,
+            "avgOppVp": 81.6775,
+            "avgConnectedTiles": 5.59,
+            "avgTreasury": 15.3075,
+            "avgRuins": 1.5875,
+            "avgAttacks": 8.1175,
+            "avgDefeats": 2.52,
+            "avgTurns": 5.005,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 335,
+              "ScienceVictory": 2,
+              "EconomicVictory": 29,
+              "VpVictory": 34,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              80.13016550732137,
+              87.36983449267865
+            ],
+            "seatAScorePct": 55.25,
+            "capitalFall": {
+              "sea": {
+                "x": 111,
+                "opp": 0
+              },
+              "land": {
+                "x": 219,
+                "opp": 5
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 2,
+              "opp": 0
+            },
+            "economic": {
+              "x": 1,
+              "opp": 28
+            },
+            "vp": {
+              "x": 2,
+              "opp": 32
+            },
+            "navAcquiredGames": 368,
+            "navSelfUnlockGames": 368,
+            "avgNavTurn": 3.095108695652174,
+            "oppNavAcquiredGames": 125,
+            "oppAvgNavTurn": 5.032
+          },
+          "hybrid": {
+            "islandId": "spore_veins",
+            "islandName": "胞子回廊の菌糸島",
+            "civA": "spore_none",
+            "civB": "spore_none",
+            "subject": "naval_hybrid",
+            "opponent": "economic",
+            "games": 400,
+            "wins": 344,
+            "draws": 0,
+            "losses": 56,
+            "seatAWins": 180,
+            "seatBWins": 164,
+            "winRatePct": 86,
+            "scorePct": 86,
+            "avgVp": 99.04,
+            "avgOppVp": 84.5375,
+            "avgConnectedTiles": 6.8575,
+            "avgTreasury": 24.1875,
+            "avgRuins": 1.67,
+            "avgAttacks": 8.93,
+            "avgDefeats": 2.7425,
+            "avgTurns": 5.2625,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 323,
+              "ScienceVictory": 2,
+              "EconomicVictory": 28,
+              "VpVictory": 47,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              82.59526851407809,
+              89.4047314859219
+            ],
+            "seatAScorePct": 54,
+            "capitalFall": {
+              "sea": {
+                "x": 80,
+                "opp": 0
+              },
+              "land": {
+                "x": 238,
+                "opp": 5
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 2,
+              "opp": 0
+            },
+            "economic": {
+              "x": 15,
+              "opp": 13
+            },
+            "vp": {
+              "x": 9,
+              "opp": 38
+            },
+            "navAcquiredGames": 362,
+            "navSelfUnlockGames": 362,
+            "avgNavTurn": 3.0386740331491713,
+            "oppNavAcquiredGames": 143,
+            "oppAvgNavTurn": 4.9020979020979025
+          }
+        },
+        {
+          "opponent": "balanced",
+          "naval": {
+            "islandId": "spore_veins",
+            "islandName": "胞子回廊の菌糸島",
+            "civA": "spore_none",
+            "civB": "spore_none",
+            "subject": "naval",
+            "opponent": "balanced",
+            "games": 400,
+            "wins": 221,
+            "draws": 0,
+            "losses": 179,
+            "seatAWins": 137,
+            "seatBWins": 84,
+            "winRatePct": 55.25,
+            "scorePct": 55.25,
+            "avgVp": 80.38,
+            "avgOppVp": 107.835,
+            "avgConnectedTiles": 4.91,
+            "avgTreasury": 17.58,
+            "avgRuins": 1.235,
+            "avgAttacks": 11.26,
+            "avgDefeats": 2.5975,
+            "avgTurns": 5.95,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 270,
+              "ScienceVictory": 35,
+              "EconomicVictory": 20,
+              "VpVictory": 75,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              50.37098352591571,
+              60.12901647408428
+            ],
+            "seatAScorePct": 63.24999999999999,
+            "capitalFall": {
+              "sea": {
+                "x": 58,
+                "opp": 9
+              },
+              "land": {
+                "x": 149,
+                "opp": 54
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 1,
+              "opp": 34
+            },
+            "economic": {
+              "x": 0,
+              "opp": 20
+            },
+            "vp": {
+              "x": 13,
+              "opp": 62
+            },
+            "navAcquiredGames": 328,
+            "navSelfUnlockGames": 328,
+            "avgNavTurn": 3.3048780487804876,
+            "oppNavAcquiredGames": 183,
+            "oppAvgNavTurn": 5.098360655737705
+          },
+          "hybrid": {
+            "islandId": "spore_veins",
+            "islandName": "胞子回廊の菌糸島",
+            "civA": "spore_none",
+            "civB": "spore_none",
+            "subject": "naval_hybrid",
+            "opponent": "balanced",
+            "games": 400,
+            "wins": 222,
+            "draws": 0,
+            "losses": 178,
+            "seatAWins": 131,
+            "seatBWins": 91,
+            "winRatePct": 55.50000000000001,
+            "scorePct": 55.50000000000001,
+            "avgVp": 96.4725,
+            "avgOppVp": 111.34,
+            "avgConnectedTiles": 5.8625,
+            "avgTreasury": 26.445,
+            "avgRuins": 1.2575,
+            "avgAttacks": 11.8875,
+            "avgDefeats": 2.7325,
+            "avgTurns": 6.1375,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 256,
+              "ScienceVictory": 39,
+              "EconomicVictory": 30,
+              "VpVictory": 75,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              50.623635953316295,
+              60.37636404668372
+            ],
+            "seatAScorePct": 60,
+            "capitalFall": {
+              "sea": {
+                "x": 44,
+                "opp": 3
+              },
+              "land": {
+                "x": 149,
+                "opp": 60
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 39
+            },
+            "economic": {
+              "x": 15,
+              "opp": 15
+            },
+            "vp": {
+              "x": 14,
+              "opp": 61
+            },
+            "navAcquiredGames": 321,
+            "navSelfUnlockGames": 316,
+            "avgNavTurn": 3.4205607476635516,
+            "oppNavAcquiredGames": 203,
+            "oppAvgNavTurn": 5.054187192118227
+          }
+        }
+      ],
+      "direct": {
+        "islandId": "spore_veins",
+        "islandName": "胞子回廊の菌糸島",
+        "civA": "spore_none",
+        "civB": "spore_none",
+        "subject": "naval_hybrid",
+        "opponent": "naval",
+        "games": 400,
+        "wins": 207,
+        "draws": 0,
+        "losses": 193,
+        "seatAWins": 146,
+        "seatBWins": 61,
+        "winRatePct": 51.74999999999999,
+        "scorePct": 51.74999999999999,
+        "avgVp": 70.3025,
+        "avgOppVp": 64.4725,
+        "avgConnectedTiles": 3.7225,
+        "avgTreasury": 17.5975,
+        "avgRuins": 1.1575,
+        "avgAttacks": 8.345,
+        "avgDefeats": 2.465,
+        "avgTurns": 4.7875,
+        "reasons": {
+          "None": 0,
+          "CapitalFall": 359,
+          "ScienceVictory": 0,
+          "EconomicVictory": 4,
+          "VpVictory": 37,
+          "Draw": 0
+        },
+        "scoreCi95": [
+          46.846869421106106,
+          56.65313057889389
+        ],
+        "seatAScorePct": 71.25,
+        "capitalFall": {
+          "sea": {
+            "x": 51,
+            "opp": 62
+          },
+          "land": {
+            "x": 134,
+            "opp": 112
+          },
+          "directLanding": {
+            "x": 0,
+            "opp": 0
+          }
+        },
+        "science": {
+          "x": 0,
+          "opp": 0
+        },
+        "economic": {
+          "x": 3,
+          "opp": 1
+        },
+        "vp": {
+          "x": 19,
+          "opp": 18
+        },
+        "navAcquiredGames": 261,
+        "navSelfUnlockGames": 231,
+        "avgNavTurn": 3.1954022988505746,
+        "oppNavAcquiredGames": 273,
+        "oppAvgNavTurn": 3.1941391941391943
+      },
+      "mirror": {
+        "islandId": "spore_veins",
+        "islandName": "胞子回廊の菌糸島",
+        "civA": "spore_none",
+        "civB": "spore_none",
+        "subject": "balanced",
+        "opponent": "balanced",
+        "games": 400,
+        "wins": 198,
+        "draws": 0,
+        "losses": 202,
+        "seatAWins": 115,
+        "seatBWins": 83,
+        "winRatePct": 49.5,
+        "scorePct": 49.5,
+        "avgVp": 160.935,
+        "avgOppVp": 160.83,
+        "avgConnectedTiles": 6.245,
+        "avgTreasury": 59.76,
+        "avgRuins": 1.2475,
+        "avgAttacks": 12.355,
+        "avgDefeats": 2.745,
+        "avgTurns": 7.63,
+        "reasons": {
+          "None": 0,
+          "CapitalFall": 132,
+          "ScienceVictory": 144,
+          "EconomicVictory": 75,
+          "VpVictory": 49,
+          "Draw": 0
+        },
+        "scoreCi95": [
+          44.594108804605156,
+          54.40589119539485
+        ],
+        "seatAScorePct": 57.99999999999999,
+        "capitalFall": {
+          "sea": {
+            "x": 1,
+            "opp": 4
+          },
+          "land": {
+            "x": 64,
+            "opp": 63
+          },
+          "directLanding": {
+            "x": 0,
+            "opp": 0
+          }
+        },
+        "science": {
+          "x": 71,
+          "opp": 73
+        },
+        "economic": {
+          "x": 34,
+          "opp": 41
+        },
+        "vp": {
+          "x": 28,
+          "opp": 21
+        },
+        "navAcquiredGames": 277,
+        "navSelfUnlockGames": 213,
+        "avgNavTurn": 6.274368231046932,
+        "oppNavAcquiredGames": 285,
+        "oppAvgNavTurn": 6.161403508771929
+      }
+    },
+    {
+      "islandId": "ferro_cogs",
+      "islandName": "黒煙の歯車要塞島",
+      "civA": "ferro_none",
+      "civB": "ferro_none",
+      "vsOpponents": [
+        {
+          "opponent": "economic",
+          "naval": {
+            "islandId": "ferro_cogs",
+            "islandName": "黒煙の歯車要塞島",
+            "civA": "ferro_none",
+            "civB": "ferro_none",
+            "subject": "naval",
+            "opponent": "economic",
+            "games": 400,
+            "wins": 309,
+            "draws": 0,
+            "losses": 91,
+            "seatAWins": 172,
+            "seatBWins": 137,
+            "winRatePct": 77.25,
+            "scorePct": 77.25,
+            "avgVp": 105.5025,
+            "avgOppVp": 104.7625,
+            "avgConnectedTiles": 8.0725,
+            "avgTreasury": 33.7025,
+            "avgRuins": 0.95,
+            "avgAttacks": 12.32,
+            "avgDefeats": 2.7925,
+            "avgTurns": 5.91,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 311,
+              "ScienceVictory": 0,
+              "EconomicVictory": 36,
+              "VpVictory": 53,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              73.13651831425649,
+              81.3634816857435
+            ],
+            "seatAScorePct": 58.75,
+            "capitalFall": {
+              "sea": {
+                "x": 150,
+                "opp": 0
+              },
+              "land": {
+                "x": 145,
+                "opp": 16
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 0
+            },
+            "economic": {
+              "x": 3,
+              "opp": 33
+            },
+            "vp": {
+              "x": 11,
+              "opp": 42
+            },
+            "navAcquiredGames": 361,
+            "navSelfUnlockGames": 361,
+            "avgNavTurn": 2.8199445983379503,
+            "oppNavAcquiredGames": 213,
+            "oppAvgNavTurn": 4.845070422535211
+          },
+          "hybrid": {
+            "islandId": "ferro_cogs",
+            "islandName": "黒煙の歯車要塞島",
+            "civA": "ferro_none",
+            "civB": "ferro_none",
+            "subject": "naval_hybrid",
+            "opponent": "economic",
+            "games": 400,
+            "wins": 307,
+            "draws": 0,
+            "losses": 93,
+            "seatAWins": 181,
+            "seatBWins": 126,
+            "winRatePct": 76.75,
+            "scorePct": 76.75,
+            "avgVp": 120.62,
+            "avgOppVp": 116.695,
+            "avgConnectedTiles": 8.7625,
+            "avgTreasury": 44.745,
+            "avgRuins": 1.0575,
+            "avgAttacks": 13.2925,
+            "avgDefeats": 2.795,
+            "avgTurns": 6.245,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 277,
+              "ScienceVictory": 0,
+              "EconomicVictory": 54,
+              "VpVictory": 69,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              72.60504047381832,
+              80.89495952618168
+            ],
+            "seatAScorePct": 63.74999999999999,
+            "capitalFall": {
+              "sea": {
+                "x": 94,
+                "opp": 0
+              },
+              "land": {
+                "x": 170,
+                "opp": 13
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 0
+            },
+            "economic": {
+              "x": 12,
+              "opp": 42
+            },
+            "vp": {
+              "x": 31,
+              "opp": 38
+            },
+            "navAcquiredGames": 357,
+            "navSelfUnlockGames": 357,
+            "avgNavTurn": 2.8179271708683475,
+            "oppNavAcquiredGames": 231,
+            "oppAvgNavTurn": 4.822510822510822
+          }
+        },
+        {
+          "opponent": "balanced",
+          "naval": {
+            "islandId": "ferro_cogs",
+            "islandName": "黒煙の歯車要塞島",
+            "civA": "ferro_none",
+            "civB": "ferro_none",
+            "subject": "naval",
+            "opponent": "balanced",
+            "games": 400,
+            "wins": 220,
+            "draws": 0,
+            "losses": 180,
+            "seatAWins": 136,
+            "seatBWins": 84,
+            "winRatePct": 55.00000000000001,
+            "scorePct": 55.00000000000001,
+            "avgVp": 120.6875,
+            "avgOppVp": 135.71,
+            "avgConnectedTiles": 7.5375,
+            "avgTreasury": 44.135,
+            "avgRuins": 0.9275,
+            "avgAttacks": 19.005,
+            "avgDefeats": 3.49,
+            "avgTurns": 7.12,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 192,
+              "ScienceVictory": 21,
+              "EconomicVictory": 20,
+              "VpVictory": 167,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              50.118455809458396,
+              59.88154419054161
+            ],
+            "seatAScorePct": 63,
+            "capitalFall": {
+              "sea": {
+                "x": 81,
+                "opp": 0
+              },
+              "land": {
+                "x": 90,
+                "opp": 21
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 21
+            },
+            "economic": {
+              "x": 3,
+              "opp": 17
+            },
+            "vp": {
+              "x": 46,
+              "opp": 121
+            },
+            "navAcquiredGames": 366,
+            "navSelfUnlockGames": 355,
+            "avgNavTurn": 3.0136612021857925,
+            "oppNavAcquiredGames": 267,
+            "oppAvgNavTurn": 4.569288389513108
+          },
+          "hybrid": {
+            "islandId": "ferro_cogs",
+            "islandName": "黒煙の歯車要塞島",
+            "civA": "ferro_none",
+            "civB": "ferro_none",
+            "subject": "naval_hybrid",
+            "opponent": "balanced",
+            "games": 400,
+            "wins": 227,
+            "draws": 0,
+            "losses": 173,
+            "seatAWins": 138,
+            "seatBWins": 89,
+            "winRatePct": 56.75,
+            "scorePct": 56.75,
+            "avgVp": 143.09,
+            "avgOppVp": 145.8225,
+            "avgConnectedTiles": 8.74,
+            "avgTreasury": 59.5375,
+            "avgRuins": 0.995,
+            "avgAttacks": 20.2525,
+            "avgDefeats": 3.6175,
+            "avgTurns": 7.485,
+            "reasons": {
+              "None": 0,
+              "CapitalFall": 176,
+              "ScienceVictory": 18,
+              "EconomicVictory": 33,
+              "VpVictory": 173,
+              "Draw": 0
+            },
+            "scoreCi95": [
+              51.888776235223474,
+              61.611223764776526
+            ],
+            "seatAScorePct": 62.25000000000001,
+            "capitalFall": {
+              "sea": {
+                "x": 47,
+                "opp": 1
+              },
+              "land": {
+                "x": 110,
+                "opp": 18
+              },
+              "directLanding": {
+                "x": 0,
+                "opp": 0
+              }
+            },
+            "science": {
+              "x": 0,
+              "opp": 18
+            },
+            "economic": {
+              "x": 17,
+              "opp": 16
+            },
+            "vp": {
+              "x": 53,
+              "opp": 120
+            },
+            "navAcquiredGames": 363,
+            "navSelfUnlockGames": 348,
+            "avgNavTurn": 2.9641873278236917,
+            "oppNavAcquiredGames": 290,
+            "oppAvgNavTurn": 4.479310344827586
+          }
+        }
+      ],
+      "direct": {
+        "islandId": "ferro_cogs",
+        "islandName": "黒煙の歯車要塞島",
+        "civA": "ferro_none",
+        "civB": "ferro_none",
+        "subject": "naval_hybrid",
+        "opponent": "naval",
+        "games": 400,
+        "wins": 213,
+        "draws": 0,
+        "losses": 187,
+        "seatAWins": 140,
+        "seatBWins": 73,
+        "winRatePct": 53.25,
+        "scorePct": 53.25,
+        "avgVp": 96.66,
+        "avgOppVp": 87.4875,
+        "avgConnectedTiles": 5.1575,
+        "avgTreasury": 36.1325,
+        "avgRuins": 0.7575,
+        "avgAttacks": 14.7975,
+        "avgDefeats": 3.325,
+        "avgTurns": 5.8225,
+        "reasons": {
+          "None": 0,
+          "CapitalFall": 279,
+          "ScienceVictory": 1,
+          "EconomicVictory": 6,
+          "VpVictory": 114,
+          "Draw": 0
+        },
+        "scoreCi95": [
+          48.35423867540823,
+          58.14576132459176
+        ],
+        "seatAScorePct": 66.75,
+        "capitalFall": {
+          "sea": {
+            "x": 30,
+            "opp": 63
+          },
+          "land": {
+            "x": 100,
+            "opp": 86
+          },
+          "directLanding": {
+            "x": 0,
+            "opp": 0
+          }
+        },
+        "science": {
+          "x": 1,
+          "opp": 0
+        },
+        "economic": {
+          "x": 5,
+          "opp": 1
+        },
+        "vp": {
+          "x": 77,
+          "opp": 37
+        },
+        "navAcquiredGames": 295,
+        "navSelfUnlockGames": 245,
+        "avgNavTurn": 2.976271186440678,
+        "oppNavAcquiredGames": 316,
+        "oppAvgNavTurn": 3.0537974683544302
+      },
+      "mirror": {
+        "islandId": "ferro_cogs",
+        "islandName": "黒煙の歯車要塞島",
+        "civA": "ferro_none",
+        "civB": "ferro_none",
+        "subject": "balanced",
+        "opponent": "balanced",
+        "games": 400,
+        "wins": 199,
+        "draws": 0,
+        "losses": 201,
+        "seatAWins": 93,
+        "seatBWins": 106,
+        "winRatePct": 49.75,
+        "scorePct": 49.75,
+        "avgVp": 203.82,
+        "avgOppVp": 200.1275,
+        "avgConnectedTiles": 7.965,
+        "avgTreasury": 77.5,
+        "avgRuins": 1.285,
+        "avgAttacks": 18.1025,
+        "avgDefeats": 3.2225,
+        "avgTurns": 8.98,
+        "reasons": {
+          "None": 0,
+          "CapitalFall": 62,
+          "ScienceVictory": 175,
+          "EconomicVictory": 27,
+          "VpVictory": 136,
+          "Draw": 0
+        },
+        "scoreCi95": [
+          44.84392481873641,
+          54.65607518126359
+        ],
+        "seatAScorePct": 46.75,
+        "capitalFall": {
+          "sea": {
+            "x": 4,
+            "opp": 1
+          },
+          "land": {
+            "x": 32,
+            "opp": 25
+          },
+          "directLanding": {
+            "x": 0,
+            "opp": 0
+          }
+        },
+        "science": {
+          "x": 77,
+          "opp": 98
+        },
+        "economic": {
+          "x": 12,
+          "opp": 15
+        },
+        "vp": {
+          "x": 74,
+          "opp": 62
+        },
+        "navAcquiredGames": 365,
+        "navSelfUnlockGames": 276,
+        "avgNavTurn": 5.016438356164383,
+        "oppNavAcquiredGames": 364,
+        "oppAvgNavTurn": 4.945054945054945
+      }
+    }
+  ]
+}
