@@ -157,6 +157,7 @@ export function toSimReplayRecord(result: SimMatchResult, island: SimIslandSpec)
     ...(island.abilitiesA !== undefined && island.abilitiesA.length > 0 ? { abilitiesA: [...island.abilitiesA] } : {}),
     ...(island.abilitiesB !== undefined && island.abilitiesB.length > 0 ? { abilitiesB: [...island.abilitiesB] } : {}),
     rngSeed: result.seed,
+    ...(island.generatedBoard !== undefined ? { generatedBoard: island.generatedBoard } : {}),
     commands: [...result.commands],
   }
 }

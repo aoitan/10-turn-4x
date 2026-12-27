@@ -47,6 +47,15 @@ import type { GameEvent } from "../core/events.ts"
 import { computeDefinitionRevision, projectPublicRuleset } from "../core/extension-types.ts"
 import type { PublicRulesetView, ReplayRecord } from "../core/extension-types.ts"
 import { getCoreIslandManifest } from "../core/islands/index.ts"
+import {
+  BOARD_ARCHETYPE_IDS,
+  DEFAULT_BOARD_ARCHETYPE_ID,
+  nextBoardSeed,
+  normalizeBoardSeed,
+  withGeneratedBoard,
+} from "../core/board-generator.ts"
+import type { BoardArchetypeId } from "../core/board-generator.ts"
+import type { CoreIslandManifest } from "../core/extension-types.ts"
 import type { IslandId } from "../core/islands/index.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
 import {
@@ -150,6 +159,12 @@ export interface LastAiDecision {
   readonly fallback: boolean
 }
 
+/** 島の盤面の種類（Issue #12）。fixed=島の固定 6×6 盤面、generated=島の型＋シードの生成盤面。 */
+export type BoardMode = "fixed" | "generated"
+export const BOARD_MODES: readonly BoardMode[] = Object.freeze(["fixed", "generated"])
+/** 生成盤面の既定シード（Issue #12 の検品帯の先頭）。 */
+export const DEFAULT_GENERATED_BOARD_SEED = 20460000
+
 /** 画面の段階（M14-WP6 の2ステップ導入）。archipelago=群島セレクト、setup=選択島のセットアップ、playing=本編。 */
 export type AppScreen = "archipelago" | "setup" | "playing"
 
@@ -169,6 +184,12 @@ export interface AppState {
   /** 開始以降に成功した操作（人間・AI）のコマンド列。ReplayRecord のエクスポート元。開始・やり直し・島切替でリセットする。 */
   readonly replayCommands: readonly AiCommand[]
   readonly boardId: BoardId
+  /** Issue #12: 島の盤面の種類（互換経路では使わない）。既定 fixed。 */
+  readonly boardMode: BoardMode
+  /** Issue #12: 生成盤面の島の型。 */
+  readonly boardArchetype: BoardArchetypeId
+  /** Issue #12: 生成盤面のシード（uint32）。 */
+  readonly boardSeed: number
   readonly game: EngineState
   readonly selectedUnitId: UnitId | null
   /** キーボードカーソルのあるマス。 */
@@ -504,7 +525,7 @@ export function predictSelectionCombat(app: AppState, targetTile: TileId): Comba
 export function exportReplayRecord(app: AppState): ReplayRecord | null {
   if (app.islandId === null) return null
   if (app.game.status !== "Finished" && app.viewMode !== "God") return null
-  const { ruleset, scenario } = getCoreIslandManifest(app.islandId)
+  const { ruleset, scenario } = islandManifestOf(app.islandId, app)
   return {
     schemaVersion: 1,
     islandId: app.islandId,
@@ -517,6 +538,7 @@ export function exportReplayRecord(app: AppState): ReplayRecord | null {
     ...(app.playerAbilities.A.length > 0 ? { abilitiesA: [...app.playerAbilities.A] } : {}),
     ...(app.playerAbilities.B.length > 0 ? { abilitiesB: [...app.playerAbilities.B] } : {}),
     rngSeed: app.game.config.rngSeed,
+    ...(app.boardMode === "generated" ? { generatedBoard: { archetypeId: app.boardArchetype, seed: app.boardSeed } } : {}),
     commands: app.replayCommands,
   }
 }
@@ -689,6 +711,27 @@ interface StartOptions {
   readonly aiAutoPlay: boolean
   readonly islandId: IslandId | null
   readonly screen: AppScreen
+  readonly boardMode: BoardMode
+  readonly boardArchetype: BoardArchetypeId
+  readonly boardSeed: number
+}
+
+/** 島の盤面設定（Issue #12）。 */
+interface IslandBoardChoice {
+  readonly boardMode: BoardMode
+  readonly boardArchetype: BoardArchetypeId
+  readonly boardSeed: number
+}
+
+/** 島のマニフェスト（生成盤面なら Scenario だけを差し替えたもの）。 */
+function islandManifestOf(islandId: IslandId, board: IslandBoardChoice): CoreIslandManifest {
+  const base = getCoreIslandManifest(islandId)
+  return board.boardMode === "generated" ? withGeneratedBoard(base, { archetypeId: board.boardArchetype, seed: board.boardSeed }) : base
+}
+
+/** 現在の島対局のマニフェスト（互換経路は null）。 */
+export function currentIslandManifest(app: AppState): CoreIslandManifest | null {
+  return app.islandId === null ? null : islandManifestOf(app.islandId, app)
 }
 
 /** 島の初期状態（マニフェスト由来。霧・海進入・勝利閾値などは島の Ruleset が決める）。 */
@@ -696,8 +739,9 @@ function createIslandGame(
   islandId: IslandId,
   civilizations: Readonly<Record<PlayerId, string>>,
   playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>>,
+  board: IslandBoardChoice,
 ): EngineState {
-  return createInitialStateFromIsland(getCoreIslandManifest(islandId), {
+  return createInitialStateFromIsland(islandManifestOf(islandId, board), {
     civA: civilizations.A,
     civB: civilizations.B,
     ...(playerAbilities.A.length > 0 ? { abilitiesA: playerAbilities.A } : {}),
@@ -709,12 +753,15 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
   const game =
     o.islandId === null
       ? createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig, o.civilizations as Readonly<Record<PlayerId, CivilizationId>>))
-      : createIslandGame(o.islandId, o.civilizations, o.playerAbilities)
+      : createIslandGame(o.islandId, o.civilizations, o.playerAbilities, o)
   return {
     screen: o.screen,
     islandId: o.islandId,
     replayCommands: [],
     boardId: game.boardId,
+    boardMode: o.boardMode,
+    boardArchetype: o.boardArchetype,
+    boardSeed: o.boardSeed,
     game,
     selectedUnitId: null,
     cursorTile: firstUnitTile(game, 0),
@@ -759,6 +806,9 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     aiAutoPlay: state.aiAutoPlay,
     islandId: state.islandId,
     screen: state.screen,
+    boardMode: state.boardMode,
+    boardArchetype: state.boardArchetype,
+    boardSeed: state.boardSeed,
     ...overrides,
   }
   const label = o.islandId === null ? getBoardPreset(o.boardId).label : getIslandFlavor(o.islandId).title
@@ -786,6 +836,10 @@ export interface CreateAppOptions {
   readonly islandId?: IslandId
   /** 開始時の画面段階。島指定なしの互換経路は既定 "playing"、島指定は既定 "playing"（ブラウザ起動は "archipelago" を渡す）。 */
   readonly screen?: AppScreen
+  /** Issue #12: 島の盤面の種類（既定 fixed）・生成盤面の型（既定 chokepoint_archipelago）・シード。 */
+  readonly boardMode?: BoardMode
+  readonly boardArchetype?: BoardArchetypeId
+  readonly boardSeed?: number
 }
 
 /** 記録を持たない開始状態。第1引数は盤面 ID、またはオプション（config で M4B_RULE_CONFIG などを指定できる）。 */
@@ -819,9 +873,41 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       aiProfile: options.aiProfile ?? "balanced",
       aiEngine: options.aiEngine ?? "heuristic",
       aiAutoPlay: options.aiAutoPlay ?? true,
+      boardMode: options.boardMode ?? "fixed",
+      boardArchetype: options.boardArchetype ?? DEFAULT_BOARD_ARCHETYPE_ID,
+      boardSeed: normalizeBoardSeed(options.boardSeed ?? DEFAULT_GENERATED_BOARD_SEED),
     },
     () => [],
   )
+}
+
+// ---- Issue #12: 島の盤面（固定 6×6 ／ 生成盤面）の切替 ----
+
+/** 島の盤面の種類を切り替え、同じ島・設定で最初から始め直す。互換経路（島なし）では何もしない。 */
+export function setBoardMode(state: AppState, boardMode: BoardMode): AppState {
+  if (state.islandId === null || state.boardMode === boardMode || !BOARD_MODES.includes(boardMode)) return state
+  return startGame(state, { boardMode }, (label) => ({ kind: "GameRestarted", label }))
+}
+
+/** 生成盤面の島の型を選ぶ（生成盤面モードへ切り替える）。 */
+export function setBoardArchetype(state: AppState, boardArchetype: BoardArchetypeId): AppState {
+  if (state.islandId === null || !(BOARD_ARCHETYPE_IDS as readonly string[]).includes(boardArchetype)) return state
+  if (state.boardArchetype === boardArchetype && state.boardMode === "generated") return state
+  return startGame(state, { boardArchetype, boardMode: "generated" }, (label) => ({ kind: "GameRestarted", label }))
+}
+
+/** 生成盤面のシードを指定する（手入力。uint32 へ丸める。不正な値は無視）。生成盤面モードへ切り替える。 */
+export function setBoardSeed(state: AppState, seed: number): AppState {
+  if (state.islandId === null || !Number.isFinite(seed)) return state
+  const boardSeed = normalizeBoardSeed(seed)
+  if (state.boardSeed === boardSeed && state.boardMode === "generated") return state
+  return startGame(state, { boardSeed, boardMode: "generated" }, (label) => ({ kind: "GameRestarted", label }))
+}
+
+/** 生成盤面を再抽選する（生成盤面モードへ切り替える）。 */
+export function rerollBoardSeed(state: AppState): AppState {
+  if (state.islandId === null) return state
+  return startGame(state, { boardSeed: nextBoardSeed(state.boardSeed), boardMode: "generated" }, (label) => ({ kind: "GameRestarted", label }))
 }
 
 /** 勢力 player の文明を変更し、同じ盤面で最初からやり直す。 */

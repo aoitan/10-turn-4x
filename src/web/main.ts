@@ -17,6 +17,7 @@ import { AI_ENGINES } from "../core/ismcts-ai.ts"
 import { recordMatchResult } from "../core/profile-records.ts"
 import type { RecordMatchOutcome } from "../core/profile-records.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
+import { BOARD_ARCHETYPE_IDS, measureBoardStructure } from "../core/board-generator.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
 import { resolveAssetSlotHref } from "./asset-pack.ts"
@@ -99,6 +100,7 @@ import {
   visibleRuinsChoice,
 } from "./controller.ts"
 import type { AppState, BoardZoom } from "./controller.ts"
+import { BOARD_MODES, currentIslandManifest, rerollBoardSeed, setBoardArchetype, setBoardMode, setBoardSeed } from "./controller.ts"
 import { AI_PROFILES, projectObservation } from "../core/engine.ts"
 import { ALL_ISLAND_IDS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import type { FlavorIslandId } from "./flavors/index.ts"
@@ -144,6 +146,8 @@ import {
   renderRecordsModalHtml,
   renderIslandCardsHtml,
   renderMatchModePillsHtml,
+  renderBoardSetupHtml,
+  parseBoardSeedInput,
   renderMyCivPanelHtml,
   renderResultDropHtml,
   resolveToastTransition,
@@ -166,6 +170,7 @@ const islandBackButton = element<HTMLButtonElement>("island-back")
 const islandSetupTitleEl = element("island-setup-title")
 const islandSetupSubEl = element("island-setup-sub")
 const setupModesEl = element("setup-modes")
+const setupBoardPanelEl = element("setup-board-panel")
 const myCivPanelEl = element("my-civ-panel")
 const setupCivAEl = element("island-civ-a")
 const setupCivBEl = element("island-civ-b")
@@ -978,6 +983,7 @@ function renderSetupScreen(): void {
   islandSetupTitleEl.textContent = head.title
   islandSetupSubEl.textContent = head.sub
   setupModesEl.innerHTML = renderMatchModePillsHtml(app.matchMode)
+  renderBoardSetupPanel()
   myCivPanelEl.innerHTML = renderMyCivPanelHtml(playerProfile, islandId, useCustomCiv, resultDropState)
   islandStartButton.disabled = hasPendingOverflowDrop(resultDropState)
   setupCivAEl.innerHTML = renderCivCardsHtml(islandId, app.civilizations.A)
@@ -995,6 +1001,17 @@ function renderSetupScreen(): void {
   }
   setupAiProfileEl.value = app.aiProfile
   renderBuildSharePanel()
+}
+
+/** Issue #12: 盤面（固定6×6／生成盤面）の選択欄。生成盤面なら構造の要約も出す。 */
+function renderBoardSetupPanel(): void {
+  const manifest = app.boardMode === "generated" ? currentIslandManifest(app) : null
+  setupBoardPanelEl.innerHTML = renderBoardSetupHtml({
+    mode: app.boardMode,
+    archetypeId: app.boardArchetype,
+    seed: app.boardSeed,
+    structure: manifest === null ? null : measureBoardStructure(manifest.scenario),
+  })
 }
 
 /** 開発者ドロワーの文明セレクトを、いまの島の文明だけで作る（別島の文明を混ぜない）。 */
@@ -1620,6 +1637,52 @@ setupModesEl.addEventListener("click", (event) => {
   if (mode === undefined) return
   setApp(syncCustomAbilitiesToApp(setMatchMode(app, mode)), false)
   setupModesEl.querySelector<HTMLButtonElement>(`button[data-setup-mode="${mode}"]`)?.focus()
+})
+// ---- Issue #12: 盤面の選択（固定6×6／生成盤面・島の型・シード） ----
+setupBoardPanelEl.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null
+  if (target === null) return
+  const modeBtn = target.closest<HTMLButtonElement>("button[data-board-mode]")
+  if (modeBtn !== null) {
+    const mode = BOARD_MODES.find((m) => m === modeBtn.dataset.boardMode)
+    if (mode === undefined) return
+    setApp(syncCustomAbilitiesToApp(setBoardMode(app, mode)), false)
+    setupBoardPanelEl.querySelector<HTMLButtonElement>(`button[data-board-mode="${mode}"]`)?.focus()
+    return
+  }
+  const button = target.closest<HTMLButtonElement>("button[id]")
+  if (button?.id === "board-seed-reroll") {
+    setApp(syncCustomAbilitiesToApp(rerollBoardSeed(app)), false)
+    setupBoardPanelEl.querySelector<HTMLButtonElement>("#board-seed-reroll")?.focus()
+  } else if (button?.id === "board-seed-apply") {
+    applyBoardSeedInput()
+  }
+})
+function applyBoardSeedInput(): void {
+  const input = setupBoardPanelEl.querySelector<HTMLInputElement>("#board-seed-input")
+  if (input === null) return
+  const seed = parseBoardSeedInput(input.value)
+  if (seed === null) {
+    input.setCustomValidity("0〜4294967295 の整数を入れてください")
+    input.reportValidity()
+    return
+  }
+  input.setCustomValidity("")
+  setApp(syncCustomAbilitiesToApp(setBoardSeed(app, seed)), false)
+  setupBoardPanelEl.querySelector<HTMLInputElement>("#board-seed-input")?.focus()
+}
+setupBoardPanelEl.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.id === "board-seed-input") {
+    event.preventDefault()
+    applyBoardSeedInput()
+  }
+})
+setupBoardPanelEl.addEventListener("change", (event) => {
+  if (!(event.target instanceof HTMLSelectElement) || event.target.id !== "board-archetype") return
+  const archetype = BOARD_ARCHETYPE_IDS.find((id) => id === (event.target as HTMLSelectElement).value)
+  if (archetype === undefined) return
+  setApp(syncCustomAbilitiesToApp(setBoardArchetype(app, archetype)), false)
+  setupBoardPanelEl.querySelector<HTMLSelectElement>("#board-archetype")?.focus()
 })
 setupAiProfileEl.addEventListener("change", () => {
   const profile = AI_PROFILES.find((p) => p === setupAiProfileEl.value)

@@ -3,7 +3,7 @@
 // 純粋な型と定数だけ。IO・時刻・乱数に依存しない。
 import type { AiCommand, AiProfile } from "../core/ai.ts"
 import type { CivAbilityId } from "../core/civ-abilities.ts"
-import type { CoreIslandManifest } from "../core/extension-types.ts"
+import type { CoreIslandManifest, ReplayRecord } from "../core/extension-types.ts"
 import type { RuleConfig } from "../core/ruleset.ts"
 import type { ObjectiveId, PlayerId, TechId, VictoryReason, Winner } from "../core/types.ts"
 import type { SimBoardId } from "./experimental-boards.ts"
@@ -75,6 +75,8 @@ export interface SimIslandSpec {
   /** M16（Issue #5）: 勢力 A/B の装備文明能力 ID（最大3）。 */
   readonly abilitiesA?: readonly CivAbilityId[]
   readonly abilitiesB?: readonly CivAbilityId[]
+  /** Issue #12: manifest.scenario が生成盤面なら、その参照（ReplayRecord.generatedBoard へ写す）。 */
+  readonly generatedBoard?: ReplayRecord["generatedBoard"]
 }
 
 export interface SimMatchResult {

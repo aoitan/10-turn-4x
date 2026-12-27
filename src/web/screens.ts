@@ -21,6 +21,8 @@ import {
   rankLeaderboard,
 } from "../core/profile-records.ts"
 import type { AchievementId, MatchRecord, RecordMatchOutcome } from "../core/profile-records.ts"
+import { BOARD_ARCHETYPES, BOARD_ARCHETYPE_IDS } from "../core/board-generator.ts"
+import type { BoardArchetypeId, BoardStructureReport } from "../core/board-generator.ts"
 import { renderIslandPreviewSvg, resolveAssetSlotHref } from "./asset-pack.ts"
 import { ARCHIPELAGO_ISLAND_IDS, ARCHIVE_ISLAND_IDS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import type { FlavorIslandId, IslandFlavorDefinition } from "./flavors/index.ts"
@@ -115,6 +117,58 @@ export function renderCivCardsHtml(islandId: FlavorIslandId, selectedCivId: stri
 /** Step 2: 対戦モードのピル（既定は human-vs-ai）。 */
 export function renderMatchModePillsHtml(selectedMode: string): string {
   return MODE_ORDER.map((mode) => `<button type="button" data-setup-mode="${mode}" aria-pressed="${mode === selectedMode}">${escapeHtml(MODE_PILL_LABEL[mode])}</button>`).join("")
+}
+
+/** Step 2: 盤面の選択（Issue #12）に渡す表示用の値。 */
+export interface BoardSetupView {
+  readonly mode: "fixed" | "generated"
+  readonly archetypeId: BoardArchetypeId
+  readonly seed: number
+  /** 生成盤面の構造（固定盤面では null）。 */
+  readonly structure: BoardStructureReport | null
+}
+
+/**
+ * Step 2: 「固定6×6盤面／生成盤面」の切替ピル、島の型の選択、シードの表示・手入力・再抽選ボタン。
+ * 固定盤面のときは型とシードの欄を無効にする（値は保持し、生成盤面へ戻したとき同じ盤面になる）。
+ */
+export function renderBoardSetupHtml(view: BoardSetupView): string {
+  const generated = view.mode === "generated"
+  const pills =
+    `<div class="mode-pill-group" role="group" aria-label="盤面の種類">` +
+    `<button type="button" data-board-mode="fixed" aria-pressed="${!generated}">固定6×6盤面</button>` +
+    `<button type="button" data-board-mode="generated" aria-pressed="${generated}">生成盤面</button>` +
+    `</div>`
+  const disabled = generated ? "" : " disabled"
+  const options = BOARD_ARCHETYPE_IDS.map(
+    (id) => `<option value="${id}"${id === view.archetypeId ? " selected" : ""}>${escapeHtml(BOARD_ARCHETYPES[id].label)}</option>`,
+  ).join("")
+  const controls =
+    `<div class="build-share-row board-gen-row">` +
+    `<label>島の型 <select id="board-archetype"${disabled}>${options}</select></label>` +
+    `<label>シード <input id="board-seed-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${view.seed}"${disabled} /></label>` +
+    `<button type="button" id="board-seed-apply"${disabled}>このシードで生成</button>` +
+    `<button type="button" id="board-seed-reroll"${disabled}>再抽選</button>` +
+    `</div>`
+  const st = view.structure
+  const summary = generated
+    ? `<p class="board-gen-summary" id="board-gen-summary">${escapeHtml(BOARD_ARCHETYPES[view.archetypeId].summary)}` +
+      (st === null
+        ? ""
+        : escapeHtml(
+            ` ／ ${st.rows}行×${st.cols}列・陸${st.landTiles}・海${st.seaTiles}・山${st.mountainTiles}・首都間${String(st.capitalDistance)}歩（陸路${String(st.landCapitalDistance)}歩）・遺跡${st.ruins}・資源${st.resources}`,
+          )) +
+      `</p>`
+    : `<p class="board-gen-summary" id="board-gen-summary">島ごとに調整済みの点対称 6×6 盤面で遊ぶ。</p>`
+  return pills + controls + summary
+}
+
+/** シード欄の手入力を解釈する（10進の 0〜4294967295 だけ。前後の空白は無視、それ以外は null）。 */
+export function parseBoardSeedInput(text: string): number | null {
+  const t = text.trim()
+  if (!/^\d{1,10}$/.test(t)) return null
+  const n = Number(t)
+  return n <= 0xffffffff ? n : null
 }
 
 /** Step 2 の見出し（島名・英語副題・キャッチコピー・ルール差分）。 */

@@ -1,5 +1,6 @@
 // M14: 5層＋IslandManifest のコア側データ型（Ruleset / Scenario / Manifest）・公開 Ruleset 射影・リプレイ記録・正規ハッシュ。
 // 純粋モジュール（docs/spec/extension-architecture-and-effects.md §1.3・§2）。Flavor / AssetPack は src/web 側に置き、ここでは扱わない。
+import type { BoardArchetypeId } from "./board-generator.ts"
 import type { CivAbilityId } from "./civ-abilities.ts"
 import type { EffectSpec, InstantEffectSpec, NonEmblemInstantEffectSpec } from "./effects.ts"
 import type { RuleConfig } from "./ruleset.ts"
@@ -173,6 +174,11 @@ export interface ReplayRecord {
   readonly abilitiesB?: readonly CivAbilityId[]
   /** 再生時の PRNG 初期シード。常に baseConfig.rngSeed より優先する。 */
   readonly rngSeed: number
+  /**
+   * Issue #12（M17-D06）: 生成盤面で遊んだ対局の盤面参照。あれば島の固定 Scenario の代わりに
+   * (islandId, archetypeId, seed) から盤面を生成し直し、scenarioId・scenarioRevision を照合して再生する。省略時は固定盤面。
+   */
+  readonly generatedBoard?: { readonly archetypeId: BoardArchetypeId; readonly seed: number }
   readonly commands: readonly ReplayCommand[]
 }
 
