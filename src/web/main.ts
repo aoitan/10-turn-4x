@@ -3,19 +3,21 @@
 // M14-WP6: 2ステップ導入（群島セレクト→島セットアップ）→ 100dvh 1画面の本編（盤面主役＋フローティングHUD＋選択時ボトムドック）。
 import {
   CIV_ABILITY_BY_ID,
-  PROFILE_STORAGE_KEY,
-  createEmptyPlayerProfile,
   getEquippedAbilityIds,
-  parsePlayerProfile,
   recordDropToProfile,
   resolveOverflowDiscardNew,
   resolveOverflowReplaceItem,
   rollAbilityDrop,
-  serializePlayerProfile,
   toggleEquipAbility,
 } from "../core/civ-abilities.ts"
 import type { PlayerProfile } from "../core/civ-abilities.ts"
+import { BUILD_VICTORY_GOALS, decodeBuildCode, encodeBuildCode } from "../core/build-code.ts"
+import type { BuildVictoryGoal, SharedBuild } from "../core/build-code.ts"
+import { AI_ENGINES } from "../core/ismcts-ai.ts"
+import { recordMatchResult } from "../core/profile-records.ts"
+import type { RecordMatchOutcome } from "../core/profile-records.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
+import { BOARD_ARCHETYPE_IDS, measureBoardStructure } from "../core/board-generator.ts"
 import { FACILITY_TYPES, TECH_IDS } from "../core/types.ts"
 import type { FacilityType, TechId, TileId } from "../core/types.ts"
 import { resolveAssetSlotHref } from "./asset-pack.ts"
@@ -38,6 +40,9 @@ import {
   renderRuinsChoiceOptionsHtml,
 } from "./board.ts"
 import { createAudioEngine } from "./audio.ts"
+import { createModalManager } from "./modal-manager.ts"
+import { loadPlayerProfile, savePlayerProfile } from "./profile-storage.ts"
+import { createResultView } from "./result-view.ts"
 import { EFFECT_SPEEDS, getAiStepDelayMs, getEffectDurationScale, planSoundCues, planVisualEffects } from "./effects.ts"
 import type { FxCue } from "./effects.ts"
 import {
@@ -65,9 +70,11 @@ import {
   isAiTurn,
   isReadOnlyView,
   openIslandSetup,
+  prepareOpponentBuildMatch,
   restartGame,
   returnToIslandSetup,
   selectBoard,
+  setAiEngine,
   setAiProfile,
   setBoardZoom,
   setCivilization,
@@ -93,6 +100,7 @@ import {
   visibleRuinsChoice,
 } from "./controller.ts"
 import type { AppState, BoardZoom } from "./controller.ts"
+import { BOARD_MODES, currentIslandManifest, rerollBoardSeed, setBoardArchetype, setBoardMode, setBoardSeed } from "./controller.ts"
 import { AI_PROFILES, projectObservation } from "../core/engine.ts"
 import { ALL_ISLAND_IDS, getIslandFlavor, isFlavorIslandId } from "./flavors/index.ts"
 import type { FlavorIslandId } from "./flavors/index.ts"
@@ -135,8 +143,11 @@ import {
   renderArchiveCardsHtml,
   renderCivCardsHtml,
   renderCodexModalHtml,
+  renderRecordsModalHtml,
   renderIslandCardsHtml,
   renderMatchModePillsHtml,
+  renderBoardSetupHtml,
+  parseBoardSeedInput,
   renderMyCivPanelHtml,
   renderResultDropHtml,
   resolveToastTransition,
@@ -159,10 +170,21 @@ const islandBackButton = element<HTMLButtonElement>("island-back")
 const islandSetupTitleEl = element("island-setup-title")
 const islandSetupSubEl = element("island-setup-sub")
 const setupModesEl = element("setup-modes")
+const setupBoardPanelEl = element("setup-board-panel")
 const myCivPanelEl = element("my-civ-panel")
 const setupCivAEl = element("island-civ-a")
 const setupCivBEl = element("island-civ-b")
 const setupAiProfileEl = element<HTMLSelectElement>("setup-ai-profile")
+// Issue #6: ビルド共有・他人の文明・相手 AI の方式（比較用トグル）
+const buildShareCodeEl = element("build-share-code")
+const buildShareCopyButton = element<HTMLButtonElement>("build-share-copy")
+const buildShareGoalEl = element<HTMLSelectElement>("build-share-goal")
+const buildShareCopyStatusEl = element("build-share-copy-status")
+const opponentBuildInputEl = element<HTMLInputElement>("opponent-build-input")
+const opponentBuildLoadButton = element<HTMLButtonElement>("opponent-build-load")
+const opponentBuildClearButton = element<HTMLButtonElement>("opponent-build-clear")
+const opponentBuildStatusEl = element("opponent-build-status")
+const setupAiEngineEl = element<HTMLSelectElement>("setup-ai-engine")
 const islandStartButton = element<HTMLButtonElement>("island-start")
 
 // ---- 本編: トップバー・盤面・ドック ----
@@ -220,6 +242,7 @@ const civASelect = element<HTMLSelectElement>("civ-a")
 const civBSelect = element<HTMLSelectElement>("civ-b")
 const matchModeEl = element<HTMLSelectElement>("match-mode")
 const aiProfileEl = element<HTMLSelectElement>("ai-profile")
+const aiEngineEl = element<HTMLSelectElement>("ai-engine")
 const viewModeEl = element<HTMLSelectElement>("view-mode")
 const aiAutoEl = element<HTMLInputElement>("ai-auto")
 const fogEnabledEl = element<HTMLInputElement>("fog-enabled")
@@ -260,11 +283,17 @@ const resultSubtitleEl = element("result-subtitle")
 const resultEpilogueBoxEl = element("result-epilogue-box")
 const resultEpilogueEl = element("result-epilogue")
 const resultDropEl = element("result-drop")
+const resultRecordEl = element("result-record")
 const resultScoresEl = element("result-scores")
 const codexModalEl = element("codex-modal")
 const codexBodyEl = element("codex-body")
 const codexCloseButton = element<HTMLButtonElement>("codex-close")
 const archipelagoCodexButton = element<HTMLButtonElement>("archipelago-codex")
+const recordsModalEl = element("records-modal")
+const recordsBodyEl = element("records-body")
+const recordsCloseButton = element<HTMLButtonElement>("records-close")
+const archipelagoRecordsButton = element<HTMLButtonElement>("archipelago-records")
+const openRecordsButton = element<HTMLButtonElement>("open-records")
 const replaySectionEl = element("replay-section")
 const exportReplayButton = element<HTMLButtonElement>("export-replay")
 const replayStatusEl = element("replay-status")
@@ -292,8 +321,6 @@ let toastHideTimerId: number | null = null
 // 起動は群島セレクト（Step 1）から。既定の島は星冠の白亜神域、対戦モードは 1人プレイ（人間 vs AI）。
 let app: AppState = setMatchMode(createAppState({ screen: "archipelago", islandId: "astral_sanctuary" }), "human-vs-ai")
 let memo: WorkMemo = EMPTY_MEMO
-let resultModalShownForCurrentFinish = false
-let lastModalReturnFocus: HTMLElement | null = null
 /** タイル（ユニットなし）を選んだ状態でもボトムドックを出すための UI 局所フラグ。Esc・選択解除・画面遷移で戻す。 */
 let dockPinned = false
 let appliedThemeKey = ""
@@ -304,26 +331,46 @@ let lastRuinsPendingKey = ""
 let lastObjectivePendingKey = ""
 
 // ---- M16（Issue #5）: 共通プロフィール（localStorage 永続化）・ドロップ・図鑑 ----
-function loadPlayerProfile(): PlayerProfile {
-  try {
-    return parsePlayerProfile(window.localStorage.getItem(PROFILE_STORAGE_KEY))
-  } catch {
-    return createEmptyPlayerProfile()
-  }
-}
-
-function savePlayerProfile(profile: PlayerProfile): void {
-  try {
-    window.localStorage.setItem(PROFILE_STORAGE_KEY, serializePlayerProfile(profile))
-  } catch {
-    // ストレージ制限やプライベートモードは無視する
-  }
-}
-
 let playerProfile: PlayerProfile = loadPlayerProfile()
 let useCustomCiv = true
 let resultDropState: ResultDropViewState = { status: "none" }
 let dropAwardedForCurrentFinish = false
+// Issue #17: 決着ごとに1回だけ記録する。結果は結果モーダルの表示用に保持する。
+let recordedForCurrentFinish = false
+let lastRecordOutcome: RecordMatchOutcome | null = null
+let recordsIslandFilter: string | null = null
+// Issue #6: 読み込んだ他人の文明（相手側に装備する）と、自分の共有コードの「狙う勝ち方」枠（UI だけの状態）。
+let opponentBuild: SharedBuild | null = null
+let shareGoal: BuildVictoryGoal = "None"
+let opponentBuildMessage: { readonly text: string; readonly tone: "info" | "error" } = { text: "", tone: "info" }
+
+const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, codexModalEl, recordsModalEl, resultModalEl, logDrawerEl]
+const { openModal, closeModal, topOpenModal, trapTab } = createModalManager(MODALS, closeSettingsMenu)
+const { fillResultModal, renderResultModal, resetShownForCurrentFinish } = createResultView({
+  modalEl: resultModalEl,
+  titleEl: resultTitleEl,
+  subtitleEl: resultSubtitleEl,
+  epilogueBoxEl: resultEpilogueBoxEl,
+  epilogueEl: resultEpilogueEl,
+  dropEl: resultDropEl,
+  recordEl: resultRecordEl,
+  scoresEl: resultScoresEl,
+  rematchButton: resultRematchButton,
+  openResultButton,
+  openResultDevButton,
+  ruinsModalEl,
+  objectiveModalEl,
+  getApp: () => app,
+  getDropState: () => resultDropState,
+  getProfile: () => playerProfile,
+  getRecordOutcome: () => lastRecordOutcome,
+  currentIslandId,
+  openModal,
+  syncReplayControls,
+  resetDropState: resetResultDropState,
+  maybeAwardDrop: maybeAwardVictoryDrop,
+  maybeRecordResult: maybeRecordMatchResult,
+})
 
 function humanPlayerOfMode(mode: AppState["matchMode"]): "A" | "B" | null {
   if (mode === "human-vs-ai") return "A"
@@ -331,13 +378,46 @@ function humanPlayerOfMode(mode: AppState["matchMode"]): "A" | "B" | null {
   return null
 }
 
+function opponentSideOf(human: "A" | "B" | null): "A" | "B" {
+  return human === "B" ? "A" : "B"
+}
+
 function syncCustomAbilitiesToApp(next: AppState): AppState {
   // M16-A01-M04: 育てる文明の人間側は装備0でも固定文明を無印へ戻す（applyCustomCivToApp が resetCivToNone を渡す）。
-  return applyCustomCivToApp(next, humanPlayerOfMode(next.matchMode), useCustomCiv, getEquippedAbilityIds(playerProfile))
+  return applyCustomCivToApp(next, humanPlayerOfMode(next.matchMode), useCustomCiv, getEquippedAbilityIds(playerProfile), opponentBuild?.abilities ?? [], opponentBuild !== null)
+}
+
+/** 自分のビルドの共有コード（今の島・育てる文明の装備・狙う勝ち方）。 */
+function ownBuildCode(): string {
+  const abilities = useCustomCiv ? getEquippedAbilityIds(playerProfile) : []
+  return encodeBuildCode({ islandId: currentIslandId(), victoryGoal: shareGoal, abilities })
+}
+
+function describeSharedBuild(build: SharedBuild): string {
+  const names = build.abilities.map((id) => `${CIV_ABILITY_BY_ID[id]?.emblem ?? ""}${CIV_ABILITY_BY_ID[id]?.name ?? id}`)
+  const goal = buildShareGoalEl.querySelector<HTMLOptionElement>(`option[value="${build.victoryGoal}"]`)?.textContent ?? build.victoryGoal
+  return `${getIslandFlavor(build.islandId).title}・能力 ${names.length === 0 ? "なし" : names.join("・")}・狙い ${goal}`
+}
+
+function renderBuildSharePanel(): void {
+  buildShareGoalEl.value = shareGoal
+  buildShareCodeEl.textContent = ownBuildCode()
+  setupAiEngineEl.value = app.aiEngine
+  opponentBuildClearButton.disabled = opponentBuild === null
+  const human = humanPlayerOfMode(app.matchMode)
+  const opponent = human === "B" ? "A" : "B"
+  const base =
+    opponentBuild === null
+      ? "他人の共有コードを貼ると、相手（勢力" + opponent + "）にその文明能力を装備して対戦できます。"
+      : `他人の文明: ${describeSharedBuild(opponentBuild)}（相手=勢力${opponent}、AI方式=${app.aiEngine === "ismcts" ? "ISMCTS" : "Heuristic"}）`
+  opponentBuildStatusEl.textContent = opponentBuildMessage.text === "" ? base : opponentBuildMessage.text
+  opponentBuildStatusEl.dataset.tone = opponentBuildMessage.tone
 }
 
 function resetResultDropState(): void {
   dropAwardedForCurrentFinish = false
+  recordedForCurrentFinish = false
+  lastRecordOutcome = null
   // M16-A01-m03: 満杯で未選択のドロップは、選ぶまで捨てない。
   resultDropState = carryOverResultDropState(resultDropState)
 }
@@ -357,6 +437,34 @@ function blockedByPendingDrop(trigger: HTMLElement | null): boolean {
   if (resultModalEl.hidden) openModal(resultModalEl, trigger)
   resultDropEl.querySelector<HTMLElement>("button")?.focus()
   return true
+}
+
+/** 1人プレイの決着を、実績・リーダーボードへ1回だけ記録して永続化する（Issue #17）。 */
+function maybeRecordMatchResult(obs: ReturnType<typeof projectObservation>): void {
+  if (recordedForCurrentFinish || obs.status !== "Finished") return
+  const human = humanPlayerOfMode(app.matchMode)
+  if (human === null) return
+  recordedForCurrentFinish = true
+  const humanWon = (human === "A" && obs.winner === "WinnerA") || (human === "B" && obs.winner === "WinnerB")
+  const objective = app.game.objectives?.[human]
+  const outcome = recordMatchResult(playerProfile, {
+    islandId: currentIslandId(),
+    civId: app.civilizations[human],
+    civName: playerProfile.civilization.name,
+    abilityIds: app.playerAbilities[human],
+    victoryReason: obs.victoryReason,
+    result: humanWon ? "win" : obs.winner === "Draw" ? "draw" : "loss",
+    vp: obs.vpBreakdown?.[human]?.total ?? 0,
+    objectiveId: objective !== undefined && objective.completed && objective.chosen !== null ? objective.chosen.id : null,
+    turns: obs.turn,
+    seed: app.game.config.rngSeed,
+    mode: app.matchMode as "human-vs-ai" | "ai-vs-human",
+    playedAt: new Date().toISOString().slice(0, 10),
+  })
+  lastRecordOutcome = outcome
+  if (!outcome.recorded) return
+  playerProfile = outcome.profile
+  savePlayerProfile(playerProfile)
 }
 
 function maybeAwardVictoryDrop(obs: ReturnType<typeof projectObservation>): void {
@@ -396,6 +504,11 @@ function maybeAwardVictoryDrop(obs: ReturnType<typeof projectObservation>): void
       isNewToCodex: outcome.isNewToCodex,
     }
   }
+}
+
+function openRecordsModal(trigger: HTMLElement | null): void {
+  recordsBodyEl.innerHTML = renderRecordsModalHtml(playerProfile, recordsIslandFilter)
+  openModal(recordsModalEl, trigger)
 }
 
 function openCodexModal(trigger: HTMLElement | null): void {
@@ -870,6 +983,7 @@ function renderSetupScreen(): void {
   islandSetupTitleEl.textContent = head.title
   islandSetupSubEl.textContent = head.sub
   setupModesEl.innerHTML = renderMatchModePillsHtml(app.matchMode)
+  renderBoardSetupPanel()
   myCivPanelEl.innerHTML = renderMyCivPanelHtml(playerProfile, islandId, useCustomCiv, resultDropState)
   islandStartButton.disabled = hasPendingOverflowDrop(resultDropState)
   setupCivAEl.innerHTML = renderCivCardsHtml(islandId, app.civilizations.A)
@@ -879,12 +993,25 @@ function renderSetupScreen(): void {
     ["A", setupCivAEl],
     ["B", setupCivBEl],
   ] as const) {
-    const lockedByCustom = useCustomCiv && human === p
+    // 共有ビルド読込中は相手側の固定文明を無印へ固定する（選択と出陣設定の食い違いを防ぐ）。
+    const lockedByCustom = (useCustomCiv && human === p) || (opponentBuild !== null && opponentSideOf(human) === p)
     el.querySelectorAll<HTMLButtonElement>("button[data-civ-id]").forEach((btn) => {
       btn.disabled = lockedByCustom
     })
   }
   setupAiProfileEl.value = app.aiProfile
+  renderBuildSharePanel()
+}
+
+/** Issue #12: 盤面（固定6×6／生成盤面）の選択欄。生成盤面なら構造の要約も出す。 */
+function renderBoardSetupPanel(): void {
+  const manifest = app.boardMode === "generated" ? currentIslandManifest(app) : null
+  setupBoardPanelEl.innerHTML = renderBoardSetupHtml({
+    mode: app.boardMode,
+    archetypeId: app.boardArchetype,
+    seed: app.boardSeed,
+    structure: manifest === null ? null : measureBoardStructure(manifest.scenario),
+  })
 }
 
 /** 開発者ドロワーの文明セレクトを、いまの島の文明だけで作る（別島の文明を混ぜない）。 */
@@ -965,6 +1092,7 @@ function renderGame(): void {
   viewModeEl.value = app.viewMode
   matchModeEl.value = app.matchMode
   aiProfileEl.value = app.aiProfile
+  aiEngineEl.value = app.aiEngine
   aiAutoEl.checked = app.aiAutoPlay
   aiStepButton.disabled = !isAiTurn(app)
   aiRunTurnButton.disabled = !isAiTurn(app)
@@ -1279,47 +1407,7 @@ function renderContextDock(actions: ReturnType<typeof availableActions>, viewer:
   combatPreviewEl.innerHTML = template.content.firstElementChild?.innerHTML ?? ""
 }
 
-// ---- モーダル（開閉・フォーカス復帰・Esc・フォーカストラップ） ----
-const MODALS: readonly HTMLElement[] = [techModalEl, economyModalEl, guideModalEl, codexModalEl, resultModalEl, logDrawerEl]
-
-function openModal(modal: HTMLElement, caller: HTMLElement | null): void {
-  for (const other of MODALS) if (other !== modal) other.hidden = true
-  closeSettingsMenu()
-  lastModalReturnFocus = caller
-  modal.hidden = false
-  const target = modal.querySelector<HTMLButtonElement>("button.modal-close") ?? modal.querySelector<HTMLButtonElement>("button:not(:disabled)")
-  target?.focus()
-}
-
-function closeModal(modal: HTMLElement): void {
-  modal.hidden = true
-  const back = lastModalReturnFocus
-  lastModalReturnFocus = null
-  if (back !== null && back.isConnected && !back.hidden) back.focus()
-}
-
-function topOpenModal(): HTMLElement | null {
-  return MODALS.find((modal) => !modal.hidden) ?? null
-}
-
-/** Tab をモーダル内で循環させる。 */
-function trapTab(container: HTMLElement, event: KeyboardEvent): void {
-  const focusables = [...container.querySelectorAll<HTMLElement>("button, select, input, textarea, summary, [tabindex]:not([tabindex='-1'])")].filter(
-    (el) => !(el as HTMLButtonElement).disabled && !el.hidden && el.getClientRects().length > 0,
-  )
-  const first = focusables[0]
-  const last = focusables[focusables.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || !container.contains(active))) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && (active === last || !container.contains(active))) {
-    event.preventDefault()
-    first.focus()
-  }
-}
-
+// ---- モーダルの開閉・フォーカス復帰・Tab トラップは modal-manager.ts、結果モーダルは result-view.ts ----
 function closeSettingsMenu(): void {
   settingsMenuEl.hidden = true
   openSettingsButton.setAttribute("aria-expanded", "false")
@@ -1347,44 +1435,6 @@ function syncReplayControls(): void {
     replayOutputEl.value = ""
     replayOutputEl.hidden = true
     replayStatusEl.textContent = ""
-  }
-}
-
-function fillResultModal(obs: ReturnType<typeof projectObservation>): void {
-  const finished = obs.status === "Finished"
-  if (finished) {
-    const epilogue = getIslandFlavor(currentIslandId()).formatVictoryEpilogue(obs.winner, obs.victoryReason, app.civilizations)
-    resultTitleEl.textContent = epilogue.title
-    resultSubtitleEl.textContent = epilogue.subtitle
-    resultEpilogueEl.textContent = epilogue.body
-  } else {
-    resultTitleEl.textContent = "対局記録（全公開視点）"
-    resultSubtitleEl.textContent = "対局は進行中です"
-    resultEpilogueEl.textContent = ""
-  }
-  resultEpilogueBoxEl.hidden = !finished
-  resultDropEl.innerHTML = finished || hasPendingOverflowDrop(resultDropState) ? renderResultDropHtml(resultDropState, playerProfile) : ""
-  resultRematchButton.disabled = hasPendingOverflowDrop(resultDropState)
-  resultScoresEl.innerHTML = renderResultScoresHtml(buildEconomyHud(app.game, effectiveViewer(app)))
-}
-
-function renderResultModal(obs: ReturnType<typeof projectObservation>): void {
-  const finished = obs.status === "Finished"
-  openResultButton.hidden = !finished
-  openResultDevButton.hidden = !(finished || app.viewMode === "God")
-  syncReplayControls()
-  if (!finished) {
-    resultModalShownForCurrentFinish = false
-    resetResultDropState()
-    if (!resultModalEl.hidden && app.viewMode !== "God") resultModalEl.hidden = true
-    else if (!resultModalEl.hidden) fillResultModal(obs)
-    return
-  }
-  maybeAwardVictoryDrop(obs)
-  fillResultModal(obs)
-  if (!resultModalShownForCurrentFinish && app.screen === "playing" && ruinsModalEl.hidden && objectiveModalEl.hidden) {
-    resultModalShownForCurrentFinish = true
-    openModal(resultModalEl, null)
   }
 }
 
@@ -1522,7 +1572,15 @@ function onIslandCardClick(event: Event): void {
   const card = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button.island-card[data-island-id]") : null
   const id = card?.dataset.islandId
   if (id === undefined || !(ALL_ISLAND_IDS as readonly string[]).includes(id)) return
-  setApp(openIslandSetup(app, id as FlavorIslandId), false)
+  // 読み込んだ共有ビルドは別の島では使えない。島を替えたらビルドと表示を戻す。
+  if (opponentBuild !== null && opponentBuild.islandId !== id) {
+    opponentBuild = null
+    opponentBuildMessage = { text: "", tone: "info" }
+    opponentBuildInputEl.value = ""
+    setApp(syncCustomAbilitiesToApp(openIslandSetup(app, id as FlavorIslandId)), false)
+  } else {
+    setApp(openIslandSetup(app, id as FlavorIslandId), false)
+  }
   islandStartButton.focus()
 }
 islandCardsEl.addEventListener("click", onIslandCardClick)
@@ -1541,6 +1599,7 @@ for (const [player, container] of [
     const btn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-civ-id]") : null
     if (btn === null || btn.dataset.civId === undefined) return
     const civId = btn.dataset.civId
+    if (opponentBuild !== null && opponentSideOf(humanPlayerOfMode(app.matchMode)) === player) return
     setApp(setCivilization(app, player, civId), false)
     container.querySelector<HTMLButtonElement>(`button[data-civ-id="${civId}"]`)?.focus()
   })
@@ -1579,13 +1638,111 @@ setupModesEl.addEventListener("click", (event) => {
   setApp(syncCustomAbilitiesToApp(setMatchMode(app, mode)), false)
   setupModesEl.querySelector<HTMLButtonElement>(`button[data-setup-mode="${mode}"]`)?.focus()
 })
+// ---- Issue #12: 盤面の選択（固定6×6／生成盤面・島の型・シード） ----
+setupBoardPanelEl.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null
+  if (target === null) return
+  const modeBtn = target.closest<HTMLButtonElement>("button[data-board-mode]")
+  if (modeBtn !== null) {
+    const mode = BOARD_MODES.find((m) => m === modeBtn.dataset.boardMode)
+    if (mode === undefined) return
+    setApp(syncCustomAbilitiesToApp(setBoardMode(app, mode)), false)
+    setupBoardPanelEl.querySelector<HTMLButtonElement>(`button[data-board-mode="${mode}"]`)?.focus()
+    return
+  }
+  const button = target.closest<HTMLButtonElement>("button[id]")
+  if (button?.id === "board-seed-reroll") {
+    setApp(syncCustomAbilitiesToApp(rerollBoardSeed(app)), false)
+    setupBoardPanelEl.querySelector<HTMLButtonElement>("#board-seed-reroll")?.focus()
+  } else if (button?.id === "board-seed-apply") {
+    applyBoardSeedInput()
+  }
+})
+function applyBoardSeedInput(): void {
+  const input = setupBoardPanelEl.querySelector<HTMLInputElement>("#board-seed-input")
+  if (input === null) return
+  const seed = parseBoardSeedInput(input.value)
+  if (seed === null) {
+    input.setCustomValidity("0〜4294967295 の整数を入れてください")
+    input.reportValidity()
+    return
+  }
+  input.setCustomValidity("")
+  setApp(syncCustomAbilitiesToApp(setBoardSeed(app, seed)), false)
+  setupBoardPanelEl.querySelector<HTMLInputElement>("#board-seed-input")?.focus()
+}
+setupBoardPanelEl.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.id === "board-seed-input") {
+    event.preventDefault()
+    applyBoardSeedInput()
+  }
+})
+setupBoardPanelEl.addEventListener("change", (event) => {
+  if (!(event.target instanceof HTMLSelectElement) || event.target.id !== "board-archetype") return
+  const archetype = BOARD_ARCHETYPE_IDS.find((id) => id === (event.target as HTMLSelectElement).value)
+  if (archetype === undefined) return
+  setApp(syncCustomAbilitiesToApp(setBoardArchetype(app, archetype)), false)
+  setupBoardPanelEl.querySelector<HTMLSelectElement>("#board-archetype")?.focus()
+})
 setupAiProfileEl.addEventListener("change", () => {
   const profile = AI_PROFILES.find((p) => p === setupAiProfileEl.value)
   if (profile !== undefined) setApp(setAiProfile(app, profile), false)
 })
+// ---- Issue #6: ビルド共有・他人の文明 ----
+buildShareGoalEl.addEventListener("change", () => {
+  const goal = BUILD_VICTORY_GOALS.find((g) => g === buildShareGoalEl.value)
+  if (goal !== undefined) shareGoal = goal
+  buildShareCopyStatusEl.textContent = ""
+  renderBuildSharePanel()
+})
+buildShareCopyButton.addEventListener("click", () => {
+  const code = ownBuildCode()
+  const done = (text: string): void => {
+    buildShareCopyStatusEl.textContent = text
+  }
+  if (navigator.clipboard === undefined) {
+    done(`コピーできない環境です。手で写してください: ${code}`)
+    return
+  }
+  navigator.clipboard.writeText(code).then(
+    () => done("コピーしました"),
+    () => done(`コピーできませんでした。手で写してください: ${code}`),
+  )
+})
+function loadOpponentBuildFromInput(): void {
+  const result = decodeBuildCode(opponentBuildInputEl.value)
+  if (!result.ok) {
+    opponentBuildMessage = { text: `読み込めません: ${result.reason}`, tone: "error" }
+    renderBuildSharePanel()
+    opponentBuildInputEl.focus()
+    return
+  }
+  opponentBuild = result.build
+  opponentBuildMessage = { text: "", tone: "info" }
+  opponentBuildInputEl.value = encodeBuildCode(result.build)
+  setApp(syncCustomAbilitiesToApp(prepareOpponentBuildMatch(app, result.build)), false)
+  opponentBuildLoadButton.focus()
+}
+opponentBuildLoadButton.addEventListener("click", loadOpponentBuildFromInput)
+opponentBuildInputEl.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault()
+    loadOpponentBuildFromInput()
+  }
+})
+opponentBuildClearButton.addEventListener("click", () => {
+  opponentBuild = null
+  opponentBuildMessage = { text: "", tone: "info" }
+  setApp(syncCustomAbilitiesToApp(app), false)
+  opponentBuildInputEl.focus()
+})
+setupAiEngineEl.addEventListener("change", () => {
+  const engine = AI_ENGINES.find((e) => e === setupAiEngineEl.value)
+  if (engine !== undefined) setApp(setAiEngine(app, engine), false)
+})
 islandStartButton.addEventListener("click", () => {
   if (blockedByPendingDrop(islandStartButton)) return
-  resultModalShownForCurrentFinish = false
+  resetShownForCurrentFinish()
   resetResultDropState()
   dockPinned = false
   clearToastAndFx()
@@ -1616,7 +1773,7 @@ for (const [player, select] of [
 restartButton.addEventListener("click", () => {
   closeSettingsMenu()
   if (blockedByPendingDrop(restartButton)) return
-  resultModalShownForCurrentFinish = false
+  resetShownForCurrentFinish()
   dockPinned = false
   clearToastAndFx()
   closeSettingsMenu()
@@ -1667,6 +1824,18 @@ element("setup-rules").addEventListener("click", () => openModal(guideModalEl, e
 element("archipelago-rules").addEventListener("click", () => openModal(guideModalEl, element("archipelago-rules")))
 archipelagoCodexButton.addEventListener("click", () => openCodexModal(archipelagoCodexButton))
 codexCloseButton.addEventListener("click", () => closeModal(codexModalEl))
+archipelagoRecordsButton.addEventListener("click", () => openRecordsModal(archipelagoRecordsButton))
+openRecordsButton.addEventListener("click", () => openRecordsModal(openRecordsButton))
+recordsCloseButton.addEventListener("click", () => closeModal(recordsModalEl))
+recordsModalEl.addEventListener("click", (event) => {
+  if (event.target === recordsModalEl) closeModal(recordsModalEl)
+  const filterButton = event.target instanceof Element ? event.target.closest<HTMLElement>("button[data-records-island]") : null
+  if (filterButton === null) return
+  recordsIslandFilter = filterButton.dataset.recordsIsland === "" ? null : (filterButton.dataset.recordsIsland ?? null)
+  recordsBodyEl.innerHTML = renderRecordsModalHtml(playerProfile, recordsIslandFilter)
+  const key = filterButton.dataset.recordsIsland ?? ""
+  recordsBodyEl.querySelector<HTMLElement>(`button[data-records-island="${key}"]`)?.focus()
+})
 codexModalEl.addEventListener("click", (event) => {
   if (event.target === codexModalEl) closeModal(codexModalEl)
 })
@@ -1747,7 +1916,7 @@ openResultDevButton.addEventListener("click", () => {
 resultCloseButton.addEventListener("click", () => closeModal(resultModalEl))
 resultRematchButton.addEventListener("click", () => {
   if (blockedByPendingDrop(resultRematchButton)) return
-  resultModalShownForCurrentFinish = false
+  resetShownForCurrentFinish()
   resetResultDropState()
   resultModalEl.hidden = true
   dockPinned = false
@@ -1865,6 +2034,10 @@ matchModeEl.addEventListener("change", () => {
 aiProfileEl.addEventListener("change", () => {
   const profile = AI_PROFILES.find((p) => p === aiProfileEl.value)
   if (profile !== undefined) setApp(setAiProfile(app, profile), false)
+})
+aiEngineEl.addEventListener("change", () => {
+  const engine = AI_ENGINES.find((e) => e === aiEngineEl.value)
+  if (engine !== undefined) setApp(setAiEngine(app, engine), false)
 })
 aiAutoEl.addEventListener("change", () => setApp(toggleAiAutoPlay(app), false))
 aiStepButton.addEventListener("click", () => {

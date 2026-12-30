@@ -1,0 +1,153 @@
+[
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 16,
+    "n": 6,
+    "decisions": 350,
+    "meanMs": 49.0600002571429,
+    "p95Ms": 65.18495800000073,
+    "maxMs": 127.95433299999968,
+    "scorePct": 66.66666666666666,
+    "ciLow": 25.346238573799834,
+    "ciHigh": 100,
+    "scoreA": 66.66666666666667,
+    "scoreB": 66.66666666666667,
+    "reasons": {
+      "負:VpVictory": 2,
+      "勝:ScienceVictory": 3,
+      "勝:CapitalFall": 1
+    }
+  },
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 24,
+    "n": 6,
+    "decisions": 307,
+    "meanMs": 69.06755431596089,
+    "p95Ms": 94.7080419999993,
+    "maxMs": 264.4794159999997,
+    "scorePct": 100,
+    "ciLow": 100,
+    "ciHigh": 100,
+    "scoreA": 100,
+    "scoreB": 100,
+    "reasons": {
+      "勝:ScienceVictory": 6
+    }
+  },
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 32,
+    "n": 6,
+    "decisions": 310,
+    "meanMs": 91.70967663870965,
+    "p95Ms": 128.0785420000002,
+    "maxMs": 246.9791669999995,
+    "scorePct": 83.33333333333334,
+    "ciLow": 50.66666666666666,
+    "ciHigh": 100,
+    "scoreA": 66.66666666666667,
+    "scoreB": 100,
+    "reasons": {
+      "負:EconomicVictory": 1,
+      "勝:ScienceVictory": 4,
+      "勝:EconomicVictory": 1
+    }
+  },
+  {
+    "islandId": "astral_sanctuary",
+    "iterations": 40,
+    "n": 6,
+    "decisions": 323,
+    "meanMs": 113.55906833126933,
+    "p95Ms": 152.67483299999913,
+    "maxMs": 280.89658299999974,
+    "scorePct": 66.66666666666666,
+    "ciLow": 25.346238573799834,
+    "ciHigh": 100,
+    "scoreA": 66.66666666666667,
+    "scoreB": 66.66666666666667,
+    "reasons": {
+      "勝:ScienceVictory": 3,
+      "負:VpVictory": 2,
+      "勝:EconomicVictory": 1
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 16,
+    "n": 6,
+    "decisions": 233,
+    "meanMs": 47.80361463948502,
+    "p95Ms": 66.12883299999976,
+    "maxMs": 120.01795800000002,
+    "scorePct": 50,
+    "ciLow": 6.173067641004126,
+    "ciHigh": 93.82693235899588,
+    "scoreA": 66.66666666666667,
+    "scoreB": 33.333333333333336,
+    "reasons": {
+      "勝:ScienceVictory": 3,
+      "負:CapitalFall": 3
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 24,
+    "n": 6,
+    "decisions": 266,
+    "meanMs": 66.59735993609021,
+    "p95Ms": 95.03295899999966,
+    "maxMs": 184.2122919999997,
+    "scorePct": 0,
+    "ciLow": 0,
+    "ciHigh": 0,
+    "scoreA": 0,
+    "scoreB": 0,
+    "reasons": {
+      "負:ScienceVictory": 2,
+      "負:VpVictory": 2,
+      "負:CapitalFall": 2
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 32,
+    "n": 6,
+    "decisions": 248,
+    "meanMs": 88.36928834677417,
+    "p95Ms": 122.30312500000036,
+    "maxMs": 206.36175000000003,
+    "scorePct": 33.33333333333333,
+    "ciLow": 0,
+    "ciHigh": 74.65376142620016,
+    "scoreA": 33.333333333333336,
+    "scoreB": 33.333333333333336,
+    "reasons": {
+      "負:VpVictory": 2,
+      "負:ScienceVictory": 1,
+      "勝:ScienceVictory": 2,
+      "負:CapitalFall": 1
+    }
+  },
+  {
+    "islandId": "spore_veins",
+    "iterations": 40,
+    "n": 6,
+    "decisions": 245,
+    "meanMs": 117.63780187755094,
+    "p95Ms": 158.77591700000005,
+    "maxMs": 268.4297079999999,
+    "scorePct": 16.666666666666664,
+    "ciLow": 0,
+    "ciHigh": 49.33333333333334,
+    "scoreA": 33.333333333333336,
+    "scoreB": 0,
+    "reasons": {
+      "負:CapitalFall": 2,
+      "勝:ScienceVictory": 1,
+      "負:ScienceVictory": 1,
+      "負:EconomicVictory": 2
+    }
+  }
+]

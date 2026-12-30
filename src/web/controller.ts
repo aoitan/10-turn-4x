@@ -39,11 +39,23 @@ import {
 } from "../core/engine.ts"
 import type { AiCommand, AiDecision, AiProfile, CivilizationId, CommandResult, EngineState, ResourceVariant } from "../core/engine.ts"
 import { aiTieBreakSaltOf, publicRulesetOf } from "../core/ai-runner.ts"
+import type { SharedBuild } from "../core/build-code.ts"
+import { AI_ENGINES, stepIsmctsAiPlayer } from "../core/ismcts-ai.ts"
+import type { AiEngine } from "../core/ismcts-ai.ts"
 import type { BreakdownEntry, EffectSource, EffectSpec } from "../core/effects.ts"
 import type { GameEvent } from "../core/events.ts"
 import { computeDefinitionRevision, projectPublicRuleset } from "../core/extension-types.ts"
 import type { PublicRulesetView, ReplayRecord } from "../core/extension-types.ts"
 import { getCoreIslandManifest } from "../core/islands/index.ts"
+import {
+  BOARD_ARCHETYPE_IDS,
+  DEFAULT_BOARD_ARCHETYPE_ID,
+  nextBoardSeed,
+  normalizeBoardSeed,
+  withGeneratedBoard,
+} from "../core/board-generator.ts"
+import type { BoardArchetypeId } from "../core/board-generator.ts"
+import type { CoreIslandManifest } from "../core/extension-types.ts"
 import type { IslandId } from "../core/islands/index.ts"
 import { getBoardPreset } from "../core/map-graph.ts"
 import {
@@ -147,6 +159,12 @@ export interface LastAiDecision {
   readonly fallback: boolean
 }
 
+/** 島の盤面の種類（Issue #12）。fixed=島の固定 6×6 盤面、generated=島の型＋シードの生成盤面。 */
+export type BoardMode = "fixed" | "generated"
+export const BOARD_MODES: readonly BoardMode[] = Object.freeze(["fixed", "generated"])
+/** 生成盤面の既定シード（Issue #12 の検品帯の先頭）。 */
+export const DEFAULT_GENERATED_BOARD_SEED = 20460000
+
 /** 画面の段階（M14-WP6 の2ステップ導入）。archipelago=群島セレクト、setup=選択島のセットアップ、playing=本編。 */
 export type AppScreen = "archipelago" | "setup" | "playing"
 
@@ -166,6 +184,12 @@ export interface AppState {
   /** 開始以降に成功した操作（人間・AI）のコマンド列。ReplayRecord のエクスポート元。開始・やり直し・島切替でリセットする。 */
   readonly replayCommands: readonly AiCommand[]
   readonly boardId: BoardId
+  /** Issue #12: 島の盤面の種類（互換経路では使わない）。既定 fixed。 */
+  readonly boardMode: BoardMode
+  /** Issue #12: 生成盤面の島の型。 */
+  readonly boardArchetype: BoardArchetypeId
+  /** Issue #12: 生成盤面のシード（uint32）。 */
+  readonly boardSeed: number
   readonly game: EngineState
   readonly selectedUnitId: UnitId | null
   /** キーボードカーソルのあるマス。 */
@@ -191,6 +215,10 @@ export interface AppState {
   /** 対戦モード（既定は人間 vs 人間）。 */
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
+  /** 対戦相手 AI の方式（Issue #6）。heuristic（既定）か、霧を守る限定情報 MCTS（ismcts）。対局中も切り替えられる。 */
+  readonly aiEngine: AiEngine
+  /** ISMCTS 用: AI 手番で最初に StepMove した部隊（手番が替わる・やり直し・モード切替でクリア）。 */
+  readonly aiScoutFirstStep: UnitId | null
   /** AI 手番を約250ms間隔で自動進行するか。 */
   readonly aiAutoPlay: boolean
   /** AI 手番内に通行不能と分かった未探索マスの記憶（手番が替わる・やり直し・モード切替でクリア）。 */
@@ -497,7 +525,7 @@ export function predictSelectionCombat(app: AppState, targetTile: TileId): Comba
 export function exportReplayRecord(app: AppState): ReplayRecord | null {
   if (app.islandId === null) return null
   if (app.game.status !== "Finished" && app.viewMode !== "God") return null
-  const { ruleset, scenario } = getCoreIslandManifest(app.islandId)
+  const { ruleset, scenario } = islandManifestOf(app.islandId, app)
   return {
     schemaVersion: 1,
     islandId: app.islandId,
@@ -510,6 +538,7 @@ export function exportReplayRecord(app: AppState): ReplayRecord | null {
     ...(app.playerAbilities.A.length > 0 ? { abilitiesA: [...app.playerAbilities.A] } : {}),
     ...(app.playerAbilities.B.length > 0 ? { abilitiesB: [...app.playerAbilities.B] } : {}),
     rngSeed: app.game.config.rngSeed,
+    ...(app.boardMode === "generated" ? { generatedBoard: { archetypeId: app.boardArchetype, seed: app.boardSeed } } : {}),
     commands: app.replayCommands,
   }
 }
@@ -678,9 +707,31 @@ interface StartOptions {
   readonly playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>>
   readonly matchMode: MatchMode
   readonly aiProfile: AiProfile
+  readonly aiEngine: AiEngine
   readonly aiAutoPlay: boolean
   readonly islandId: IslandId | null
   readonly screen: AppScreen
+  readonly boardMode: BoardMode
+  readonly boardArchetype: BoardArchetypeId
+  readonly boardSeed: number
+}
+
+/** 島の盤面設定（Issue #12）。 */
+interface IslandBoardChoice {
+  readonly boardMode: BoardMode
+  readonly boardArchetype: BoardArchetypeId
+  readonly boardSeed: number
+}
+
+/** 島のマニフェスト（生成盤面なら Scenario だけを差し替えたもの）。 */
+function islandManifestOf(islandId: IslandId, board: IslandBoardChoice): CoreIslandManifest {
+  const base = getCoreIslandManifest(islandId)
+  return board.boardMode === "generated" ? withGeneratedBoard(base, { archetypeId: board.boardArchetype, seed: board.boardSeed }) : base
+}
+
+/** 現在の島対局のマニフェスト（互換経路は null）。 */
+export function currentIslandManifest(app: AppState): CoreIslandManifest | null {
+  return app.islandId === null ? null : islandManifestOf(app.islandId, app)
 }
 
 /** 島の初期状態（マニフェスト由来。霧・海進入・勝利閾値などは島の Ruleset が決める）。 */
@@ -688,8 +739,9 @@ function createIslandGame(
   islandId: IslandId,
   civilizations: Readonly<Record<PlayerId, string>>,
   playerAbilities: Readonly<Record<PlayerId, readonly CivAbilityId[]>>,
+  board: IslandBoardChoice,
 ): EngineState {
-  return createInitialStateFromIsland(getCoreIslandManifest(islandId), {
+  return createInitialStateFromIsland(islandManifestOf(islandId, board), {
     civA: civilizations.A,
     civB: civilizations.B,
     ...(playerAbilities.A.length > 0 ? { abilitiesA: playerAbilities.A } : {}),
@@ -701,12 +753,15 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
   const game =
     o.islandId === null
       ? createInitialState(o.boardId, configForState(o.seaPassable, o.fogEnabled, o.baseConfig, o.civilizations as Readonly<Record<PlayerId, CivilizationId>>))
-      : createIslandGame(o.islandId, o.civilizations, o.playerAbilities)
+      : createIslandGame(o.islandId, o.civilizations, o.playerAbilities, o)
   return {
     screen: o.screen,
     islandId: o.islandId,
     replayCommands: [],
     boardId: game.boardId,
+    boardMode: o.boardMode,
+    boardArchetype: o.boardArchetype,
+    boardSeed: o.boardSeed,
     game,
     selectedUnitId: null,
     cursorTile: firstUnitTile(game, 0),
@@ -721,6 +776,8 @@ function buildState(o: StartOptions, log: (game: EngineState) => readonly LogEnt
     recruiting: false,
     matchMode: o.matchMode,
     aiProfile: o.aiProfile,
+    aiEngine: o.aiEngine,
+    aiScoutFirstStep: null,
     aiAutoPlay: o.aiAutoPlay,
     aiBlockedUnexplored: [],
     lastAiDecision: null,
@@ -745,9 +802,13 @@ function startGame(state: AppState, overrides: Partial<StartOptions>, message: (
     playerAbilities: state.playerAbilities,
     matchMode: state.matchMode,
     aiProfile: state.aiProfile,
+    aiEngine: state.aiEngine,
     aiAutoPlay: state.aiAutoPlay,
     islandId: state.islandId,
     screen: state.screen,
+    boardMode: state.boardMode,
+    boardArchetype: state.boardArchetype,
+    boardSeed: state.boardSeed,
     ...overrides,
   }
   const label = o.islandId === null ? getBoardPreset(o.boardId).label : getIslandFlavor(o.islandId).title
@@ -762,6 +823,8 @@ export interface CreateAppOptions {
   readonly boardZoom?: BoardZoom
   readonly matchMode?: MatchMode
   readonly aiProfile?: AiProfile
+  /** 対戦相手 AI の方式（Issue #6。既定 heuristic）。 */
+  readonly aiEngine?: AiEngine
   readonly aiAutoPlay?: boolean
   /** 土台の設定（例: M4B_RULE_CONFIG は霧なし）。fogEnabled / seaPassable は設定の値に従う。 */
   readonly config?: RuleConfig
@@ -773,6 +836,10 @@ export interface CreateAppOptions {
   readonly islandId?: IslandId
   /** 開始時の画面段階。島指定なしの互換経路は既定 "playing"、島指定は既定 "playing"（ブラウザ起動は "archipelago" を渡す）。 */
   readonly screen?: AppScreen
+  /** Issue #12: 島の盤面の種類（既定 fixed）・生成盤面の型（既定 chokepoint_archipelago）・シード。 */
+  readonly boardMode?: BoardMode
+  readonly boardArchetype?: BoardArchetypeId
+  readonly boardSeed?: number
 }
 
 /** 記録を持たない開始状態。第1引数は盤面 ID、またはオプション（config で M4B_RULE_CONFIG などを指定できる）。 */
@@ -804,10 +871,43 @@ export function createAppState(boardOrOptions: BoardId | CreateAppOptions = "gri
       playerAbilities,
       matchMode: options.matchMode ?? "human-vs-human",
       aiProfile: options.aiProfile ?? "balanced",
+      aiEngine: options.aiEngine ?? "heuristic",
       aiAutoPlay: options.aiAutoPlay ?? true,
+      boardMode: options.boardMode ?? "fixed",
+      boardArchetype: options.boardArchetype ?? DEFAULT_BOARD_ARCHETYPE_ID,
+      boardSeed: normalizeBoardSeed(options.boardSeed ?? DEFAULT_GENERATED_BOARD_SEED),
     },
     () => [],
   )
+}
+
+// ---- Issue #12: 島の盤面（固定 6×6 ／ 生成盤面）の切替 ----
+
+/** 島の盤面の種類を切り替え、同じ島・設定で最初から始め直す。互換経路（島なし）では何もしない。 */
+export function setBoardMode(state: AppState, boardMode: BoardMode): AppState {
+  if (state.islandId === null || state.boardMode === boardMode || !BOARD_MODES.includes(boardMode)) return state
+  return startGame(state, { boardMode }, (label) => ({ kind: "GameRestarted", label }))
+}
+
+/** 生成盤面の島の型を選ぶ（生成盤面モードへ切り替える）。 */
+export function setBoardArchetype(state: AppState, boardArchetype: BoardArchetypeId): AppState {
+  if (state.islandId === null || !(BOARD_ARCHETYPE_IDS as readonly string[]).includes(boardArchetype)) return state
+  if (state.boardArchetype === boardArchetype && state.boardMode === "generated") return state
+  return startGame(state, { boardArchetype, boardMode: "generated" }, (label) => ({ kind: "GameRestarted", label }))
+}
+
+/** 生成盤面のシードを指定する（手入力。uint32 へ丸める。不正な値は無視）。生成盤面モードへ切り替える。 */
+export function setBoardSeed(state: AppState, seed: number): AppState {
+  if (state.islandId === null || !Number.isFinite(seed)) return state
+  const boardSeed = normalizeBoardSeed(seed)
+  if (state.boardSeed === boardSeed && state.boardMode === "generated") return state
+  return startGame(state, { boardSeed, boardMode: "generated" }, (label) => ({ kind: "GameRestarted", label }))
+}
+
+/** 生成盤面を再抽選する（生成盤面モードへ切り替える）。 */
+export function rerollBoardSeed(state: AppState): AppState {
+  if (state.islandId === null) return state
+  return startGame(state, { boardSeed: nextBoardSeed(state.boardSeed), boardMode: "generated" }, (label) => ({ kind: "GameRestarted", label }))
 }
 
 /** 勢力 player の文明を変更し、同じ盤面で最初からやり直す。 */
@@ -855,10 +955,26 @@ export function applyCustomCivToApp(
   human: PlayerId | null,
   useCustomCiv: boolean,
   equipped: readonly CivAbilityId[],
+  opponentEquipped: readonly CivAbilityId[] = [],
+  /** 共有ビルド（Issue #6）の相手なら、能力0個でも相手の固定文明を無印へ戻す（同じコードなら読込前の設定によらず同じ相手にする）。 */
+  opponentFromSharedBuild = false,
 ): AppState {
-  if (human === null || !useCustomCiv) return setPlayerAbilities(setPlayerAbilities(state, "A", []), "B", [])
-  const other: PlayerId = human === "A" ? "B" : "A"
-  return setPlayerAbilities(setPlayerAbilities(state, other, []), human, equipped, { resetCivToNone: true })
+  // Issue #6: 読み込んだ他人の文明（opponentEquipped）は相手側へ装備する。人間がいない（AI 同士・人間同士）ときは勢力 B を相手とみなす。
+  const opponent: PlayerId = human === "B" ? "A" : "B"
+  const opponentOptions = opponentFromSharedBuild ? { resetCivToNone: true } : undefined
+  if (human === null || !useCustomCiv) {
+    return setPlayerAbilities(setPlayerAbilities(state, opponent === "A" ? "B" : "A", []), opponent, opponentEquipped, opponentOptions)
+  }
+  return setPlayerAbilities(setPlayerAbilities(state, opponent, opponentEquipped, opponentOptions), human, equipped, { resetCivToNone: true })
+}
+
+/**
+ * 他人の文明（共有コード）と対戦する準備（Issue #6）。ビルドの島が今の島と違えばその島のセットアップへ移り、
+ * 相手 AI の方式を既定で ISMCTS（霧を守る限定情報 MCTS）にする。能力の装備は applyCustomCivToApp の opponentEquipped で行う。
+ */
+export function prepareOpponentBuildMatch(state: AppState, build: SharedBuild): AppState {
+  const moved = state.islandId === build.islandId ? state : openIslandSetup(state, build.islandId)
+  return setAiEngine(moved, "ismcts")
 }
 
 /** 島の文明を無印へそろえる（島切替・やり直し用）。 */
@@ -933,6 +1049,7 @@ export function setMatchMode(state: AppState, matchMode: MatchMode): AppState {
     ...state,
     matchMode,
     aiBlockedUnexplored: [],
+    aiScoutFirstStep: null,
     lastAiDecision: null,
     selectedUnitId: null,
     recruiting: false,
@@ -940,6 +1057,11 @@ export function setMatchMode(state: AppState, matchMode: MatchMode): AppState {
     hint: null,
     log: [...state.log, entry],
   }
+}
+
+/** 対戦相手 AI の方式を切り替える（Issue #6）。盤面はそのまま、対局中でも次の AI の手から効く。 */
+export function setAiEngine(state: AppState, aiEngine: AiEngine): AppState {
+  return state.aiEngine === aiEngine || !AI_ENGINES.includes(aiEngine) ? state : { ...state, aiEngine }
 }
 
 export function setAiProfile(state: AppState, aiProfile: AiProfile): AppState {
@@ -1182,19 +1304,49 @@ function applyResult(state: AppState, result: CommandResult, command?: AiCommand
 }
 
 /**
+ * 手番内の自軍の初回 StepMove 部隊（観測可能な自軍の行動履歴）を追跡する。Heuristic の手番でも記録し、手番途中で ISMCTS へ切り替えても
+ * 決定論化の履歴が実際の状態と食い違わないようにする。state.game.scoutFirstStepUnitId は読まない（霧の外の情報を持ち込まない）。
+ */
+function nextAiScoutFirstStep(
+  state: AppState,
+  before: EngineState,
+  outcome: { readonly advanced: boolean; readonly decision: { readonly command: AiCommand } | null },
+  ismcts: { readonly scoutFirstStepUnitId: UnitId | null } | null,
+): UnitId | null {
+  if (ismcts !== null) return ismcts.scoutFirstStepUnitId
+  const prev = state.aiScoutFirstStep
+  if (prev !== null) return prev
+  const command = outcome.decision?.command
+  if (outcome.advanced && command?.kind === "StepMove" && before.config.playerScoutVisionMode[before.activePlayer] === "first_step_once") return command.unitId
+  return null
+}
+
+/**
  * AI の1手を進める。手は core の stepAiPlayer が決め、結果は人間の通常コマンドと同じ規則（isEventObservableBy・projectEventForViewer）でログへ積む。
  * AI 手番でなければ変更なし。視点は effectiveViewer が人間に固定するので、AI 側の視界はここでは描かれない。
  */
 export function advanceAiStep(state: AppState): AppState {
   if (!isAiTurn(state)) return state
   const before = state.game
-  const outcome = stepAiPlayer(before, {
-    profile: state.aiProfile,
-    blockedUnexploredTiles: state.aiBlockedUnexplored,
-    // 島の対局では、同点崩しの塩を対局の元シードから局ごとに作る（同じ対局なら同じ手順。AI 自身は rngSeed を読まない）。
-    // 従来盤面（rulesetDef なし）は従来どおりタイル番号順。
-    ...(before.rulesetDef !== undefined ? { tieBreakSalt: aiTieBreakSaltOf(before.config.rngSeed, before.activePlayer) } : {}),
-  })
+  // Issue #6: ISMCTS は霧を守る限定情報 MCTS の公開ファサード（観測コンテキストだけで探索。探索の種は対局の元シード・勢力・ターン・手数から導出）。
+  const ismcts =
+    state.aiEngine === "ismcts"
+      ? stepIsmctsAiPlayer(before, {
+          profile: state.aiProfile,
+          blockedUnexploredTiles: state.aiBlockedUnexplored,
+          scoutFirstStepUnitId: state.aiScoutFirstStep,
+          decisionIndex: state.replayCommands.length,
+        })
+      : null
+  const outcome =
+    ismcts ??
+    stepAiPlayer(before, {
+      profile: state.aiProfile,
+      blockedUnexploredTiles: state.aiBlockedUnexplored,
+      // 島の対局では、同点崩しの塩を対局の元シードから局ごとに作る（同じ対局なら同じ手順。AI 自身は rngSeed を読まない）。
+      // 従来盤面（rulesetDef なし）は従来どおりタイル番号順。
+      ...(before.rulesetDef !== undefined ? { tieBreakSalt: aiTieBreakSaltOf(before.config.rngSeed, before.activePlayer) } : {}),
+    })
   if (!outcome.advanced) return state
   const after = outcome.state
   const turnPassed = after.activePlayer !== before.activePlayer || after.turn !== before.turn
@@ -1209,6 +1361,7 @@ export function advanceAiStep(state: AppState): AppState {
     lastEventBatchSeq: state.lastEventBatchSeq + 1,
     replayCommands: outcome.decision === null ? state.replayCommands : [...state.replayCommands, outcome.decision.command],
     aiBlockedUnexplored: turnPassed || after.status === "Finished" ? [] : outcome.blockedUnexploredTiles,
+    aiScoutFirstStep: turnPassed || after.status === "Finished" ? null : nextAiScoutFirstStep(state, before, outcome, ismcts),
     lastAiDecision: outcome.decision === null ? state.lastAiDecision : { player: before.activePlayer, decision: outcome.decision, fallback: outcome.fallback },
     selectedUnitId: keepSelected ? selected : null,
     recruiting: false,
@@ -1251,6 +1404,7 @@ export function visibleAiStatus(app: AppState): string {
   return formatAiStatusText({
     matchMode,
     profile: app.aiProfile,
+    engine: app.aiEngine,
     thinkingPlayer: isAiTurn(app) ? app.game.activePlayer : null,
     last: last === null ? null : { player: last.player, reason: revealed ? last.decision.reason : null, score: revealed ? last.decision.score : null, fallback: last.fallback },
   })

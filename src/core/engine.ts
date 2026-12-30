@@ -16,6 +16,7 @@ import type { GameEvent } from "./events.ts"
 import { DEFAULT_RESOURCE_SLOT_ID, computeDefinitionRevision, resolveDefaultArchetype } from "./extension-types.ts"
 import type { CoreIslandManifest, InitialUnitId, ReplayRecord, ScenarioDefinition } from "./extension-types.ts"
 import { scenarioRoadThreshold, validateCoreIslandManifest } from "./island-validator.ts"
+import { isBoardArchetypeId, withGeneratedBoard } from "./board-generator.ts"
 import { buildCustomGraph, buildHexGrid, getBoardPreset } from "./map-graph.ts"
 import type { BoardPreset, MapGraph } from "./map-graph.ts"
 import { createInitialFogState } from "./observation.ts"
@@ -161,6 +162,7 @@ export {
   M10_RULE_CONFIG,
   M15_RULE_CONFIG,
   M16_RULE_CONFIG,
+  M17_RULE_CONFIG,
   RESOURCE_VARIANTS,
   SCOUT_VISION_MODES,
   getEconomicVictoryTreasury,
@@ -582,6 +584,8 @@ export function createInitialStateFromIsland(manifest: CoreIslandManifest, optio
   const base = ruleset.baseConfig
   const config = createRuleConfig({
     ...base,
+    // 旧版定義（キー自体が無い）は createRuleConfig の現行既定値 true に化けさせず false（連動なし）として再生する。
+    ...(Object.hasOwn(base, "objectivesByRuinsReward") && base.objectivesByRuinsReward !== undefined ? {} : { objectivesByRuinsReward: false }),
     initialHp: archetype.maxHp,
     attackPower: archetype.attackPower,
     moveLimit: archetype.moveLimit,
@@ -658,8 +662,14 @@ export interface ReplayResult {
  */
 export function replayRecord(record: ReplayRecord, resolveIsland: (islandId: string) => CoreIslandManifest): ReplayResult {
   if (record.schemaVersion !== 1) throw new RangeError(`未対応の ReplayRecord.schemaVersion: ${String(record.schemaVersion)}`)
-  const manifest = resolveIsland(record.islandId)
-  if (manifest.islandId !== record.islandId) throw new RangeError(`islandId 不一致: ${record.islandId} / ${manifest.islandId}`)
+  const baseManifest = resolveIsland(record.islandId)
+  if (baseManifest.islandId !== record.islandId) throw new RangeError(`islandId 不一致: ${record.islandId} / ${baseManifest.islandId}`)
+  // Issue #12: 生成盤面の対局は、(islandId, archetypeId, seed) から同じ Scenario を作り直す（以下の ID・改訂ハッシュ照合はそのまま）。
+  const generated = record.generatedBoard
+  if (generated !== undefined && !isBoardArchetypeId(generated.archetypeId)) {
+    throw new RangeError(`未知の島の型: ${String(generated.archetypeId)}`)
+  }
+  const manifest = generated === undefined ? baseManifest : withGeneratedBoard(baseManifest, generated)
   const { ruleset, scenario } = manifest
   if (ruleset.id !== record.rulesetId) throw new RangeError(`rulesetId 不一致: ${record.rulesetId} / ${ruleset.id}`)
   if (scenario.id !== record.scenarioId) throw new RangeError(`scenarioId 不一致: ${record.scenarioId} / ${scenario.id}`)

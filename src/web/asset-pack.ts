@@ -111,6 +111,8 @@ const buildIslandPackSlots = (packId: string, specs: Readonly<Record<string, Raw
 }
 
 const ASTRAL_SLOTS = buildIslandPackSlots("astral_sanctuary", {
+  "terrain.plain": { file: "terrain_plain.png", width: 160, height: 185, bounds: { w: 160, h: 185 }, memory: true },
+  "terrain.sea": { file: "terrain_sea.png", width: 192, height: 222, bounds: { w: 160, h: 185 }, memory: true },
   "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 136, bounds: { w: 176, h: 163 }, memory: true },
   "feature.forest": { file: "feature_forest.png", width: 144, height: 138, bounds: { w: 120, h: 105 }, memory: true },
   "feature.hill": { file: "feature_hill.png", width: 144, height: 107, bounds: { w: 120, h: 105 }, memory: true },
@@ -128,6 +130,8 @@ const ASTRAL_SLOTS = buildIslandPackSlots("astral_sanctuary", {
 })
 
 const FERRO_SLOTS = buildIslandPackSlots("ferro_cogs", {
+  "terrain.plain": { file: "terrain_plain.png", width: 160, height: 185, bounds: { w: 160, h: 185 }, memory: true },
+  "terrain.sea": { file: "terrain_sea.png", width: 192, height: 222, bounds: { w: 160, h: 185 }, memory: true },
   "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 133, bounds: { w: 176, h: 163 }, memory: true },
   "feature.forest": { file: "feature_forest.png", width: 146, height: 146, bounds: { w: 120, h: 105 }, memory: true },
   "feature.hill": { file: "feature_hill.png", width: 146, height: 103, bounds: { w: 120, h: 105 }, memory: true },
@@ -145,6 +149,8 @@ const FERRO_SLOTS = buildIslandPackSlots("ferro_cogs", {
 })
 
 const SPORE_SLOTS = buildIslandPackSlots("spore_veins", {
+  "terrain.plain": { file: "terrain_plain.png", width: 176, height: 203, bounds: { w: 160, h: 185 }, memory: true },
+  "terrain.sea": { file: "terrain_sea.png", width: 176, height: 203, bounds: { w: 160, h: 185 }, memory: true },
   "terrain.mountain": { file: "terrain_mountain.png", width: 200, height: 136, bounds: { w: 176, h: 163 }, memory: true },
   "feature.forest": { file: "feature_forest.png", width: 140, height: 146, bounds: { w: 120, h: 105 }, memory: true },
   "feature.hill": { file: "feature_hill.png", width: 146, height: 128, bounds: { w: 120, h: 105 }, memory: true },

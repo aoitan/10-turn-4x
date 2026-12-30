@@ -22,6 +22,8 @@ const DEFAULT_PACKS = ["astral_sanctuary", "ferro_cogs", "spore_veins"]
 /** [スロットdir, 論理ID, civ 変種あり, memory 変種あり]
  * @type {ReadonlyArray<readonly [string, string, boolean, boolean]>} */
 const REQUIRED_SLOTS = [
+  ["terrain_plain", "terrain.plain", false, true],
+  ["terrain_sea", "terrain.sea", false, true],
   ["terrain_mountain", "terrain.mountain", false, true],
   ["feature_forest", "feature.forest", false, true],
   ["feature_hill", "feature.hill", false, true],
@@ -251,7 +253,7 @@ for (const [packId, manifest] of Object.entries(ASSET_PACKS)) {
   }
 }
 
-// ---------- 3. 対象パックごとの 13 必須契約 ----------
+// ---------- 3. 対象パックごとの 15 必須契約 ----------
 const verdictStats = { accepted: 0, rejected_vlm: 0, other: 0 }
 for (const pack of TARGET_PACKS) {
   const pdir = join(PACKS_DIR, pack)

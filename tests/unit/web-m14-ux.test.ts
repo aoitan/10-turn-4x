@@ -225,17 +225,41 @@ describe("AssetPackManifest: 未生成スロットは null でベクター SVG �
     for (const key of Object.keys(override.slots)) delete override.slots[key]
   }
 
-  it("3島の pack は WP-8 Stage 2 として必須13＋探索済遺跡を静的登録し、任意背景地形や未知島は resolveAssetSlot が null", () => {
+  it("3島の pack は必須15（平地・海を含む）＋探索済遺跡を静的登録し、未知島は resolveAssetSlot が null", () => {
     expect(LOGICAL_ASSET_IDS.length).toBe(16)
-    const expectedRegistered = LOGICAL_ASSET_IDS.filter((id) => id !== "terrain.plain" && id !== "terrain.sea")
     for (const id of ISLANDS) {
       expect(ASSET_PACKS[id].islandId).toBe(id)
-      for (const logical of expectedRegistered) expect(resolveAssetSlot(id, logical), `${id}/${logical}`).not.toBeNull()
-      expect(resolveAssetSlot(id, "terrain.plain")).toBeNull()
-      expect(resolveAssetSlot(id, "terrain.sea")).toBeNull()
+      for (const logical of LOGICAL_ASSET_IDS) expect(resolveAssetSlot(id, logical), `${id}/${logical}`).not.toBeNull()
+      for (const logical of ["terrain.plain", "terrain.sea"]) {
+        const slot = resolveAssetSlot(id, logical)
+        expect(slot?.memorySpritePath, `${id}/${logical} memory`).toMatch(/_memory\.png$/)
+      }
     }
     expect(resolveAssetSlot("unknown_island", "terrain.plain")).toBeNull()
     expect(resolveAssetSlot(null, "terrain.plain")).toBeNull()
+  })
+
+  it("3島の平地・海は視界内と記憶の両方で六角クリップ付き <image> を敷き、記憶では _memory.png を使う", () => {
+    reset()
+    for (const id of ISLANDS) {
+      const visible = renderBoardSvg(buildBoardView(playing(id)))
+      const fog = renderBoardSvg(buildBoardView(createAppState({ islandId: id, screen: "playing", viewMode: "A" })))
+      for (const [kind, file] of [["Plain", "terrain_plain"], ["Sea", "terrain_sea"]] as const) {
+        const tag = new RegExp(`<image data-terrain-art="${kind}" href="\\./assets/packs/${id}/${file}\\.png"[^>]*preserveAspectRatio="xMidYMid slice" clip-path="url\\(#hex-ground-clip-\\d+\\)"`)
+        expect(visible, `${id}/${kind} visible`).toMatch(tag)
+      }
+      expect(visible).toContain("<clipPath")
+      expect(visible).not.toContain("<rect")
+      // 記憶表示: 全マスを Explored（視界外の探索済み）へ差し替えた観測で描き、_memory.png の <image> が出ることを確認する。
+      const base = buildBoardView(playing(id))
+      const tiles = Object.fromEntries(Object.entries(base.obs.tiles).map(([k, t]) => [k, { ...t, visibility: "Explored" as const }]))
+      const memorySvg = renderBoardSvg({ ...base, obs: { ...base.obs, tiles } } as typeof base)
+      for (const [kind, file] of [["Plain", "terrain_plain"], ["Sea", "terrain_sea"]] as const) {
+        expect(memorySvg, `${id}/${kind} memory`).toMatch(new RegExp(`<image data-terrain-art="${kind}" href="\\./assets/packs/${id}/${file}_memory\\.png"`))
+        expect(memorySvg).not.toMatch(new RegExp(`<image data-terrain-art="${kind}" href="\\./assets/packs/${id}/${file}\\.png"`))
+      }
+      expect(fog).toContain("<image")
+    }
   })
 
   it("未登録スロット（古典地中海の地形・首都・駒）ではベクター SVG（polygon / path / circle）へフォールバックし <rect> を出さない", () => {

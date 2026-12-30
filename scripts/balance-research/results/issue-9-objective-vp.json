@@ -1,0 +1,1107 @@
+{
+  "options": {
+    "island": "astral_sanctuary",
+    "checkIslands": [
+      "ferro_cogs",
+      "spore_veins"
+    ],
+    "seeds": 100,
+    "baseSeed": 20430000,
+    "vps": [
+      8,
+      12,
+      16,
+      20
+    ],
+    "objectives": [
+      "defeat",
+      "reach",
+      "capture",
+      "elite_few"
+    ],
+    "searchSalt": 2602434569,
+    "verify": false,
+    "out": "scripts/balance-research/results/issue-9-objective-vp.md",
+    "json": "scripts/balance-research/results/issue-9-objective-vp.json"
+  },
+  "infoRegime": "observation_only_fog_on",
+  "natural": {
+    "islandId": "astral_sanctuary",
+    "objective": "natural",
+    "vp": 12,
+    "games": 200,
+    "forcedOk": 200,
+    "preT3": 2,
+    "achievePct": 58,
+    "achievePctN": 43.5,
+    "avgObjectiveVp": 7,
+    "vpDiffMean": -0.2,
+    "vpDiffMedian": 0,
+    "vpDiffMeanAchieved": 3.4,
+    "winPctP": 53.5,
+    "winPctN": 49,
+    "winDiffPt": 4.5,
+    "winDiffCi95": [
+      -2.6,
+      11.6
+    ],
+    "scorePctP": 53.5,
+    "reasonsP": {
+      "x:EconomicVictory": 32,
+      "opp:ScienceVictory": 38,
+      "x:CapitalFall": 23,
+      "x:ScienceVictory": 49,
+      "opp:EconomicVictory": 29,
+      "opp:CapitalFall": 19,
+      "x:VpVictory": 3,
+      "opp:VpVictory": 7
+    },
+    "reasonsN": {
+      "x:EconomicVictory": 20,
+      "x:ScienceVictory": 62,
+      "opp:ScienceVictory": 46,
+      "x:CapitalFall": 12,
+      "opp:EconomicVictory": 26,
+      "opp:CapitalFall": 24,
+      "x:VpVictory": 4,
+      "opp:VpVictory": 6
+    }
+  },
+  "cells": [
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "defeat",
+      "vp": 8,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 86,
+      "achievePctN": 83.5,
+      "avgObjectiveVp": 6.9,
+      "vpDiffMean": 2.7,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 4.9,
+      "winPctP": 48,
+      "winPctN": 49.5,
+      "winDiffPt": -1.5,
+      "winDiffCi95": [
+        -6.8,
+        3.8
+      ],
+      "scorePctP": 48,
+      "reasonsP": {
+        "x:EconomicVictory": 22,
+        "opp:ScienceVictory": 42,
+        "x:CapitalFall": 14,
+        "opp:EconomicVictory": 31,
+        "x:ScienceVictory": 56,
+        "opp:CapitalFall": 20,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 11
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 21,
+        "x:ScienceVictory": 62,
+        "opp:ScienceVictory": 45,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "defeat",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 86,
+      "achievePctN": 83.5,
+      "avgObjectiveVp": 10.3,
+      "vpDiffMean": -0.1,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 2.7,
+      "winPctP": 50.5,
+      "winPctN": 49.5,
+      "winDiffPt": 1,
+      "winDiffCi95": [
+        -4.6,
+        6.6
+      ],
+      "scorePctP": 50.5,
+      "reasonsP": {
+        "x:EconomicVictory": 17,
+        "x:VpVictory": 5,
+        "opp:ScienceVictory": 44,
+        "x:CapitalFall": 17,
+        "opp:EconomicVictory": 23,
+        "x:ScienceVictory": 62,
+        "opp:CapitalFall": 18,
+        "opp:VpVictory": 14
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 21,
+        "x:ScienceVictory": 62,
+        "opp:ScienceVictory": 45,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "defeat",
+      "vp": 16,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 84,
+      "achievePctN": 83.5,
+      "avgObjectiveVp": 13.4,
+      "vpDiffMean": -7.8,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": -4.1,
+      "winPctP": 53,
+      "winPctN": 50.5,
+      "winDiffPt": 2.5,
+      "winDiffCi95": [
+        -3.8,
+        8.8
+      ],
+      "scorePctP": 53.3,
+      "reasonsP": {
+        "x:EconomicVictory": 17,
+        "x:VpVictory": 5,
+        "x:ScienceVictory": 59,
+        "opp:ScienceVictory": 36,
+        "x:CapitalFall": 25,
+        "opp:EconomicVictory": 30,
+        "opp:CapitalFall": 18,
+        "opp:VpVictory": 9,
+        "draw": 1
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 22,
+        "x:ScienceVictory": 63,
+        "opp:ScienceVictory": 42,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6,
+        "draw": 1
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "defeat",
+      "vp": 20,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 86,
+      "achievePctN": 83.5,
+      "avgObjectiveVp": 17.2,
+      "vpDiffMean": -4.8,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 0.9,
+      "winPctP": 52,
+      "winPctN": 51,
+      "winDiffPt": 1,
+      "winDiffCi95": [
+        -5.8,
+        7.8
+      ],
+      "scorePctP": 52,
+      "reasonsP": {
+        "x:ScienceVictory": 63,
+        "opp:ScienceVictory": 41,
+        "x:CapitalFall": 23,
+        "opp:CapitalFall": 17,
+        "x:EconomicVictory": 13,
+        "x:VpVictory": 5,
+        "opp:EconomicVictory": 26,
+        "opp:VpVictory": 12
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 22,
+        "x:ScienceVictory": 64,
+        "opp:ScienceVictory": 41,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6,
+        "draw": 1
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "reach",
+      "vp": 8,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 72,
+      "achievePctN": 65.5,
+      "avgObjectiveVp": 5.8,
+      "vpDiffMean": 3.5,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 14.3,
+      "winPctP": 49.5,
+      "winPctN": 49.5,
+      "winDiffPt": 0,
+      "winDiffCi95": [
+        -6.4,
+        6.4
+      ],
+      "scorePctP": 49.8,
+      "reasonsP": {
+        "x:EconomicVictory": 24,
+        "opp:ScienceVictory": 43,
+        "x:CapitalFall": 20,
+        "x:VpVictory": 3,
+        "opp:EconomicVictory": 27,
+        "x:ScienceVictory": 52,
+        "opp:CapitalFall": 18,
+        "opp:VpVictory": 12,
+        "draw": 1
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 21,
+        "x:ScienceVictory": 62,
+        "opp:ScienceVictory": 45,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "reach",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 77.5,
+      "achievePctN": 65.5,
+      "avgObjectiveVp": 9.3,
+      "vpDiffMean": 1.5,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 13.9,
+      "winPctP": 53,
+      "winPctN": 49.5,
+      "winDiffPt": 3.5,
+      "winDiffCi95": [
+        -3.1,
+        10.1
+      ],
+      "scorePctP": 53,
+      "reasonsP": {
+        "x:EconomicVictory": 26,
+        "opp:ScienceVictory": 39,
+        "x:CapitalFall": 24,
+        "x:VpVictory": 1,
+        "x:ScienceVictory": 55,
+        "opp:EconomicVictory": 29,
+        "opp:CapitalFall": 20,
+        "opp:VpVictory": 6
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 21,
+        "x:ScienceVictory": 62,
+        "opp:ScienceVictory": 45,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "reach",
+      "vp": 16,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 82,
+      "achievePctN": 65.5,
+      "avgObjectiveVp": 13.1,
+      "vpDiffMean": 10.1,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 18.8,
+      "winPctP": 56.5,
+      "winPctN": 50,
+      "winDiffPt": 6.5,
+      "winDiffCi95": [
+        -0.5,
+        13.5
+      ],
+      "scorePctP": 56.5,
+      "reasonsP": {
+        "x:EconomicVictory": 34,
+        "x:ScienceVictory": 58,
+        "opp:ScienceVictory": 36,
+        "x:CapitalFall": 18,
+        "opp:VpVictory": 6,
+        "opp:CapitalFall": 22,
+        "opp:EconomicVictory": 23,
+        "x:VpVictory": 3
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 22,
+        "x:ScienceVictory": 62,
+        "opp:ScienceVictory": 43,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6,
+        "draw": 1
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "reach",
+      "vp": 20,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 85,
+      "achievePctN": 65.5,
+      "avgObjectiveVp": 17,
+      "vpDiffMean": 11.1,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 18.4,
+      "winPctP": 60.5,
+      "winPctN": 50.5,
+      "winDiffPt": 10,
+      "winDiffCi95": [
+        3.6,
+        16.4
+      ],
+      "scorePctP": 60.5,
+      "reasonsP": {
+        "x:EconomicVictory": 31,
+        "opp:EconomicVictory": 20,
+        "opp:ScienceVictory": 32,
+        "x:CapitalFall": 20,
+        "x:ScienceVictory": 64,
+        "opp:CapitalFall": 21,
+        "x:VpVictory": 6,
+        "opp:VpVictory": 6
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 22,
+        "x:ScienceVictory": 63,
+        "opp:ScienceVictory": 42,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6,
+        "draw": 1
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "capture",
+      "vp": 8,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 26,
+      "achievePctN": 20,
+      "avgObjectiveVp": 2.1,
+      "vpDiffMean": -0.9,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": -16.7,
+      "winPctP": 49,
+      "winPctN": 48,
+      "winDiffPt": 1,
+      "winDiffCi95": [
+        -6.4,
+        8.4
+      ],
+      "scorePctP": 49,
+      "reasonsP": {
+        "opp:EconomicVictory": 35,
+        "x:CapitalFall": 19,
+        "x:ScienceVictory": 54,
+        "x:EconomicVictory": 21,
+        "opp:CapitalFall": 18,
+        "opp:ScienceVictory": 41,
+        "opp:VpVictory": 8,
+        "x:VpVictory": 4
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 3,
+        "opp:VpVictory": 7
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "capture",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 28.5,
+      "achievePctN": 20,
+      "avgObjectiveVp": 3.4,
+      "vpDiffMean": 5.9,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": -17.6,
+      "winPctP": 54.5,
+      "winPctN": 48,
+      "winDiffPt": 6.5,
+      "winDiffCi95": [
+        -1,
+        14
+      ],
+      "scorePctP": 54.5,
+      "reasonsP": {
+        "opp:EconomicVictory": 28,
+        "opp:ScienceVictory": 38,
+        "x:CapitalFall": 20,
+        "x:ScienceVictory": 50,
+        "x:VpVictory": 5,
+        "x:EconomicVictory": 34,
+        "opp:CapitalFall": 16,
+        "opp:VpVictory": 9
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 3,
+        "opp:VpVictory": 7
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "capture",
+      "vp": 16,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 44.5,
+      "achievePctN": 20,
+      "avgObjectiveVp": 7.1,
+      "vpDiffMean": 15.3,
+      "vpDiffMedian": 12.5,
+      "vpDiffMeanAchieved": 12.8,
+      "winPctP": 56,
+      "winPctN": 48,
+      "winDiffPt": 8,
+      "winDiffCi95": [
+        0.6,
+        15.4
+      ],
+      "scorePctP": 56,
+      "reasonsP": {
+        "x:EconomicVictory": 39,
+        "opp:CapitalFall": 21,
+        "x:CapitalFall": 17,
+        "opp:EconomicVictory": 26,
+        "x:ScienceVictory": 49,
+        "opp:VpVictory": 5,
+        "opp:ScienceVictory": 36,
+        "x:VpVictory": 7
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 3,
+        "opp:VpVictory": 7
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "capture",
+      "vp": 20,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 53,
+      "achievePctN": 20,
+      "avgObjectiveVp": 10.6,
+      "vpDiffMean": 16.6,
+      "vpDiffMedian": 14.5,
+      "vpDiffMeanAchieved": 24.6,
+      "winPctP": 55,
+      "winPctN": 48.5,
+      "winDiffPt": 6.5,
+      "winDiffCi95": [
+        -0.9,
+        13.9
+      ],
+      "scorePctP": 55,
+      "reasonsP": {
+        "x:EconomicVictory": 34,
+        "opp:ScienceVictory": 37,
+        "opp:CapitalFall": 20,
+        "x:CapitalFall": 21,
+        "x:ScienceVictory": 45,
+        "opp:EconomicVictory": 24,
+        "x:VpVictory": 10,
+        "opp:VpVictory": 9
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 4,
+        "opp:VpVictory": 6
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "elite_few",
+      "vp": 8,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 48,
+      "achievePctN": 12,
+      "avgObjectiveVp": 3.8,
+      "vpDiffMean": -27.4,
+      "vpDiffMedian": -30,
+      "vpDiffMeanAchieved": -26.5,
+      "winPctP": 41.5,
+      "winPctN": 48,
+      "winDiffPt": -6.5,
+      "winDiffCi95": [
+        -13.5,
+        0.5
+      ],
+      "scorePctP": 41.5,
+      "reasonsP": {
+        "x:ScienceVictory": 77,
+        "opp:EconomicVictory": 37,
+        "opp:ScienceVictory": 51,
+        "opp:CapitalFall": 26,
+        "x:CapitalFall": 6,
+        "opp:VpVictory": 3
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 3,
+        "opp:VpVictory": 7
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "elite_few",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 59,
+      "achievePctN": 12,
+      "avgObjectiveVp": 7.1,
+      "vpDiffMean": -30.4,
+      "vpDiffMedian": -33,
+      "vpDiffMeanAchieved": -28,
+      "winPctP": 39.5,
+      "winPctN": 48,
+      "winDiffPt": -8.5,
+      "winDiffCi95": [
+        -16.3,
+        -0.7
+      ],
+      "scorePctP": 39.5,
+      "reasonsP": {
+        "opp:ScienceVictory": 55,
+        "opp:EconomicVictory": 32,
+        "x:ScienceVictory": 74,
+        "opp:CapitalFall": 29,
+        "opp:VpVictory": 5,
+        "x:CapitalFall": 5
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 3,
+        "opp:VpVictory": 7
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "elite_few",
+      "vp": 16,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 65.5,
+      "achievePctN": 12,
+      "avgObjectiveVp": 10.5,
+      "vpDiffMean": -31.4,
+      "vpDiffMedian": -32.5,
+      "vpDiffMeanAchieved": -34.3,
+      "winPctP": 39,
+      "winPctN": 48,
+      "winDiffPt": -9,
+      "winDiffCi95": [
+        -17,
+        -1
+      ],
+      "scorePctP": 39,
+      "reasonsP": {
+        "x:ScienceVictory": 72,
+        "opp:EconomicVictory": 34,
+        "opp:ScienceVictory": 52,
+        "x:VpVictory": 2,
+        "opp:CapitalFall": 29,
+        "opp:VpVictory": 7,
+        "x:CapitalFall": 4
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 3,
+        "opp:VpVictory": 7
+      }
+    },
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "elite_few",
+      "vp": 20,
+      "games": 200,
+      "forcedOk": 198,
+      "preT3": 2,
+      "achievePct": 66.5,
+      "achievePctN": 12,
+      "avgObjectiveVp": 13.3,
+      "vpDiffMean": -29.3,
+      "vpDiffMedian": -33,
+      "vpDiffMeanAchieved": -27.9,
+      "winPctP": 40,
+      "winPctN": 48,
+      "winDiffPt": -8,
+      "winDiffCi95": [
+        -16.1,
+        0.1
+      ],
+      "scorePctP": 40,
+      "reasonsP": {
+        "x:ScienceVictory": 74,
+        "opp:EconomicVictory": 35,
+        "opp:ScienceVictory": 47,
+        "x:VpVictory": 2,
+        "opp:CapitalFall": 32,
+        "opp:VpVictory": 6,
+        "x:CapitalFall": 4
+      },
+      "reasonsN": {
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 61,
+        "opp:ScienceVictory": 47,
+        "x:CapitalFall": 12,
+        "opp:EconomicVictory": 26,
+        "opp:CapitalFall": 24,
+        "x:VpVictory": 3,
+        "opp:VpVictory": 7
+      }
+    }
+  ],
+  "checks": [
+    {
+      "islandId": "ferro_cogs",
+      "objective": "defeat",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 195,
+      "preT3": 5,
+      "achievePct": 83.5,
+      "achievePctN": 82,
+      "avgObjectiveVp": 10,
+      "vpDiffMean": -7.3,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": -2.3,
+      "winPctP": 53.5,
+      "winPctN": 56.5,
+      "winDiffPt": -3,
+      "winDiffCi95": [
+        -10.1,
+        4.1
+      ],
+      "scorePctP": 53.5,
+      "reasonsP": {
+        "x:VpVictory": 30,
+        "x:CapitalFall": 25,
+        "opp:ScienceVictory": 32,
+        "opp:VpVictory": 40,
+        "x:ScienceVictory": 42,
+        "opp:CapitalFall": 15,
+        "x:EconomicVictory": 10,
+        "opp:EconomicVictory": 6
+      },
+      "reasonsN": {
+        "x:VpVictory": 40,
+        "x:CapitalFall": 17,
+        "opp:ScienceVictory": 39,
+        "opp:VpVictory": 25,
+        "opp:CapitalFall": 17,
+        "x:ScienceVictory": 51,
+        "x:EconomicVictory": 5,
+        "opp:EconomicVictory": 6
+      }
+    },
+    {
+      "islandId": "ferro_cogs",
+      "objective": "reach",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 195,
+      "preT3": 5,
+      "achievePct": 86.5,
+      "achievePctN": 81.5,
+      "avgObjectiveVp": 10.4,
+      "vpDiffMean": 6.5,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 10.9,
+      "winPctP": 58.5,
+      "winPctN": 56,
+      "winDiffPt": 2.5,
+      "winDiffCi95": [
+        -1.8,
+        6.8
+      ],
+      "scorePctP": 58.5,
+      "reasonsP": {
+        "x:VpVictory": 41,
+        "x:CapitalFall": 21,
+        "opp:ScienceVictory": 36,
+        "opp:VpVictory": 28,
+        "opp:CapitalFall": 12,
+        "x:ScienceVictory": 50,
+        "x:EconomicVictory": 5,
+        "opp:EconomicVictory": 7
+      },
+      "reasonsN": {
+        "x:VpVictory": 39,
+        "x:CapitalFall": 17,
+        "opp:ScienceVictory": 39,
+        "opp:VpVictory": 26,
+        "opp:CapitalFall": 17,
+        "x:ScienceVictory": 51,
+        "x:EconomicVictory": 5,
+        "opp:EconomicVictory": 6
+      }
+    },
+    {
+      "islandId": "ferro_cogs",
+      "objective": "capture",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 195,
+      "preT3": 5,
+      "achievePct": 27,
+      "achievePctN": 21.5,
+      "avgObjectiveVp": 3.2,
+      "vpDiffMean": 28.9,
+      "vpDiffMedian": 15.5,
+      "vpDiffMeanAchieved": 28.2,
+      "winPctP": 51.5,
+      "winPctN": 53.5,
+      "winDiffPt": -2,
+      "winDiffCi95": [
+        -9.7,
+        5.7
+      ],
+      "scorePctP": 51.5,
+      "reasonsP": {
+        "x:EconomicVictory": 29,
+        "opp:VpVictory": 41,
+        "x:ScienceVictory": 38,
+        "x:VpVictory": 31,
+        "opp:ScienceVictory": 36,
+        "opp:CapitalFall": 12,
+        "opp:EconomicVictory": 8,
+        "x:CapitalFall": 5
+      },
+      "reasonsN": {
+        "x:VpVictory": 35,
+        "x:CapitalFall": 17,
+        "opp:ScienceVictory": 39,
+        "opp:VpVictory": 30,
+        "opp:CapitalFall": 17,
+        "x:ScienceVictory": 50,
+        "x:EconomicVictory": 5,
+        "opp:EconomicVictory": 6,
+        "draw": 1
+      }
+    },
+    {
+      "islandId": "ferro_cogs",
+      "objective": "elite_few",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 195,
+      "preT3": 5,
+      "achievePct": 60,
+      "achievePctN": 6,
+      "avgObjectiveVp": 7.2,
+      "vpDiffMean": -37.6,
+      "vpDiffMedian": -49.5,
+      "vpDiffMeanAchieved": -41,
+      "winPctP": 66.5,
+      "winPctN": 53.5,
+      "winDiffPt": 13,
+      "winDiffCi95": [
+        5.4,
+        20.6
+      ],
+      "scorePctP": 66.5,
+      "reasonsP": {
+        "x:ScienceVictory": 123,
+        "opp:ScienceVictory": 39,
+        "opp:CapitalFall": 12,
+        "x:CapitalFall": 5,
+        "x:VpVictory": 5,
+        "opp:VpVictory": 12,
+        "opp:EconomicVictory": 4
+      },
+      "reasonsN": {
+        "x:VpVictory": 35,
+        "x:CapitalFall": 17,
+        "opp:ScienceVictory": 39,
+        "opp:VpVictory": 30,
+        "opp:CapitalFall": 17,
+        "x:ScienceVictory": 50,
+        "x:EconomicVictory": 5,
+        "opp:EconomicVictory": 6,
+        "draw": 1
+      }
+    },
+    {
+      "islandId": "spore_veins",
+      "objective": "defeat",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 194,
+      "preT3": 6,
+      "achievePct": 76,
+      "achievePctN": 73.5,
+      "avgObjectiveVp": 9.1,
+      "vpDiffMean": 1,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 7.7,
+      "winPctP": 48,
+      "winPctN": 47.5,
+      "winDiffPt": 0.5,
+      "winDiffCi95": [
+        -5.6,
+        6.6
+      ],
+      "scorePctP": 48,
+      "reasonsP": {
+        "x:CapitalFall": 40,
+        "opp:VpVictory": 18,
+        "x:EconomicVictory": 13,
+        "opp:CapitalFall": 26,
+        "x:ScienceVictory": 30,
+        "opp:ScienceVictory": 42,
+        "x:VpVictory": 13,
+        "opp:EconomicVictory": 18
+      },
+      "reasonsN": {
+        "opp:ScienceVictory": 48,
+        "x:VpVictory": 8,
+        "x:ScienceVictory": 43,
+        "x:EconomicVictory": 13,
+        "opp:CapitalFall": 30,
+        "x:CapitalFall": 31,
+        "opp:EconomicVictory": 18,
+        "opp:VpVictory": 9
+      }
+    },
+    {
+      "islandId": "spore_veins",
+      "objective": "reach",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 194,
+      "preT3": 6,
+      "achievePct": 77.5,
+      "achievePctN": 60,
+      "avgObjectiveVp": 9.3,
+      "vpDiffMean": 3.2,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 13.9,
+      "winPctP": 43,
+      "winPctN": 48,
+      "winDiffPt": -5,
+      "winDiffCi95": [
+        -10.9,
+        0.9
+      ],
+      "scorePctP": 43,
+      "reasonsP": {
+        "x:CapitalFall": 27,
+        "opp:ScienceVictory": 44,
+        "opp:CapitalFall": 36,
+        "opp:EconomicVictory": 24,
+        "x:EconomicVictory": 20,
+        "x:ScienceVictory": 34,
+        "opp:VpVictory": 10,
+        "x:VpVictory": 5
+      },
+      "reasonsN": {
+        "opp:ScienceVictory": 47,
+        "x:VpVictory": 8,
+        "x:ScienceVictory": 44,
+        "x:EconomicVictory": 13,
+        "opp:CapitalFall": 30,
+        "x:CapitalFall": 31,
+        "opp:EconomicVictory": 18,
+        "opp:VpVictory": 9
+      }
+    },
+    {
+      "islandId": "spore_veins",
+      "objective": "capture",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 194,
+      "preT3": 6,
+      "achievePct": 31.5,
+      "achievePctN": 19.5,
+      "avgObjectiveVp": 3.8,
+      "vpDiffMean": 12.5,
+      "vpDiffMedian": 0.5,
+      "vpDiffMeanAchieved": 12.9,
+      "winPctP": 43.5,
+      "winPctN": 46,
+      "winDiffPt": -2.5,
+      "winDiffCi95": [
+        -8.9,
+        3.9
+      ],
+      "scorePctP": 43.5,
+      "reasonsP": {
+        "opp:EconomicVictory": 25,
+        "opp:VpVictory": 10,
+        "x:CapitalFall": 23,
+        "opp:CapitalFall": 31,
+        "opp:ScienceVictory": 47,
+        "x:ScienceVictory": 38,
+        "x:VpVictory": 14,
+        "x:EconomicVictory": 12
+      },
+      "reasonsN": {
+        "opp:ScienceVictory": 49,
+        "opp:VpVictory": 10,
+        "x:ScienceVictory": 41,
+        "x:EconomicVictory": 13,
+        "opp:CapitalFall": 30,
+        "x:CapitalFall": 31,
+        "opp:EconomicVictory": 19,
+        "x:VpVictory": 7
+      }
+    },
+    {
+      "islandId": "spore_veins",
+      "objective": "elite_few",
+      "vp": 12,
+      "games": 200,
+      "forcedOk": 194,
+      "preT3": 6,
+      "achievePct": 56.5,
+      "achievePctN": 9.5,
+      "avgObjectiveVp": 6.8,
+      "vpDiffMean": -21.2,
+      "vpDiffMedian": -19.5,
+      "vpDiffMeanAchieved": -14.6,
+      "winPctP": 36.5,
+      "winPctN": 45.5,
+      "winDiffPt": -9,
+      "winDiffCi95": [
+        -17.2,
+        -0.8
+      ],
+      "scorePctP": 36.5,
+      "reasonsP": {
+        "opp:EconomicVictory": 25,
+        "opp:ScienceVictory": 47,
+        "opp:CapitalFall": 42,
+        "x:ScienceVictory": 68,
+        "x:CapitalFall": 5,
+        "opp:VpVictory": 13
+      },
+      "reasonsN": {
+        "opp:ScienceVictory": 49,
+        "opp:VpVictory": 10,
+        "x:ScienceVictory": 40,
+        "x:EconomicVictory": 13,
+        "opp:CapitalFall": 30,
+        "x:CapitalFall": 31,
+        "opp:EconomicVictory": 20,
+        "x:VpVictory": 7
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "objective": "defeat",
+      "adopted": 12,
+      "verdict": "このまま",
+      "reason": "現行12で基準内（勝率の差 +1pt・P勝率 50.5%・達成局の平均VP差 2.7）"
+    },
+    {
+      "objective": "reach",
+      "adopted": 12,
+      "verdict": "このまま",
+      "reason": "現行12で基準内（勝率の差 +3.5pt・P勝率 53%・達成局の平均VP差 13.9）"
+    },
+    {
+      "objective": "capture",
+      "adopted": 12,
+      "verdict": "このまま",
+      "reason": "現行12で基準内（勝率の差 +6.5pt・P勝率 54.5%・達成局の平均VP差 -17.6）"
+    },
+    {
+      "objective": "elite_few",
+      "adopted": 12,
+      "verdict": "このまま",
+      "reason": "どの候補も基準外で加算VPでは調整できない（12: 勝率の差 -8.5pt・P勝率 39.5%・達成局の平均VP差 -28）"
+    }
+  ]
+}

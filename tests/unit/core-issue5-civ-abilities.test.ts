@@ -164,7 +164,7 @@ describe("Issue #5: 装備3・手持ち5・満杯破棄・図鑑・共通プロ�
     expect(getEquippedAbilityIds(replaced)).toEqual(["guild_charter", "arcane_archive"])
   })
 
-  it("共通プロフィールは schemaVersion: 1 で保存往復でき、未知拡張（#17用）を保持し、壊れた JSON から安全復旧する", () => {
+  it("共通プロフィールは schemaVersion: 2 で保存往復でき、未知拡張（#17用）を保持し、壊れた JSON から安全復旧する", () => {
     let profile = renameCivilization(createEmptyPlayerProfile(), "新星連合")
     const drop = recordDropToProfile(profile, {
       abilityId: "guild_charter",
@@ -178,7 +178,7 @@ describe("Issue #5: 装備3・手持ち5・満杯破棄・図鑑・共通プロ�
     }
     const raw = serializePlayerProfile(profile)
     const restored = parsePlayerProfile(raw)
-    expect(restored.schemaVersion).toBe(1)
+    expect(restored.schemaVersion).toBe(2)
     expect(restored.civilization.name).toBe("新星連合")
     expect(restored.civilization.inventory).toHaveLength(1)
     expect(restored.extensions).toEqual({ achievements: ["ach_first_win"], leaderboard: [{ vp: 42 }] })

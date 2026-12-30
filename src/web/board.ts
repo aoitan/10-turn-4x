@@ -375,6 +375,27 @@ const TERRAIN_SLOT_LOGICAL: Readonly<Partial<Record<FillKind, string>>> = {
 }
 const FACILITY_LOGICAL: Readonly<Record<FacilityType, string>> = { Economic: "facility.economic", Science: "facility.science", Defense: "facility.defense" }
 
+/**
+ * 平地・海のタイル画像は地物と違い「マスの下地」として六角全体へ敷く（上面だけを切り出した六角 PNG）。
+ * 同一ポリゴンの clipPath で切り、preserveAspectRatio=slice で余白なく埋める。記憶表示は減彩の _memory.png を使う（画像側で減彩済みなので opacity は触らない）。
+ */
+function renderHexGroundTile(view: BoardView, fillKind: FillKind, shape: TileShape, memory: boolean): string | null {
+  if (fillKind !== "Plain" && fillKind !== "Sea") return null
+  const id = TERRAIN_SLOT_LOGICAL[fillKind]
+  if (id === undefined) return null
+  const slot = resolveAssetSlot(view.islandId, id)
+  const href = resolveAssetSlotHref(view.islandId, id, { memory })
+  if (slot === null || href === null) return null
+  const r = shape.radius
+  const w = Math.sqrt(3) * r
+  const clipId = `hex-ground-clip-${shape.id}`
+  const dim = memory && slot.memorySpritePath === undefined ? ' opacity="0.65"' : ""
+  return (
+    `<clipPath id="${clipId}"><polygon points="${buildHexPolygonPoints(shape.cx, shape.cy, r)}"/></clipPath>` +
+    `<image data-terrain-art="${fillKind}" href="${href}" x="${fmt(shape.cx - w / 2)}" y="${fmt(shape.cy - r)}" width="${fmt(w)}" height="${fmt(2 * r)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})"${dim}/>`
+  )
+}
+
 /** 論理アセット ID から、島の画像スロットがあれば <image>、なければ null（ベクター SVG へフォールバック）。 */
 function terrainSlotImage(view: BoardView, fillKind: FillKind, cx: number, cy: number, memory: boolean): string | null {
   const id = TERRAIN_SLOT_LOGICAL[fillKind]
@@ -759,6 +780,7 @@ function renderDioramaRoad(shape: TileShape, view: BoardView, ctx: RenderContext
   const core = k.kind === "rail" ? "#8a8f99" : k.core
   const coreWidth = k.kind === "rail" ? 7 : k.kind === "vein" ? 5 : 6
   return (
+    `<path d="${d}" fill="none" stroke="#050c10" stroke-opacity="${fmt(0.55 * dim)}" stroke-width="${coreWidth + 6}" stroke-linecap="round"/>` +
     `<path d="${d}" fill="none" stroke="${k.glow}" stroke-opacity="${fmt(0.16 * dim)}" stroke-width="22" stroke-linecap="round"/>` +
     `<path d="${d}" fill="none" stroke="${k.glow}" stroke-opacity="${fmt(0.34 * dim)}" stroke-width="13" stroke-linecap="round"/>` +
     `<path ${artAttr} d="${d}" fill="none" stroke="${core}" stroke-opacity="${fmt((k.kind === "rail" ? 0.95 : 0.85) * dim)}" stroke-width="${coreWidth}" stroke-linecap="round"/>` +
@@ -978,12 +1000,16 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     }
     const mainKind = capital !== undefined ? "capital" : tileTerrain === "Mountain" ? "mountain" : isLand && feature !== "Plain" ? "feature" : null
     const layout = dioramaLayout({ w: CELL, r: shape.radius, main: mainKind, facilityCount: facilities.length, hasUnit: unit !== undefined })
-    const groundLogical = fillKind === "Plain" || fillKind === "Sea" ? TERRAIN_SLOT_LOGICAL[fillKind] : undefined
-    const groundSprite =
-      groundLogical === undefined
-        ? null
-        : dioramaSprite(view, groundLogical, { x: cx, bottom: cy + shape.radius * 0.5, height: CELL * 0.66, opacity: 1 }, `data-terrain-art="${fillKind}"`, { memory })
+    const groundSprite = renderHexGroundTile(view, fillKind, shape, memory)
     parts.push(groundSprite ?? renderDioramaGround(shape, fillKind, memory))
+    if (groundSprite !== null && owner !== null && ownerColor !== null) {
+      // 下地の絵が先に描いた領有ティント・勢力リングを覆うため、絵の上へ重ね直す。リングは暗い縁取りを敷いて絵の上でも沈ませない。
+      parts.push(
+        `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius * 0.94)}" fill="${ownerColor}" fill-opacity="${memory ? "0.07" : "0.12"}" stroke="none"/>`,
+        `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius * 0.896)}" fill="none" stroke="#000000" stroke-opacity="0.5" stroke-width="5.5"/>`,
+        `<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius * 0.896)}" fill="none" stroke="${ownerColor}" stroke-opacity="${memory ? "0.6" : "0.95"}" stroke-width="3"${owner === "B" ? ' stroke-dasharray="6 3"' : ""}/>`,
+      )
+    }
     if (hasRoad) parts.push(renderDioramaRoad(shape, view, ctx, diorama, memory))
     // 飛び地は内側の破線リングと小菱形印で接続と区別する。
     if (supply === "enclave") {
@@ -1035,8 +1061,22 @@ function renderTile(shape: TileShape, view: BoardView, ctx: RenderContext): stri
     if (owner !== null) {
       parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius - 3)}" fill="${OWNER_TINT[owner]}" fill-opacity="${memory ? TINT_OPACITY.memory : TINT_OPACITY.visible}" stroke="none"/>`)
     }
-    const slotImage = terrainSlotImage(view, fillKind, cx, cy, memory)
-    parts.push(slotImage ?? renderTerrainArt(shape, fillKind, undefined, memory, hasRoad))
+    const groundTile = renderHexGroundTile(view, fillKind, shape, memory)
+    if (groundTile !== null) {
+      parts.push(groundTile)
+      // 絵が下の領有ティントを覆うので、同じ薄いティントを絵の上に重ね直し、ヘクス境界線も描き直す。
+      if (owner !== null) parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius - 3)}" fill="${OWNER_TINT[owner]}" fill-opacity="${memory ? TINT_OPACITY.memory : TINT_OPACITY.visible}" stroke="none"/>`)
+      parts.push(`<polygon points="${buildHexPolygonPoints(cx, cy, shape.radius)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}"${dash}/>`)
+      // 海の航路マーク（絵の上でも読める縁取り付きの十字）。
+      if (fillKind === "Sea" && hasRoad) {
+        parts.push(
+          `<circle cx="${fmt(cx + 46)}" cy="${fmt(cy - 22)}" r="8" fill="#050c10" fill-opacity="0.7" stroke="#ffffff" stroke-width="1.5"/>`,
+          `<path d="M ${fmt(cx + 46)} ${fmt(cy - 29)} L ${fmt(cx + 46)} ${fmt(cy - 15)} M ${fmt(cx + 39)} ${fmt(cy - 22)} L ${fmt(cx + 53)} ${fmt(cy - 22)}" stroke="#ffffff" stroke-width="1.6"/>`,
+        )
+      }
+    }
+    const slotImage = groundTile !== null ? null : terrainSlotImage(view, fillKind, cx, cy, memory)
+    if (groundTile === null) parts.push(slotImage ?? renderTerrainArt(shape, fillKind, undefined, memory, hasRoad))
     if (hasRoad && isLand) parts.push(renderRoadPath(cx, cy, flavor.audioPreset, memory))
     // 飛び地は内側の破線リングと小菱形印で接続と区別する。
     if (supply === "enclave") {

@@ -15,7 +15,7 @@ import type { EngineState } from "../../src/core/engine.ts"
 import { computeFnv1a32Hex, facilitySpecId, featureSpecId, projectPublicRuleset } from "../../src/core/extension-types.ts"
 import type { CoreIslandManifest, PublicRulesetView } from "../../src/core/extension-types.ts"
 import { ASTRAL_CIVILIZATION_OF_CLASSIC } from "../../src/core/islands/astral-sanctuary.ts"
-import { M10_RULE_CONFIG, M16_RULE_CONFIG } from "../../src/core/ruleset.ts"
+import { M10_RULE_CONFIG, M17_RULE_CONFIG } from "../../src/core/ruleset.ts"
 import { createVariantConfig } from "../../src/sim/actions.ts"
 import { getSimBoardPreset } from "../../src/sim/experimental-boards.ts"
 import { getCoreIslandManifest } from "../../src/core/islands/index.ts"
@@ -635,7 +635,7 @@ describe("M14-A2: hasExtendedScoringEffects と M10 互換島の採点一致", (
   const legacyState = (a: CivilizationId, b: CivilizationId, seed: number): EngineState =>
     createInitialState(
       "grid6x6_hex",
-      createVariantConfig(applyCivilizationsToConfig(M16_RULE_CONFIG, { A: a, B: b }), true, seed),
+      createVariantConfig(applyCivilizationsToConfig(M17_RULE_CONFIG, { A: a, B: b }), true, seed),
       getSimBoardPreset("grid6x6_hex"),
     )
   const islandState = (m: CoreIslandManifest, civA: string, civB: string, seed: number): EngineState =>
@@ -700,7 +700,7 @@ describe("M14-A2: hasExtendedScoringEffects と M10 互換島の採点一致", (
           for (const policy of ["heuristic", "noisy-heuristic"] as const) {
             const seed = 40 + k
             const common = { seed, policyA: policy, policyB: policy, profileA: profile, profileB: other, ...(policy === "noisy-heuristic" ? { searchSeed: 900 + k } : {}) }
-            const legacy = playSimMatch({ ...common, boardId: "grid6x6_hex", variant: { ...BASELINE, configOverrides: applyCivilizationsToConfig(M16_RULE_CONFIG, { A: civ, B: "none" }) } })
+            const legacy = playSimMatch({ ...common, boardId: "grid6x6_hex", variant: { ...BASELINE, configOverrides: applyCivilizationsToConfig(M17_RULE_CONFIG, { A: civ, B: "none" }) } })
             const island = playSimMatch({ ...common, island: { manifest: m(islandId), civA: civOf(civ), civB: civOf("none") }, variant: islandVariant })
             expect(comparable(island), `${islandId} ${policy} ${civ} ${profile}/${other}`).toEqual(comparable(legacy))
           }

@@ -1,6 +1,7 @@
 // Issue #5（M16）: 文明能力・ドロップ・図鑑・戦支度 UI の純粋レンダラーおよび controller 連携テスト。
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { recordMatchResult } from "../../src/core/profile-records.ts"
 import {
   createEmptyPlayerProfile,
   recordDropToProfile,
@@ -26,6 +27,8 @@ import {
   carryOverResultDropState,
   hasPendingOverflowDrop,
   renderCodexModalHtml,
+  renderRecordsModalHtml,
+  renderResultRecordHtml,
   renderIslandCardsHtml,
   renderMyCivPanelHtml,
   renderResultDropHtml,
@@ -215,7 +218,65 @@ describe("Issue #5: Web UI（マイ文明・ドロップ・図鑑・戦支度）
       }
       expect(mainSrc).toMatch(/resultDropState = carryOverResultDropState\(resultDropState\)/)
       expect(mainSrc).toMatch(/islandStartButton\.disabled = hasPendingOverflowDrop\(resultDropState\)/)
-      expect(mainSrc).toMatch(/resultRematchButton\.disabled = hasPendingOverflowDrop\(resultDropState\)/)
+      // 再戦ボタンの無効化は result-view.ts（Issue #25 で main.ts から分離）にある
+      const resultViewSrc = readFileSync(new URL("../../src/web/result-view.ts", import.meta.url), "utf8")
+      expect(resultViewSrc).toMatch(/rematchButton\.disabled = hasPendingOverflowDrop\(dropState\)/)
     })
+  })
+})
+
+describe("Issue #17: 実績・リーダーボードの表示（純粋レンダラー）", () => {
+  const entryOf = (over: Partial<Parameters<typeof recordMatchResult>[1]> = {}): Parameters<typeof recordMatchResult>[1] => ({
+    islandId: "ferro_cogs",
+    civId: "c",
+    civName: "<b>文明</b>",
+    abilityIds: [],
+    victoryReason: "EconomicVictory",
+    result: "win",
+    vp: 105,
+    objectiveId: "defeat",
+    turns: 9,
+    seed: 3,
+    mode: "human-vs-ai",
+    ...over,
+  })
+
+  it("結果モーダルに自己ベスト順位と新規解除実績を出し、未記録なら何も出さない", () => {
+    const out = recordMatchResult(createEmptyPlayerProfile(), entryOf())
+    const html = renderResultRecordHtml(out)
+    expect(html).toContain("自己ベスト更新")
+    expect(html).toContain("全島 1位")
+    expect(html).toContain("お題「撃破」")
+    expect(html).toContain("高得点")
+    expect(renderResultRecordHtml(null)).toBe("")
+    expect(renderResultRecordHtml(recordMatchResult(createEmptyPlayerProfile(), entryOf({ mode: "ai-vs-ai" as never })))).toBe("")
+    expect(renderResultRecordHtml(recordMatchResult((out.recorded ? out.profile : createEmptyPlayerProfile()), entryOf()))).toContain("新しく解除した実績はありません")
+  })
+
+  it("実績一覧（解除/未解除・回数）とリーダーボード（島フィルタ・HTML エスケープ）を描く", () => {
+    let profile = createEmptyPlayerProfile()
+    expect(renderRecordsModalHtml(profile, null)).toContain("まだ記録がありません")
+    const out = recordMatchResult(profile, entryOf())
+    if (out.recorded) profile = out.profile
+    const all = renderRecordsModalHtml(profile, null)
+    expect(all).toContain("実績（")
+    expect(all).toContain("🔒")
+    expect(all).toContain("解除済み")
+    expect(all).toContain("&lt;b&gt;文明&lt;/b&gt;")
+    expect(all).not.toContain("<b>文明</b>")
+    expect(all).toContain('data-record-id="1"')
+    expect(renderRecordsModalHtml(profile, "spore_veins")).toContain("まだ記録がありません")
+    expect(renderRecordsModalHtml(profile, "ferro_cogs")).toContain('data-record-id="1"')
+    expect(renderRecordsModalHtml(profile, "ferro_cogs")).toContain('data-records-island="ferro_cogs" aria-pressed="true"')
+  })
+
+  it("main.ts は決着ごとに1回だけ記録・保存し、localStorage には触れず、結果ビューと実績モーダルに配線している", () => {
+    const main = readFileSync(new URL("../../src/web/main.ts", import.meta.url), "utf8")
+    expect(main.match(/recordMatchResult\(/g)).toHaveLength(1)
+    expect(main).toMatch(/if \(recordedForCurrentFinish \|\| obs\.status !== "Finished"\) return/)
+    expect(main).toMatch(/maybeRecordResult: maybeRecordMatchResult/)
+    expect(main.replace(/\/\/[^\n]*/g, "")).not.toMatch(/localStorage/)
+    const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
+    for (const id of ["records-modal", "records-body", "records-close", "archipelago-records", "open-records", "result-record"]) expect(html).toContain(`id="${id}"`)
   })
 })

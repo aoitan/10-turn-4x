@@ -1,0 +1,15 @@
+- 判定: `APPROVE`
+- Blocker（0件）: なし
+- Major（0件）: なし
+- Minor（0件）: なし
+- 確認済み事項:
+  - 対象ブランチは `autonomous/issues-2026-12-27`、`HEAD` は `e4e7255`。指定の2ファイルを除外した差分で、監査対象は `src/core/resolver.ts` のみ。
+  - 首都陥落経路は従来どおり `captured.tiles` で最終お題を評価してから終了し、生産・回復へ進まない。他の勝利経路は `settled.objectives` を最終評価し、ターン上限ではその結果を VP 計算に渡している。
+  - 勝利判定の分岐順、A 手番の経済ロック記録、B 手番のロック解除は旧処理と一致。決着時のお題評価イベントは従来の位置で記録される。
+  - ターン上限の評価順は「最終お題評価 → `computeObjectiveVpByPlayer` → `evaluateTurnLimitVp` → `finish`」。評価後も未決着なら、旧処理同様に手番交代へ進む。
+  - 収穫解除は技術伝播より前。伝播ループ、`TechSpread` の記録位置、Combat による首都防衛付与は旧処理と一致。
+  - T3 抽選条件、`drawObjectiveCandidates` の引数、乱数状態更新、`ObjectiveOffered` の記録、`ensured` 相当の初期化条件も維持されている。
+  - 公開 API の変更やルール変更は差分上見当たらない。`git diff --check` で空白エラーなし。
+- 未確認事項:
+  - 報告された `typecheck` / `build` / `npm test` および各 MBT の PASS は、この監査では再実行していないため、実行ログを独立確認していない。
+

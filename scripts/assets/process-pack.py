@@ -32,6 +32,8 @@ PACKS = {
 }
 
 REQUIRED_SLOTS = [
+    ("terrain_plain", "terrain.plain", "terrain", 192, False),
+    ("terrain_sea", "terrain.sea", "terrain", 192, False),
     ("terrain_mountain", "terrain.mountain", "terrain", 200, False),
     ("feature_forest", "feature.forest", "facility", 144, False),
     ("feature_hill", "feature.hill", "facility", 144, False),
@@ -61,6 +63,48 @@ def resize_max(im: Image.Image, max_side: int) -> Image.Image:
     nw = max(1, int(round(w * scale)))
     nh = max(1, int(round(h * scale)))
     return im.resize((nw, nh), Image.Resampling.LANCZOS)
+
+
+# --- 上面六角タイル（terrain_plain / terrain_sea）専用 ---
+# 原本は 35° 俯瞰の浮島六角タイル（1024x1024）。上面は「縦に約 0.574 倍へ潰れた pointy-top 正六角形」で、
+# 3島×2種とも頂点が (510,185) / (828,298) / (828,490) / (510,605) / (195,490) / (195,298) 付近に揃う。
+# 台座・側面の金装飾・外枠の縁を避けるため、中心 (FACE_CX, FACE_CY) から FACE_INSET 倍へ内側へ縮めた領域だけを切り出し、
+# 縦横を独立に拡縮して正六角形へ戻し（透視の補正）、同じ六角形でアルファマスクする。
+FACE_CX, FACE_CY = 512.0, 395.0
+FACE_HALF_W, FACE_HALF_H = 316.0, 210.0
+FACE_INSET = 0.90
+HEX_TILE_ASPECT = 2.0 / 3.0 ** 0.5  # pointy-top 正六角形の 高さ/幅
+HEX_TILE_MAX_BYTES = 80 * 1024
+HEX_TILE_WIDTHS = (192, 176, 160, 144)
+
+
+def hex_mask(w: int, h: int, scale: int = 4) -> Image.Image:
+    """w x h に内接する pointy-top 正六角形のアルファマスク（4x 超サンプリングで縁を滑らかにする）。"""
+    big = Image.new("L", (w * scale, h * scale), 0)
+    pts = [(0.5, 0.0), (1.0, 0.25), (1.0, 0.75), (0.5, 1.0), (0.0, 0.75), (0.0, 0.25)]
+    ImageDraw.Draw(big).polygon([(x * w * scale, y * h * scale) for x, y in pts], fill=255)
+    return big.resize((w, h), Image.Resampling.LANCZOS)
+
+
+def make_hex_tile(raw: Image.Image, out_w: int) -> Image.Image:
+    out_h = int(round(out_w * HEX_TILE_ASPECT))
+    sx, sy = raw.width / 1024.0, raw.height / 1024.0
+    hw, hh = FACE_HALF_W * FACE_INSET, FACE_HALF_H * FACE_INSET
+    box = (
+        (FACE_CX - hw) * sx,
+        (FACE_CY - hh) * sy,
+        (FACE_CX + hw) * sx,
+        (FACE_CY + hh) * sy,
+    )
+    face = raw.convert("RGB").resize((out_w, out_h), Image.Resampling.LANCZOS, box=box)
+    tile = face.convert("RGBA")
+    tile.putalpha(hex_mask(out_w, out_h))
+    return tile
+
+
+def encoded_size(im: Image.Image, path: Path) -> int:
+    im.save(path, "PNG", optimize=True)
+    return path.stat().st_size
 
 
 def trim_alpha(im: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int]]:
@@ -139,6 +183,8 @@ def make_civ_variant(im: Image.Image, mask_gray: Image.Image | None, civ_rgb: tu
 
 # src/web/asset-pack.ts の bounds（SVG 論理 px）と同一値。変更時は asset-pack.ts と併せて更新すること。
 SLOT_BOUNDS = {
+    "terrain_plain": (160, 185),
+    "terrain_sea": (160, 185),
     "terrain_mountain": (176, 163),
     "feature_forest": (120, 105),
     "feature_hill": (120, 105),
@@ -284,6 +330,29 @@ def process_pack(pack_id: str, cfg: dict) -> dict:
         slot_path = src_pack / slot_dir
         img_path = slot_path / "image.png"
         raw = Image.open(img_path).convert("RGBA")
+        if slot_dir in ("terrain_plain", "terrain_sea"):
+            out_sprite = dst_pack / f"{slot_dir}.png"
+            hex_tile = None
+            for width in HEX_TILE_WIDTHS:
+                hex_tile = make_hex_tile(raw, width)
+                mem = make_memory_variant(hex_tile)
+                mem_path = dst_pack / f"{slot_dir}_memory.png"
+                if encoded_size(hex_tile, out_sprite) <= HEX_TILE_MAX_BYTES and encoded_size(mem, mem_path) <= HEX_TILE_MAX_BYTES:
+                    break
+            else:
+                raise SystemExit(f"{pack_id}/{slot_dir}: {HEX_TILE_MAX_BYTES} bytes 以下に収まらない")
+            sheet_entries.append((slot_dir, out_sprite))
+            sheet_entries.append((f"{slot_dir}_mem", mem_path))
+            slots_meta[logical_id] = {
+                "logicalId": logical_id,
+                "kind": kind,
+                "sprite": f"{slot_dir}.png",
+                "width": hex_tile.width,
+                "height": hex_tile.height,
+                "camera": "oblique_35",
+                "memorySprite": f"{slot_dir}_memory.png",
+            }
+            continue
         trimmed, bbox = trim_alpha(raw)
         mask_full = load_civ_mask(slot_path / "civ_mask.png", raw.size)
         mask_trimmed = mask_full.crop(bbox) if mask_full is not None else None

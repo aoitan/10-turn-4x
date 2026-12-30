@@ -5,6 +5,24 @@
   "camera": "oblique_35",
   "license": "Apache-2.0",
   "slots": {
+    "terrain.plain": {
+      "logicalId": "terrain.plain",
+      "kind": "terrain",
+      "sprite": "terrain_plain.png",
+      "width": 176,
+      "height": 203,
+      "camera": "oblique_35",
+      "memorySprite": "terrain_plain_memory.png"
+    },
+    "terrain.sea": {
+      "logicalId": "terrain.sea",
+      "kind": "terrain",
+      "sprite": "terrain_sea.png",
+      "width": 176,
+      "height": 203,
+      "camera": "oblique_35",
+      "memorySprite": "terrain_sea_memory.png"
+    },
     "terrain.mountain": {
       "logicalId": "terrain.mountain",
       "kind": "terrain",

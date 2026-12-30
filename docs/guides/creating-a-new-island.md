@@ -12,7 +12,7 @@
 | **Ruleset** | 数値設定・ユニット基本値・タイル/資源・5文明・遺跡三択 | `src/core/islands/<id>.ts` | データ追加のみ |
 | **Scenario** | 盤面グラフ・地形・初期領有・首都・初期道路・資源配置 | `src/core/islands/<id>.ts` | データ追加のみ |
 | **Flavor** | UI表示名・世界観配色 (`ThemeTokens`)・盤面色・日本語文言・BGM傾向 | `src/web/flavors/<id>.ts` | UIレジストリ登録のみ |
-| **Asset Pack** | 13必須スロット＋任意地形PNG・`anchor`/`bounds`/`camera` | `public/assets/packs/<id>/` + `src/web/asset-pack.ts` | 静的マップ登録のみ |
+| **Asset Pack** | 15必須スロット（平地・海の六角下地を含む）・`anchor`/`bounds`/`camera` | `public/assets/packs/<id>/` + `src/web/asset-pack.ts` | 静的マップ登録のみ |
 
 正本仕様：
 - 現行ルール：`docs/spec/current-rules.md`（島を追加・変更したら §10 と §11 も更新する。`tests/unit/current-rules-doc.test.ts` が版の一致を確かめる）
@@ -53,7 +53,7 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
    - `ThemeTokens`（テキストコントラスト・`primaryFg` を含む）、`boardPalette`（`terrain` / `memoryFill`）、日本語ラベル、エピローグ雛形を定義する。
    - `src/web/flavors/index.ts` で、`FlavorIslandId` 型ユニオン（`src/web/flavors/types.ts`）へ新 ID を追加し、`ISLAND_FLAVORS` マップへフレーバー定義を登録し、`ARCHIPELAGO_ISLAND_IDS`（またはアーカイブ枠）へ新 ID を加える（`ISLAND_FLAVORS` は `Record<FlavorIslandId, …>` のため、型ユニオンの追加漏れ・登録漏れは型エラーになる）。`index.html` の `[data-island="<id>"]` 初期スタイルを同期する。
 4. **アセット制作・加工・登録（§5 参照）**:
-   - 原本 13 必須スロットを `art/<id>/` へ保管（`public/` へ直置き禁止）し、`scripts/assets/process-pack.mjs` で加工、`src/web/asset-pack.ts` に静的登録する（画像未登録でも SVG フォールバックで動作可能）。
+   - 原本 15 必須スロットを `art/<id>/` へ保管（`public/` へ直置き禁止）し、`scripts/assets/process-pack.mjs` で加工、`src/web/asset-pack.ts` に静的登録する（画像未登録でも SVG フォールバックで動作可能）。
 5. **AI 対局・二段階バランス検証**:
    - `npm run sim:balance -- --island <id> --noisy-games 40 --seed <未使用帯>` で 4 勝利軸・異常連鎖有無・完走を確認し、本番導入前に `scripts/balance-research/` 準拠の探索→未使用シード帯ホールドアウト（全セル席交換、`forcedCloseCount === 0`）を実施する。
 6. **統合テスト・衛生検査**:
@@ -80,7 +80,7 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
 ## 5. アセットの追加・加工・再生成手順
 
 1. **原本制作（`art/<packId>/<slot>/`）**:
-   - アセットファクトリー（MCP `asset_*`）を用いて、13必須スロット（`terrain_mountain`, `feature_{forest,hill,ruins}`, `resource_slot_{1,2,3}`, `facility_{economic,science,defense}`, `capital`, `unit_default`, `icon_island_badge`）を生成する。
+   - アセットファクトリー（MCP `asset_*`）を用いて、15必須スロット（`terrain_plain`, `terrain_sea`, `terrain_mountain`, `feature_{forest,hill,ruins}`, `resource_slot_{1,2,3}`, `facility_{economic,science,defense}`, `capital`, `unit_default`, `icon_island_badge`）を生成する。
    - **`civ_color: true` の `capital` / `unit_default` は `civ_mask.png` と赤基調箇所を備えること。**
    - 原本・`manifest.json`・`request.json`・`sheet.png`・`civ_mask.png` は `art/` 配下のみに置き、**`public/` や Git リポジトリへ直接入れない**（`public/` 衛生原則）。
    - `manifest.json` 内の全モデルライセンスが `Apache-2.0` であることを確認する。
@@ -91,7 +91,7 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
    - `art/<packId>/contact-sheet.png` および `contact-sheet-gray.png` を目視確認し、透過・明度・陣営A（青）/B（赤）分離・暗色テーマ視認性を検査する。
 3. **登録・衛生検査**:
    - 生成された `public/assets/packs/<packId>/pack.json` の実寸 (`width`, `height`) に合わせ、`src/web/asset-pack.ts` に静的登録する（`fetch(` 禁止、`anchor`/`bounds`/`camera` 設定）。
-   - `node scripts/assets/verify-packs.mjs --pack <packId>` を実行し（引数なしは既定3島のみが対象）、`ASSET_PACKS` の実オブジェクトを動的 import して 13 必須スロットの登録・実ファイル・IHDR 寸法（`pack.json` と一致）を検証する。あわせて全必須スロット・RGBA 透過・PNG 80KB 以下・Apache-2.0・`public/` 禁止ファイル/文字列 0 件を確認する。
+   - `node scripts/assets/verify-packs.mjs --pack <packId>` を実行し（引数なしは既定3島のみが対象）、`ASSET_PACKS` の実オブジェクトを動的 import して 15 必須スロットの登録・実ファイル・IHDR 寸法（`pack.json` と一致）を検証する。あわせて全必須スロット・RGBA 透過・PNG 80KB 以下・Apache-2.0・`public/` 禁止ファイル/文字列 0 件を確認する。
 4. **WP-7 外部ブロッカーと将来 `top_down` 再生成手順**:
    - 現行アセットファクトリーは `oblique_35` 固定出力であり、真上/高俯瞰 `top_down` と自由 `style` 拡張が未対応（`M14-Q03`）。このため現時点の全スロットは `camera: "oblique_35"` として登録している。
    - **現行スクリプトは全対象パック一括移行が前提**：`scripts/assets/process-pack.py` は `PACKS` 内の全パックを一括処理して `pack.json` に共通の `camera` 値を書き出し、`scripts/assets/verify-packs.mjs` は引数なしで既定3島のみ、`--all` で `public/assets/packs/` 配下の `pack.json` を持つ全パックを契約検証する（`meta.camera === "oblique_35"` 検査を含む）。1島だけ段階移行する場合は、先に `process-pack.py` をパック別 `camera` 設定／単一パック処理に対応させ、`verify-packs.mjs` もパック別または複数許可カメラ集合の検証へ拡張する必要がある。
@@ -103,7 +103,7 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
         - `node scripts/assets/verify-packs.mjs --all` が確認する項目（検査対象範囲ごと）：
           - **`public/` 全体の衛生検査**（`public/` 配下全ファイルが対象）：拡張子ホワイトリスト（`.png`/`.json`）・禁止ファイル名・各 PNG の 80KB 以下・RGBA 透過（アルファ範囲）・補助テキストチャンク禁止文字列・JSON の禁止文字列。
           - **`ASSET_PACKS` 全登録参照先の照合**（`src/web/asset-pack.ts` に登録された全パック・全スロットの `spritePath`/`memorySpritePath`/`civVariants.A`/`civVariants.B` が対象）：実ファイル存在と PNG の `IHDR` 寸法が登録 `width`/`height` と一致すること。
-          - **対象パックの必須契約検査**（`--all` で `pack.json` を持つ第4島以降を含む全パック、引数なしは既定3島のみ、個別確認は `--pack <packId>`）：`pack.json` の `license`/`camera`（`meta.camera`）・必須13スロットおよび対応バリアントの実在・`ASSET_PACKS`/`pack.json` との `IHDR` 寸法一致・`civ_a !== civ_b`・原本 `manifest.json` の `Apache-2.0`。
+          - **対象パックの必須契約検査**（`--all` で `pack.json` を持つ第4島以降を含む全パック、引数なしは既定3島のみ、個別確認は `--pack <packId>`）：`pack.json` の `license`/`camera`（`meta.camera`）・必須15スロットおよび対応バリアントの実在・`ASSET_PACKS`/`pack.json` との `IHDR` 寸法一致・`civ_a !== civ_b`・原本 `manifest.json` の `Apache-2.0`。
         - 別途確認が必要な項目：現行 CLI は `asset-pack.ts` 各スロットの `camera` フィールド値自体、および衛生検査を通る未登録の余剰 PNG ファイルの有無までは照合しない。そのため `asset-pack.ts` 登録スロットの `camera` 一致は手順 3 の変更差分と `tests/unit/web-m14-assets.test.ts`（`entry.camera` の期待値を更新したうえでの実行）で確認し、未登録の余剰 PNG の有無は `git status` 等で別途確認する。
 
 ---
@@ -113,5 +113,4 @@ Phase 7 拡張プローブ（`tests/unit/m14-phase7-extension-probes.test.ts`）
 - **`M14-Q03`**：外部アセットファクトリーの `style` / `top_down` カメラ対応と、対応後の全39アセット再生成（WP-7 外部ブロッカー）
 - **`M14-Q04`**：M13 ISMCTS の Web 対戦 AI への昇格判断（現行 Web は M10/M14 準拠 heuristic / noisy-heuristic 互換を維持）
 - **複数ユニット種・新アクション種別**：1島1標準ユニット＋共通4手番骨格を越える拡張（海戦専用艦・複数建築/特殊能力等）
-- **`terrain.plain` / `terrain.sea` 用フルタイルテクスチャ常時描画**：Option 1 UX の視認性・ヘクス境界判別を優先し、現状は任意スロット（コード描画＋強調色パレット）としている
 - **UI 補助アイコンのテーマ別画像化**：視認性・色覚・`< 44px` タップ保証を優先し、当面フラット SVG 共通アイコンで維持

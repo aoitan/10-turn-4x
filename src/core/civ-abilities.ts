@@ -1,13 +1,19 @@
 // M16（Issue #5）: 育てる白紙の文明（装備3・手持ち5）、仮5能力（既存18効果のみ）、
-// 3島＋互換アーカイブ × 4勝ち方のドロップ表、図鑑、共通プロフィール保存（#17 を見据えた schemaVersion: 1）。
+// 3島＋互換アーカイブ × 4勝ち方のドロップ表、図鑑、共通プロフィール保存（#17 を見据えた schemaVersion: 2。#17 の試合記録・実績は ./profile-records.ts）。
 // 純粋モジュール: DOM・IO・localStorage・時刻・Math.random・console に依存しない。乱数は ./rng.ts の Mulberry32 のみ。
 import type { EffectSpec } from "./effects.ts"
+import { createEmptyPlayerRecords, parsePlayerRecords } from "./profile-records.ts"
+import type { PlayerRecords } from "./profile-records.ts"
 import { nextRngUint32 } from "./rng.ts"
 import type { VictoryReason } from "./types.ts"
 
 export const MAX_EQUIPPED_ABILITIES = 3
 export const MAX_INVENTORY_ABILITIES = 5
-export const PROFILE_SCHEMA_VERSION = 1
+/** v2: #17 で records（試合履歴・実績）を追加。v1 は読み込み時に無損失で v2 へ移行する。 */
+export const PROFILE_SCHEMA_VERSION = 2
+/** 読み込めた旧版（civilization・extensions はそのまま引き継ぎ、records は空で補う）。 */
+export const PROFILE_LEGACY_SCHEMA_VERSION = 1
+/** 互換のためキー名は v1 のまま維持する（中身の版は schemaVersion で判定する）。 */
 export const PROFILE_STORAGE_KEY = "10turn4x.profile.v1"
 export const DEFAULT_CIV_NAME = "開拓文明"
 export const MAX_CIV_NAME_LENGTH = 16
@@ -349,7 +355,9 @@ export interface CivilizationProgress {
 export interface PlayerProfile {
   readonly schemaVersion: typeof PROFILE_SCHEMA_VERSION
   readonly civilization: CivilizationProgress
-  /** 将来の #17 等が追加する拡張フィールドを壊さず保持するための領域。 */
+  /** 試合履歴・実績の記録（#17。schemaVersion 2 から）。 */
+  readonly records: PlayerRecords
+  /** 未知のトップレベルキーを壊さず保持するための領域。 */
   readonly extensions?: Readonly<Record<string, unknown>>
 }
 
@@ -378,6 +386,7 @@ export function createEmptyPlayerProfile(name = DEFAULT_CIV_NAME): PlayerProfile
       codex: Object.freeze(emptyCodex()),
       totalDrops: 0,
     }),
+    records: createEmptyPlayerRecords(),
   })
 }
 
@@ -599,9 +608,11 @@ export function parsePlayerProfile(raw: string | null | undefined): PlayerProfil
   } catch {
     return createEmptyPlayerProfile()
   }
-  if (!isPlainRecord(parsed) || parsed["schemaVersion"] !== PROFILE_SCHEMA_VERSION) {
+  // v1（records なし）は無損失で読み込み、records を空で補って v2 にする。未知の版（99 など）は白紙へ復旧する。
+  if (!isPlainRecord(parsed) || (parsed["schemaVersion"] !== PROFILE_SCHEMA_VERSION && parsed["schemaVersion"] !== PROFILE_LEGACY_SCHEMA_VERSION)) {
     return createEmptyPlayerProfile()
   }
+  const isLegacy = parsed["schemaVersion"] === PROFILE_LEGACY_SCHEMA_VERSION
   const rawCiv = parsed["civilization"]
   if (!isPlainRecord(rawCiv)) return createEmptyPlayerProfile()
 
@@ -678,7 +689,9 @@ export function parsePlayerProfile(raw: string | null | undefined): PlayerProfil
 
   const extensions: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(parsed)) {
-    if (k !== "schemaVersion" && k !== "civilization") extensions[k] = v
+    if (k === "schemaVersion" || k === "civilization") continue
+    if (k === "records" && !isLegacy) continue
+    extensions[k] = v
   }
   return Object.freeze({
     schemaVersion: PROFILE_SCHEMA_VERSION,
@@ -690,6 +703,7 @@ export function parsePlayerProfile(raw: string | null | undefined): PlayerProfil
       codex: Object.freeze(codex),
       totalDrops,
     }),
+    records: isLegacy ? createEmptyPlayerRecords() : parsePlayerRecords(parsed["records"]),
     ...(Object.keys(extensions).length > 0 ? { extensions: Object.freeze(extensions) } : {}),
   })
 }

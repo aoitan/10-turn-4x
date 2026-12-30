@@ -21,6 +21,8 @@ const files = listWebFiles()
 /** web が import してよい src/core の公開 API（M14-WP6 §4.6）。resolver・economy・rng・ai・島データ本体などの内部実装は禁止。 */
 const CORE_PUBLIC_API: readonly string[] = [
   "ai-runner.ts",
+  "board-generator.ts",
+  "build-code.ts",
   "civ-abilities.ts",
   "civilizations.ts",
   "effect-sources.ts",
@@ -29,8 +31,11 @@ const CORE_PUBLIC_API: readonly string[] = [
   "events.ts",
   "extension-types.ts",
   "islands/index.ts",
+  // Issue #6 / M17-D05: 霧を守る限定情報 MCTS（ISMCTS）の公開ファサードだけ。探索本体（core/ismcts/*）・全情報 MCTS（sim/mcts.ts）は不可。
+  "ismcts-ai.ts",
   "map-graph.ts",
   "observation.ts",
+  "profile-records.ts",
   "ruins.ts",
   "ruleset.ts",
   "supply.ts",
@@ -39,8 +44,11 @@ const CORE_PUBLIC_API: readonly string[] = [
   "victory.ts",
 ]
 
-/** DOM・ブラウザ音声に触れてよいのは main.ts と audio.ts だけ。effects.ts 等は純粋モジュールに保つ。 */
-const PURE_FILES = files.filter((name) => name !== "main.ts" && name !== "audio.ts")
+/** DOM・ブラウザ音声に触れてよいのは main.ts・audio.ts と、main.ts から分けた profile-storage.ts・result-view.ts・modal-manager.ts だけ。effects.ts 等は純粋モジュールに保つ。 */
+const DOM_FILES: readonly string[] = ["main.ts", "audio.ts", "profile-storage.ts", "result-view.ts", "modal-manager.ts"]
+const PURE_FILES = files.filter((name) => !DOM_FILES.includes(name))
+/** localStorage に触れてよいのは保存を担う profile-storage.ts と audio.ts だけ（Issue #25）。 */
+const LOCAL_STORAGE_FILES: readonly string[] = ["profile-storage.ts", "audio.ts"]
 
 const DOM_API: readonly [string, RegExp][] = [
   ["document", /\bdocument\b/],
@@ -61,8 +69,15 @@ const NON_DETERMINISTIC: readonly [string, RegExp][] = [
 const OUT_OF_SCOPE: readonly [string, RegExp][] = [
   ["外部音声ファイル", /\bnew\s+Audio\b|<audio|\.mp3|\.wav|\.ogg|speechSynthesis/],
   // M5b-T02: 決定論ヒューリスティック AI は範囲内。強化学習・探索 AI の独自実装・外部モデル呼び出しは範囲外。
+  // Issue #6: 霧を守る ISMCTS の公開ファサード（ismcts-ai.ts）は下の ISMCTS_FACADE_FILES だけに許可する。\bmcts\b（全情報 MCTS の名前）は引き続き禁止。
   ["強化学習・探索AI", /\bminimax\b|\bmcts\b|\bqLearning\b|\btf\.|\bonnx\b|\bfetch\(/i],
+  ["全情報MCTS", /\bdecideMctsCommand\b|mcts-fullinfo|full_info|\bfullInfo\b|\bMctsOptions\b|\/mcts\.ts/i],
+  ["外部通信", /\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/],
 ]
+
+/** ISMCTS（霧を守る限定情報 MCTS）の語に触れてよい web ファイル。import してよいのは controller.ts・main.ts だけ（messages.ts は方式名の表示だけ）。 */
+const ISMCTS_FACADE_FILES: readonly string[] = ["controller.ts", "main.ts", "messages.ts"]
+const ISMCTS_IMPORT_FILES: readonly string[] = ["controller.ts", "main.ts"]
 
 describe("src/web の境界", () => {
   it("webFilesExistTest: src/web を再帰走査した想定ファイル一式があり（flavors/・asset-pack.ts を含む）、旧 plot-input.ts は廃止済み", () => {
@@ -85,6 +100,9 @@ describe("src/web の境界", () => {
       "keyboard.ts",
       "main.ts",
       "messages.ts",
+      "modal-manager.ts",
+      "profile-storage.ts",
+      "result-view.ts",
       "screens.ts",
     ])
     expect(existsSync(new URL("plot-input.ts", WEB_DIR))).toBe(false)
@@ -95,6 +113,21 @@ describe("src/web の境界", () => {
       expect(read(file), file).not.toMatch(/\bAudioContext\b|\bwebkitAudioContext\b/)
     }
     expect(read("audio.ts")).toMatch(/\bAudioContext\b/)
+  })
+
+  it("localStorageBoundaryTest: localStorage に触れるのは profile-storage.ts と audio.ts だけ（main.ts を含む他は禁止）", () => {
+    const touching = files.filter((file) => /\blocalStorage\b/.test(read(file)))
+    expect(touching.sort()).toEqual([...LOCAL_STORAGE_FILES].sort())
+  })
+
+  it("domBoundaryTest: DOM_FILES の許可リストは実ファイルに一致し、DOM API に触れる実ファイルは必ず許可リストに含まれる", () => {
+    // 許可リストが実在しないファイルを含んでいない（古い名前が残って純粋性検査を黙って素通りしない）
+    expect(DOM_FILES.filter((name) => !files.includes(name))).toEqual([])
+    // DOM API を参照する実ファイル集合は許可リストと厳密に一致する
+    const touching = files.filter((file) => DOM_API.some(([, pattern]) => pattern.test(read(file))))
+    expect(touching.filter((name) => !DOM_FILES.includes(name))).toEqual([])
+    expect(DOM_FILES.filter((name) => !touching.includes(name))).toEqual([])
+    expect([...touching].sort()).toEqual([...DOM_FILES].sort())
   })
 
   for (const file of PURE_FILES) {
@@ -126,6 +159,35 @@ describe("src/web の境界", () => {
       expect(hits).toEqual([])
     })
   }
+
+  it("ismctsFacadeOnlyTest: ISMCTS に触れるのは許可リストのファイルだけで、import は core/ismcts-ai.ts（公開ファサード）経由だけ", () => {
+    const touching = files.filter((file) => /ismcts/i.test(read(file)))
+    expect(touching.sort()).toEqual([...ISMCTS_FACADE_FILES].sort())
+    for (const file of files) {
+      const imports = [...read(file).matchAll(/from\s+["']([^"']+)["']/g)].map((match) => match[1] ?? "")
+      const ismctsImports = [...new Set(imports.filter((path) => /ismcts/i.test(path)))]
+      if (ISMCTS_IMPORT_FILES.includes(file)) expect(ismctsImports, file).toEqual(["../core/ismcts-ai.ts"])
+      else expect(ismctsImports, file).toEqual([])
+    }
+  })
+
+  it("noFullInfoMctsInBundleGraphTest: main.ts から辿れる import の推移閉包に src/sim/（全情報 MCTS を含む）が入らない", () => {
+    const root = new URL("../../src/", import.meta.url)
+    const seen = new Set<string>()
+    const stack = [new URL("web/main.ts", root).href]
+    while (stack.length > 0) {
+      const href = stack.pop() as string
+      if (seen.has(href)) continue
+      seen.add(href)
+      const code = stripComments(readFileSync(new URL(href), "utf8"))
+      for (const match of code.matchAll(/(?:from|import)\s+["'](\.[^"']+)["']/g)) stack.push(new URL(match[1] ?? "", href).href)
+    }
+    const reached = [...seen].map((href) => href.slice(root.href.length))
+    expect(reached).toContain("core/ismcts-ai.ts")
+    expect(reached).toContain("core/ismcts/ismcts.ts")
+    expect(reached.filter((path) => path.startsWith("sim/") || /(^|\/)mcts\.ts$/.test(path))).toEqual([])
+    expect(reached.every((path) => path.startsWith("core/") || path.startsWith("web/")), reached.join(",")).toBe(true)
+  })
 
   it("squareRemovedTest: 正方形セルの描画コードは残っていない（<rect x= は src/web 全体で禁止）", () => {
     expect(read("board.ts")).not.toMatch(/square4|shape:\s*"square"/)

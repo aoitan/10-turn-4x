@@ -1,0 +1,117 @@
+{
+  "options": {
+    "island": "astral_sanctuary",
+    "checkIslands": [],
+    "seeds": 1000,
+    "baseSeed": 20431000,
+    "vps": [
+      12
+    ],
+    "objectives": [
+      "defeat"
+    ],
+    "searchSalt": 2602434569,
+    "verify": false,
+    "out": "scripts/balance-research/results/issue-9-objective-vp-defeat-n2000.md",
+    "json": "scripts/balance-research/results/issue-9-objective-vp-defeat-n2000.json"
+  },
+  "infoRegime": "observation_only_fog_on",
+  "natural": {
+    "islandId": "astral_sanctuary",
+    "objective": "natural",
+    "vp": 12,
+    "games": 2000,
+    "forcedOk": 2000,
+    "preT3": 16,
+    "achievePct": 62.8,
+    "achievePctN": 47.4,
+    "avgObjectiveVp": 7.5,
+    "vpDiffMean": 1.3,
+    "vpDiffMedian": 0,
+    "vpDiffMeanAchieved": 3,
+    "winPctP": 51.7,
+    "winPctN": 50.7,
+    "winDiffPt": 1.1,
+    "winDiffCi95": [
+      -1.1,
+      3.2
+    ],
+    "scorePctP": 51.7,
+    "reasonsP": {
+      "x:EconomicVictory": 279,
+      "x:CapitalFall": 173,
+      "opp:EconomicVictory": 268,
+      "opp:ScienceVictory": 451,
+      "x:ScienceVictory": 512,
+      "opp:CapitalFall": 175,
+      "x:VpVictory": 70,
+      "opp:VpVictory": 71,
+      "draw": 1
+    },
+    "reasonsN": {
+      "opp:EconomicVictory": 267,
+      "x:VpVictory": 84,
+      "opp:ScienceVictory": 465,
+      "x:CapitalFall": 164,
+      "x:ScienceVictory": 492,
+      "x:EconomicVictory": 273,
+      "opp:VpVictory": 73,
+      "opp:CapitalFall": 182
+    }
+  },
+  "cells": [
+    {
+      "islandId": "astral_sanctuary",
+      "objective": "defeat",
+      "vp": 12,
+      "games": 2000,
+      "forcedOk": 1984,
+      "preT3": 16,
+      "achievePct": 86.6,
+      "achievePctN": 85,
+      "avgObjectiveVp": 10.4,
+      "vpDiffMean": -1.7,
+      "vpDiffMedian": 0,
+      "vpDiffMeanAchieved": 3.2,
+      "winPctP": 52.2,
+      "winPctN": 51.3,
+      "winDiffPt": 0.9,
+      "winDiffCi95": [
+        -1.1,
+        2.8
+      ],
+      "scorePctP": 52.2,
+      "reasonsP": {
+        "opp:EconomicVictory": 251,
+        "x:VpVictory": 93,
+        "opp:ScienceVictory": 448,
+        "x:CapitalFall": 190,
+        "x:ScienceVictory": 497,
+        "x:EconomicVictory": 263,
+        "opp:CapitalFall": 171,
+        "opp:VpVictory": 84,
+        "draw": 3
+      },
+      "reasonsN": {
+        "opp:EconomicVictory": 264,
+        "x:VpVictory": 93,
+        "opp:ScienceVictory": 463,
+        "x:CapitalFall": 164,
+        "x:ScienceVictory": 496,
+        "x:EconomicVictory": 273,
+        "opp:VpVictory": 64,
+        "opp:CapitalFall": 182,
+        "draw": 1
+      }
+    }
+  ],
+  "checks": [],
+  "decisions": [
+    {
+      "objective": "defeat",
+      "adopted": 12,
+      "verdict": "このまま",
+      "reason": "現行12で基準内（勝率の差 +0.9pt・P勝率 52.2%・達成局の平均VP差 3.2）"
+    }
+  ]
+}

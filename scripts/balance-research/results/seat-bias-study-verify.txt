@@ -1,0 +1,7 @@
+情報前提: observation_only_fog_on
+astral_sanctuary: 点対称の不一致 0 件、入替盤面の開始条件=通常の点対称像 true、tileFirstOwner も点対称像 true（使用）、先手 A
+astral_sanctuary: 自前ループ（塩なし）≡ playSimMatch 20/20、noisy に塩を渡すと棋譜が変わる 20/20、playSimMatch の heuristicTieBreakSalt は noisy 席で無効 20/20、heuristic＋塩で自前ループ ≡ playSimMatch(heuristicTieBreakSalt) 20/20
+spore_veins: 点対称の不一致 0 件、入替盤面の開始条件=通常の点対称像 true、tileFirstOwner も点対称像 true（使用）、先手 A
+spore_veins: 自前ループ（塩なし）≡ playSimMatch 20/20、noisy に塩を渡すと棋譜が変わる 20/20、playSimMatch の heuristicTieBreakSalt は noisy 席で無効 20/20、heuristic＋塩で自前ループ ≡ playSimMatch(heuristicTieBreakSalt) 20/20
+ferro_cogs: 点対称の不一致 0 件、入替盤面の開始条件=通常の点対称像 true、tileFirstOwner も点対称像 true（使用）、先手 A
+ferro_cogs: 自前ループ（塩なし）≡ playSimMatch 20/20、noisy に塩を渡すと棋譜が変わる 20/20、playSimMatch の heuristicTieBreakSalt は noisy 席で無効 20/20、heuristic＋塩で自前ループ ≡ playSimMatch(heuristicTieBreakSalt) 20/20
