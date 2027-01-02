@@ -1,11 +1,11 @@
 ---
 name: asset-request
-description: Get game pictures (terrain tiles, buildings, units, icons) from the asset factory (MCP tools asset_*, or HTTP) by trial and error. Use whenever the game needs a new or replaced picture.
+description: Get game pictures (terrain tiles, buildings, units, icons) or instrumental game music (loops, jingles) from the asset factory (MCP tools asset_*, or HTTP) by trial and error. Use whenever the game needs a new or replaced picture or piece of music.
 ---
 
 # Getting a usable picture from the asset factory
 
-The factory is a tool, not an artist: expect 1-3 tries. Its inspector misses things, so **you** decide what is good, by looking. Read the factory guide first for the request format: call `asset_kinds`, or without MCP `curl -sS -H "Authorization: Bearer $ASSET_FACTORY_TOKEN" "$ASSET_FACTORY_URL/v1/guide"`. The factory is on another computer; you have no access to its files, and the `asset_*` tools never touch your computer. Your token sees only the jobs made with it: at most 8 unfinished jobs and 30 submits or revises per hour.
+The factory is a tool, not an artist: expect 1-3 tries. Its inspector misses things, so **you** decide what is good, by looking. Read the factory guide first for the request format: call `asset_kinds`, or without MCP `curl -sS -H "Authorization: Bearer $ASSET_FACTORY_TOKEN" "$ASSET_FACTORY_URL/v1/guide"`. The factory is on another computer; you have no access to its files, and the `asset_*` tools never touch your computer. Your token sees only the jobs made with it: by default at most 8 unfinished jobs and 30 submits or revises per hour (some tokens have more; the refusal says the number).
 
 ## Steps
 
@@ -17,7 +17,7 @@ The factory is a tool, not an artist: expect 1-3 tries. Its inspector misses thi
    **If it is good enough, stop here.** If another candidate on the sheet is better than the best one, take it with `candidate`. A rejected picture that looks right to you (for example a wrong count of a bundle) is usable with `allow_rejected`. Both are faster than a new job.
 5. **Fix by cause** with `revise` (table below). Change one thing at a time.
 6. **Stop after 5 tries or 15 minutes per picture.** Use the best one, or keep the old picture, and say so in your report. Never ship a rejected picture without looking at it and saying why it is fine.
-7. **Put it in the game**: scale `image.png` to 3-4 times the display size, place it by `anchor`, or by its box where the tile is full of text. If the old mark is tiny, first make room on the tile. Colors of sides: fetch the same job once per side with `civ_rgb` and look for skin that got colored or cloth that stayed red. Also tell sides apart without color, with a base shape drawn in code. Save each file with its own `curl` command from the download URLs (valid for 30 minutes) and check each one. Keep the fetched files with `manifest.json` and your request in a source folder such as `art/<name>/`, put only the scaled picture into the folder the game ships, and never put a download URL or the token into the game. Then look at the running game, not only at the file.
+7. **Put it in the game**: fetch with `ship` (`long_side` = 3-4 times the display size, `max_kb` = your budget) and use `image_ship.png`; place it by the `anchor` in the answer's `ship`, or by its box where the tile is full of text. If the old mark is tiny, first make room on the tile. Colors of sides: fetch the same job once per side with `civ_rgb` and look for skin that got colored or cloth that stayed red. Also tell sides apart without color, with a base shape drawn in code. Save each file with its own `curl` command from the download URLs (valid for 30 minutes) and check each one. Keep the fetched files with `manifest.json` and your request in a source folder such as `art/<name>/`, put only the scaled picture into the folder the game ships, and never put a download URL or the token into the game. Then look at the running game, not only at the file.
 
 ## What to change
 
@@ -41,3 +41,12 @@ The factory is a tool, not an artist: expect 1-3 tries. Its inspector misses thi
 | `rate_limited` | the message says how many minutes to wait; meanwhile use what you have |
 | `not_found` for a job you made | it was made with another token; use the same token for the whole task |
 | two different pictures should match | same `size_px`, same camera, same wording for common parts |
+
+## Music
+
+The factory cannot hear. You probably cannot either, so the checks and the sheet are what you have; say in your report that **a person must listen** before release.
+
+1. One request per piece: `description` as English tags (genre, instruments, mood), `bpm`, `key`, `seconds` 30-90 for loops, 3-10 with `loop: false` for jingles. Several pieces that belong together: same instruments and `key` in each.
+2. Submit with `candidates: 2`. Look at `sheet.png`: the shaded part repeats. A loop much shorter than you need, or `loop_seam`/`length` failed: revise with another `seed`; `vary: "structure"` gives different pieces to choose from.
+3. Put `music.ogg` into the game and loop it with the numbers in the answer's `audio` (`loop_start_s`, `loop_length_s`), e.g. Web Audio `loopStart`/`loopEnd`; not `<audio loop>`. Keep `music.wav`, `manifest.json` and your request in the source folder.
+4. Keep the request, so a person who dislikes it can ask for another seed.
